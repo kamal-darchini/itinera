@@ -1,0 +1,230 @@
+// Normalize: turn a raw offer from any source into one common Offer shape,
+// and compute the derived numbers the checks and plans need
+// (journey times, layovers, bag costs, totals).
+//
+// Every field from spec §5 is present on the result: either a value or the
+// string 'missing' (AC5). Nothing here decides whether an offer is good;
+// that is checks.js.
+
+import { MISSING, known, minutesBetween, localDate } from './time.js';
+
+/** Party size helpers. brief.travelers = { adults, children: [ages] }. */
+export function partySize(brief) {
+  return brief.travelers.adults + brief.travelers.children.length;
+}
+
+export function tripNights(brief) {
+  return brief.dates.nights;
+}
+
+function orMissing(v) {
+  return known(v) ? v : MISSING;
+}
+
+/** True when travelers must clear immigration/customs at this layover (a border is crossed). */
+function isInternationalLayover(inSeg, outSeg, airports) {
+  const country = (code) => (airports[code] ? airports[code].country : MISSING);
+  const here = country(inSeg.to);
+  return country(inSeg.from) !== here || country(outSeg.to) !== here;
+}
+
+function normalizeDirection(dir, airports) {
+  const segs = dir.segments.map((s) => ({
+    carrier: orMissing(s.carrier),
+    airline: orMissing(s.airline),
+    flight_no: orMissing(s.flight_no),
+    from: s.from,
+    to: s.to,
+    dep: s.dep,
+    dep_tz: s.dep_tz,
+    arr: s.arr,
+    arr_tz: s.arr_tz,
+    dep_terminal: orMissing(s.dep_terminal),
+    arr_terminal: orMissing(s.arr_terminal),
+    duration_min: minutesBetween(s.dep, s.dep_tz, s.arr, s.arr_tz),
+  }));
+
+  const layovers = [];
+  for (let i = 0; i < segs.length - 1; i++) {
+    const a = segs[i];
+    const b = segs[i + 1];
+    layovers.push({
+      airport: a.to,
+      city: airports[a.to] ? airports[a.to].city : a.to,
+      minutes: minutesBetween(a.arr, a.arr_tz, b.dep, b.dep_tz),
+      airport_change: a.to !== b.from,
+      // Unknown terminals count as no change; the 60/90-minute rule still applies.
+      terminal_change: known(a.arr_terminal) && known(b.dep_terminal) && a.arr_terminal !== b.dep_terminal,
+      international: isInternationalLayover(a, b, airports),
+    });
+  }
+
+  const first = segs[0];
+  const last = segs[segs.length - 1];
+  return {
+    segments: segs,
+    layovers,
+    stops: segs.length - 1,
+    dep: first.dep,
+    dep_tz: first.dep_tz,
+    arr: last.arr,
+    arr_tz: last.arr_tz,
+    from: first.from,
+    to: last.to,
+    journey_min: minutesBetween(first.dep, first.dep_tz, last.arr, last.arr_tz),
+    // Overnight = the trip lands on a later local calendar day than it departs.
+    overnight: localDate(last.arr) > localDate(first.dep),
+    airline: first.airline,
+    carrier: first.carrier,
+  };
+}
+
+/**
+ * Bag cost for the party, per spec F5.
+ * Per traveler per direction: 1 carry-on, plus 1 checked bag if the trip is
+ * ≥ 7 nights or the traveler asked. A fee the source gives is `known`;
+ * otherwise we estimate it from the config table and say so.
+ */
+export function computeBags(raw, directions, brief, config) {
+  const est = config.bag_estimates;
+  const travelers = partySize(brief);
+  const needChecked =
+    tripNights(brief) >= config.flight_checks.F5_checked_bag_from_nights ||
+    Boolean(brief.toggles.checked_bags && brief.toggles.checked_bags.on);
+  const carrierFees = est.carrier_fees[directions[0].carrier] || null;
+  const fees = raw.bags || {};
+
+  let total = 0;
+  let estimated = 0;
+  for (const dir of directions) {
+    const carry = config.flight_checks.F5_carry_on_per_traveler;
+    let carryFee;
+    if (known(fees.carry_on)) carryFee = fees.carry_on;
+    else {
+      carryFee = carrierFees ? carrierFees.carry_on
+        : raw.carrier_type === 'low_cost' ? est.carry_on_low_cost : est.carry_on_full_service;
+      estimated += carryFee * carry * travelers;
+    }
+    total += carryFee * carry * travelers;
+
+    if (needChecked) {
+      let checkedFee;
+      if (known(fees.checked)) checkedFee = fees.checked;
+      else {
+        const long = dir.journey_min >= est.long_flight_from_hours * 60;
+        checkedFee = carrierFees ? carrierFees.checked : long ? est.checked_long : est.checked_short;
+        estimated += checkedFee * travelers;
+      }
+      total += checkedFee * travelers;
+    }
+  }
+
+  const anyMissing = !known(fees.carry_on) || (needChecked && !known(fees.checked));
+  return {
+    total,
+    estimated_part: estimated,
+    status: anyMissing ? 'estimated' : 'known',
+    checked_included: needChecked,
+  };
+}
+
+/** Fare for the whole party, or null if a needed traveler-type fare is unknown. */
+export function partyFare(raw, brief) {
+  const fare = raw.fare || {};
+  if (!known(fare.adult)) return null;
+  const kids = brief.travelers.children.length;
+  if (kids > 0 && !known(fare.child)) return null;
+  return fare.adult * brief.travelers.adults + (kids > 0 ? fare.child * kids : 0);
+}
+
+const COMMON = (raw) => ({
+  id: raw.id,
+  kind: raw.kind,
+  source: orMissing(raw.source),
+  price_type: orMissing(raw.price_type),
+  retrieved_at: orMissing(raw.retrieved_at),
+  expires_at: orMissing(raw.expires_at),
+  currency: orMissing(raw.currency),
+  item_url: orMissing(raw.item_url),
+  search_url: orMissing(raw.search_url),
+});
+
+/** Raw flight → normalized flight offer. */
+export function normalizeFlight(raw, brief, config, airports) {
+  const directions = raw.directions.map((d) => normalizeDirection(d, airports));
+  const fare = partyFare(raw, brief);
+  const bags = computeBags(raw, directions, brief, config);
+  return {
+    ...COMMON(raw),
+    carrier_type: orMissing(raw.carrier_type),
+    ticketing: orMissing(raw.ticketing),
+    fare_per_traveler: { adult: orMissing(raw.fare && raw.fare.adult), child: orMissing(raw.fare && raw.fare.child) },
+    bag_fees: { carry_on: orMissing(raw.bags && raw.bags.carry_on), checked: orMissing(raw.bags && raw.bags.checked) },
+    directions,
+    airline: directions[0].airline,
+    stops_max: Math.max(...directions.map((d) => d.stops)),
+    journey_total_min: directions.reduce((s, d) => s + d.journey_min, 0),
+    fare_total: fare === null ? MISSING : fare,
+    bags,
+    total: fare === null ? MISSING : fare + bags.total,
+  };
+}
+
+/** Raw stay → normalized stay offer. */
+export function normalizeStay(raw, brief) {
+  const nights = tripNights(brief);
+  const p = raw.price || {};
+  const toAnchor = raw.to_anchor || {};
+  const walk = known(toAnchor.walk_min) ? toAnchor.walk_min : null;
+  const transit = known(toAnchor.transit_min) ? toAnchor.transit_min : null;
+  // Minutes to the anchor "on foot or by public transit" (S1): the quicker one.
+  let minutes = MISSING;
+  let mode = MISSING;
+  if (walk !== null && (transit === null || walk <= transit)) { minutes = walk; mode = 'walk'; }
+  else if (transit !== null) { minutes = transit; mode = 'transit'; }
+
+  const feesKnown = known(p.fees_per_night) || known(p.fees_per_stay);
+  const fees = (known(p.fees_per_night) ? p.fees_per_night * nights : 0) + (known(p.fees_per_stay) ? p.fees_per_stay : 0);
+  const priceKnown = known(p.nightly);
+  const total = priceKnown ? p.nightly * nights + (known(p.taxes_total) ? p.taxes_total : 0) + fees : MISSING;
+
+  const review = raw.review || {};
+  const score10 = known(review.score) && known(review.scale) ? Math.round((review.score / review.scale) * 100) / 10 : MISSING;
+
+  return {
+    ...COMMON(raw),
+    name: orMissing(raw.name),
+    type: orMissing(raw.type),
+    area: orMissing(raw.area),
+    lat: orMissing(raw.lat),
+    lng: orMissing(raw.lng),
+    walk_min: walk === null ? MISSING : walk,
+    transit_min: transit === null ? MISSING : transit,
+    minutes_to_anchor: minutes,
+    anchor_mode: mode,
+    terrain_note: orMissing(raw.terrain_note),
+    airport_transfer_min: orMissing(raw.airport_transfer_min),
+    review: { score: orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
+    room: {
+      type: orMissing(raw.room && raw.room.type),
+      rooms: orMissing(raw.room && raw.room.rooms),
+      sleeps: orMissing(raw.room && raw.room.sleeps),
+      beds: orMissing(raw.room && raw.room.beds),
+      separate_beds: Boolean(raw.room && raw.room.separate_beds),
+      bathroom: orMissing(raw.room && raw.room.bathroom),
+    },
+    nightly: orMissing(p.nightly),
+    taxes_total: orMissing(p.taxes_total),
+    fees_total: feesKnown ? fees : MISSING,
+    fees_known: feesKnown,
+    nights,
+    total,
+    cancellation: {
+      free: Boolean(raw.cancellation && raw.cancellation.free),
+      deadline: orMissing(raw.cancellation && raw.cancellation.deadline),
+    },
+    amenities: raw.amenities || [],
+    check_in: orMissing(raw.check_in),
+    check_out: orMissing(raw.check_out),
+  };
+}

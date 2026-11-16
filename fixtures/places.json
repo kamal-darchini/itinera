@@ -1,0 +1,22 @@
+{
+  "_note": "Phase 0 city list for the keyword parser. Sample flights and stays exist only for the routes in `sample_routes`.",
+  "cities": {
+    "seattle": { "name": "Seattle", "airport": "SEA", "country": "US", "aliases": ["seattle"] },
+    "lisbon": { "name": "Lisbon", "airport": "LIS", "country": "PT", "aliases": ["lisbon", "lisboa"], "anchor": "Chiado", "anchor_aliases": ["old town", "chiado", "baixa", "alfama", "the old town", "city center", "centre"], "region": "Europe", "ocean": "the Atlantic" },
+    "denver": { "name": "Denver", "airport": "DEN", "country": "US", "aliases": ["denver"] },
+    "mexico_city": { "name": "Mexico City", "airport": "MEX", "country": "MX", "aliases": ["mexico city", "cdmx"], "anchor": "Roma Norte", "anchor_aliases": ["roma norte", "roma", "condesa", "city center"], "region": "Mexico", "ocean": "" },
+    "boston": { "name": "Boston", "airport": "BOS", "country": "US", "aliases": ["boston"] },
+    "osaka": { "name": "Osaka", "airport": "KIX", "country": "JP", "aliases": ["osaka"], "anchor": "Namba", "anchor_aliases": ["namba", "dotonbori", "city center"], "region": "Japan", "ocean": "the Pacific" },
+    "chicago": { "name": "Chicago", "airport": "ORD", "country": "US", "aliases": ["chicago"] },
+    "new_york": { "name": "New York", "airport": "JFK", "country": "US", "aliases": ["new york", "nyc"] },
+    "porto": { "name": "Porto", "airport": "OPO", "country": "PT", "aliases": ["porto", "oporto"], "anchor": "Ribeira" },
+    "paris": { "name": "Paris", "airport": "CDG", "country": "FR", "aliases": ["paris"], "anchor": "Le Marais" },
+    "tokyo": { "name": "Tokyo", "airport": "HND", "country": "JP", "aliases": ["tokyo"], "anchor": "Shinjuku" },
+    "portland_or": { "name": "Portland, Oregon", "airport": "PDX", "country": "US", "aliases": [] },
+    "portland_me": { "name": "Portland, Maine", "airport": "PWM", "country": "US", "aliases": [] }
+  },
+  "ambiguous": {
+    "portland": { "question": "Which Portland?", "options": ["portland_or", "portland_me"] }
+  },
+  "sample_routes": ["seattle>lisbon", "denver>mexico_city", "boston>osaka"]
+}

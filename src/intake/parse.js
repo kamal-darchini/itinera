@@ -1,0 +1,274 @@
+// Intake (Phase 0): read the traveler's words into a trip brief.
+//
+// In Phase 1 this is an LLM call (architecture §2). Phase 0 uses this keyword
+// parser so the prototype runs with no account or network. Every field is
+// marked:
+//   'read'      the traveler said it
+//   'inferred'  we guessed it from their words (shown as "guessed")
+//   'default'   our default
+//   'set'       the traveler set it by hand on the brief (AC3)
+
+const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+
+function toNumber(word) {
+  if (/^\d+$/.test(word)) return Number(word);
+  return NUMBER_WORDS[word] || null;
+}
+
+function isoDate(y, m, d) {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** Next occurrence of month/day on or after today ("YYYY-MM-DD"). */
+function nextDate(month, day, today) {
+  const y = Number(today.slice(0, 4));
+  const candidate = isoDate(y, month, day);
+  return candidate >= today ? candidate : isoDate(y + 1, month, day);
+}
+
+function dayDiff(a, b) {
+  return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+}
+
+/** Find city mentions with their positions. Longer names first ("mexico city" before "mexico"). */
+function findCities(lower, places) {
+  const names = [];
+  for (const [key, c] of Object.entries(places.cities)) for (const a of c.aliases) names.push({ key, alias: a });
+  for (const alias of Object.keys(places.ambiguous)) names.push({ key: null, alias, ambiguous: alias });
+  names.sort((a, b) => b.alias.length - a.alias.length);
+  const found = [];
+  const taken = [];
+  for (const n of names) {
+    const re = new RegExp(`\\b${n.alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
+    let m;
+    while ((m = re.exec(lower))) {
+      const start = m.index;
+      const end = start + n.alias.length;
+      if (taken.some(([s, e]) => start < e && end > s)) continue;
+      taken.push([start, end]);
+      found.push({ key: n.key, ambiguous: n.ambiguous || null, start, end });
+    }
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
+function emptyToggles() {
+  const off = () => ({ on: false, mark: 'default' });
+  return {
+    nonstop_only: off(),
+    no_overnight: off(),
+    depart_after: { on: false, mark: 'default', value: '09:00' },
+    arrive_before: { on: false, mark: 'default', value: '21:00' },
+    checked_bags: off(),
+    walkable: off(),
+    free_cancellation_only: off(),
+    separate_beds: off(),
+    must_haves: { on: false, mark: 'default', items: [] },
+  };
+}
+
+/**
+ * Parse free text into a brief. `today` is "YYYY-MM-DD".
+ * Returns the brief plus `questions` (≤ 3) and `unsupported` (null or a reason).
+ */
+export function parseTrip(text, places, today) {
+  const lower = ' ' + text.toLowerCase().replace(/[’']/g, "'") + ' ';
+  const brief = {
+    text,
+    origin: { value: null, mark: 'default' },
+    destination: { value: null, mark: 'default', ambiguous: null },
+    extra_destinations: [],
+    dates: { start: null, end: null, nights: null, mark: 'default' },
+    travelers: { adults: null, children: [], mark: 'default', ages_missing: false },
+    budget: { amount: null, mark: 'default' },
+    anchor: { value: null, mark: 'default', said: null },
+    cabin: { value: 'economy', mark: 'default' },
+    toggles: emptyToggles(),
+    notes: [],
+  };
+
+  // --- Where -------------------------------------------------------------
+  const cities = findCities(lower, places);
+  let origin = null;
+  for (const c of cities) {
+    if (/\bfrom\s+$/.test(lower.slice(Math.max(0, c.start - 6), c.start))) { origin = c; break; }
+  }
+  if (!origin) {
+    const toIdx = lower.search(/\s(?:to|→|->)\s/);
+    if (toIdx > -1 && cities.length >= 2 && cities[0].start < toIdx && cities[1].start > toIdx) origin = cities[0];
+  }
+  const dests = cities.filter((c) => c !== origin);
+  const uniqueDests = [...new Set(dests.map((d) => d.key || d.ambiguous))];
+  if (origin) brief.origin = { value: origin.key, mark: 'read' };
+  if (uniqueDests.length >= 1) {
+    const d = dests[0];
+    brief.destination = d.ambiguous
+      ? { value: null, mark: 'read', ambiguous: d.ambiguous }
+      : { value: d.key, mark: 'read', ambiguous: null };
+    brief.extra_destinations = uniqueDests.slice(1);
+  }
+
+  // --- When --------------------------------------------------------------
+  const range = new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:–|-|—|to|until|through)\\s*(?:${MONTH_RE}\\s+)?(\\d{1,2})\\b`).exec(lower);
+  if (range) {
+    const m1 = MONTH_INDEX[range[1]];
+    const d1 = Number(range[2]);
+    const m2 = range[3] ? MONTH_INDEX[range[3]] : m1;
+    const d2 = Number(range[4]);
+    const start = nextDate(m1, d1, today);
+    let end = isoDate(Number(start.slice(0, 4)) + (m2 < m1 ? 1 : 0), m2, d2);
+    if (end <= start) end = isoDate(Number(start.slice(0, 4)) + 1, m2, d2);
+    brief.dates = { start, end, nights: dayDiff(start, end), mark: 'read' };
+  } else {
+    const n = /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+nights?/.exec(lower);
+    if (n) brief.dates.nights = toNumber(n[1]);
+    else if (/\ba week\b/.test(lower)) brief.dates.nights = 7;
+  }
+
+  // --- Who ---------------------------------------------------------------
+  const t = brief.travelers;
+  const adults = /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+adults?/.exec(lower);
+  const group = /(\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:of us|people|travell?ers|persons|friends)/.exec(lower);
+  const family = /family of (\d+|three|four|five|six|seven|eight)/.exec(lower);
+  const kids = /(\d+|one|two|three|four|five)\s+(?:kids|children|child)\b(?:\s*\(([^)]*)\)|\s*(?:aged|ages)\s+([\d,\sand]+))?/.exec(lower);
+  if (adults) { t.adults = toNumber(adults[1]); t.mark = 'read'; }
+  else if (group) { t.adults = toNumber(group[1]); t.mark = 'read'; }
+  else if (/\b(just me|solo|alone|by myself)\b/.test(lower)) { t.adults = 1; t.mark = 'read'; }
+  else if (/with my (wife|husband|partner|girlfriend|boyfriend)/.test(lower)) { t.adults = 2; t.mark = 'inferred'; }
+  if (kids) {
+    const count = toNumber(kids[1]);
+    const ages = ((kids[2] || kids[3] || '').match(/\d+/g) || []).map(Number);
+    t.children = ages.length === count ? ages : new Array(count).fill(null);
+    t.ages_missing = ages.length !== count;
+    if (t.adults === null) { t.adults = 2; t.mark = 'inferred'; }
+  } else if (family) {
+    const total = toNumber(family[1]);
+    t.adults = 2;
+    t.children = new Array(Math.max(0, total - 2)).fill(null);
+    t.ages_missing = t.children.length > 0;
+    t.mark = 'inferred';
+  }
+
+  // --- Budget ------------------------------------------------------------
+  const money = /(?:under|below|max(?:imum)?|around|about|up to|budget(?: of| is)?|less than|no more than)?\s*\$\s?(\d[\d,.]*)\s*(k)?\b/.exec(lower);
+  if (money) {
+    let amount = Number(money[1].replace(/,/g, ''));
+    if (money[2]) amount *= 1000;
+    if (amount >= 100) brief.budget = { amount: Math.round(amount), mark: 'read' };
+  }
+
+  // --- Anchor and toggles ------------------------------------------------
+  const dest = brief.destination.value ? places.cities[brief.destination.value] : null;
+  const near = /\b(walkable to|walk to|walking distance (?:to|of)|near|close to)\s+(?:the\s+)?([a-z][a-z\s]*?)(?=[,.;!]|\s+and\s|\s+under\s|\s+with\s|\s+for\s|\s*$)/.exec(lower);
+  if (dest) brief.anchor = { value: dest.anchor || dest.name, mark: 'default', said: null };
+  if (near) {
+    const said = near[2].trim();
+    const walk = near[1].startsWith('walk');
+    if (dest && dest.anchor_aliases && dest.anchor_aliases.some((a) => said === a || said === 'the ' + a)) {
+      brief.anchor = { value: dest.anchor, mark: 'read', said };
+    } else if (dest) {
+      brief.anchor = { value: dest.anchor || dest.name, mark: 'inferred', said };
+      brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
+    }
+    if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  }
+
+  const tg = brief.toggles;
+  if (/non-?stop only|only non-?stop|direct (?:flights? )?only/.test(lower)) tg.nonstop_only = { on: true, mark: 'read' };
+  else if (/\bnon-?stops?\b|\bdirect flights?\b/.test(lower)) tg.nonstop_only = { on: true, mark: 'inferred' };
+  if (/no overnight flights/.test(lower)) tg.no_overnight = { on: true, mark: 'read' };
+  else if (/red-?eyes?|overnight flights?/.test(lower)) tg.no_overnight = { on: true, mark: 'inferred' };
+  if (/checked bags?|check a bag|checking (?:a )?bags?/.test(lower)) tg.checked_bags = { on: true, mark: 'read' };
+  if (/free cancell?ation|refundable/.test(lower)) tg.free_cancellation_only = { on: true, mark: 'read' };
+  if (/separate beds|twin beds|two beds/.test(lower)) tg.separate_beds = { on: true, mark: 'read' };
+  const must = [];
+  let mustMark = 'read';
+  if (/\b(dog|cat|pet)s?\b/.test(lower)) { must.push('pets'); mustMark = 'inferred'; }
+  if (/\b(parking|rental car|driving)\b/.test(lower)) { must.push('parking'); mustMark = 'inferred'; }
+  if (/\b(crib|baby|infant)\b/.test(lower)) { must.push('crib'); mustMark = 'inferred'; }
+  if (/\b(wheelchair|accessible|accessibility)\b/.test(lower)) { must.push('accessibility'); mustMark = 'inferred'; }
+  if (/\bkitchen\b/.test(lower)) must.push('kitchen');
+  if (/\b(a\/c|air[- ]?con\w*)\b/.test(lower)) must.push('ac');
+  if (/\bbreakfast\b/.test(lower)) must.push('breakfast');
+  if (must.length) tg.must_haves = { on: true, mark: mustMark, items: must };
+
+  return finishBrief(brief, places);
+}
+
+/** Recompute questions and limits after any change. */
+export function finishBrief(brief, places) {
+  // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
+  const checked = brief.toggles.checked_bags.on || (brief.dates.nights || 0) >= 7;
+  brief.bags = {
+    value: checked ? 'Carry-on + checked bag each' : 'Carry-on each',
+    mark: brief.toggles.checked_bags.on ? brief.toggles.checked_bags.mark : 'default',
+  };
+  brief.questions = briefQuestions(brief, places);
+  brief.unsupported = unsupportedReason(brief);
+  if (!brief.anchor.value && brief.destination.value) {
+    const d = places.cities[brief.destination.value];
+    brief.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
+  }
+  return brief;
+}
+
+/** At most 3 questions, in the order where, when, who (design §4.2). */
+export function briefQuestions(brief, places) {
+  const q = [];
+  if (!brief.origin.value) q.push({ id: 'origin', text: 'Where are you flying from?', kind: 'city' });
+  if (brief.destination.ambiguous) {
+    const a = places.ambiguous[brief.destination.ambiguous];
+    q.push({ id: 'destination', text: a.question, kind: 'choice', options: a.options.map((k) => ({ value: k, label: places.cities[k].name })) });
+  } else if (!brief.destination.value) q.push({ id: 'destination', text: 'Where do you want to go?', kind: 'city' });
+  if (!brief.dates.start) q.push({ id: 'dates', text: 'When do you want to go?', kind: 'dates', nights: brief.dates.nights });
+  if (brief.travelers.adults === null) {
+    q.push({ id: 'travelers', text: 'How many travelers?', kind: 'choice', options: ['1', '2', '3', '4'].map((v) => ({ value: v, label: v === '4' ? '4 adults' : v === '1' ? 'Just me' : `${v} adults` })) });
+  } else if (brief.travelers.ages_missing) {
+    q.push({ id: 'child_ages', text: 'How old are the children?', kind: 'ages', count: brief.travelers.children.length });
+  }
+  return q.slice(0, 3);
+}
+
+/** R4: the v0 trip shape. Returns null when supported, else the reason. */
+export function unsupportedReason(brief) {
+  const people = (brief.travelers.adults || 0) + brief.travelers.children.length;
+  if (people > 6) return 'travelers';
+  if (brief.extra_destinations.length > 0) return 'destinations';
+  if (brief.dates.nights !== null && (brief.dates.nights > 21 || brief.dates.nights < 1)) return 'nights';
+  return null;
+}
+
+export const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above.';
+
+/**
+ * The traveler edits a field on the brief (AC3). The field becomes 'set'.
+ * field: 'origin' | 'destination' | 'dates' | 'travelers' | 'budget' | 'anchor' | 'toggle:<name>'
+ */
+export function setBriefField(brief, field, value, places) {
+  const b = JSON.parse(JSON.stringify(brief));
+  if (field === 'origin') b.origin = { value, mark: 'set' };
+  else if (field === 'destination') {
+    b.destination = { value, mark: 'set', ambiguous: null };
+    b.extra_destinations = [];
+    const d = places.cities[value];
+    if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
+  } else if (field === 'dates') {
+    b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set' };
+  } else if (field === 'travelers') {
+    b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
+  } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
+  else if (field === 'anchor') b.anchor = { ...b.anchor, value, mark: 'set' };
+  else if (field.startsWith('toggle:')) {
+    const name = field.slice(7);
+    b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };
+  }
+  return finishBrief(b, places);
+}
+
+/** Which sample route (if any) matches the brief. */
+export function sampleRouteFor(brief, places) {
+  const key = `${brief.origin.value}>${brief.destination.value}`;
+  return places.sample_routes.includes(key) ? key : null;
+}

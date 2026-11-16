@@ -1,0 +1,31 @@
+# Decision log
+
+| # | Date | Decision | Who | Why |
+|---|---|---|---|---|
+| 1 | 2026-11-14 | Working name: **Itinera** (brand pronunciation "eye-TIN-er-uh") | Kamal | Short, travel-linked, room to grow |
+| 2 | 2026-11-14 | Build team: PL (Kamal's single contact) + PM + Designer + Engineer, run per `agents/ORCHESTRATION.md` | Kamal | Practice leading multiple agents |
+| 3 | 2026-11-14 | RL is out of scope for now; to be added later | Kamal | Get the core product right first |
+| 4 | 2026-11-14 | The site must not be a full chat page; the designer proposes a more user-friendly interaction model | Kamal | Chat makes travelers do the work and is hard to scan |
+| 5 | 2026-11-14 | Product direction: users describe their trip; Itinera searches across platforms for flights, hotels and packages and proposes the cheapest *good* plans | Kamal | Core value proposition |
+| 6 | 2026-11-14 | Show curated results, never raw flight or lodging search lists | Kamal | Curation is the product |
+| 7 | 2026-11-14 | *Proposed, pending gate #1:* v0 trip shape is round trip or one-way, one destination, one lodging, 1–21 nights, 1–6 travelers; booking is a hand-off to the provider (no payments); activities deferred | PM | Smallest plan a real traveler can act on end to end (`docs/specs/plan-a-trip.md`) |
+| 8 | 2026-11-14 (revised 2026-11-15) | *Proposed, pending gate #1:* "good" = passes 5 flight checks / 5 stay checks plus the traveler's own toggles (no weighted or "hassle" scores); rank by total trip cost. Show Cheapest good plus up to 2 single-reason alternatives (Fastest: saves ≥ 2 h; Best located: ≥ 10 min closer), each ≤ 1.3× Cheapest good and within budget; budget flags plans rather than hiding them | PM | Kamal: simpler and explainable; each alternative changes one part for one stated reason (`docs/specs/plan-a-trip.md` §3–4) |
+| 9 | 2026-11-14 | *Proposed, pending gate #1:* orchestration, search, normalization and curation are plain code; LLMs only for intake, itinerary text and critic review; LLMs never output prices, times or links (code inserts them by offer ID) | Engineer | Spec §3–4 checks and plan rules are exact and must be testable; stops invented prices. See `docs/architecture/v0-architecture.md` §2 |
+| 10 | 2026-11-14 | *Proposed, pending gate #1:* PM's "good" criteria live in a versioned config file (`config/good-criteria.yaml`) read by a generic curation engine; config version logged per run | Engineer | PM can tune thresholds without code changes; runs stay reproducible |
+| 11 | 2026-11-14 (revised 2026-11-15) | *Proposed, needs Kamal (D1):* Phase 0 stays on the Claude artifact with fixture data; Phase 1 moves to a standalone Google Cloud app (Next.js on Cloud Run, Firestore, Secret Manager), because an artifact page cannot call search providers | Engineer (hosting on Google Cloud: Kamal, 2026-11-15) | Decision #5 requires real search; revises the "Platform (v0)" product fact |
+| 12 | 2026-11-14 | *Proposed, pending gate #1:* flight fares without bag fees (cached sources) are kept, shown "Fare excl. bags" with an estimated bag cost and warning, and ranked on fare + estimate; only offers with an unknown base fare are dropped | PM | Cached fares (Travelpayouts) never include bags; dropping them would empty results (architecture §3.4) |
+| 13 | 2026-11-14 | *Proposed, pending gate #1 / D4:* v0 "package" = flight + lodging combined by Itinera, booked separately, labeled so; package-vs-separate rule (≥ 3% and ≥ $50) parked for a later phase. *Superseded by #21.* | PM | No package API is open to a solo builder (architecture §3.3) |
+| 14 | 2026-11-15 | *PL call, Kamal may override:* an inferred "No overnight flights" toggle falls back when a route has no daytime flight, with the note "No daytime flights on this route; showing overnight options"; a traveler-set toggle stays hard and leads to the no-good-plan relaxations | PL (PM proposal) | Routes like Seattle–Europe often have no daytime option; explicit choices stay binding (`docs/specs/plan-a-trip.md` §3.3, AC28) |
+| 15 | 2026-11-15 | Options are always presented in tables (plan comparison, flights, stays) with defined minimum columns, never as prose; each flight/stay row links "View on <source>" to the item's page, or to a pre-filled search on that source as a labeled fallback | Kamal | Easier to scan and compare; lets travelers check each item at its source (`docs/specs/plan-a-trip.md` R14–R15, AC29–AC30) |
+| 16 | 2026-11-15 | Design direction: **v2 Studio** (modern, sleek), revised to show all options in tables (decision #15) | Kamal | "Feels more modern" |
+| 17 | 2026-11-15 | v3 Studio approved for the prototype; iterate later as needed | Kamal | Clean, modern, options in tables |
+| 18 | 2026-11-15 | D1 Platform: Phase 0 clickable prototype on a published page with sample data; Phase 1 real search on Google Cloud (Cloud Run, Firestore, Secret Manager) | Kamal | No accounts or cost until the prototype proves the flow |
+| 19 | 2026-11-15 | D2 Flights: Travelpayouts cached fares + Ignav live check on the shortlist; no payments | Kamal | Only realistic legitimate source for a solo builder; Ignav must confirm its data source in writing first |
+| 20 | 2026-11-15 | D3 Stays: LiteAPI; Stay22 fallback parked while affiliate links are off (Stay22 links always carry an affiliate ID) | Kamal | Real hotel prices incl. taxes |
+| 21 | 2026-11-15 | D4 Packages: skipped entirely for now; plans are a flight + a stay, each booked separately with its provider; no "package" concept or wording | Kamal | Keep v0 simple |
+| 22 | 2026-11-15 | D5 Affiliate links: off | Kamal | Keep Itinera non-commercial for now |
+| 23 | 2026-11-15 | D6 Model: Claude Haiku for all in-product agents, $50/month hard cap | Kamal | ~$0.01 per search |
+| 24 | 2026-11-15 | D7 Access: Kamal is the only user for now; public limits to be discussed later | Kamal | Personal project at this stage |
+| 25 | 2026-11-15 | D8 Employer check: not needed while Kamal is the only user | Kamal | Sole user |
+| 26 | 2026-11-15 | D9 "Compare on Booking.com" links: off; each row links only to the source that priced it | Kamal | Consistent with D5 |
+| 27 | 2026-11-15 | Gate #1 passed: spec, v3 design and architecture approved; Phase 0 starts | Kamal | All D1–D9 decided |

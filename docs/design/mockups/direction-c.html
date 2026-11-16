@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Itinera — Direction C: The Ledger (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens: Direction C "The Ledger" ---------- */
+:root{
+  --chalk:#F1F3EF;    /* page */
+  --sheet:#FFFFFF;    /* ledger paper */
+  --graphite:#202428; /* text */
+  --steel:#6E7880;    /* secondary text */
+  --board:#1A1D20;    /* departure-board surface */
+  --signal:#F2C230;   /* board text, selection */
+  --route:#0E7C66;    /* pass, primary action */
+  --alert:#C8384E;    /* rule broken, critic */
+  --line:#D5DAD4;
+  --sans:"Archivo", system-ui, sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, monospace;
+}
+[data-theme="dark"]{
+  --chalk:#111416; --sheet:#1A1E21; --graphite:#E7EBE6; --steel:#98A2A9;
+  --board:#07090A; --signal:#F5CD4F; --route:#3FBF9F; --alert:#F0788A; --line:#2D3337;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--chalk);color:var(--graphite);font:16px/1.5 var(--sans);font-stretch:100%;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;font-family:var(--sans);font-stretch:75%;font-weight:800;line-height:1;letter-spacing:-.01em;text-transform:uppercase}
+p{margin:0}
+a{color:var(--route)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+.m{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+
+/* ---------- Mockup chrome ---------- */
+.mock-bar{position:sticky;top:0;z-index:50;background:var(--board);color:var(--signal);font:12px/1.4 var(--mono)}
+.mock-bar .wrap{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+.mock-bar nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.mock-bar a,.mock-bar button{color:var(--signal);border:1px solid #444;padding:3px 8px;text-decoration:none;background:none;font:12px var(--mono)}
+.illus{background:var(--signal);color:#111;padding:2px 8px;font-weight:700}
+.screen-label{margin:56px 0 0;padding:10px 0;font:700 12px/1.5 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--steel);border-top:3px solid var(--graphite)}
+.screen-label b{background:var(--graphite);color:var(--chalk);padding:2px 6px;margin-right:6px}
+.screen{background:var(--chalk);border:1px solid var(--line);margin-top:8px}
+
+/* ---------- Product chrome ---------- */
+.head{display:flex;align-items:center;gap:26px;padding:16px 28px;border-bottom:1px solid var(--line)}
+.logo{font:800 24px/1 var(--sans);font-stretch:75%;letter-spacing:.02em;text-transform:uppercase;color:var(--graphite);text-decoration:none;display:flex;align-items:center;gap:8px}
+.logo::before{content:"";width:14px;height:14px;background:var(--signal);border:2px solid var(--graphite)}
+.head nav{display:flex;gap:20px;font-size:14px;font-weight:600}
+.head nav a{color:var(--steel);text-decoration:none}
+.head nav a.on{color:var(--graphite);box-shadow:inset 0 -3px var(--signal)}
+.head .r{margin-left:auto;font:12px var(--mono);color:var(--steel)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:2px solid var(--graphite);background:var(--graphite);color:var(--chalk);padding:12px 20px;font:700 15px/1 var(--sans);text-decoration:none;text-transform:uppercase;letter-spacing:.04em}
+.btn.go{background:var(--route);border-color:var(--route);color:#fff}
+[data-theme="dark"] .btn.go{color:#06140F}
+.btn.line{background:transparent;color:var(--graphite)}
+.btn.sm{padding:8px 12px;font-size:13px}
+
+/* search bar (shared by home + plan) */
+.bar{display:grid;grid-template-columns:1.1fr 1.1fr 1.3fr .8fr .8fr auto;border:2px solid var(--graphite);background:var(--sheet)}
+.cell{padding:10px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;min-width:0}
+.cell label{font:700 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.cell input{border:0;background:transparent;font:600 17px/1.3 var(--sans);padding:2px 0;width:100%}
+.cell small{font-size:12px;color:var(--steel)}
+.bar .btn{border:0;height:100%}
+
+/* ---------- 1. Home ---------- */
+.home{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.home .l{padding:52px 28px 36px}
+.home h1{font-size:clamp(44px,6vw,80px)}
+.home h1 span{background:var(--signal);color:#111;padding:0 .1em}
+.home .lede{font-size:19px;margin:20px 0 26px;max-width:30em;color:var(--steel)}
+.home .lede b{color:var(--graphite)}
+.boardwrap{background:var(--board);color:var(--signal);padding:28px;font-family:var(--mono)}
+.boardwrap h4{font:700 12px/1 var(--mono);letter-spacing:.14em;color:#8C8C7A;margin-bottom:14px;text-transform:uppercase}
+.brd{width:100%;border-collapse:collapse;font-size:14px}
+.brd th{font-weight:400;color:#8C8C7A;text-align:left;font-size:11px;letter-spacing:.1em;padding:0 8px 8px 0;text-transform:uppercase}
+.brd td{padding:9px 8px 9px 0;border-top:1px solid #2C3034;white-space:nowrap}
+.brd td.p{text-align:right;color:#fff}
+.brd .tagb{font-size:11px;border:1px solid var(--signal);padding:1px 5px}
+.flap{display:inline-block;background:#24282C;padding:0 3px;margin-right:1px}
+.home-strip{grid-column:1 / -1;padding:22px 28px;border-top:1px solid var(--line)}
+.rules-row{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:1px solid var(--line)}
+.rules-row div{padding:20px 28px;border-right:1px solid var(--line)}
+.rules-row div:last-child{border-right:0}
+.rules-row b{font:700 13px var(--mono);color:var(--route)}
+.rules-row p{font-size:15px;margin-top:6px}
+
+/* ---------- 2. Plan ---------- */
+.plan{padding:32px 28px}
+.plan h2{font-size:40px}
+.plan .sub{color:var(--steel);margin:8px 0 22px}
+.two{display:grid;grid-template-columns:1.2fr 1fr;gap:28px;margin-top:24px}
+.panel{background:var(--sheet);border:1px solid var(--line);padding:20px}
+.panel h3{font-size:20px;margin-bottom:4px}
+.panel .ps{font-size:14px;color:var(--steel);margin-bottom:12px}
+.rule{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.rule b{font-weight:600}
+.rule small{display:block;color:var(--steel);font-size:13px}
+.sw{width:46px;height:26px;border:2px solid var(--graphite);background:var(--chalk);position:relative;padding:0}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;background:var(--steel);transition:left .15s}
+.sw[aria-checked="true"]{background:var(--route);border-color:var(--route)}
+.sw[aria-checked="true"]::after{left:23px;background:#fff}
+.dial{margin-top:6px}
+.dial .ends{display:flex;justify-content:space-between;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.06em}
+.dial input{width:100%;accent-color:var(--graphite);margin:10px 0}
+.dial output{display:block;font-size:14px;color:var(--steel)}
+.likes{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tg{border:2px solid var(--graphite);background:transparent;padding:6px 12px;font-weight:600;font-size:14px}
+.tg[aria-pressed="true"]{background:var(--graphite);color:var(--chalk)}
+.freeline{margin-top:16px}
+.freeline label{font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.freeline input{width:100%;border:0;border-bottom:2px solid var(--graphite);background:transparent;padding:8px 0;font-size:16px}
+
+/* ---------- 3. Working ---------- */
+.work{background:var(--board);color:var(--signal);padding:32px 28px;font-family:var(--mono)}
+.work .wt{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.work h2{color:#fff;font-size:36px}
+.work .wsub{color:#8C8C7A;font-size:13px;margin-top:8px}
+.clock{font-size:32px;color:#fff}
+.clock small{display:block;font-size:12px;color:#8C8C7A;text-align:right}
+.funnel{display:grid;grid-template-columns:repeat(4,1fr);margin-top:26px;border:1px solid #2C3034}
+.funnel div{padding:14px 16px;border-right:1px solid #2C3034}
+.funnel div:last-child{border-right:0;background:#22261F}
+.funnel b{display:block;font-size:34px;color:#fff;line-height:1}
+.funnel span{font-size:12px;color:#8C8C7A;text-transform:uppercase;letter-spacing:.08em}
+.work table{width:100%;border-collapse:collapse;margin-top:22px;font-size:14px}
+.work th{color:#8C8C7A;font-weight:400;text-align:left;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:0 10px 8px 0}
+.work td{border-top:1px solid #2C3034;padding:11px 10px 11px 0;vertical-align:top}
+.work td.n{text-align:right;color:#fff}
+.work td.note{color:#B9B9A6;font-size:13px}
+.stat{font-weight:700;font-size:12px;padding:2px 7px;letter-spacing:.06em;white-space:nowrap}
+.stat.done{background:var(--signal);color:#111}
+.stat.run{border:1px solid var(--signal);animation:blink 1.2s steps(2) infinite}
+.stat.wait{border:1px dashed #6A6A5A;color:#8C8C7A}
+.stat.ret{background:#F0788A;color:#111}
+@keyframes blink{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.stat.run{animation:none}}
+tr.critic td{background:rgba(240,120,138,.08)}
+.mcrit{display:none;margin-top:12px;font-size:13px;color:#F0788A;border-left:4px solid #F0788A;padding-left:10px}
+
+/* ---------- 4. Results ---------- */
+.res{padding:32px 28px}
+.res .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.res h2{font-size:40px}
+.res .sub{color:var(--steel);margin-top:8px}
+.track{margin-top:30px;position:relative;height:150px;border-bottom:2px solid var(--graphite)}
+.ticks{position:absolute;left:0;right:0;bottom:-24px;display:flex;justify-content:space-between;font:12px var(--mono);color:var(--steel)}
+.budget{position:absolute;top:0;bottom:0;border-left:2px dashed var(--alert)}
+.budget span{position:absolute;top:0;left:6px;font:700 12px var(--mono);color:var(--alert);white-space:nowrap}
+.stop{position:absolute;bottom:0;transform:translateX(-50%);border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+.stop .card{background:var(--sheet);border:2px solid var(--graphite);padding:8px 10px;text-align:left;min-width:150px}
+.stop .card b{display:block;font:800 13px/1.1 var(--sans);font-stretch:75%;text-transform:uppercase;letter-spacing:.03em}
+.stop .card span{font:700 20px var(--mono)}
+.stop .pin{width:2px;height:20px;background:var(--graphite)}
+.stop .dot{width:16px;height:16px;background:var(--chalk);border:3px solid var(--graphite);margin-bottom:-9px}
+.stop[aria-pressed="true"] .card{background:var(--signal);color:#111;border-color:#111}
+.stop[aria-pressed="true"] .dot{background:var(--signal)}
+.trackhint{margin-top:36px;font-size:14px;color:var(--steel)}
+.ledger{margin-top:20px;display:grid;grid-template-columns:1.3fr 1fr;gap:0;border:2px solid var(--graphite);background:var(--sheet)}
+.ledger .lh{grid-column:1 / -1;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 20px;border-bottom:2px solid var(--graphite);align-items:baseline}
+.ledger .lh h3{font-size:26px}
+.ledger .lh .why{font-size:15px;color:var(--steel);flex-basis:100%}
+.items{padding:6px 20px 16px;border-right:1px solid var(--line)}
+.it{display:grid;grid-template-columns:110px 1fr auto;gap:12px;padding:12px 0;border-bottom:1px dotted var(--steel);align-items:baseline}
+.it:last-child{border-bottom:0}
+.it .k{font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.it .v small{display:block;color:var(--steel);font-size:13px}
+.it .p{font:600 16px var(--mono)}
+.it.est .p{color:var(--steel)}
+.checks{padding:16px 20px}
+.checks h4{font:700 11px var(--mono);letter-spacing:.08em;color:var(--steel);margin-bottom:8px}
+.chk{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:6px 0;font-size:14px;align-items:baseline}
+.chk .s{font:700 11px var(--mono);padding:2px 0;text-align:center;border:1.5px solid var(--route);color:var(--route)}
+.chk.bend .s{border-color:var(--alert);color:var(--alert)}
+.lt{grid-column:1 / -1;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 20px;border-top:2px solid var(--graphite);background:var(--chalk)}
+.lt .tot{font:700 34px var(--mono)}
+.lt .tot small{font:500 13px var(--sans);color:var(--steel);display:block}
+.fresh{font:12px var(--mono);color:var(--steel)}
+.fresh::before{content:"";display:inline-block;width:8px;height:8px;background:var(--route);margin-right:6px}
+.fresh.old::before{background:var(--signal);outline:1px solid var(--graphite)}
+
+/* ---------- 5. Detail ---------- */
+.det{display:grid;grid-template-columns:1fr 1.15fr;gap:0}
+.det .left{padding:28px;border-right:1px solid var(--line)}
+.det .right{padding:28px}
+.det h2{font-size:34px}
+.det .sub{color:var(--steel);margin:8px 0 18px;font-size:15px}
+.bud{margin:14px 0 6px;height:14px;border:2px solid var(--graphite);position:relative;background:var(--sheet)}
+.bud i{position:absolute;inset:0 auto 0 0;background:var(--graphite);transition:width .25s}
+.bud .est{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,var(--steel) 0 3px,transparent 3px 6px);transition:left .25s}
+.budlbl{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--steel)}
+.li{border:2px solid var(--graphite);background:var(--sheet);margin-top:14px}
+.li .row{display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px 16px;align-items:center}
+.li .k{font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel)}
+.li .v{font-weight:700;font-size:17px}
+.li .v small{display:block;font-weight:400;font-size:13px;color:var(--steel)}
+.li .p{font:700 18px var(--mono);text-align:right}
+.li .p button{display:block;margin-top:6px;margin-left:auto;border:2px solid var(--graphite);background:var(--chalk);padding:4px 10px;font:700 12px var(--sans);text-transform:uppercase;letter-spacing:.04em}
+.opts{display:none;border-top:2px solid var(--graphite)}
+.opts.open{display:block}
+.opts table{width:100%;border-collapse:collapse;font-size:14px}
+.opts th{font:700 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel);text-align:left;padding:8px 16px 4px}
+.opts td{padding:10px 16px;border-top:1px solid var(--line)}
+.opts tr.pick{cursor:pointer}
+.opts tr.pick:hover td{background:color-mix(in srgb,var(--signal) 22%,transparent)}
+.opts tr[aria-selected="true"] td{background:color-mix(in srgb,var(--signal) 35%,transparent)}
+.opts .d{font:700 14px var(--mono);text-align:right;white-space:nowrap}
+.opts .down{color:var(--route)}.opts .up{color:var(--alert)}
+.opts .warn{color:var(--alert);font-weight:600}
+.status{margin-top:14px;padding:12px 14px;border-left:6px solid var(--route);background:var(--sheet);font-size:14px;min-height:46px}
+.status.bend{border-left-color:var(--alert)}
+.status b{font-family:var(--mono)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.grid{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.grid th{font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--steel);text-align:left;padding:0 10px 8px 0;border-bottom:2px solid var(--graphite)}
+.grid td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.grid td.dd{font:700 13px var(--mono);white-space:nowrap}
+.grid td.dd small{display:block;font-weight:400;color:var(--steel)}
+.grid tr.hi td{background:color-mix(in srgb,var(--signal) 18%,transparent)}
+.grid .edit{border:0;background:none;color:var(--route);font-weight:700;font-size:12px;padding:0;text-transform:uppercase;letter-spacing:.04em}
+.foot{padding:16px 28px;border-top:1px solid var(--line);font:12px var(--mono);color:var(--steel);display:flex;gap:18px;flex-wrap:wrap}
+
+/* ---------- Responsive ---------- */
+@media (max-width:900px){
+  .home,.two,.det,.ledger{grid-template-columns:1fr}
+  .bar{grid-template-columns:1fr 1fr}
+  .cell{border-bottom:1px solid var(--line)}
+  .bar .btn{grid-column:1 / -1;padding:14px}
+  .rules-row{grid-template-columns:1fr 1fr}
+  .rules-row div{border-bottom:1px solid var(--line)}
+  .items{border-right:0;border-bottom:1px solid var(--line)}
+  .det .left{border-right:0;border-bottom:1px solid var(--line)}
+  .funnel{grid-template-columns:1fr 1fr}
+  .funnel div{border-bottom:1px solid #2C3034}
+}
+@media (max-width:900px){
+  /* track becomes a vertical list of plans */
+  .track{height:auto;border:0;display:flex;flex-direction:column;gap:8px}
+  .track .budget,.ticks{display:none}
+  .stop{position:static;transform:none;align-items:stretch}
+  .stop .pin,.stop .dot{display:none}
+  .stop .card{min-width:0}
+  .trackhint{margin-top:12px}
+}
+@media (max-width:620px){
+  .wrap{padding:0 10px}
+  .head{padding:14px 16px}.head nav,.head .r{display:none}
+  .home .l,.plan,.res,.det .left,.det .right,.work,.boardwrap{padding-left:16px;padding-right:16px}
+  .rules-row{grid-template-columns:1fr}
+  .rules-row div{padding:14px 16px}
+  .brd .hide{display:none}
+  .work .hide{display:none}
+  .mcrit{display:block}
+  .it{grid-template-columns:1fr auto}.it .k{grid-column:1 / -1}
+  .grid thead{display:none}
+  .grid tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}
+  .grid td{display:block;border:0;padding:2px 0}
+  .grid td[data-l]::before{content:attr(data-l) " · ";font:700 11px var(--mono);color:var(--steel);text-transform:uppercase}
+  .mock-bar nav{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="mock-bar"><div class="wrap">
+  <strong>ITINERA · DIRECTION C — THE LEDGER</strong>
+  <span class="illus">ILLUSTRATIVE PRICES AND PROPERTIES</span>
+  <nav aria-label="Mockup screens"><a href="#s1">1 HOME</a><a href="#s2">2 PLAN</a><a href="#s3">3 WORKING</a><a href="#s4">4 PLANS</a><a href="#s5">5 DETAIL</a><button id="themeBtn" type="button">DARK</button></nav>
+</div></div>
+
+<main class="wrap">
+
+<!-- ================= 1. HOME ================= -->
+<p class="screen-label" id="s1"><b>01</b>Home — the search bar is the front door</p>
+<section class="screen" aria-label="Home">
+  <header class="head"><a class="logo" href="#s1">Itinera</a>
+    <nav><a class="on" href="#s1">Plan</a><a href="#s4">Saved</a><a href="#">How we rank</a><a href="#">About</a></nav>
+    <span class="r">Prices show when we checked them</span></header>
+  <div class="home">
+    <div class="l">
+      <h1>The cheapest <span>good</span> trip, itemized.</h1>
+      <p class="lede">Set your rules once. Itinera searches flight, hotel and package sites, throws out what breaks them, and hands you <b>three plans as line items</b> you can swap one at a time.</p>
+    </div>
+    <div class="boardwrap" aria-label="Recent plans">
+      <h4>Recent plans · cheapest good</h4>
+      <table class="brd">
+        <thead><tr><th>Route</th><th class="hide">Nights</th><th>Party</th><th class="hide">Type</th><th style="text-align:right">Total</th></tr></thead>
+        <tbody>
+          <tr><td><span class="flap">S</span><span class="flap">E</span><span class="flap">A</span> → <span class="flap">L</span><span class="flap">I</span><span class="flap">S</span></td><td class="hide">7</td><td>2</td><td class="hide"><span class="tagb">FLT+HTL</span></td><td class="p">$2,333</td></tr>
+          <tr><td>ORD → CUN</td><td class="hide">4</td><td>2</td><td class="hide"><span class="tagb">PACKAGE</span></td><td class="p">$1,410</td></tr>
+          <tr><td>DEN → MEX</td><td class="hide">5</td><td>1</td><td class="hide"><span class="tagb">FLT+HTL</span></td><td class="p">$890</td></tr>
+          <tr><td>BOS → KEF</td><td class="hide">3</td><td>2</td><td class="hide"><span class="tagb">FLT+HTL</span></td><td class="p">$1,265</td></tr>
+          <tr><td>LAX → HND</td><td class="hide">9</td><td>4</td><td class="hide"><span class="tagb">FLT+APT</span></td><td class="p">$7,980</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="home-strip">
+      <form class="bar" onsubmit="return false" aria-label="Start a trip">
+        <div class="cell"><label for="h1">From</label><input id="h1" value="Seattle, SEA"></div>
+        <div class="cell"><label for="h2">To</label><input id="h2" value="Lisbon"><small>or "somewhere warm"</small></div>
+        <div class="cell"><label for="h3">Dates</label><input id="h3" value="Oct 4 – 12"><small>± 2 days</small></div>
+        <div class="cell"><label for="h4">Travelers</label><input id="h4" value="2 adults"></div>
+        <div class="cell"><label for="h5">Budget</label><input id="h5" value="$4,000"><small>all in</small></div>
+        <a class="btn go" href="#s2">Set rules →</a>
+      </form>
+    </div>
+  </div>
+  <div class="rules-row">
+    <div><b>01 RULES</b><p>No red-eyes, max one stop, private bathroom. Plans that break a rule never reach you.</p></div>
+    <div><b>02 PLANS</b><p>Three, priced as line items: cheapest good, best value, more comfort.</p></div>
+    <div><b>03 SWAPS</b><p>Change the hotel or the flight. The total and your rules re-check instantly.</p></div>
+    <div><b>04 BOOK</b><p>Book each line with the provider. We don't take a cut to rank.</p></div>
+  </div>
+</section>
+
+<!-- ================= 2. PLAN ================= -->
+<p class="screen-label" id="s2"><b>02</b>Plan a trip — basics, rules, one trade-off dial</p>
+<section class="screen" aria-label="Plan a trip">
+  <header class="head"><a class="logo" href="#s1">Itinera</a>
+    <nav><a class="on" href="#s1">Plan</a><a href="#s4">Saved</a><a href="#">How we rank</a><a href="#">About</a></nav></header>
+  <div class="plan">
+    <h2>Seattle → Lisbon</h2>
+    <p class="sub">Your basics are set. Now tell us what a "good" plan means to you. Defaults are already on.</p>
+    <form class="bar" onsubmit="return false" aria-label="Trip basics">
+      <div class="cell"><label for="b1">From</label><input id="b1" value="Seattle, SEA"></div>
+      <div class="cell"><label for="b2">To</label><input id="b2" value="Lisbon"></div>
+      <div class="cell"><label for="b3">Dates</label><input id="b3" value="Mon Oct 4 – Tue Oct 12"><small>± 2 days · 7 nights</small></div>
+      <div class="cell"><label for="b4">Travelers</label><input id="b4" value="2 adults"></div>
+      <div class="cell"><label for="b5">Budget</label><input id="b5" value="$4,000"></div>
+      <span></span>
+    </form>
+    <div class="two">
+      <div class="panel">
+        <h3>Rules</h3>
+        <p class="ps">A plan that breaks one of these is dropped, not ranked lower.</p>
+        <div class="rule"><span><b>No red-eyes</b><small>No departures after 8 pm; daytime flight home</small></span><button class="sw" role="switch" aria-checked="true" aria-label="No red-eyes"></button></div>
+        <div class="rule"><span><b>One stop at most</b><small>Each way</small></span><button class="sw" role="switch" aria-checked="true" aria-label="One stop at most"></button></div>
+        <div class="rule"><span><b>Private bathroom</b><small>Hotels, guesthouses and rentals</small></span><button class="sw" role="switch" aria-checked="true" aria-label="Private bathroom"></button></div>
+        <div class="rule"><span><b>Walk to dinner in 15 min</b><small>From the stay to the main food streets</small></span><button class="sw" role="switch" aria-checked="true" aria-label="Walk to dinner"></button></div>
+        <div class="rule"><span><b>Free cancellation</b><small>Cuts options by about a third</small></span><button class="sw" role="switch" aria-checked="false" aria-label="Free cancellation"></button></div>
+      </div>
+      <div class="panel">
+        <h3>Trade-off</h3>
+        <p class="ps">Where your money should go once the rules are met.</p>
+        <div class="dial">
+          <div class="ends"><span>Spend less</span><span>More comfort</span></div>
+          <input type="range" min="0" max="4" value="1" id="dial" aria-label="Spend less versus more comfort">
+          <output id="dialOut">Lean cheap: save where it doesn't show, keep the location good.</output>
+        </div>
+        <h3 style="margin-top:22px;font-size:16px">You're into</h3>
+        <div class="likes">
+          <button class="tg" type="button" aria-pressed="true">Food</button><button class="tg" type="button" aria-pressed="true">Walking</button><button class="tg" type="button" aria-pressed="false">Museums</button><button class="tg" type="button" aria-pressed="false">Beaches</button><button class="tg" type="button" aria-pressed="false">Day trips</button><button class="tg" type="button" aria-pressed="false">Nightlife</button>
+        </div>
+        <div class="freeline"><label for="fl">One more thing (optional)</label><input id="fl" value="Oct 8 is our anniversary — one special dinner."></div>
+        <div style="margin-top:20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a class="btn go" href="#s3">Find 3 plans →</a><span style="font-size:13px;color:var(--steel)">Takes about 90 seconds</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3. WORKING ================= -->
+<p class="screen-label" id="s3"><b>03</b>Agents working — a live board, with the funnel</p>
+<section class="screen" aria-label="Agents working">
+  <div class="work" aria-live="polite">
+    <div class="wt">
+      <div><h2>Searching SEA → LIS</h2><p class="wsub">OCT 4–12 ±2 · 2 ADULTS · $4,000 · 4 RULES ON</p></div>
+      <p class="clock">0:52<small>~0:40 LEFT</small></p>
+    </div>
+    <div class="funnel">
+      <div><b>625</b><span>Options found</span></div>
+      <div><b>41</b><span>Pass your rules</span></div>
+      <div><b>12</b><span>Combined into plans</span></div>
+      <div><b>3</b><span>You'll see</span></div>
+    </div>
+    <table>
+      <thead><tr><th>Agent</th><th class="hide">Looking at</th><th style="text-align:right">Checked</th><th style="text-align:right">Kept</th><th>Status</th><th class="hide">Note</th></tr></thead>
+      <tbody>
+        <tr><td>INTAKE</td><td class="hide">Your rules</td><td class="n">—</td><td class="n">—</td><td><span class="stat done">DONE</span></td><td class="note hide">Also checking Oct 2–6 departures</td></tr>
+        <tr><td>FLIGHTS</td><td class="hide">4 fare sources</td><td class="n">214</td><td class="n">9</td><td><span class="stat done">DONE</span></td><td class="note hide">131 dropped: leave after 8 pm</td></tr>
+        <tr><td>STAYS</td><td class="hide">3 hotel + rental sources</td><td class="n">388</td><td class="n">29</td><td><span class="stat run">SEARCHING</span></td><td class="note hide">Filtering for 15-min walk to dinner</td></tr>
+        <tr><td>PACKAGES</td><td class="hide">2 package sources</td><td class="n">23</td><td class="n">3</td><td><span class="stat done">DONE</span></td><td class="note hide">Best beats separate booking by $410</td></tr>
+        <tr class="critic"><td>CRITIC</td><td class="hide">Draft plan B</td><td class="n">3</td><td class="n">2</td><td><span class="stat ret">RETURNED</span></td><td class="note hide">Hotel is a 25-min climb from dinner. Breaks "walk to dinner".</td></tr>
+        <tr><td>PLANNER</td><td class="hide">7 days</td><td class="n">—</td><td class="n">—</td><td><span class="stat run">REVISING</span></td><td class="note hide">Re-picking plan B's hotel</td></tr>
+        <tr><td>PRICE CHECK</td><td class="hide">Final 3 plans</td><td class="n">—</td><td class="n">—</td><td><span class="stat wait">NEXT</span></td><td class="note hide">Re-checks every line before you see it</td></tr>
+      </tbody>
+    </table>
+    <p class="mcrit">CRITIC RETURNED PLAN B: hotel is a 25-min climb from dinner. Breaks "walk to dinner".</p>
+    <p class="wsub" style="margin-top:16px">YOU CAN CLOSE THIS TAB · PLANS SAVED AT ITINERA.TRAVEL/P/LIS-7Q2</p>
+  </div>
+</section>
+
+<!-- ================= 4. RESULTS ================= -->
+<p class="screen-label" id="s4"><b>04</b>Curated plans — pick a stop on the price track (click one)</p>
+<section class="screen" aria-label="Curated plans">
+  <header class="head"><a class="logo" href="#s1">Itinera</a>
+    <nav><a href="#s1">Plan</a><a class="on" href="#s4">Saved</a><a href="#">How we rank</a><a href="#">About</a></nav>
+    <span class="r">SEA → LIS · Oct 4–12 · 2 adults · <a href="#s2">edit</a></span></header>
+  <div class="res">
+    <div class="top">
+      <div><h2>3 plans pass your rules</h2><p class="sub">Flights + 7 nights for two. Placed by total price against your $4,000 budget.</p></div>
+      <a class="btn line sm" href="#">Show what we dropped (38)</a>
+    </div>
+
+    <div class="track" id="track" aria-label="Plans on a price track">
+      <div class="budget" style="left:80%"><span>YOUR BUDGET $4,000</span></div>
+      <button class="stop" type="button" data-p="a" style="left:13.3%" aria-pressed="false"><span class="card"><b>Cheapest good</b><span>$2,333</span></span><span class="pin"></span><span class="dot"></span></button>
+      <button class="stop" type="button" data-p="b" style="left:37.4%" aria-pressed="true"><span class="card"><b>Best value · our pick</b><span>$2,935</span></span><span class="pin"></span><span class="dot"></span></button>
+      <button class="stop" type="button" data-p="c" style="left:65.6%" aria-pressed="false"><span class="card"><b>More comfort</b><span>$3,640</span></span><span class="pin"></span><span class="dot"></span></button>
+      <div class="ticks"><span>$2,000</span><span>$2,500</span><span>$3,000</span><span>$3,500</span><span>$4,000</span><span>$4,500</span></div>
+    </div>
+    <p class="trackhint">Moving right buys: a flatter neighborhood, a better flight time, then premium seats.</p>
+
+    <article class="ledger" id="ledger" aria-live="polite">
+      <div class="lh"><h3 id="lTitle">Best value · Chiado</h3><span class="fresh" id="lFresh">CHECKED 2 MIN AGO</span>
+        <p class="why" id="lWhy">$602 more than the cheapest buys a flat 5-minute walk to Bairro Alto's restaurants and a shorter trip home.</p></div>
+      <div class="items" id="lItems"></div>
+      <div class="checks"><h4>RULE CHECK</h4><div id="lChecks"></div></div>
+      <div class="lt"><p class="tot" id="lTot">$2,935<small>flights + stay · $1,065 left of $4,000</small></p><a class="btn go" href="#s5">Open this plan →</a></div>
+    </article>
+    <p style="margin-top:14px;font-size:14px;color:var(--steel)">All Seattle–Lisbon routes cross the Atlantic overnight. "No red-eyes" here means leaving Seattle before 2 pm and a daytime flight home.</p>
+  </div>
+</section>
+
+<!-- ================= 5. DETAIL ================= -->
+<p class="screen-label" id="s5"><b>05</b>Plan detail — swap one line; total and rules re-check (try the hotel)</p>
+<section class="screen" aria-label="Plan detail">
+  <header class="head"><a class="logo" href="#s1">Itinera</a>
+    <nav><a href="#s1">Plan</a><a class="on" href="#s4">Saved</a><a href="#">How we rank</a><a href="#">About</a></nav>
+    <span class="r"><a href="#s4">← all 3 plans</a></span></header>
+  <div class="det">
+    <div class="left">
+      <h2>Best value · Chiado</h2>
+      <p class="sub">Tue Oct 5 – Tue Oct 12 · 2 adults · 7 nights</p>
+
+      <div class="budlbl"><span>BOOKED ITEMS + EST. SPENDING</span><span id="budTxt">$2,935 + ~$665 of $4,000</span></div>
+      <div class="bud" aria-hidden="true"><i id="budBar" style="width:73.4%"></i><span class="est" id="budEst" style="left:73.4%;width:16.6%"></span></div>
+      <div class="budlbl"><span>■ book now ▨ food, trains, entry (est.)</span><span>$4,000</span></div>
+
+      <div class="li">
+        <div class="row"><div><div class="k">Flights · 2 travelers</div><div class="v" id="vF">Air Canada via Toronto<small>Out Mon 10:15 am → Tue 9:35 am · Home Tue 11:05 am → 7:05 pm</small></div></div>
+          <div class="p"><span id="pF">$1,612</span><button type="button" data-o="oF" aria-expanded="false">Swap</button></div></div>
+        <div class="opts" id="oF"><table>
+          <thead><tr><th>Option</th><th>Leaves SEA</th><th style="text-align:right">Change</th></tr></thead>
+          <tbody>
+            <tr class="pick" tabindex="0" data-k="F" data-price="1612" data-v="Air Canada via Toronto" data-s="Out Mon 10:15 am → Tue 9:35 am · Home Tue 11:05 am → 7:05 pm" data-w="" aria-selected="true"><td>Air Canada · YYZ</td><td>10:15 am</td><td class="d">—</td></tr>
+            <tr class="pick" tabindex="0" data-k="F" data-price="1486" data-v="United via Newark" data-s="Out Mon 7:05 am → Tue 6:25 am · Home Tue 10:40 am → 7:50 pm" data-w=""><td>United · EWR</td><td>7:05 am</td><td class="d down">−$126</td></tr>
+            <tr class="pick" tabindex="0" data-k="F" data-price="1798" data-v="Delta + KLM via Amsterdam" data-s="Out Mon 1:40 pm → Tue 12:25 pm · Home Tue 12:20 pm → 4:55 pm" data-w=""><td>Delta + KLM · AMS</td><td>1:40 pm</td><td class="d up">+$186</td></tr>
+            <tr class="pick" tabindex="0" data-k="F" data-price="1355" data-v="American via Dallas" data-s="Out Mon 9:50 pm (overnight) · Home Tue 9:15 am" data-w="Leaves after 8 pm: breaks &quot;No red-eyes&quot;"><td>American · DFW <span class="warn">breaks a rule</span></td><td>9:50 pm</td><td class="d down">−$257</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div class="li">
+        <div class="row"><div><div class="k">Stay · 7 nights</div><div class="v" id="vH">Hotel Rua Nova, Chiado<small>Boutique · $189/night · 5 min walk to Bairro Alto · 4.6</small></div></div>
+          <div class="p"><span id="pH">$1,323</span><button type="button" data-o="oH" aria-expanded="false">Swap</button></div></div>
+        <div class="opts" id="oH"><table>
+          <thead><tr><th>Option</th><th>Walk to dinner</th><th style="text-align:right">Change</th></tr></thead>
+          <tbody>
+            <tr class="pick" tabindex="0" data-k="H" data-price="1323" data-v="Hotel Rua Nova, Chiado" data-s="Boutique · $189/night · 5 min walk to Bairro Alto · 4.6" data-w="" aria-selected="true"><td>Hotel Rua Nova · Chiado</td><td>5 min, flat</td><td class="d">—</td></tr>
+            <tr class="pick" tabindex="0" data-k="H" data-price="1064" data-v="Ribeira Flats, Cais do Sodré" data-s="Apartment with kitchen · $152/night · next to Mercado da Ribeira · 4.5" data-w=""><td>Ribeira Flats · Cais do Sodré</td><td>3 min, flat</td><td class="d down">−$259</td></tr>
+            <tr class="pick" tabindex="0" data-k="H" data-price="1148" data-v="Casa do Largo, Alfama" data-s="Guesthouse · $164/night · quiet square · 4.7" data-w="18 min uphill to Bairro Alto: bends &quot;Walk to dinner in 15 min&quot;"><td>Casa do Largo · Alfama</td><td>18 min, steep</td><td class="d down">−$175</td></tr>
+            <tr class="pick" tabindex="0" data-k="H" data-price="1582" data-v="Hotel Avenida Leve" data-s="Hotel with rooftop pool · $226/night · Avenida da Liberdade · 4.6" data-w=""><td>Hotel Avenida Leve · Avenida</td><td>12 min, flat</td><td class="d up">+$259</td></tr>
+          </tbody></table></div>
+      </div>
+
+      <div class="li"><div class="row"><div><div class="k">Estimated, not booked</div><div class="v">Food, trains, entry fees<small>~$95/day for two, incl. anniversary dinner (~$190)</small></div></div><div class="p" style="color:var(--steel)">~$665</div></div></div>
+
+      <div class="status" id="status"><b>ALL 4 RULES PASS.</b> Original plan. Total for booking: <b>$2,935</b>.</div>
+
+      <div class="actions">
+        <a class="btn go" href="#">Book flights →</a><a class="btn line" href="#">Book hotel →</a>
+      </div>
+      <p class="fresh" style="margin-top:10px">CHECKED 2 MIN AGO · RE-CHECKED WHEN YOU CLICK · PROVIDER SETS FINAL PRICE</p>
+    </div>
+
+    <div class="right">
+      <h2 style="font-size:24px">Day by day</h2>
+      <p class="sub" style="margin-bottom:10px">Flat walking days from Chiado; one train day trip. Edit any day without touching the bookings.</p>
+      <table class="grid">
+        <thead><tr><th>Day</th><th>Morning</th><th>Afternoon</th><th>Evening</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="dd">1<small>Tue 5</small></td><td data-l="AM">Land 9:35. Metro to Chiado, bags held</td><td data-l="PM">Baixa down to Praça do Comércio</td><td data-l="Eve">Sunset at São Pedro de Alcântara; Bairro Alto petiscos</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">2<small>Wed 6</small></td><td data-l="AM">Tram 15 to Jerónimos; custard tarts</td><td data-l="PM">River walk to MAAT, LX Factory</td><td data-l="Eve">Mercado da Ribeira</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">3<small>Thu 7</small></td><td data-l="AM">Train to Sintra; Pena Palace 9:30</td><td data-l="PM">Quinta da Regaleira; lunch in town</td><td data-l="Eve">Back by 6; dinner near hotel</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr class="hi"><td class="dd">4<small>Fri 8</small></td><td data-l="AM">Mercado de Campo de Ourique</td><td data-l="PM">Príncipe Real garden, slow afternoon</td><td data-l="Eve"><b>Anniversary</b> tasting menu, Chiado, 8 pm</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">5<small>Sat 9</small></td><td data-l="AM">Feira da Ladra (Sat only)</td><td data-l="PM">Miradouro da Graça; grilled fish, Alfama</td><td data-l="Eve">Fado, book a day ahead</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">6<small>Sun 10</small></td><td data-l="AM" colspan="2">Coast train to Cascais, 40 min; seafood lunch, seafront walk</td><td data-l="Eve">Dinner in Cais do Sodré</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">7<small>Mon 11</small></td><td data-l="AM">Gulbenkian museum + gardens</td><td data-l="PM">Mercado de Arroios</td><td data-l="Eve">Farewell dinner</td><td><button class="edit" type="button">Edit</button></td></tr>
+          <tr><td class="dd">8<small>Tue 12</small></td><td data-l="AM" colspan="3">Leave hotel 8:30 · fly 11:05 am · land Seattle 7:05 pm</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <footer class="foot"><span>ILLUSTRATIVE PRICES AND PROPERTIES IN THIS MOCKUP</span><a href="#">How this plan was made</a><a href="#">About</a></footer>
+</section>
+<p style="height:60px"></p>
+</main>
+
+<script>
+(function(){
+  var root=document.documentElement,tb=document.getElementById('themeBtn');
+  if(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches){root.dataset.theme='dark';tb.textContent='LIGHT';}
+  tb.onclick=function(){var d=root.dataset.theme==='dark';root.dataset.theme=d?'light':'dark';tb.textContent=d?'DARK':'LIGHT';};
+  function fmt(n){return '$'+n.toLocaleString('en-US');}
+
+  document.querySelectorAll('.sw').forEach(function(s){s.onclick=function(){s.setAttribute('aria-checked',s.getAttribute('aria-checked')==='true'?'false':'true');};});
+  document.querySelectorAll('.tg').forEach(function(s){s.onclick=function(){s.setAttribute('aria-pressed',s.getAttribute('aria-pressed')==='true'?'false':'true');};});
+  var dialTxt=['Cheapest that passes your rules, full stop.','Lean cheap: save where it doesn\'t show, keep the location good.','Balanced: pay for location and flight times, not luxury.','Lean comfort: better rooms and seats if they\'re good value.','Comfort first, as long as it stays under budget.'];
+  var dial=document.getElementById('dial');dial.oninput=function(){document.getElementById('dialOut').textContent=dialTxt[dial.value];};
+
+  // results ledger
+  var plans={
+    a:{t:'Cheapest good · Graça',fresh:'CHECKED 4 MIN AGO',why:'Lowest total with a private bathroom and no late flights. Graça is local and lovely, but most walks home are uphill.',
+       items:[['Flights','United via Newark','Out Mon 7:05 am · home Tue 10:40 am',1486],['Stay','Casa Graça, Graça','Guesthouse · $121/night · 4.4',847]],
+       checks:[['PASS','No red-eyes'],['PASS','One stop at most'],['PASS','Private bathroom'],['PASS','Walk to dinner: 14 min, uphill']]},
+    b:{t:'Best value · Chiado',fresh:'CHECKED 2 MIN AGO',why:'$602 more than the cheapest buys a flat 5-minute walk to Bairro Alto\'s restaurants and a shorter trip home.',
+       items:[['Flights','Air Canada via Toronto','Out Mon 10:15 am · home Tue 11:05 am',1612],['Stay','Hotel Rua Nova, Chiado','Boutique · $189/night · 4.6',1323]],
+       checks:[['PASS','No red-eyes'],['PASS','One stop at most'],['PASS','Private bathroom'],['PASS','Walk to dinner: 5 min, flat']]},
+    c:{t:'More comfort · Príncipe Real',fresh:'CHECKED 26 MIN AGO · RE-CHECKING',old:true,why:'One package: premium economy and a five-star garden-side hotel with breakfast. $410 less than booking both separately, but leaves $360 for food.',
+       items:[['Package','Delta + KLM premium economy, via Amsterdam','Out Mon 1:40 pm · home Tue 12:20 pm',null],['','Palácio do Príncipe, Príncipe Real','5-star · breakfast included · 4.8',null],['Package total','One booking, one provider','Saves $410 vs. separate',3640]],
+       checks:[['PASS','No red-eyes'],['PASS','One stop at most'],['PASS','Private bathroom'],['PASS','Walk to dinner: 10 min, downhill']]}
+  };
+  function showPlan(k){
+    var p=plans[k],tot=0,h='';
+    p.items.forEach(function(i){if(i[3])tot+=i[3];h+='<div class="it"><span class="k">'+i[0]+'</span><span class="v">'+i[1]+'<small>'+i[2]+'</small></span><span class="p">'+(i[3]?fmt(i[3]):'incl.')+'</span></div>';});
+    document.getElementById('lItems').innerHTML=h;
+    document.getElementById('lChecks').innerHTML=p.checks.map(function(c){return '<div class="chk'+(c[0]==='BENDS'?' bend':'')+'"><span class="s">'+c[0]+'</span><span>'+c[1]+'</span></div>';}).join('');
+    document.getElementById('lTitle').textContent=p.t;
+    document.getElementById('lWhy').textContent=p.why;
+    var f=document.getElementById('lFresh');f.textContent=p.fresh;f.className='fresh'+(p.old?' old':'');
+    document.getElementById('lTot').innerHTML=fmt(tot)+'<small>flights + stay · '+fmt(4000-tot)+' left of $4,000</small>';
+    document.querySelectorAll('.stop').forEach(function(s){s.setAttribute('aria-pressed',s.dataset.p===k?'true':'false');});
+  }
+  document.querySelectorAll('.stop').forEach(function(s){s.onclick=function(){showPlan(s.dataset.p);};});
+  showPlan('b');
+
+  // detail swaps
+  var cur={F:1612,H:1323},warn={F:'',H:''},EST=665;
+  document.querySelectorAll('.li .p button').forEach(function(b){b.onclick=function(){var o=document.getElementById(b.dataset.o),op=o.classList.toggle('open');b.setAttribute('aria-expanded',op);b.textContent=op?'Close':'Swap';};});
+  function pick(r){
+    var k=r.dataset.k,price=+r.dataset.price,tb=r.closest('tbody');
+    tb.querySelectorAll('tr').forEach(function(x){x.removeAttribute('aria-selected');var d=+x.dataset.price-price,c=x.querySelector('.d');c.className='d'+(d<0?' down':d>0?' up':'');c.textContent=d===0?'—':(d<0?'−':'+')+fmt(Math.abs(d));});
+    r.setAttribute('aria-selected','true');
+    cur[k]=price;warn[k]=r.dataset.w;
+    document.getElementById('v'+k).innerHTML=r.dataset.v+'<small>'+r.dataset.s+'</small>';
+    document.getElementById('p'+k).textContent=fmt(price);
+    var t=cur.F+cur.H,diff=t-2935,w=[warn.F,warn.H].filter(Boolean),st=document.getElementById('status');
+    st.className='status'+(w.length?' bend':'');
+    st.innerHTML=(w.length?'<b>'+w.length+' RULE'+(w.length>1?'S':'')+' BROKEN OR BENT.</b> '+w.join('. ')+'. You can still book it. ':'<b>ALL 4 RULES PASS.</b> ')+(diff===0?'Original plan. ':(diff<0?'Saves <b>'+fmt(-diff)+'</b>. ':'Adds <b>'+fmt(diff)+'</b>. '))+'Total for booking: <b>'+fmt(t)+'</b>. Days unchanged.';
+    var pct=t/4000*100;document.getElementById('budBar').style.width=pct+'%';var e=document.getElementById('budEst');e.style.left=pct+'%';e.style.width=Math.min(EST/4000*100,100-pct)+'%';
+    document.getElementById('budTxt').textContent=fmt(t)+' + ~'+fmt(EST)+' of $4,000';
+  }
+  document.querySelectorAll('tr.pick').forEach(function(r){r.onclick=function(){pick(r);};r.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(r);}};});
+})();
+</script>
+</body>
+</html>

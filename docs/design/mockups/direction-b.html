@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Itinera — Direction B: The Sentence (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* ---------- Tokens: Direction B "The Sentence" ---------- */
+:root{
+  --bone:#FBF7F0;     /* page */
+  --night:#17151C;    /* text */
+  --muted:#6A6470;    /* secondary text */
+  --saffron:#D3941A;  /* editable tokens (underline), highlights */
+  --azulejo:#2C4E9E;  /* primary action, links */
+  --clay:#AE4B33;     /* critic, warnings, "sent back" */
+  --fog:#E8E1D5;      /* rules, quiet fills */
+  --raise:#FFFFFF;
+  --serif:"Newsreader", Georgia, serif;
+  --sans:"IBM Plex Sans", system-ui, sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, monospace;
+}
+[data-theme="dark"]{
+  --bone:#15131A; --night:#F1EBE1; --muted:#A49DA8; --saffron:#E9B04A;
+  --azulejo:#8FA9EC; --clay:#E58A70; --fog:#2E2A35; --raise:#1E1B24;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bone);color:var(--night);font:17px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--azulejo)}
+p{margin:0}
+h1,h2,h3,h4{margin:0;font-family:var(--serif);font-weight:500;line-height:1.1}
+button{font:inherit;cursor:pointer;color:inherit}
+:focus-visible{outline:3px solid var(--azulejo);outline-offset:2px}
+.num{font-family:var(--mono);font-weight:500;letter-spacing:-.02em}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+/* ---------- Mockup chrome ---------- */
+.mock-bar{position:sticky;top:0;z-index:60;background:var(--night);color:var(--bone);font-size:13px}
+.mock-bar .wrap{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding-top:8px;padding-bottom:8px}
+.mock-bar nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+.mock-bar nav a,.mock-bar button{color:var(--bone);text-decoration:none;border:1px solid rgba(255,255,255,.25);padding:3px 8px;border-radius:2px;background:none;font-size:13px}
+[data-theme="dark"] .mock-bar{background:#000}
+[data-theme="dark"] .mock-bar,[data-theme="dark"] .mock-bar nav a,[data-theme="dark"] .mock-bar button{color:#F1EBE1}
+.illus{background:var(--saffron);color:#17151C;padding:2px 8px;font-weight:700;border-radius:2px}
+.screen-label{margin:60px 0 0;padding:10px 0;border-top:1px solid var(--night);font:600 12px/1.5 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.screen-label b{color:var(--night)}
+.screen{border:1px solid var(--fog);background:var(--bone);margin-top:8px;position:relative}
+
+/* ---------- Product chrome ---------- */
+.top{display:flex;align-items:baseline;gap:28px;padding:20px 36px}
+.logo{font:italic 500 28px/1 var(--serif);color:var(--night);text-decoration:none;letter-spacing:-.01em}
+.top nav{display:flex;gap:22px;font-size:15px;margin-left:auto}
+.top nav a{color:var(--muted);text-decoration:none}
+.top nav a.on{color:var(--night);border-bottom:2px solid var(--saffron)}
+
+/* tokens: the core control */
+.tok{display:inline;border:0;background:none;padding:0 .08em;font:inherit;color:var(--night);
+  border-bottom:.09em solid var(--saffron);cursor:pointer;position:relative;white-space:nowrap}
+.tok:hover{background:color-mix(in srgb,var(--saffron) 18%,transparent)}
+.tok[aria-expanded="true"]{background:color-mix(in srgb,var(--saffron) 28%,transparent)}
+.tok.neg{border-bottom-color:var(--clay);text-decoration:none}
+.tok.sm{border-bottom-width:2px}
+.pop{position:absolute;z-index:40;background:var(--raise);border:1px solid var(--night);padding:10px;min-width:220px;font:15px/1.4 var(--sans);box-shadow:6px 6px 0 var(--fog);display:none}
+.pop.open{display:block}
+.pop p{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:2px 4px 6px}
+.pop button{display:flex;justify-content:space-between;gap:16px;width:100%;text-align:left;border:0;background:none;padding:8px 6px;font-size:15px}
+.pop button:hover,.pop button[aria-current="true"]{background:var(--fog)}
+.pop button small{color:var(--muted)}
+.pop .d{font-family:var(--mono);font-size:14px}
+.pop .down{color:#3C7A4A}[data-theme="dark"] .pop .down{color:#8CCB97}
+.pop .up{color:var(--clay)}
+
+/* ---------- 1. Home ---------- */
+.home{padding:56px 36px 40px;display:grid;grid-template-columns:1fr 260px;gap:48px}
+.home .eyebrow{font:600 13px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.home .big{font:400 clamp(32px,4.6vw,56px)/1.18 var(--serif);letter-spacing:-.015em;margin-top:18px}
+.home .try{margin-top:20px;font-size:15px;color:var(--muted)}
+.home .actions{margin-top:28px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.go{background:var(--azulejo);color:#fff;border:0;padding:14px 24px;font:600 16px/1 var(--sans);text-decoration:none;display:inline-block}
+[data-theme="dark"] .go{color:#101420}
+.textlink{color:var(--night);font-weight:600;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--saffron)}
+.margin{border-left:1px solid var(--fog);padding-left:22px;font-size:15px;color:var(--muted)}
+.margin h4{font:600 12px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--night);margin-bottom:10px}
+.margin ol{margin:0 0 22px;padding-left:18px}
+.margin li{margin-bottom:6px}
+.examples{border-top:1px solid var(--fog);padding:22px 36px;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.examples a{font:italic 400 20px/1.3 var(--serif);color:var(--night);text-decoration:none}
+.examples a:hover{color:var(--azulejo)}
+.examples span{display:block;font:500 13px var(--sans);color:var(--muted);margin-top:6px;font-style:normal}
+
+/* ---------- 2. Input ---------- */
+.compose{padding:44px 36px 40px;max-width:900px}
+.compose .eyebrow{font:600 13px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.sentence{font:400 clamp(26px,3.4vw,40px)/1.45 var(--serif);margin-top:18px;position:relative}
+.extra{margin-top:28px;display:flex;flex-direction:column;gap:8px;max-width:640px}
+.extra label{font-size:14px;font-weight:600}
+.extra input{border:0;border-bottom:2px solid var(--night);background:transparent;font:italic 400 22px/1.3 var(--serif);color:var(--night);padding:6px 0}
+.extra small{color:var(--muted);font-size:14px}
+.assume-line{margin-top:26px;font-size:15px;color:var(--muted);max-width:640px}
+.assume-line b{color:var(--night);font-weight:600}
+.compose .actions{margin-top:28px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+
+/* ---------- 3. Working ---------- */
+.working{padding:40px 36px}
+.recap-s{font:400 22px/1.45 var(--serif);color:var(--muted);max-width:860px}
+.recap-s .tok{color:var(--night)}
+.wire{margin-top:30px;border-top:2px solid var(--night)}
+.wl{display:grid;grid-template-columns:150px 1fr 120px;gap:18px;padding:16px 0;border-bottom:1px solid var(--fog);align-items:baseline}
+.wl .who{font:600 14px/1.2 var(--sans)}
+.wl .who small{display:block;color:var(--muted);font-weight:400;font-size:13px;margin-top:2px}
+.wl .what{font:400 20px/1.4 var(--serif)}
+.wl .what em{color:var(--muted)}
+.st{font:600 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;justify-self:end;display:flex;gap:7px;align-items:center}
+.st::before{content:"";display:inline-block}
+.st.done::before{width:10px;height:10px;background:var(--night)}
+.st.run{color:var(--azulejo)}
+.st.run::before{width:10px;height:10px;border:2px solid var(--azulejo);border-radius:50%;border-top-color:transparent;animation:spin 1s linear infinite}
+.st.wait{color:var(--muted)}
+.st.wait::before{width:10px;height:10px;border:1px dashed var(--muted)}
+.st.back{color:var(--clay)}
+.st.back::before{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid var(--clay)}
+.wl.critic .what{color:var(--clay)}
+.wl.critic{background:color-mix(in srgb,var(--clay) 7%,transparent);padding-left:12px;margin-left:-12px;padding-right:12px;margin-right:-12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.st.run::before{animation:none}}
+.working .foot{margin-top:18px;font-size:14px;color:var(--muted);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+/* ---------- 4. Results ---------- */
+.results{padding:40px 36px}
+.results .recap-s{font-size:19px}
+.feature{margin-top:30px;display:grid;grid-template-columns:1.25fr .75fr;gap:40px;border-top:2px solid var(--night);padding-top:26px}
+.label{font:600 12px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--saffron)}
+[data-theme="light"] .label{color:#9A6A0E}
+.feature h2{font-size:clamp(34px,4.4vw,52px);letter-spacing:-.015em;margin-top:12px}
+.feature .why{font:400 21px/1.5 var(--serif);margin-top:16px;max-width:34em}
+.facts{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:18px 26px;font-size:15px}
+.facts dt{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.facts dd{margin:4px 0 0}
+.facts dd small{color:var(--muted)}
+.pricebox{border-left:1px solid var(--fog);padding-left:28px}
+.pricebox .total{font:500 64px/1 var(--mono);letter-spacing:-.04em}
+.pricebox .of{font-size:15px;color:var(--muted);margin-top:8px}
+.split{margin-top:18px;font-size:15px}
+.split div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--fog)}
+.fresh{margin-top:14px;font-size:13px;color:var(--muted)}
+.fresh b{color:var(--night);font-weight:600}
+.pricebox .go{margin-top:20px;width:100%;text-align:center}
+.trades{margin-top:36px;display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid var(--night)}
+.trade{border:0;background:none;text-align:left;padding:22px 24px 22px 0;border-right:1px solid var(--fog)}
+.trade + .trade{padding-left:24px;border-right:0}
+.trade .k{font:600 12px/1.5 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.trade h3{font-size:28px;margin:10px 0 6px}
+.trade h3 .num{font-size:24px}
+.trade p{font-size:15px;color:var(--muted)}
+.trade .more{display:inline-block;margin-top:10px;font-weight:600;color:var(--azulejo);font-size:15px}
+.trade:hover h3{color:var(--azulejo)}
+.nudges{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:15px}
+.nudges span{color:var(--muted)}
+.nudge{border:1px solid var(--night);background:none;padding:6px 14px;font-size:14px;border-radius:999px}
+.nudge:hover{background:var(--night);color:var(--bone)}
+.honest{margin-top:22px;font-size:14px;color:var(--muted);max-width:52em}
+
+/* ---------- 5. Detail ---------- */
+.detail{padding:40px 36px}
+.back{font-size:14px}
+.summary{font:400 clamp(24px,3vw,34px)/1.45 var(--serif);margin-top:16px;max-width:900px;position:relative}
+.summary .num{font-size:.9em}
+.delta{margin-top:12px;font-size:15px;min-height:24px;color:var(--muted)}
+.delta b{color:var(--night)}
+.book-row{margin-top:18px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.ghost{border:1px solid var(--night);padding:13px 20px;font-weight:600;font-size:15px;text-decoration:none;color:var(--night)}
+.book-row small{color:var(--muted);font-size:13px}
+.itin{margin-top:40px;border-top:2px solid var(--night)}
+.dayrow{display:grid;grid-template-columns:120px 1fr 240px;gap:28px;padding:22px 0;border-bottom:1px solid var(--fog)}
+.dayno{font:500 46px/1 var(--serif)}
+.dayno small{display:block;font:600 13px/1.3 var(--sans);color:var(--muted);margin-top:6px}
+.dayrow h3{font-size:25px}
+.slots{margin-top:10px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:16px}
+.slots dt{font:600 12px/1.9 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.slots dd{margin:0}
+.note{font-size:14px;color:var(--muted);border-left:2px solid var(--saffron);padding-left:12px;align-self:start}
+.note b{color:var(--night);display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+.ask{margin-top:12px;display:flex;gap:8px;max-width:520px}
+.ask input{flex:1;border:0;border-bottom:1px solid var(--muted);background:transparent;font:italic 400 17px var(--serif);color:var(--night);padding:6px 0}
+.ask button{border:0;background:none;color:var(--azulejo);font-weight:600;font-size:14px}
+.applied{margin-top:10px;font-size:14px;background:color-mix(in srgb,var(--saffron) 14%,transparent);padding:8px 12px;max-width:520px}
+.applied b{font-weight:600}
+
+.foot-site{padding:20px 36px;border-top:1px solid var(--fog);font-size:13px;color:var(--muted);display:flex;gap:20px;flex-wrap:wrap}
+
+/* ---------- Responsive ---------- */
+@media (max-width:860px){
+  .home,.feature{grid-template-columns:1fr}
+  .margin{border-left:0;border-top:1px solid var(--fog);padding:20px 0 0}
+  .examples{grid-template-columns:1fr;gap:18px}
+  .pricebox{border-left:0;padding-left:0;border-top:1px solid var(--fog);padding-top:20px}
+  .trades{grid-template-columns:1fr}
+  .trade{border-right:0;border-bottom:1px solid var(--fog);padding-right:0}
+  .trade + .trade{padding-left:0}
+  .dayrow{grid-template-columns:80px 1fr}
+  .dayrow .note{grid-column:2}
+  .wl{grid-template-columns:1fr auto}
+  .wl .what{grid-column:1 / -1;grid-row:2}
+}
+@media (max-width:520px){
+  .wrap{padding:0 10px}
+  .top{padding:16px 18px}.top nav{display:none}
+  .home,.compose,.working,.results,.detail{padding-left:18px;padding-right:18px}
+  .examples,.foot-site{padding-left:18px;padding-right:18px}
+  .facts{grid-template-columns:1fr}
+  .pricebox .total{font-size:52px}
+  .dayrow{grid-template-columns:1fr;gap:10px}
+  .dayrow .note{grid-column:1}
+  .dayno{font-size:32px}
+  .tok{white-space:normal}
+  .pop{left:0 !important;right:0;min-width:0}
+  .mock-bar nav{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="mock-bar"><div class="wrap">
+  <strong>Itinera · Direction B — The Sentence</strong>
+  <span class="illus">Illustrative prices and properties</span>
+  <nav aria-label="Mockup screens">
+    <a href="#s1">1 Home</a><a href="#s2">2 Plan</a><a href="#s3">3 Working</a><a href="#s4">4 Plans</a><a href="#s5">5 Detail</a>
+    <button id="themeBtn" type="button">Dark theme</button>
+  </nav>
+</div></div>
+
+<main class="wrap">
+
+<!-- ================= 1. HOME ================= -->
+<p class="screen-label" id="s1"><b>Screen 1</b> · Home</p>
+<section class="screen" aria-label="Home">
+  <header class="top">
+    <a class="logo" href="#s1">Itinera</a>
+    <nav><a class="on" href="#s1">Plan</a><a href="#s4">Saved plans</a><a href="#">How it works</a><a href="#">About</a></nav>
+  </header>
+  <div class="home">
+    <div>
+      <p class="eyebrow">Say the trip in one sentence</p>
+      <p class="big">Two of us, from <span class="tok">Seattle</span> to <span class="tok">Lisbon</span>, for <span class="tok">a week</span> in <span class="tok">early October</span>, for about <span class="tok">$4,000</span>.</p>
+      <p class="try">Every underlined word is a choice. Change it, and we search flight, hotel and package sites for the plan we'd book ourselves.</p>
+      <div class="actions"><a class="go" href="#s2">Write my sentence</a><a class="textlink" href="#s4">Read a finished plan</a></div>
+    </div>
+    <aside class="margin">
+      <h4>What comes back</h4>
+      <ol><li>One plan we'd book, with the reason.</li><li>Two trades: what you save, what you'd gain.</li><li>A day-by-day you can change one line at a time.</li></ol>
+      <h4>What we promise</h4>
+      <p>Prices show when they were checked. You book with the provider. We never rank for commission.</p>
+    </aside>
+  </div>
+  <div class="examples">
+    <a href="#s2">"A long weekend somewhere warm from Chicago, under $1,500."<span>Vibe, not a city</span></a>
+    <a href="#s2">"Four of us to Tokyo in cherry blossom season, nothing fancy."<span>Flexible dates</span></a>
+    <a href="#s2">"Denver to Mexico City, 5 nights, all-in package if it's cheaper."<span>Packages welcome</span></a>
+  </div>
+</section>
+
+<!-- ================= 2. PLAN A TRIP ================= -->
+<p class="screen-label" id="s2"><b>Screen 2</b> · Plan a trip (tap an underlined word)</p>
+<section class="screen" aria-label="Plan a trip">
+  <header class="top">
+    <a class="logo" href="#s1">Itinera</a>
+    <nav><a class="on" href="#s1">Plan</a><a href="#s4">Saved plans</a><a href="#">How it works</a><a href="#">About</a></nav>
+  </header>
+  <div class="compose">
+    <p class="eyebrow">Your trip</p>
+    <p class="sentence" id="sentence">
+      <button class="tok" data-pop="p-who" aria-expanded="false">Two adults</button>, flying from <button class="tok" data-pop="p-from" aria-expanded="false">Seattle</button> to <button class="tok" data-pop="p-to" aria-expanded="false">Lisbon</button>, for <button class="tok" data-pop="p-len" aria-expanded="false">7 nights</button> around <button class="tok" data-pop="p-when" aria-expanded="false">Oct 4, give or take 2 days</button>. About <button class="tok" data-pop="p-bud" aria-expanded="false">$4,000</button> all in. We love <button class="tok" data-pop="p-like" aria-expanded="false">food and walkable neighborhoods</button>, and please, <button class="tok neg" data-pop="p-no" aria-expanded="false">no red-eyes</button>.
+    </p>
+
+    <div class="pop" id="p-who"><p>Who's going</p><button aria-current="true">2 adults</button><button>2 adults, 1 child</button><button>Just me</button><button>Group of 4+</button></div>
+    <div class="pop" id="p-from"><p>Flying from</p><button aria-current="true">Seattle (SEA)</button><button>Seattle or Vancouver <small>wider search</small></button><button>Portland (PDX)</button></div>
+    <div class="pop" id="p-to"><p>Going to</p><button aria-current="true">Lisbon</button><button>Lisbon or Porto</button><button>Somewhere warm with great food <small>we suggest 3</small></button></div>
+    <div class="pop" id="p-len"><p>How long</p><button>5 nights</button><button aria-current="true">7 nights</button><button>10 nights</button></div>
+    <div class="pop" id="p-when"><p>When</p><button>Exactly Oct 4–12</button><button aria-current="true">Oct 4, ± 2 days</button><button>Any week in October <small>cheapest</small></button></div>
+    <div class="pop" id="p-bud"><p>Budget, all in</p><button>$3,000</button><button aria-current="true">$4,000</button><button>$5,000</button><button>No limit, best value</button></div>
+    <div class="pop" id="p-like"><p>You love (pick any)</p><button aria-current="true">Food and markets</button><button aria-current="true">Walkable neighborhoods</button><button>Museums</button><button>Beaches</button><button>Day trips</button></div>
+    <div class="pop" id="p-no"><p>Please, no</p><button aria-current="true">Red-eyes</button><button>2+ stops</button><button>Basic economy</button><button>Shared bathrooms</button></div>
+
+    <div class="extra">
+      <label for="extra">Anything else we should know?</label>
+      <input id="extra" value="Oct 8 is our anniversary.">
+      <small>One line is plenty. We'll fold it into the plan.</small>
+    </div>
+    <p class="assume-line"><b>Unless you say otherwise:</b> economy with a carry-on, a private room with its own bathroom, a central neighborhood.</p>
+    <div class="actions"><a class="go" href="#s3">Find our plan</a><a class="textlink" href="#">I'd rather fill in a form</a></div>
+  </div>
+</section>
+
+<!-- ================= 3. WORKING ================= -->
+<p class="screen-label" id="s3"><b>Screen 3</b> · Agents working (lines arrive as each agent reports)</p>
+<section class="screen" aria-label="Agents working">
+  <header class="top">
+    <a class="logo" href="#s1">Itinera</a>
+    <nav><a class="on" href="#s1">Plan</a><a href="#s4">Saved plans</a><a href="#">How it works</a><a href="#">About</a></nav>
+  </header>
+  <div class="working">
+    <p class="recap-s"><span class="tok sm">Two adults</span>, <span class="tok sm">Seattle</span> to <span class="tok sm">Lisbon</span>, <span class="tok sm">7 nights</span> around <span class="tok sm">Oct 4</span>, about <span class="tok sm">$4,000</span>, <span class="tok sm neg">no red-eyes</span>.</p>
+    <div class="wire" id="wire" aria-live="polite">
+      <div class="wl"><span class="who">Intake<small>reads your sentence</small></span><p class="what">"No red-eyes" means no departures after 8 pm and a daytime flight home.</p><span class="st done">Done</span></div>
+      <div class="wl"><span class="who">Flights<small>4 sources</small></span><p class="what">Checked <span class="num">214</span> fares. Kept <span class="num">9</span>. Cheapest that fits: <span class="num">$743</span> each, United via Newark.</p><span class="st done">Done</span></div>
+      <div class="wl"><span class="who">Packages<small>2 sources</small></span><p class="what">One Príncipe Real package beats booking separately by <span class="num">$410</span>.</p><span class="st done">Done</span></div>
+      <div class="wl"><span class="who">Stays<small>3 sources</small></span><p class="what">Reading <span class="num">388</span> hotels and rentals <em>in Chiado, Alfama, Graça and Cais do Sodré…</em></p><span class="st run">Working</span></div>
+      <div class="wl critic"><span class="who">Critic<small>checks every plan</small></span><p class="what">Sent back the first pick: its hotel is a 25-minute climb from dinner. "Walkable" means flat walks home.</p><span class="st back">Sent back</span></div>
+      <div class="wl"><span class="who">Planner<small>writes the days</small></span><p class="what"><em>Waiting for a closer hotel, then writes 7 days around your anniversary.</em></p><span class="st wait">Next</span></div>
+    </div>
+    <div class="foot"><span>About 40 seconds to go. You can close this tab; the plan will be at itinera.travel/p/LIS-7Q2.</span><a href="#">Stop and edit the sentence</a></div>
+  </div>
+</section>
+
+<!-- ================= 4. RESULTS ================= -->
+<p class="screen-label" id="s4"><b>Screen 4</b> · Curated plans: one pick, two trades (click a trade)</p>
+<section class="screen" aria-label="Curated plans">
+  <header class="top">
+    <a class="logo" href="#s1">Itinera</a>
+    <nav><a href="#s1">Plan</a><a class="on" href="#s4">Saved plans</a><a href="#">How it works</a><a href="#">About</a></nav>
+  </header>
+  <div class="results">
+    <p class="recap-s"><span class="tok sm">Two adults</span>, <span class="tok sm">Seattle</span> to <span class="tok sm">Lisbon</span>, <span class="tok sm">7 nights</span> around <span class="tok sm">Oct 4</span>, about <span class="tok sm">$4,000</span>, <span class="tok sm neg">no red-eyes</span>. <a href="#s2" style="font-size:15px;font-family:var(--sans)">Edit</a></p>
+
+    <div class="feature">
+      <div>
+        <p class="label" id="fLabel">The one we'd book · best value</p>
+        <h2 id="fTitle">A flat, central week in Chiado.</h2>
+        <p class="why" id="fWhy">For $602 more than the cheapest plan, you sleep a five-minute walk from Bairro Alto's restaurants, every walk home is flat, and the flight back lands before dinner.</p>
+        <dl class="facts">
+          <div><dt>Flights</dt><dd id="fFlight">Air Canada, 1 stop in Toronto<br><small>Out Mon 10:15 am · home Tue 11:05 am</small></dd></div>
+          <div><dt>Stay</dt><dd id="fStay">Hotel Rua Nova, Chiado<br><small>Boutique · $189/night · guests rate it 4.6</small></dd></div>
+        </dl>
+      </div>
+      <div class="pricebox">
+        <p class="total" id="fTotal">$2,935</p>
+        <p class="of" id="fOf">for two, flights + 7 nights · leaves $1,065 of $4,000 for food and days out</p>
+        <div class="split" id="fSplit"><div><span>Flights</span><span class="num">$1,612</span></div><div><span>Stay</span><span class="num">$1,323</span></div></div>
+        <p class="fresh" id="fFresh"><b>Checked 2 min ago</b> on 2 provider sites</p>
+        <a class="go" href="#s5">Read the week</a>
+      </div>
+    </div>
+
+    <div class="trades">
+      <button class="trade" type="button" data-plan="cheap" id="tA">
+        <span class="k">Trade down</span>
+        <h3>Save <span class="num">$602</span></h3>
+        <p>Guesthouse in hilly Graça and a 7:05 am United flight. Same days, steeper walks.</p>
+        <span class="more">Show this plan →</span>
+      </button>
+      <button class="trade" type="button" data-plan="comfy" id="tB">
+        <span class="k">Trade up</span>
+        <h3>Spend <span class="num">$705</span> more</h3>
+        <p>Premium seats and a palace hotel in Príncipe Real, as one package. Leaves $360 for food.</p>
+        <span class="more">Show this plan →</span>
+      </button>
+    </div>
+
+    <div class="nudges"><span>Or nudge it:</span>
+      <button class="nudge" type="button">Cheaper</button><button class="nudge" type="button">Closer to the water</button><button class="nudge" type="button">Later flight out</button><button class="nudge" type="button">Kitchen in the room</button>
+    </div>
+    <p class="honest">Every Seattle–Lisbon route crosses the Atlantic overnight; we chose departures before 2 pm so you sleep at a normal hour. We left out 3 cheaper options: two stops via Dallas, a shared bathroom, an 11:55 pm departure.</p>
+  </div>
+</section>
+
+<!-- ================= 5. DETAIL ================= -->
+<p class="screen-label" id="s5"><b>Screen 5</b> · Plan detail: tap the flight or hotel to swap it; ask for a change to one day</p>
+<section class="screen" aria-label="Plan detail">
+  <header class="top">
+    <a class="logo" href="#s1">Itinera</a>
+    <nav><a href="#s1">Plan</a><a class="on" href="#s4">Saved plans</a><a href="#">How it works</a><a href="#">About</a></nav>
+  </header>
+  <div class="detail">
+    <a class="back" href="#s4">← Back to the pick and trades</a>
+    <p class="summary" id="summary">You fly <button class="tok" data-pop="p-fl" aria-expanded="false" id="tokF">Air Canada at 10:15 am</button>, stay at <button class="tok" data-pop="p-ht" aria-expanded="false" id="tokH">Hotel Rua Nova in Chiado</button> for 7 nights, and fly home in daylight. Together: <span class="num" id="tot">$2,935</span>.</p>
+
+    <div class="pop" id="p-fl"><p>Other flights · for 2</p>
+      <button data-k="f" data-label="Air Canada at 10:15 am" data-price="1612" aria-current="true">Air Canada, 10:15 am <span class="d">now</span></button>
+      <button data-k="f" data-label="United at 7:05 am" data-price="1486">United, 7:05 am <span class="d down">−$126</span></button>
+      <button data-k="f" data-label="Delta at 1:40 pm" data-price="1798">Delta + KLM, 1:40 pm <span class="d up">+$186</span></button>
+    </div>
+    <div class="pop" id="p-ht"><p>Other stays · 7 nights</p>
+      <button data-k="h" data-label="Hotel Rua Nova in Chiado" data-price="1323" aria-current="true">Hotel Rua Nova, Chiado <span class="d">now</span></button>
+      <button data-k="h" data-label="Ribeira Flats in Cais do Sodré" data-price="1064">Ribeira Flats, Cais do Sodré <small>kitchen</small> <span class="d down">−$259</span></button>
+      <button data-k="h" data-label="Casa do Largo in Alfama" data-price="1148">Casa do Largo, Alfama <small>steep</small> <span class="d down">−$175</span></button>
+      <button data-k="h" data-label="Hotel Avenida Leve on the Avenida" data-price="1582">Hotel Avenida Leve <small>pool</small> <span class="d up">+$259</span></button>
+    </div>
+
+    <p class="delta" id="delta">Leaves <b>$1,065</b> of your $4,000 for food and days out.</p>
+    <div class="book-row">
+      <a class="go" href="#">Book the flight on the airline's site →</a>
+      <a class="ghost" href="#">Book the hotel →</a>
+      <small>Checked 2 min ago. We re-check when you click; the provider sets the final price.</small>
+    </div>
+
+    <div class="itin">
+      <div class="dayrow"><p class="dayno">1<small>Tue Oct 5</small></p>
+        <div><h3>Land, drop bags, walk downhill.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>Land 9:35 am. Metro to Baixa-Chiado, 25 min. Bags held from 10.</dd><dt>Afternoon</dt><dd>The Baixa grid down to Praça do Comércio.</dd><dt>Evening</dt><dd>Sunset at São Pedro de Alcântara, petiscos in Bairro Alto.</dd></dl></div>
+        <p class="note"><b>Why</b>A flat, short first day. Jet lag is real after 15 hours.</p></div>
+
+      <div class="dayrow"><p class="dayno">2<small>Wed Oct 6</small></p>
+        <div><h3>Belém, along the river.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>Tram 15 to Jerónimos Monastery; custard tarts next door.</dd><dt>Afternoon</dt><dd>Riverside walk to MAAT and LX Factory.</dd><dt>Evening</dt><dd>Mercado da Ribeira, 6 min from the hotel.</dd></dl></div>
+        <p class="note"><b>Walking</b>About 7 km, all flat.</p></div>
+
+      <div class="dayrow"><p class="dayno">3<small>Thu Oct 7</small></p>
+        <div><h3>Sintra, before the crowds.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>8:41 train from Rossio. Pena Palace, timed entry 9:30.</dd><dt>Afternoon</dt><dd>Quinta da Regaleira; lunch in the old town.</dd><dt>Evening</dt><dd>Back by 6; dinner near the hotel.</dd></dl>
+          <p class="applied"><b>You asked:</b> "skip the palace queues." <b>Changed:</b> booked timed entry, moved Regaleira to the afternoon.</p></div>
+        <p class="note"><b>Extra cost</b>Trains and entry about $88 for two, not in the total.</p></div>
+
+      <div class="dayrow"><p class="dayno">4<small>Fri Oct 8</small></p>
+        <div><h3>Your anniversary: slow day, long dinner.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>Mercado de Campo de Ourique, then Jardim da Estrela.</dd><dt>Afternoon</dt><dd>Príncipe Real garden and shops.</dd><dt>Evening</dt><dd>Tasting menu in Chiado at 8 pm. About $190 for two.</dd></dl>
+          <div class="ask"><input aria-label="Ask for a change to day 4" placeholder="Ask for a change to this day, e.g. 'somewhere with a view'"><button type="button">Change day 4</button></div></div>
+        <p class="note"><b>From your note</b>"Oct 8 is our anniversary."</p></div>
+
+      <div class="dayrow"><p class="dayno">5<small>Sat Oct 9</small></p>
+        <div><h3>Alfama and Graça on foot.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>Feira da Ladra flea market (Saturdays only).</dd><dt>Afternoon</dt><dd>Miradouro da Graça; grilled fish in Alfama.</dd><dt>Evening</dt><dd>Fado in a small house. Book a day ahead.</dd></dl></div>
+        <p class="note"><b>Walking</b>Steepest day. Tram 28 up, walk down.</p></div>
+
+      <div class="dayrow"><p class="dayno">6<small>Sun Oct 10</small></p>
+        <div><h3>Coast train to Cascais.</h3>
+          <dl class="slots"><dt>Day</dt><dd>40 minutes along the water from Cais do Sodré. Seafood lunch, seafront walk.</dd></dl></div>
+        <p class="note"><b>Swap idea</b>Rain forecast? Trade for the Tile Museum.</p></div>
+
+      <div class="dayrow"><p class="dayno">7<small>Mon Oct 11</small></p>
+        <div><h3>Gulbenkian and a last market.</h3>
+          <dl class="slots"><dt>Day</dt><dd>Gulbenkian museum and gardens; Mercado de Arroios; farewell dinner in Cais do Sodré.</dd></dl></div>
+        <p class="note"><b>Open</b>Gulbenkian closes Tuesdays; Monday works.</p></div>
+
+      <div class="dayrow"><p class="dayno">8<small>Tue Oct 12</small></p>
+        <div><h3>Home in daylight.</h3>
+          <dl class="slots"><dt>Morning</dt><dd>Leave the hotel 8:30. Fly 11:05 am, land Seattle 7:05 pm.</dd></dl></div>
+        <p class="note"><b>No red-eye</b>As asked.</p></div>
+    </div>
+  </div>
+  <footer class="foot-site"><span>Illustrative prices and properties in this mockup</span><a href="#">How this plan was made</a><a href="#">About Itinera</a></footer>
+</section>
+<p style="height:60px"></p>
+</main>
+
+<script>
+(function(){
+  var root=document.documentElement,tb=document.getElementById('themeBtn');
+  if(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches){root.dataset.theme='dark';tb.textContent='Light theme';}
+  tb.onclick=function(){var d=root.dataset.theme==='dark';root.dataset.theme=d?'light':'dark';tb.textContent=d?'Dark theme':'Light theme';};
+  function fmt(n){return '$'+n.toLocaleString('en-US');}
+
+  // popovers anchored to tokens
+  var openTok=null;
+  function closeAll(){document.querySelectorAll('.pop.open').forEach(function(p){p.classList.remove('open')});if(openTok){openTok.setAttribute('aria-expanded','false');openTok=null;}}
+  document.querySelectorAll('button.tok[data-pop]').forEach(function(t){
+    t.addEventListener('click',function(e){
+      e.stopPropagation();
+      var p=document.getElementById(t.dataset.pop),was=p.classList.contains('open');
+      closeAll(); if(was) return;
+      var host=p.closest('.screen'), hr=host.getBoundingClientRect(), tr=t.getBoundingClientRect();
+      p.style.top=(tr.bottom-hr.top+8)+'px'; p.style.left=Math.max(8,tr.left-hr.left)+'px';
+      p.classList.add('open'); t.setAttribute('aria-expanded','true'); openTok=t;
+    });
+  });
+  document.addEventListener('click',function(e){if(!e.target.closest('.pop'))closeAll();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeAll();});
+
+  // input popovers: pick replaces token text (multi-select for likes/no)
+  ['p-who','p-from','p-to','p-len','p-when','p-bud','p-like','p-no'].forEach(function(id){
+    var p=document.getElementById(id),multi=(id==='p-like'||id==='p-no');
+    var tok=document.querySelector('[data-pop="'+id+'"]');
+    p.querySelectorAll('button').forEach(function(b){b.addEventListener('click',function(e){
+      e.stopPropagation();
+      if(multi){if(b.hasAttribute('aria-current'))b.removeAttribute('aria-current');else b.setAttribute('aria-current','true');
+        var picked=[].map.call(p.querySelectorAll('[aria-current]'),function(x){return x.firstChild.nodeValue.trim().toLowerCase();});
+        if(!picked.length)picked=[id==='p-no'?'nothing in particular':'anything good'];
+        tok.textContent=(id==='p-no'&&p.querySelector('[aria-current]')?'no ':'')+picked.join(', ');
+        return;}
+      p.querySelectorAll('button').forEach(function(x){x.removeAttribute('aria-current')});b.setAttribute('aria-current','true');
+      var txt=b.firstChild.nodeValue.trim();
+      if(id==='p-when')txt=txt.replace('Exactly ','exactly ').replace('Any week in October','any week in October');
+      if(id==='p-who'&&txt==='2 adults')txt='Two adults';
+      tok.textContent=txt; closeAll();
+    });});
+  });
+
+  // results: pick / trades
+  var plans={
+    value:{label:'The one we\'d book · best value',title:'A flat, central week in Chiado.',why:'For $602 more than the cheapest plan, you sleep a five-minute walk from Bairro Alto\'s restaurants, every walk home is flat, and the flight back lands before dinner.',
+      flight:'Air Canada, 1 stop in Toronto<br><small>Out Mon 10:15 am · home Tue 11:05 am</small>',stay:'Hotel Rua Nova, Chiado<br><small>Boutique · $189/night · guests rate it 4.6</small>',f:1612,h:1323,fresh:'<b>Checked 2 min ago</b> on 2 provider sites',
+      trade:{k:'Trade back',h:'The best-value pick',p:'Chiado hotel and a 10:15 am Air Canada flight.'}},
+    cheap:{label:'Trade down · cheapest good',title:'Graça on a budget.',why:'The lowest total that still gets you a private bathroom and no late departures. Graça is beautiful and local, but most walks home are uphill.',
+      flight:'United, 1 stop in Newark<br><small>Out Mon 7:05 am · home Tue 10:40 am</small>',stay:'Casa Graça, Graça<br><small>Guesthouse · $121/night · guests rate it 4.4</small>',f:1486,h:847,fresh:'<b>Checked 4 min ago</b> on 2 provider sites'},
+    comfy:{label:'Trade up · more comfort',title:'Premium seats, palace hotel.',why:'One package: premium economy both ways and a five-star hotel by the Príncipe Real garden, breakfast included. $410 less than booking the same two things separately.',
+      flight:'Delta + KLM, 1 stop in Amsterdam<br><small>Premium economy · out Mon 1:40 pm</small>',stay:'Palácio do Príncipe, Príncipe Real<br><small>5-star · breakfast · guests rate it 4.8</small>',f:0,h:0,pkg:3640,fresh:'<b>Checked 26 min ago</b> · re-checking now'}
+  };
+  var current='value';
+  function show(k){
+    var p=plans[k],t=p.pkg||(p.f+p.h);
+    document.getElementById('fLabel').textContent=p.label;
+    document.getElementById('fTitle').textContent=p.title;
+    document.getElementById('fWhy').textContent=p.why;
+    document.getElementById('fFlight').innerHTML=p.flight;
+    document.getElementById('fStay').innerHTML=p.stay;
+    document.getElementById('fTotal').textContent=fmt(t);
+    document.getElementById('fOf').textContent='for two, flights + 7 nights · leaves '+fmt(4000-t)+' of $4,000 for food and days out';
+    document.getElementById('fSplit').innerHTML=p.pkg?'<div><span>Package, flights + stay</span><span class="num">'+fmt(p.pkg)+'</span></div>':'<div><span>Flights</span><span class="num">'+fmt(p.f)+'</span></div><div><span>Stay</span><span class="num">'+fmt(p.h)+'</span></div>';
+    document.getElementById('fFresh').innerHTML=p.fresh;
+    current=k;
+    // rebuild trades: the two plans not shown
+    var others=['cheap','value','comfy'].filter(function(x){return x!==k});
+    [document.getElementById('tA'),document.getElementById('tB')].forEach(function(el,i){
+      var o=others[i],op=plans[o],ot=op.pkg||(op.f+op.h),d=ot-t;
+      el.dataset.plan=o;
+      el.querySelector('.k').textContent=d<0?'Trade down':'Trade up';
+      el.querySelector('h3').innerHTML=(d<0?'Save ':'Spend ')+'<span class="num">'+fmt(Math.abs(d))+'</span>'+(d<0?'':' more');
+      el.querySelector('p').textContent=op.title+' '+(o==='value'?'Our pick.':'');
+    });
+  }
+  document.querySelectorAll('.trade').forEach(function(b){b.addEventListener('click',function(){show(b.dataset.plan);});});
+
+  // detail: swap flight/hotel via sentence tokens
+  var cur={f:1612,h:1323};
+  ['p-fl','p-ht'].forEach(function(id){
+    var p=document.getElementById(id);
+    p.querySelectorAll('button').forEach(function(b){b.addEventListener('click',function(e){
+      e.stopPropagation();
+      var k=b.dataset.k,price=+b.dataset.price;
+      cur[k]=price;
+      p.querySelectorAll('button').forEach(function(x){x.removeAttribute('aria-current');var d=+x.dataset.price-price,el=x.querySelector('.d');el.className='d'+(d<0?' down':d>0?' up':'');el.textContent=d===0?'now':(d<0?'−':'+')+fmt(Math.abs(d));});
+      b.setAttribute('aria-current','true');
+      document.getElementById(k==='f'?'tokF':'tokH').textContent=b.dataset.label;
+      var t=cur.f+cur.h,diff=t-2935;
+      document.getElementById('tot').textContent=fmt(t);
+      document.getElementById('delta').innerHTML=(diff===0?'':(diff<0?'<b>Saves '+fmt(-diff)+'</b>. ':'<b>Adds '+fmt(diff)+'</b>. '))+'Leaves <b>'+fmt(4000-t)+'</b> of your $4,000. The days stay the same.';
+      closeAll();
+    });});
+  });
+})();
+</script>
+</body>
+</html>

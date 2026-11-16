@@ -48,14 +48,20 @@ function normalizeDirection(dir, airports) {
   for (let i = 0; i < segs.length - 1; i++) {
     const a = segs[i];
     const b = segs[i + 1];
+    // Spec §5 lists "international (immigration/customs)" and "terminal change"
+    // as per-layover data from the source. When the source says, we believe it;
+    // otherwise we derive a conservative guess from airports and terminals.
+    const given = (dir.layovers && dir.layovers[i]) || {};
     layovers.push({
       airport: a.to,
       city: airports[a.to] ? airports[a.to].city : a.to,
       minutes: minutesBetween(a.arr, a.arr_tz, b.dep, b.dep_tz),
       airport_change: a.to !== b.from,
       // Unknown terminals count as no change; the 60/90-minute rule still applies.
-      terminal_change: known(a.arr_terminal) && known(b.dep_terminal) && a.arr_terminal !== b.dep_terminal,
-      international: isInternationalLayover(a, b, airports),
+      terminal_change: known(given.terminal_change)
+        ? given.terminal_change
+        : known(a.arr_terminal) && known(b.dep_terminal) && a.arr_terminal !== b.dep_terminal,
+      international: known(given.international) ? given.international : isInternationalLayover(a, b, airports),
     });
   }
 

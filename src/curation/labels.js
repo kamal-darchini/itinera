@@ -88,10 +88,15 @@ export function bookLink(offer) {
 const LIVE_ONLY = ['available', 'live price', 'book now at this price'];
 const NEVER = ['bundle', 'package deal', 'package price', 'package protection', 'package'];
 
-/** Returns the banned phrases found in a piece of copy. */
+/**
+ * Returns the banned phrases found in a piece of copy.
+ * The spec's own estimate label says "not a live price"; a negation makes no
+ * claim, so it is removed before checking the live-only words.
+ */
 export function bannedWords(text, priceType) {
   const t = text.toLowerCase();
   const found = NEVER.filter((w) => t.includes(w));
-  if (priceType !== 'live_quote') found.push(...LIVE_ONLY.filter((w) => t.includes(w)));
+  const claims = t.replace(/\bnot a live price\b/g, '');
+  if (priceType !== 'live_quote') found.push(...LIVE_ONLY.filter((w) => claims.includes(w)));
   return found;
 }

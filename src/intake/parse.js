@@ -11,6 +11,10 @@
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// First days offered for a window question: "early October" → Oct 1 or Oct 4.
+const WINDOW_START_DAYS = { early: [1, 4], mid: [10, 14], late: [20, 24], any: [1, 15] };
 
 function toNumber(word) {
   if (/^\d+$/.test(word)) return Number(word);
@@ -77,6 +81,7 @@ export function parseTrip(text, places, today) {
   const lower = ' ' + text.toLowerCase().replace(/[’']/g, "'") + ' ';
   const brief = {
     text,
+    today, // kept so later questions (which week?) count from the same day
     origin: { value: null, mark: 'default' },
     destination: { value: null, mark: 'default', ambiguous: null },
     extra_destinations: [],
@@ -125,6 +130,15 @@ export function parseTrip(text, places, today) {
     const n = /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+nights?/.exec(lower);
     if (n) brief.dates.nights = toNumber(n[1]);
     else if (/\ba week\b/.test(lower)) brief.dates.nights = 7;
+    // A window without exact dates ("in early October", "mid-March"). We ask
+    // which week rather than guess (R2). "in" or early/mid/late is required so
+    // that words like "may" don't read as a month.
+    const win = new RegExp(`(?:\\b(early|mid|late)[- ]+|\\bin\\s+)${MONTH_RE}`).exec(lower);
+    if (win) {
+      const part = win[1] || null;
+      const month = MONTH_INDEX[win[2]];
+      brief.dates.window = { month, part, label: `${part ? part + ' ' : ''}${MONTH_NAMES[month]}` };
+    }
   }
 
   // --- Who ---------------------------------------------------------------
@@ -173,6 +187,9 @@ export function parseTrip(text, places, today) {
       brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
     }
     if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  } else if (/\bwalkable\b|\bwalking distance\b|\bon foot\b/.test(lower)) {
+    // "We love walkable neighborhoods": a guess that they want to walk to the anchor.
+    brief.toggles.walkable = { on: true, mark: 'inferred' };
   }
 
   const tg = brief.toggles;
@@ -222,13 +239,39 @@ export function briefQuestions(brief, places) {
     const a = places.ambiguous[brief.destination.ambiguous];
     q.push({ id: 'destination', text: a.question, kind: 'choice', options: a.options.map((k) => ({ value: k, label: places.cities[k].name })) });
   } else if (!brief.destination.value) q.push({ id: 'destination', text: 'Where do you want to go?', kind: 'city' });
-  if (!brief.dates.start) q.push({ id: 'dates', text: 'When do you want to go?', kind: 'dates', nights: brief.dates.nights });
+  if (!brief.dates.start && brief.dates.window) q.push(weekQuestion(brief));
+  else if (!brief.dates.start) q.push({ id: 'dates', text: 'When do you want to go?', kind: 'dates', nights: brief.dates.nights });
   if (brief.travelers.adults === null) {
     q.push({ id: 'travelers', text: 'How many travelers?', kind: 'choice', options: ['1', '2', '3', '4'].map((v) => ({ value: v, label: v === '4' ? '4 adults' : v === '1' ? 'Just me' : `${v} adults` })) });
   } else if (brief.travelers.ages_missing) {
     q.push({ id: 'child_ages', text: 'How old are the children?', kind: 'ages', count: brief.travelers.children.length });
   }
   return q.slice(0, 3);
+}
+
+/**
+ * "Which week in early October?" with two tap answers (design §8). Uses the
+ * nights the traveler gave, else 7. The year is the next one where the first
+ * option is still ahead of `brief.today`.
+ */
+export function weekQuestion(brief) {
+  const w = brief.dates.window;
+  const nights = brief.dates.nights || 7;
+  const today = brief.today || new Date().toISOString().slice(0, 10);
+  const days = WINDOW_START_DAYS[w.part || 'any'];
+  const options = days.map((d) => {
+    const start = nextDate(w.month, d, today);
+    const end = addDaysIso(start, nights);
+    const endLabel = end.slice(5, 7) === start.slice(5, 7) ? `${Number(end.slice(8))}` : `${MONTH_SHORT[Number(end.slice(5, 7)) - 1]} ${Number(end.slice(8))}`;
+    return { value: { start, end }, label: `${MONTH_SHORT[w.month]} ${d} – ${endLabel}` };
+  });
+  return { id: 'dates', text: `Which week in ${w.label}?`, kind: 'choice', options, nights };
+}
+
+function addDaysIso(date, days) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** R4: the v0 trip shape. Returns null when supported, else the reason. */

@@ -29,3 +29,4 @@
 | 25 | 2026-11-15 | D8 Employer check: not needed while Kamal is the only user | Kamal | Sole user |
 | 26 | 2026-11-15 | D9 "Compare on Booking.com" links: off; each row links only to the source that priced it | Kamal | Consistent with D5 |
 | 27 | 2026-11-15 | Gate #1 passed: spec, v3 design and architecture approved; Phase 0 starts | Kamal | All D1–D9 decided |
+| 28 | 2026-11-15 | *Proposed (Engineer, Phase 0):* the "good" criteria file is `config/good-criteria.json` rather than YAML; same structure, version string logged per run | Engineer | Node and the browser read JSON with no parser or package; revisit if the PM prefers YAML for editing |

@@ -1,0 +1,80 @@
+// Build dist/itinera-prototype.html: one self-contained page.
+//
+//   node scripts/build.mjs
+//
+// Inlines, in dependency order, the ES modules from src/ (import lines and
+// `export` keywords removed, everything wrapped in one function scope), the
+// JSON the page needs (config + fixtures, as DATA) and src/ui/styles.css into
+// src/ui/template.html. No bundler and no packages: the modules are written
+// so a plain concatenation works, and this script fails loudly if that stops
+// being true (two modules declaring the same top-level name, a network call,
+// or a link to any host other than Google Fonts and the sample sites).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+
+// Dependency order: each module only uses names from modules above it.
+const MODULES = [
+  'src/curation/time.js',
+  'src/curation/labels.js',
+  'src/curation/normalize.js',
+  'src/curation/checks.js',
+  'src/curation/pick.js',
+  'src/curation/present.js',
+  'src/curation/journey.js',
+  'src/curation/engine.js',
+  'src/intake/parse.js',
+  'src/search/sample-adapter.js',
+  'src/ui/app.js',
+];
+
+const IMPORT_RE = /^import\s[\s\S]*?from\s+['"][^'"]+['"];[ \t]*\n/gm;
+const EXPORT_RE = /^export\s+(?=(?:async\s+)?function\b|const\b|let\b|class\b)/gm;
+const TOP_LEVEL_RE = /^(?:async\s+)?(?:function\s+([A-Za-z_$][\w$]*)|const\s+([A-Za-z_$][\w$]*)|let\s+([A-Za-z_$][\w$]*)|class\s+([A-Za-z_$][\w$]*))/gm;
+
+function fail(msg) {
+  console.error(`build failed: ${msg}`);
+  process.exit(1);
+}
+
+const seen = new Map();
+const parts = MODULES.map((file) => {
+  const code = read(file).replace(IMPORT_RE, '').replace(EXPORT_RE, '');
+  if (/^\s*(import|export)\s/m.test(code)) fail(`${file} has an import/export this script can't strip`);
+  for (const m of code.matchAll(TOP_LEVEL_RE)) {
+    const name = m.slice(1).find(Boolean);
+    if (seen.has(name)) fail(`top-level name "${name}" is declared in both ${seen.get(name)} and ${file}`);
+    seen.set(name, file);
+  }
+  return `// ---- ${file} ${'-'.repeat(Math.max(0, 70 - file.length))}\n${code}`;
+});
+
+const data = {
+  config: JSON.parse(read('config/good-criteria.json')),
+  places: JSON.parse(read('fixtures/places.json')),
+  airports: JSON.parse(read('fixtures/airports.json')),
+  offers: JSON.parse(read('fixtures/sample-offers.json')),
+};
+// "<" escaped so nothing in the data can close the <script> tag.
+const dataJs = `const DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`;
+
+const script = `(function () {\n'use strict';\n${dataJs}\n\n${parts.join('\n')}\n})();`;
+const html = read('src/ui/template.html')
+  .replace('/*__STYLES__*/', () => read('src/ui/styles.css'))
+  .replace('/*__SCRIPT__*/', () => script);
+
+// Guards: Phase 0 makes no network calls and links nowhere real.
+if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon|EventSource/.test(script)) fail('the page script makes a network call');
+const ALLOWED = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
+for (const h of hosts) if (!ALLOWED.has(h) && !h.endsWith('.example')) fail(`unexpected host ${h}`);
+if (/package|bundle/i.test(read('src/ui/app.js').replace(/\/\/.*$/gm, ''))) fail('"package"/"bundle" wording in the UI (D4)');
+
+fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
+const out = path.join(ROOT, 'dist/itinera-prototype.html');
+fs.writeFileSync(out, html);
+console.log(`wrote ${path.relative(ROOT, out)} (${(html.length / 1024).toFixed(0)} KB, ${MODULES.length} modules, hosts: ${[...hosts].sort().join(', ')})`);

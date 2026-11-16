@@ -149,14 +149,19 @@ export function fastestPerDirection(flights) {
   return out;
 }
 
-/** Plain-words label for a check id (How we picked, no-good-plan sentence). */
-export function checkLabel(id, cfg, brief) {
+/**
+ * Plain-words label for a check id (How we picked, no-good-plan sentence).
+ * `kind` ('flight' | 'stay') names the type for the two checks both share,
+ * so "How we picked" never shows two identical rows.
+ */
+export function checkLabel(id, cfg, brief, kind) {
   const anchor = brief.anchor.value;
   const fc = cfg.flight_checks;
   const sc = cfg.stay_checks;
+  const type = kind === 'stay' ? 'Stays: ' : kind === 'flight' ? 'Flights: ' : '';
   const labels = {
-    no_link: 'No link to the source',
-    expired: 'Price expired at the source',
+    no_link: `${type}${type ? 'no' : 'No'} link to the source`,
+    expired: `${type}${type ? 'price' : 'Price'} expired at the source`,
     F5_fare: 'Flights: fare unknown',
     F1: `Flights: more than ${fc.F1_max_stops} stop`,
     F2: `Flights: journey over ${fc.F2_max_journey_ratio} × the fastest`,

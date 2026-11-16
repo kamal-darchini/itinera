@@ -1,0 +1,10 @@
+{
+  "name": "itinera-phase0",
+  "private": true,
+  "type": "module",
+  "description": "Itinera Phase 0: curation engine, sample data and a self-contained prototype page. No dependencies.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.mjs"
+  }
+}

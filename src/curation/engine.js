@@ -82,7 +82,7 @@ function countDrops(offers, kind, config, brief) {
     const id = o.failures[0];
     counts.set(id, (counts.get(id) || 0) + 1);
   }
-  return [...counts.entries()].map(([id, count]) => ({ kind, check: id, label: checkLabel(id, config, brief), count }));
+  return [...counts.entries()].map(([id, count]) => ({ kind, check: id, label: checkLabel(id, config, brief, kind), count }));
 }
 
 /** Which check ruled out every flight (or stay)? The one most offers fail; toggles win ties. */
@@ -92,7 +92,7 @@ function blockingCheck(offers, kind, config, brief) {
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || (b[0].startsWith('T_') ? 1 : 0) - (a[0].startsWith('T_') ? 1 : 0));
   if (ranked.length === 0) return null;
   const id = ranked[0][0];
-  return { kind, check: id, name: checkShortName(id, config, brief), label: checkLabel(id, config, brief) };
+  return { kind, check: id, name: checkShortName(id, config, brief), label: checkLabel(id, config, brief, kind) };
 }
 
 /** Set a dotted config path on a deep copy ("stay_checks.S1_max_minutes_to_anchor"). */

@@ -1,0 +1,464 @@
+{
+  "_note": "Phase 0 sample offers. NOT real prices or schedules: plausible, hand-made data so the curation rules can be seen working. Times are local clock times; `dep_day` / `arr_day` count days from the direction's base date (outbound = trip start, return = trip end). Ages are relative to the moment the page runs (`retrieved_min_ago`, `expires_in_min`). Each offer's `_why` says which rule it exercises. `link`: item = the source gives the item's own page; search = only a pre-filled search; none = no link (excluded, AC30c).",
+
+  "sources": {
+    "FareSite": { "host": "faresite.example", "kind": "flight" },
+    "StaySite": { "host": "staysite.example", "kind": "stay" }
+  },
+
+  "routes": {
+    "seattle>lisbon": {
+      "_story": "Early October, 2 adults, ~$4,000, walkable to Chiado, 'no red-eyes' (inferred). Every Seattle–Lisbon flight lands the next day, so the inferred No overnight flights toggle falls back (AC28a). Expected: Cheapest good UA + Casa Graça $2,613; Fastest AC + Casa Graça $2,719; Best located UA + Hotel Rua Nova $3,089.",
+      "flights": [
+        {
+          "id": "lis-ua", "_why": "Cheapest good flight. Cached fare with no bag data: kept as 'Fare excl. bags', bags estimated (F5).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 743, "child": 600 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 1288", "from": "SEA", "to": "EWR", "dep": "07:05", "dep_day": 0, "arr": "15:30", "arr_day": 0 },
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 64", "from": "EWR", "to": "LIS", "dep": "19:45", "dep_day": 0, "arr": "08:15", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 65", "from": "LIS", "to": "EWR", "dep": "10:40", "dep_day": 0, "arr": "13:15", "arr_day": 0 },
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 2131", "from": "EWR", "to": "SEA", "dep": "16:30", "dep_day": 0, "arr": "19:50", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-ac", "_why": "Fastest good flight. A live check with bag fees from the airline and an item page link.",
+          "source": "FareSite", "price_type": "live_quote", "retrieved_min_ago": 12, "link": "item",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 806, "child": 700 }, "bags": { "carry_on": 0, "checked": 65 },
+          "directions": [
+            { "segments": [
+              { "carrier": "AC", "airline": "Air Canada", "flight_no": "AC 542", "from": "SEA", "to": "YYZ", "dep": "10:15", "dep_day": 0, "arr": "17:55", "arr_day": 0 },
+              { "carrier": "AC", "airline": "Air Canada", "flight_no": "AC 1252", "from": "YYZ", "to": "LIS", "dep": "20:10", "dep_day": 0, "arr": "08:20", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "AC", "airline": "Air Canada", "flight_no": "AC 1253", "from": "LIS", "to": "YYZ", "dep": "11:05", "dep_day": 0, "arr": "13:55", "arr_day": 0 },
+              { "carrier": "AC", "airline": "Air Canada", "flight_no": "AC 543", "from": "YYZ", "to": "SEA", "dep": "16:40", "dep_day": 0, "arr": "19:05", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-dl", "_why": "Good, but neither cheapest nor fastest: shows that passing every check isn't enough to be shown.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 300, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 899, "child": 760 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "DL", "airline": "Delta", "flight_no": "DL 144", "from": "SEA", "to": "AMS", "dep": "13:40", "dep_day": 0, "arr": "08:55", "arr_day": 1 },
+              { "carrier": "KL", "airline": "KLM", "flight_no": "KL 1693", "from": "AMS", "to": "LIS", "dep": "11:45", "dep_day": 1, "arr": "13:40", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "KL", "airline": "KLM", "flight_no": "KL 1694", "from": "LIS", "to": "AMS", "dep": "12:20", "dep_day": 0, "arr": "16:05", "arr_day": 0 },
+              { "carrier": "DL", "airline": "Delta", "flight_no": "DL 145", "from": "AMS", "to": "SEA", "dep": "18:05", "dep_day": 0, "arr": "19:15", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-fi", "_why": "Cheap and the fastest on the route, but a 65-minute international connection in Reykjavík (needs ≥ 90): fails F3. Also sets the F2 yardstick.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 240, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 590, "child": 480 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "FI", "airline": "Icelandair", "flight_no": "FI 680", "from": "SEA", "to": "KEF", "dep": "16:00", "dep_day": 0, "arr": "06:35", "arr_day": 1 },
+              { "carrier": "FI", "airline": "Icelandair", "flight_no": "FI 562", "from": "KEF", "to": "LIS", "dep": "07:40", "dep_day": 1, "arr": "11:50", "arr_day": 1 } ],
+              "layovers": [ { "international": true } ] },
+            { "segments": [
+              { "carrier": "FI", "airline": "Icelandair", "flight_no": "FI 563", "from": "LIS", "to": "KEF", "dep": "13:00", "dep_day": 0, "arr": "15:20", "arr_day": 0 },
+              { "carrier": "FI", "airline": "Icelandair", "flight_no": "FI 681", "from": "KEF", "to": "SEA", "dep": "17:00", "dep_day": 0, "arr": "17:30", "arr_day": 0 } ],
+              "layovers": [ { "international": true } ] }
+          ]
+        },
+        {
+          "id": "lis-aa-2stop", "_why": "Cheapest fare, but two stops each way: fails F1.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 200, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 510, "child": 420 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 1530", "from": "SEA", "to": "DFW", "dep": "06:10", "dep_day": 0, "arr": "12:05", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 36", "from": "DFW", "to": "MAD", "dep": "14:00", "dep_day": 0, "arr": "06:25", "arr_day": 1 },
+              { "carrier": "IB", "airline": "Iberia", "flight_no": "IB 3106", "from": "MAD", "to": "LIS", "dep": "08:30", "dep_day": 1, "arr": "08:50", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "IB", "airline": "Iberia", "flight_no": "IB 3107", "from": "LIS", "to": "MAD", "dep": "10:00", "dep_day": 0, "arr": "12:15", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 37", "from": "MAD", "to": "DFW", "dep": "14:30", "dep_day": 0, "arr": "18:10", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 2205", "from": "DFW", "to": "SEA", "dep": "20:00", "dep_day": 0, "arr": "22:20", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-self-transfer", "_why": "Cheap and quick, but two separate tickets via London (a missed connection isn't protected): fails F3.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "separate",
+          "fare": { "adult": 560, "child": 470 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "BA", "airline": "British Airways", "flight_no": "BA 52", "from": "SEA", "to": "LHR", "dep": "13:50", "dep_day": 0, "arr": "07:10", "arr_day": 1 },
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 1337", "from": "LHR", "to": "LIS", "dep": "10:05", "dep_day": 1, "arr": "12:40", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 1336", "from": "LIS", "to": "LHR", "dep": "07:30", "dep_day": 0, "arr": "10:00", "arr_day": 0 },
+              { "carrier": "BA", "airline": "British Airways", "flight_no": "BA 53", "from": "LHR", "to": "SEA", "dep": "13:40", "dep_day": 0, "arr": "15:15", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-aa-early", "_why": "Departs Seattle at 5:30 am: fails F4.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 220, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 655, "child": 540 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 2830", "from": "SEA", "to": "JFK", "dep": "05:30", "dep_day": 0, "arr": "13:55", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 84", "from": "JFK", "to": "LIS", "dep": "18:10", "dep_day": 0, "arr": "06:05", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 85", "from": "LIS", "to": "JFK", "dep": "09:55", "dep_day": 0, "arr": "12:40", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 2831", "from": "JFK", "to": "SEA", "dep": "15:30", "dep_day": 0, "arr": "18:55", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-nofare", "_why": "The source gave no base fare: dropped (F5). Bags missing alone would not drop it.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 90, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": {}, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "AS", "airline": "Alaska", "flight_no": "AS 12", "from": "SEA", "to": "BOS", "dep": "08:00", "dep_day": 0, "arr": "16:25", "arr_day": 0 },
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 218", "from": "BOS", "to": "LIS", "dep": "19:25", "dep_day": 0, "arr": "07:10", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 217", "from": "LIS", "to": "BOS", "dep": "11:30", "dep_day": 0, "arr": "14:10", "arr_day": 0 },
+              { "carrier": "AS", "airline": "Alaska", "flight_no": "AS 13", "from": "BOS", "to": "SEA", "dep": "17:00", "dep_day": 0, "arr": "20:20", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-lh-expired", "_why": "Cached fare past the source's expiry: dropped (AC19).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 4320, "expires_in_min": -60, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 640, "child": 530 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "LH", "airline": "Lufthansa", "flight_no": "LH 491", "from": "SEA", "to": "FRA", "dep": "13:30", "dep_day": 0, "arr": "08:45", "arr_day": 1 },
+              { "carrier": "LH", "airline": "Lufthansa", "flight_no": "LH 1166", "from": "FRA", "to": "LIS", "dep": "10:30", "dep_day": 1, "arr": "12:25", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "LH", "airline": "Lufthansa", "flight_no": "LH 1169", "from": "LIS", "to": "FRA", "dep": "06:30", "dep_day": 0, "arr": "10:25", "arr_day": 0 },
+              { "carrier": "LH", "airline": "Lufthansa", "flight_no": "LH 490", "from": "FRA", "to": "SEA", "dep": "13:20", "dep_day": 0, "arr": "14:35", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "lis-nolink", "_why": "Would pass every check, but the source gave neither an item page nor a search link: excluded and counted under 'No link to the source' (AC30c).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 100, "expires_in_min": 2880, "link": "none",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 700, "child": 580 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 1871", "from": "SEA", "to": "EWR", "dep": "08:30", "dep_day": 0, "arr": "16:50", "arr_day": 0 },
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 202", "from": "EWR", "to": "LIS", "dep": "19:30", "dep_day": 0, "arr": "07:25", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "TP", "airline": "TAP Air Portugal", "flight_no": "TP 201", "from": "LIS", "to": "EWR", "dep": "10:30", "dep_day": 0, "arr": "12:55", "arr_day": 0 },
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 1872", "from": "EWR", "to": "SEA", "dep": "15:45", "dep_day": 0, "arr": "18:55", "arr_day": 0 } ] }
+          ]
+        }
+      ],
+      "stays": [
+        {
+          "id": "lis-casa-graca", "_why": "Cheapest good stay. 14 min walk, uphill.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Casa Graça", "type": "Guesthouse", "area": "Graça", "lat": 38.7163, "lng": -9.1310,
+          "to_anchor": { "walk_min": 14, "transit_min": 18 }, "terrain_note": "Uphill on the way back", "airport_transfer_min": 25,
+          "review": { "score": 8.8, "scale": 10, "count": 412 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 113, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 7 },
+          "amenities": ["ac", "breakfast"], "check_in": "14:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-rua-nova", "_why": "Best located: 4 min walk, 10 min closer than Casa Graça.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Hotel Rua Nova", "type": "Boutique hotel", "area": "Chiado", "lat": 38.7108, "lng": -9.1420,
+          "to_anchor": { "walk_min": 4, "transit_min": 6 }, "terrain_note": "Flat", "airport_transfer_min": 20,
+          "review": { "score": 9.2, "scale": 10, "count": 1180 },
+          "room": { "type": "Superior double", "rooms": 1, "sleeps": 2, "beds": "1 king bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 181, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 3 },
+          "amenities": ["ac", "breakfast", "accessibility"], "check_in": "15:00", "check_out": "12:00"
+        },
+        {
+          "id": "lis-ribeira-flats", "_why": "Good, not picked (Rua Nova is closer). Fees unknown: kept, labeled 'excl. possible local fees'. Search link only (AC30b).",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 200, "expires_in_min": 1440, "link": "search",
+          "name": "Ribeira Flats", "type": "Apartment", "area": "Cais do Sodré", "lat": 38.7068, "lng": -9.1446,
+          "to_anchor": { "walk_min": 6, "transit_min": 8 }, "terrain_note": "Flat", "airport_transfer_min": 20,
+          "review": { "score": 9.0, "scale": 10, "count": 240 },
+          "room": { "type": "One-bedroom apartment", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 152, "taxes_per_night": 0 },
+          "cancellation": { "free": true, "free_until_days_before": 5 },
+          "amenities": ["kitchen", "ac"], "check_in": "16:00", "check_out": "10:00"
+        },
+        {
+          "id": "lis-pensao-rossio", "_why": "Reviewed 4.2 / 5 (= 8.4 / 10): passes S2 after normalizing (AC12). Good, not picked.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
+          "name": "Pensão Rossio", "type": "Guesthouse", "area": "Baixa", "lat": 38.7139, "lng": -9.1394,
+          "to_anchor": { "walk_min": 9, "transit_min": 10 }, "terrain_note": "Flat", "airport_transfer_min": 20,
+          "review": { "score": 4.2, "scale": 5, "count": 300 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 121, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": false },
+          "amenities": [], "check_in": "14:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-miradouro", "_why": "Within 30 min, but a 25-minute climb on foot: fails Walkable to Chiado (≤ 15 min walk).",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Miradouro Suites", "type": "Hotel", "area": "Graça", "lat": 38.7180, "lng": -9.1300,
+          "to_anchor": { "walk_min": 25, "transit_min": 18 }, "terrain_note": "Steep climb", "airport_transfer_min": 25,
+          "review": { "score": 9.1, "scale": 10, "count": 300 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 95, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["ac"], "check_in": "15:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-alfama-rooms", "_why": "Rated 7.9 / 10: fails S2.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Alfama Rooms", "type": "Guesthouse", "area": "Alfama", "lat": 38.7118, "lng": -9.1300,
+          "to_anchor": { "walk_min": 10, "transit_min": 12 }, "terrain_note": "Hilly", "airport_transfer_min": 25,
+          "review": { "score": 7.9, "scale": 10, "count": 520 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 82, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": [], "check_in": "14:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-bairro-studio", "_why": "Rated 9.4 / 10 but from only 12 reviews: fails S2.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Bairro Alto Studio", "type": "Apartment", "area": "Bairro Alto", "lat": 38.7130, "lng": -9.1460,
+          "to_anchor": { "walk_min": 7, "transit_min": 9 }, "terrain_note": "Hilly", "airport_transfer_min": 25,
+          "review": { "score": 9.4, "scale": 10, "count": 12 },
+          "room": { "type": "Studio", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 90, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["kitchen"], "check_in": "15:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-baixa-hostel", "_why": "Private room but a shared bathroom: fails S4.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Baixa Hostel", "type": "Hostel", "area": "Baixa", "lat": 38.7110, "lng": -9.1370,
+          "to_anchor": { "walk_min": 5, "transit_min": 7 }, "terrain_note": "Flat", "airport_transfer_min": 20,
+          "review": { "score": 9.0, "scale": 10, "count": 2000 },
+          "room": { "type": "Private double", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "shared" },
+          "price": { "nightly": 60, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 1 },
+          "amenities": [], "check_in": "14:00", "check_out": "11:00"
+        },
+        {
+          "id": "lis-parque-riverside", "_why": "35 min by transit to Chiado: fails S1.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
+          "name": "Parque Riverside Hotel", "type": "Hotel", "area": "Parque das Nações", "lat": 38.7680, "lng": -9.0940,
+          "to_anchor": { "transit_min": 35 }, "airport_transfer_min": 12,
+          "review": { "score": 8.6, "scale": 10, "count": 900 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 king bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 85, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["ac", "parking"], "check_in": "15:00", "check_out": "12:00"
+        },
+        {
+          "id": "lis-chiado-terrace", "_why": "Would be the cheapest good stay and the closest, but has no link to its source: excluded (AC30c).",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "none",
+          "name": "Chiado Terrace", "type": "Hotel", "area": "Chiado", "lat": 38.7105, "lng": -9.1425,
+          "to_anchor": { "walk_min": 3, "transit_min": 5 }, "terrain_note": "Flat", "airport_transfer_min": 20,
+          "review": { "score": 9.3, "scale": 10, "count": 600 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 99, "taxes_per_night": 0, "fees_per_night": 8 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["ac"], "check_in": "15:00", "check_out": "11:00"
+        }
+      ]
+    },
+
+    "denver>mexico_city": {
+      "_story": "Solo, 5 nights, near Roma Norte. The cheapest flight is also the fastest and the cheapest good stay is the closest, so only Cheapest good is shown (AC17). The low-cost fare has no bag data: carry-on estimated from the carrier table.",
+      "flights": [
+        {
+          "id": "mex-y4", "_why": "Cheapest good and fastest. Low-cost, no bag data: carry-on estimated at the Volaris table rate.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 240, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "low_cost", "ticketing": "single",
+          "fare": { "adult": 214, "child": 214 }, "bags": {},
+          "directions": [
+            { "segments": [ { "carrier": "Y4", "airline": "Volaris", "flight_no": "Y4 931", "from": "DEN", "to": "MEX", "dep": "06:45", "dep_day": 0, "arr": "11:20", "arr_day": 0 } ] },
+            { "segments": [ { "carrier": "Y4", "airline": "Volaris", "flight_no": "Y4 930", "from": "MEX", "to": "DEN", "dep": "16:05", "dep_day": 0, "arr": "19:05", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "mex-ua", "_why": "Good nonstop, live check, item link; slower than Volaris so no Fastest plan.",
+          "source": "FareSite", "price_type": "live_quote", "retrieved_min_ago": 25, "link": "item",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 342, "child": 342 }, "bags": { "carry_on": 0, "checked": 35 },
+          "directions": [
+            { "segments": [ { "carrier": "UA", "airline": "United", "flight_no": "UA 1617", "from": "DEN", "to": "MEX", "dep": "09:10", "dep_day": 0, "arr": "13:55", "arr_day": 0 } ] },
+            { "segments": [ { "carrier": "UA", "airline": "United", "flight_no": "UA 1618", "from": "MEX", "to": "DEN", "dep": "15:00", "dep_day": 0, "arr": "18:05", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "mex-am", "_why": "Good nonstop; Aeromexico in the carrier table (carry-on $0 estimated).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 300, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 318, "child": 318 }, "bags": {},
+          "directions": [
+            { "segments": [ { "carrier": "AM", "airline": "Aeromexico", "flight_no": "AM 691", "from": "DEN", "to": "MEX", "dep": "12:30", "dep_day": 0, "arr": "17:00", "arr_day": 0 } ] },
+            { "segments": [ { "carrier": "AM", "airline": "Aeromexico", "flight_no": "AM 690", "from": "MEX", "to": "DEN", "dep": "07:30", "dep_day": 0, "arr": "10:40", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "mex-aa-tight", "_why": "Cheapest fare, but a 45-minute connection in Dallas and much slower than nonstop: fails F2 and F3.",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 200, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 189, "child": 189 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 2402", "from": "DEN", "to": "DFW", "dep": "06:00", "dep_day": 0, "arr": "09:05", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 1511", "from": "DFW", "to": "MEX", "dep": "09:50", "dep_day": 0, "arr": "12:35", "arr_day": 0 } ] },
+            { "segments": [
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 1512", "from": "MEX", "to": "DFW", "dep": "13:30", "dep_day": 0, "arr": "16:10", "arr_day": 0 },
+              { "carrier": "AA", "airline": "American", "flight_no": "AA 2403", "from": "DFW", "to": "DEN", "dep": "18:00", "dep_day": 0, "arr": "19:05", "arr_day": 0 } ] }
+          ]
+        }
+      ],
+      "stays": [
+        {
+          "id": "mex-casa-roma", "_why": "Cheapest good stay and also the closest good one.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
+          "name": "Casa Roma Norte", "type": "Guesthouse", "area": "Roma Norte", "lat": 19.4180, "lng": -99.1610,
+          "to_anchor": { "walk_min": 8, "transit_min": 10 }, "terrain_note": "Flat, tree-lined streets", "airport_transfer_min": 35,
+          "review": { "score": 9.1, "scale": 10, "count": 320 },
+          "room": { "type": "Queen room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 74, "taxes_per_night": 14 },
+          "cancellation": { "free": true, "free_until_days_before": 3 },
+          "amenities": ["breakfast"], "check_in": "15:00", "check_out": "12:00"
+        },
+        {
+          "id": "mex-condesa-park", "_why": "Good but farther and dearer.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
+          "name": "Hotel Condesa Park", "type": "Hotel", "area": "Condesa", "lat": 19.4120, "lng": -99.1720,
+          "to_anchor": { "walk_min": 12, "transit_min": 14 }, "terrain_note": "Flat", "airport_transfer_min": 40,
+          "review": { "score": 8.7, "scale": 10, "count": 1050 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 96, "taxes_per_night": 18, "fees_per_night": 0 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["ac", "breakfast"], "check_in": "15:00", "check_out": "12:00"
+        },
+        {
+          "id": "mex-centro", "_why": "Cheap, but 34 min by transit: fails S1.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
+          "name": "Centro Histórico Hotel", "type": "Hotel", "area": "Centro Histórico", "lat": 19.4326, "lng": -99.1332,
+          "to_anchor": { "transit_min": 34 }, "airport_transfer_min": 25,
+          "review": { "score": 8.9, "scale": 10, "count": 2300 },
+          "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 60, "taxes_per_night": 11, "fees_per_night": 0 },
+          "cancellation": { "free": true, "free_until_days_before": 1 },
+          "amenities": [], "check_in": "15:00", "check_out": "12:00"
+        },
+        {
+          "id": "mex-roma-loft", "_why": "Closest, but only 40 reviews: fails S2.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
+          "name": "Roma Loft", "type": "Apartment", "area": "Roma Norte", "lat": 19.4170, "lng": -99.1600,
+          "to_anchor": { "walk_min": 3, "transit_min": 5 }, "terrain_note": "Flat", "airport_transfer_min": 35,
+          "review": { "score": 9.5, "scale": 10, "count": 40 },
+          "room": { "type": "Loft", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
+          "price": { "nightly": 70, "taxes_per_night": 12, "fees_per_night": 0 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["kitchen"], "check_in": "15:00", "check_out": "11:00"
+        }
+      ]
+    },
+
+    "boston>osaka": {
+      "_story": "2 adults and 2 children, a week, 'nonstop only' said by the traveler. There is no Boston–Osaka nonstop, so no plan passes (AC22): the page names the check and offers 'Allow 1 stop' with its plan count and starting price.",
+      "flights": [
+        {
+          "id": "kix-ke", "_why": "Cheapest once 1 stop is allowed. Bags included by the airline (known $0).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 200, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 990, "child": 820 }, "bags": { "carry_on": 0, "checked": 0 },
+          "directions": [
+            { "segments": [
+              { "carrier": "KE", "airline": "Korean Air", "flight_no": "KE 92", "from": "BOS", "to": "ICN", "dep": "13:00", "dep_day": 0, "arr": "16:20", "arr_day": 1 },
+              { "carrier": "KE", "airline": "Korean Air", "flight_no": "KE 723", "from": "ICN", "to": "KIX", "dep": "18:25", "dep_day": 1, "arr": "20:15", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "KE", "airline": "Korean Air", "flight_no": "KE 724", "from": "KIX", "to": "ICN", "dep": "09:30", "dep_day": 0, "arr": "11:25", "arr_day": 0 },
+              { "carrier": "KE", "airline": "Korean Air", "flight_no": "KE 91", "from": "ICN", "to": "BOS", "dep": "13:25", "dep_day": 0, "arr": "14:30", "arr_day": 0 } ] }
+          ]
+        },
+        {
+          "id": "kix-jl", "_why": "Fastest once 1 stop is allowed. International arrival at Haneda then a domestic terminal: source flags the layover as international + terminal change (90 min rule).",
+          "source": "FareSite", "price_type": "live_quote", "retrieved_min_ago": 15, "link": "item",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 1240, "child": 1000 }, "bags": { "carry_on": 0, "checked": 0 },
+          "directions": [
+            { "segments": [
+              { "carrier": "JL", "airline": "Japan Airlines", "flight_no": "JL 7", "from": "BOS", "to": "HND", "dep": "12:55", "dep_day": 0, "arr": "15:35", "arr_day": 1 },
+              { "carrier": "JL", "airline": "Japan Airlines", "flight_no": "JL 229", "from": "HND", "to": "KIX", "dep": "18:15", "dep_day": 1, "arr": "19:35", "arr_day": 1 } ],
+              "layovers": [ { "international": true, "terminal_change": true } ] },
+            { "segments": [
+              { "carrier": "JL", "airline": "Japan Airlines", "flight_no": "JL 226", "from": "KIX", "to": "HND", "dep": "08:00", "dep_day": 0, "arr": "09:15", "arr_day": 0 },
+              { "carrier": "JL", "airline": "Japan Airlines", "flight_no": "JL 8", "from": "HND", "to": "BOS", "dep": "11:10", "dep_day": 0, "arr": "10:35", "arr_day": 0 } ],
+              "layovers": [ { "international": true, "terminal_change": true } ] }
+          ]
+        },
+        {
+          "id": "kix-ua", "_why": "Good once 1 stop is allowed; bags estimated (long-haul checked-bag rate).",
+          "source": "FareSite", "price_type": "cached", "retrieved_min_ago": 260, "expires_in_min": 2880, "link": "search",
+          "carrier_type": "full_service", "ticketing": "single",
+          "fare": { "adult": 1080, "child": 1080 }, "bags": {},
+          "directions": [
+            { "segments": [
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 1544", "from": "BOS", "to": "SFO", "dep": "07:00", "dep_day": 0, "arr": "10:35", "arr_day": 0 },
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 33", "from": "SFO", "to": "KIX", "dep": "12:35", "dep_day": 0, "arr": "16:40", "arr_day": 1 } ] },
+            { "segments": [
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 34", "from": "KIX", "to": "SFO", "dep": "17:55", "dep_day": 0, "arr": "11:00", "arr_day": 0 },
+              { "carrier": "UA", "airline": "United", "flight_no": "UA 2290", "from": "SFO", "to": "BOS", "dep": "13:15", "dep_day": 0, "arr": "21:50", "arr_day": 0 } ] }
+          ]
+        }
+      ],
+      "stays": [
+        {
+          "id": "kix-shinsaibashi", "_why": "Cheapest good stay; a family room for 4.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
+          "name": "Hotel Shinsaibashi", "type": "Hotel", "area": "Shinsaibashi", "lat": 34.6730, "lng": 135.5010,
+          "to_anchor": { "walk_min": 12, "transit_min": 15 }, "terrain_note": "Flat", "airport_transfer_min": 50,
+          "review": { "score": 8.6, "scale": 10, "count": 2100 },
+          "room": { "type": "Family room", "rooms": 1, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
+          "price": { "nightly": 150, "taxes_per_night": 15 },
+          "cancellation": { "free": true, "free_until_days_before": 3 },
+          "amenities": ["ac", "crib"], "check_in": "15:00", "check_out": "11:00"
+        },
+        {
+          "id": "kix-namba-apt", "_why": "Good, but only 4 min closer: not enough for Best located.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
+          "name": "Namba Family Apartment", "type": "Apartment", "area": "Namba", "lat": 34.6650, "lng": 135.5010,
+          "to_anchor": { "walk_min": 5, "transit_min": 7 }, "terrain_note": "Flat", "airport_transfer_min": 45,
+          "review": { "score": 9.0, "scale": 10, "count": 410 },
+          "room": { "type": "Two-bedroom apartment", "rooms": 2, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
+          "price": { "nightly": 165, "taxes_per_night": 17 },
+          "cancellation": { "free": true, "free_until_days_before": 5 },
+          "amenities": ["kitchen", "ac"], "check_in": "16:00", "check_out": "10:00"
+        },
+        {
+          "id": "kix-dotonbori", "_why": "Best located once flights pass: 1 min walk.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
+          "name": "Dotonbori Riverside Inn", "type": "Hotel", "area": "Dotonbori", "lat": 34.6687, "lng": 135.5013,
+          "to_anchor": { "walk_min": 1, "transit_min": 3 }, "terrain_note": "Flat", "airport_transfer_min": 45,
+          "review": { "score": 9.2, "scale": 10, "count": 880 },
+          "room": { "type": "Family suite", "rooms": 1, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
+          "price": { "nightly": 230, "taxes_per_night": 23 },
+          "cancellation": { "free": true, "free_until_days_before": 3 },
+          "amenities": ["ac", "breakfast"], "check_in": "15:00", "check_out": "11:00"
+        },
+        {
+          "id": "kix-umeda", "_why": "Cheap, but sleeps 3: fails S3 for a party of 4.",
+          "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
+          "name": "Umeda Tower Hotel", "type": "Hotel", "area": "Umeda", "lat": 34.7025, "lng": 135.4959,
+          "to_anchor": { "transit_min": 14 }, "airport_transfer_min": 60,
+          "review": { "score": 8.9, "scale": 10, "count": 1600 },
+          "room": { "type": "Triple room", "rooms": 1, "sleeps": 3, "beds": "3 single beds", "separate_beds": true, "bathroom": "private" },
+          "price": { "nightly": 140, "taxes_per_night": 14 },
+          "cancellation": { "free": true, "free_until_days_before": 2 },
+          "amenities": ["ac"], "check_in": "15:00", "check_out": "11:00"
+        }
+      ]
+    }
+  }
+}

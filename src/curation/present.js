@@ -66,7 +66,10 @@ export function whyText(plan, brief, airports) {
   }
   if (known(plan.stay.minutes_to_anchor) && plan.stay.minutes_to_anchor > 10) gives.push(stayDistanceText(plan.stay, brief.anchor.value));
   if (!plan.stay.cancellation.free) gives.push('non-refundable stay');
-  return gives.length ? `Lowest total that passes every check. Gives up: ${gives.join('; ')}.` : 'Lowest total that passes every check.';
+  if (gives.length) return `Lowest total that passes every check. Gives up: ${gives.join('; ')}.`;
+  // Nothing given up: still state one checkable fact with a number (AC18).
+  const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
+  return `Lowest total that passes every check: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -242,6 +245,17 @@ export function howWePicked(result) {
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
     rules: `Rules version ${result.config_version}` + (result.suspended_toggles.length ? ` · suspended: ${result.suspended_toggles.join(', ')}` : ''),
   };
+}
+
+/** R8: "Nonstop only ruled out every flight." (design §8). */
+export function blockingSentence(blocking) {
+  if (!blocking) return '';
+  return `${blocking.name} ruled out every ${blocking.kind}.`;
+}
+
+/** Relaxations table rows (R8, design §4.4): Try · Plans · From. */
+export function relaxationRows(relaxations) {
+  return relaxations.map((r) => ({ id: r.id, try: r.label, plans: String(r.plans), from: fmtMoney(r.from), apply: r.apply }));
 }
 
 export function titleFor(count) {

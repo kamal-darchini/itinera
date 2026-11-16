@@ -1,0 +1,817 @@
+// Itinera Phase 0 prototype: the page.
+//
+// This file only renders and wires clicks. Every number, label, check and plan
+// comes from the tested modules it imports (curation engine, present.js view
+// models, intake parser, sample adapter). The build script inlines those
+// modules and the JSON data (as DATA) above this file in one <script>.
+//
+// Screens (one hash route each, so Back works): Home #/ → Your trip #/trip →
+// Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
+
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, sampleRouteFor } from '../intake/parse.js';
+import { searchSample } from '../search/sample-adapter.js';
+import { runCuration } from '../curation/engine.js';
+import { swapOptions, swapPart } from '../curation/pick.js';
+import {
+  comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
+  blockingSentence, relaxationRows, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
+} from '../curation/present.js';
+import { journeyRows } from '../curation/journey.js';
+import { fmtMoney, fmtDateRange, fmtDuration } from '../curation/time.js';
+
+/* global DATA */
+
+// ---- State -------------------------------------------------------------------
+
+const S = {
+  text: '',
+  brief: null,
+  config: DATA.config, // replaced by a copy when a relaxation changes a threshold
+  relaxed: [], // labels of relaxations the traveler tapped
+  result: null,
+  now: 0,
+  swaps: {}, // plan key → plan after "Change flight / stay"
+  bookOpen: false,
+  timers: [],
+};
+
+const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
+const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ---- Small helpers -------------------------------------------------------------
+
+const app = () => document.getElementById('app');
+const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sub = (t) => (t ? `<small>${esc(t)}</small>` : '');
+const cityName = (k) => (k && DATA.places.cities[k] ? DATA.places.cities[k].name : null);
+const markClass = (m) => (m === 'inferred' ? 'guess' : m === 'default' ? 'def' : 'said');
+const markWord = (m) => (m === 'inferred' ? 'guessed' : m === 'default' ? 'default' : 'said');
+
+function announce(text) {
+  const el = document.getElementById('announce');
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 50);
+}
+
+function travelersText(b) {
+  const t = b.travelers;
+  if (t.adults === null) return null;
+  let s = `${t.adults} adult${t.adults === 1 ? '' : 's'}`;
+  if (t.children.length) {
+    const ages = t.children.every((a) => a !== null) ? ` (${t.children.join(', ')})` : '';
+    s += `, ${t.children.length} child${t.children.length === 1 ? '' : 'ren'}${ages}`;
+  }
+  return s;
+}
+
+function partyCount(b) {
+  return (b.travelers.adults || 0) + b.travelers.children.length;
+}
+
+function link(l) {
+  if (!l) return '';
+  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a><small>Sample link</small>`;
+}
+
+function clearTimers() {
+  S.timers.forEach(clearTimeout);
+  S.timers = [];
+}
+
+// ---- Chips (the read-back brief) ------------------------------------------------
+
+/** The chips for a brief: what we heard, each with its mark (said / guessed / default). */
+function briefChips(b) {
+  const chips = [];
+  const o = cityName(b.origin.value);
+  const d = cityName(b.destination.value) || (b.destination.ambiguous ? 'Portland?' : null);
+  if (o || d) {
+    const mark = [b.origin.mark, b.destination.mark].includes('inferred') ? 'inferred' : (b.origin.value && b.destination.value ? 'read' : 'default');
+    chips.push({ id: 'route', text: `${o || 'From?'} → ${d || 'To?'}`, mark });
+  }
+  if (b.dates.start) chips.push({ id: 'dates', text: `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`, mark: b.dates.mark });
+  else if (b.dates.window) chips.push({ id: 'dates', text: `${b.dates.window.label[0].toUpperCase()}${b.dates.window.label.slice(1)} · ${b.dates.nights || 7} nights`, mark: 'read' });
+  else if (b.dates.nights) chips.push({ id: 'dates', text: `${b.dates.nights} nights`, mark: 'read' });
+  const who = travelersText(b);
+  if (who) chips.push({ id: 'travelers', text: who, mark: b.travelers.mark });
+  if (b.budget.amount) chips.push({ id: 'budget', text: `About ${fmtMoney(b.budget.amount)} all in`, mark: b.budget.mark });
+  if (b.anchor.value) {
+    const w = b.toggles.walkable;
+    if (w.on) chips.push({ id: 'anchor', text: `Walk to ${b.anchor.value}`, mark: w.mark === 'default' ? b.anchor.mark : w.mark });
+    else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
+  }
+  const tg = b.toggles;
+  if (tg.nonstop_only.on) chips.push({ id: 'toggle:nonstop_only', text: 'Nonstop only', mark: tg.nonstop_only.mark, pref: true });
+  if (tg.no_overnight.on) chips.push({ id: 'toggle:no_overnight', text: tg.no_overnight.mark === 'inferred' ? 'Prefer no overnight flights' : 'No overnight flights', mark: tg.no_overnight.mark, pref: true });
+  if (tg.free_cancellation_only.on) chips.push({ id: 'toggle:free_cancellation_only', text: 'Free cancellation only', mark: tg.free_cancellation_only.mark, pref: true });
+  if (tg.separate_beds.on) chips.push({ id: 'toggle:separate_beds', text: 'Separate beds', mark: tg.separate_beds.mark, pref: true });
+  if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
+  if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
+  chips.push({ id: 'defaults', text: `${b.cabin.value[0].toUpperCase()}${b.cabin.value.slice(1)} · ${b.bags.value.toLowerCase()} · private bath`, mark: 'default', static: true });
+  return chips;
+}
+
+function chipsHtml(b, interactive) {
+  return briefChips(b).map((c) => {
+    const cls = `chip ${markClass(c.mark)}${c.pref ? ' pref' : ''}`;
+    if (!interactive || c.static) return `<span class="${cls}">${esc(c.text)}</span>`;
+    return `<button class="${cls}" type="button" data-chip="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(c.text)}, ${markWord(c.mark)}, change">${esc(c.text)}</button>`;
+  }).join('');
+}
+
+/** Menu choices for a chip: each sets one field, which then reads as "said". */
+function chipMenu(id, b) {
+  const items = [];
+  const places = DATA.places;
+  if (id === 'route') {
+    for (const [o, d] of SAMPLE_ROUTES) {
+      items.push({ label: `${cityName(o)} → ${cityName(d)}`, current: b.origin.value === o && b.destination.value === d,
+        apply: (x) => setBriefField(setBriefField(x, 'origin', o, places), 'destination', d, places) });
+    }
+  } else if (id === 'dates') {
+    if (b.dates.window) {
+      for (const opt of weekQuestion(b).options) items.push({ label: opt.label, current: b.dates.start === opt.value.start, apply: (x) => setBriefField(x, 'dates', opt.value, places) });
+    }
+    items.push({ other: 'dates' });
+  } else if (id === 'travelers') {
+    const opts = [['Just me', 1, []], ['2 adults', 2, []], ['3 adults', 3, []], ['4 adults', 4, []], ['2 adults, 2 children (8, 11)', 2, [8, 11]]];
+    for (const [label, adults, children] of opts) {
+      items.push({ label, current: b.travelers.adults === adults && b.travelers.children.join() === children.join(),
+        apply: (x) => setBriefField(x, 'travelers', { adults, children }, places) });
+    }
+  } else if (id === 'budget') {
+    items.push({ label: 'No budget', current: !b.budget.amount, apply: (x) => setBriefField(x, 'budget', null, places) });
+    for (const n of [2000, 3000, 4000, 6000]) items.push({ label: `About ${fmtMoney(n)} all in`, current: b.budget.amount === n, apply: (x) => setBriefField(x, 'budget', n, places) });
+    items.push({ other: 'budget' });
+  } else if (id === 'anchor') {
+    const a = b.anchor.value;
+    items.push({ label: `Walk to ${a} (≤ ${S.config.toggles.walkable_max_walk_min} min on foot)`, current: b.toggles.walkable.on,
+      apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
+    items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
+      apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+  } else if (id.startsWith('toggle:')) {
+    const on = b.toggles[id.slice(7)].on;
+    items.push({ label: 'On', current: on, apply: (x) => setBriefField(x, id, { on: true }, places) });
+    items.push({ label: 'Off', current: !on, apply: (x) => setBriefField(x, id, { on: false }, places) });
+  }
+  return items;
+}
+
+function openChipMenu(btn) {
+  const pop = document.getElementById('pop');
+  const items = chipMenu(btn.dataset.chip, S.brief);
+  pop.innerHTML = items.map((it, i) => {
+    if (it.other === 'dates') {
+      return `<div class="other"><label class="small ash">From <input type="date" id="oFrom" value="${esc(S.brief.dates.start || '')}"></label><label class="small ash">To <input type="date" id="oTo" value="${esc(S.brief.dates.end || '')}"></label><button type="button" data-other="dates">Use dates</button></div>`;
+    }
+    if (it.other === 'budget') {
+      return `<div class="other"><label class="small ash">Other… <input type="number" min="100" step="100" id="oBudget" placeholder="Amount in $"></label><button type="button" data-other="budget">Set</button></div>`;
+    }
+    return `<button type="button" role="menuitem" data-item="${i}"${it.current ? ' aria-current="true"' : ''}>${esc(it.label)}</button>`;
+  }).join('');
+  const box = btn.closest('.sheetbox').getBoundingClientRect();
+  const r = btn.getBoundingClientRect();
+  pop.style.left = `${Math.max(0, Math.min(r.left - box.left, box.width - 260))}px`;
+  pop.style.top = `${r.bottom - box.top + 8}px`;
+  pop.classList.add('open');
+  btn.setAttribute('aria-expanded', 'true');
+  const close = (refocus) => {
+    pop.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('keydown', onKey);
+    if (refocus) btn.focus();
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(true); };
+  document.addEventListener('keydown', onKey);
+  pop.onclick = (e) => {
+    e.stopPropagation();
+    const item = e.target.closest('[data-item]');
+    const other = e.target.closest('[data-other]');
+    if (item) { S.brief = items[Number(item.dataset.item)].apply(S.brief); close(false); renderTrip(btn.dataset.chip); }
+    if (other && other.dataset.other === 'dates') {
+      const from = document.getElementById('oFrom').value;
+      const to = document.getElementById('oTo').value;
+      if (from && to && to > from) { S.brief = setBriefField(S.brief, 'dates', { start: from, end: to }, DATA.places); close(false); renderTrip('dates'); }
+    }
+    if (other && other.dataset.other === 'budget') {
+      const n = Number(document.getElementById('oBudget').value);
+      if (n >= 100) { S.brief = setBriefField(S.brief, 'budget', Math.round(n), DATA.places); close(false); renderTrip('budget'); }
+    }
+  };
+  setTimeout(() => document.addEventListener('click', function off(e) {
+    if (!pop.contains(e.target)) { close(false); document.removeEventListener('click', off); }
+  }), 0);
+  const first = pop.querySelector('button, input');
+  if (first) first.focus();
+}
+
+// ---- 1 · Home -----------------------------------------------------------------
+
+const STARTERS = [
+  ['Seattle to Lisbon, early October →', 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in. We love food and walkable neighborhoods. No red-eyes, please.'],
+  ['Denver to Mexico City, solo →', 'Denver to Mexico City, 5 nights in March, just me, near Roma Norte.'],
+  ['Boston to Osaka, family of four →', 'Boston to Osaka, Apr 3 – 10, 2 adults and 2 kids (8 and 11), nonstop only.'],
+];
+const DEMO = 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…';
+let demoDone = false;
+
+function renderHome() {
+  app().innerHTML = `
+  <div class="home">
+    <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
+    <p class="lede">We search flights and hotels across the web and bring back up to three plans worth booking. Cheapest good first.</p>
+    <form class="sheetbox" id="homeForm">
+      <label for="t1" class="small ash">Your trip, in your words</label>
+      <textarea id="t1" maxlength="1000" placeholder="From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…">${esc(S.text)}</textarea>
+      <p class="counter" id="count" hidden></p>
+      <div class="heard" id="heard1" aria-live="polite"></div>
+      <div class="sheetfoot"><span class="small ash">Free · no account · you book directly with the airline and hotel</span><button class="btn" type="submit" id="planIt">Plan it →</button></div>
+    </form>
+    <aside class="side">
+      <p><b>Three plans, not three hundred.</b>Each one a flight and a stay that pass our checks.</p>
+      <p><b>Every price shows its source and age.</b>Confirm the final price with the provider.</p>
+    </aside>
+    <div class="starts" aria-label="Start from an example">
+      ${STARTERS.map(([label, text], i) => `<button type="button" data-ex="${i}">${esc(label)}</button>`).join('')}
+    </div>
+  </div>`;
+  const t = document.getElementById('t1');
+  const heard = document.getElementById('heard1');
+  const btn = document.getElementById('planIt');
+  const count = document.getElementById('count');
+  const hint = '<span class="small ash">We\'ll pick out where, when and who as you write.</span>';
+  // Phase 0 parses locally, so chips can appear as the traveler types (design §4.1).
+  const read = () => {
+    const v = t.value;
+    btn.disabled = v.trim().length === 0;
+    count.hidden = v.length <= 900;
+    count.textContent = `${v.length} of 1,000`;
+    if (!v.trim()) { heard.innerHTML = hint; return; }
+    const b = parseTrip(v, DATA.places, todayLocal());
+    const chips = briefChips(b).filter((c) => !c.static);
+    heard.innerHTML = chips.length ? chipsHtml(b, false) : hint;
+  };
+  let typing = null;
+  t.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(read, 120); });
+  read();
+  t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitHome(); } });
+  document.getElementById('homeForm').addEventListener('submit', (e) => { e.preventDefault(); submitHome(); });
+  document.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', () => {
+    stopDemo();
+    t.value = STARTERS[Number(b.dataset.ex)][1];
+    read();
+    t.focus();
+  }));
+
+  // The demo sentence types itself once, only on an empty sheet, never with reduced motion.
+  let demoTimer = null;
+  const stopDemo = () => { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; heard.setAttribute('aria-live', 'polite'); } };
+  t.addEventListener('focus', stopDemo);
+  if (!demoDone && !t.value && !reducedMotion()) {
+    demoDone = true;
+    let i = 0;
+    heard.setAttribute('aria-live', 'off'); // keep the live region silent during the demo
+    demoTimer = setInterval(() => {
+      if (document.activeElement === t || t.value !== DEMO.slice(0, i)) { stopDemo(); return; }
+      t.value = DEMO.slice(0, ++i);
+      read();
+      if (i >= DEMO.length) stopDemo();
+    }, 38);
+  }
+}
+
+function submitHome() {
+  const t = document.getElementById('t1');
+  if (!t.value.trim()) return;
+  S.text = t.value;
+  S.brief = parseTrip(S.text, DATA.places, todayLocal());
+  S.config = DATA.config;
+  S.relaxed = [];
+  location.hash = '#/trip';
+}
+
+// ---- 2 · Your trip ---------------------------------------------------------------
+
+const QUESTION_WORDS = ['', 'One quick question.', 'Two quick questions.', 'Three quick questions.'];
+
+function tripStatus(b) {
+  if (b.unsupported) return { ok: false, why: 'Not supported yet' };
+  if (b.questions.length) return { ok: false, why: `Answer ${b.questions.length} question${b.questions.length === 1 ? '' : 's'} to continue` };
+  if (!sampleRouteFor(b, DATA.places)) return { ok: false, why: 'No sample data for this route' };
+  return { ok: true, why: '' };
+}
+
+function questionHtml(q, i) {
+  const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}</button>`).join('');
+  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
+  if (q.kind === 'city') {
+    const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
+    return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}</button>`).join('')}</div></div>`;
+  }
+  if (q.kind === 'dates') {
+    return `<div class="q"><p>${esc(q.text)}</p><div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">Use these dates</button></div></div>`;
+  }
+  if (q.kind === 'ages') {
+    const inputs = Array.from({ length: q.count }, (_, k) => `<label class="small ash">Child ${k + 1} <input type="number" min="0" max="17" data-age="${k}" style="width:70px"></label>`).join('');
+    return `<div class="q"><p>${esc(q.text)}</p><div class="inline">${inputs}<button class="btn sm ghost" type="button" data-q="${i}" data-ages="1">Save ages</button></div></div>`;
+  }
+  return '';
+}
+
+function redEyeNote(b) {
+  // Long-haul routes that cross an ocean overnight. The design's second
+  // sentence promised "we'll avoid late-night departures"; the engine doesn't
+  // do that, so this says what the code actually does (spec §3.3 fallback).
+  const d = DATA.places.cities[b.destination.value];
+  if (!b.toggles.no_overnight.on || !d || !d.ocean || !b.origin.value) return '';
+  return `<p class="note"><b>About red-eyes:</b> every flight from ${esc(cityName(b.origin.value))} to ${esc(d.region)} crosses ${esc(d.ocean)} overnight. ${b.toggles.no_overnight.mark === 'inferred'
+    ? "If there's no daytime flight, we'll show overnight options and say so."
+    : "You've set No overnight flights, so we'll keep it even if no flight passes."}</p>`;
+}
+
+const SWITCHES = [['nonstop_only', 'Nonstop only'], ['no_overnight', 'No overnight flights'], ['walkable', null], ['free_cancellation_only', 'Free cancellation only'], ['checked_bags', 'Checked bags']];
+
+function renderTrip(refocusChip) {
+  clearTimers();
+  if (!S.brief) { location.hash = '#/'; return; }
+  const b = S.brief;
+  const n = b.questions.length;
+  const status = tripStatus(b);
+  const title = n ? `Got it. ${QUESTION_WORDS[n]}` : "Here's your trip.";
+  const routeNote = !b.unsupported && !n && !sampleRouteFor(b, DATA.places)
+    ? `<p class="note">Phase 0 has sample flights and stays only for Seattle → Lisbon, Denver → Mexico City and Boston → Osaka. Tap the route chip to pick one.</p>` : '';
+  const moreOpen = document.getElementById('more') && document.getElementById('more').getAttribute('aria-expanded') === 'true';
+  app().innerHTML = `
+  <div class="compose">
+    <h2 tabindex="-1">${esc(title)}</h2>
+    <div class="sheetbox">
+      <label for="t2" class="small ash">Your trip, in your words</label>
+      <textarea id="t2" maxlength="1000">${esc(S.text)}</textarea>
+      <div class="heard" aria-label="What we understood" aria-live="polite">${chipsHtml(b, true)}</div>
+      <div class="pop" id="pop" role="menu"></div>
+      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map(questionHtml).join('')}
+      ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
+      ${redEyeNote(b)}${routeNote}
+      <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
+        const t = b.toggles[k];
+        const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
+        return `<div class="switch"><span>${esc(name)}</span><span class="st">${t.on ? 'On' : 'Off'}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
+      }).join('')}</div></div>
+      <div class="sheetfoot">
+        <button class="small ash ul" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">More options</button>
+        <span>${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button></span>
+      </div>
+    </div>
+    <aside class="side">
+      <p>How to read the chips</p>
+      <div class="legend"><span><i></i>You said it</span><span><i class="g"></i>We guessed — check it</span><span><i class="d"></i>Our default</span></div>
+    </aside>
+  </div>`;
+
+  document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
+  if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
+
+  // Answers to questions.
+  app().querySelectorAll('[data-q]').forEach((el) => el.addEventListener('click', () => {
+    const q = b.questions[Number(el.dataset.q)];
+    const places = DATA.places;
+    if (el.dataset.opt !== undefined) {
+      const v = q.options[Number(el.dataset.opt)].value;
+      if (q.id === 'dates') S.brief = setBriefField(b, 'dates', v, places);
+      else if (q.id === 'destination') S.brief = setBriefField(b, 'destination', v, places);
+      else if (q.id === 'travelers') S.brief = setBriefField(b, 'travelers', { adults: Number(v), children: [] }, places);
+    } else if (el.dataset.city) {
+      S.brief = setBriefField(b, q.id, el.dataset.city, places);
+    } else if (el.dataset.dates) {
+      const from = document.getElementById('qFrom').value;
+      const to = document.getElementById('qTo').value;
+      if (!(from && to && to > from)) return;
+      S.brief = setBriefField(b, 'dates', { start: from, end: to }, places);
+    } else if (el.dataset.ages) {
+      const ages = [...app().querySelectorAll('[data-age]')].map((i) => Number(i.value));
+      if (ages.some((a) => !(a >= 0 && a <= 17) || Number.isNaN(a))) return;
+      S.brief = setBriefField(b, 'travelers', { adults: b.travelers.adults, children: ages }, places);
+    }
+    renderTrip();
+  }));
+
+  // Re-read edited text after 800 ms idle, keeping what the traveler set by hand.
+  let idle = null;
+  document.getElementById('t2').addEventListener('input', (e) => {
+    clearTimeout(idle);
+    idle = setTimeout(() => { S.text = e.target.value; S.brief = rereadKeepingSet(S.text, S.brief); renderTrip(); document.getElementById('t2').focus(); }, 800);
+  });
+
+  document.getElementById('more').addEventListener('click', (e) => {
+    const box = document.getElementById('moreBox');
+    box.hidden = !box.hidden;
+    e.target.setAttribute('aria-expanded', String(!box.hidden));
+  });
+  app().querySelectorAll('[data-switch]').forEach((sw) => sw.addEventListener('click', () => {
+    const k = sw.dataset.switch;
+    S.brief = setBriefField(S.brief, `toggle:${k}`, { on: !S.brief.toggles[k].on }, DATA.places);
+    renderTrip();
+    const again = document.querySelector(`[data-switch="${k}"]`);
+    if (again) again.focus();
+  }));
+  document.getElementById('find').addEventListener('click', () => { if (tripStatus(S.brief).ok) startSearch(); });
+}
+
+/** Re-parse edited text, then re-apply every field the traveler set by hand. */
+function rereadKeepingSet(text, old) {
+  const places = DATA.places;
+  let b = parseTrip(text, places, todayLocal());
+  const keep = {
+    origin: () => old.origin.value,
+    destination: () => old.destination.value,
+    dates: () => ({ start: old.dates.start, end: old.dates.end }),
+    travelers: () => ({ adults: old.travelers.adults, children: old.travelers.children }),
+    budget: () => old.budget.amount,
+    anchor: () => old.anchor.value,
+  };
+  for (const [f, v] of Object.entries(keep)) if (old[f].mark === 'set') b = setBriefField(b, f, v(), places);
+  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') b = setBriefField(b, `toggle:${k}`, { on: t.on }, places);
+  return b;
+}
+
+// ---- 3 · Searching -----------------------------------------------------------------
+
+function railHtml() {
+  return `<aside class="rail">
+    <p class="small ash">Your trip</p>
+    <p class="words">${esc(S.text)}</p>
+    <div class="heard">${chipsHtml(S.brief, false)}</div>
+    <a class="edit ul" href="#/trip">Edit trip</a>
+  </aside>`;
+}
+
+function runSearch() {
+  S.now = Date.now();
+  const found = searchSample(S.brief, DATA.offers, DATA.airports, S.now);
+  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, config: S.config, airports: DATA.airports, now: S.now });
+  S.swaps = {};
+  S.bookOpen = false;
+}
+
+function startSearch() {
+  runSearch();
+  location.hash = '#/search';
+}
+
+function tripLengthWord(b) {
+  return b.dates.nights === 7 ? 'week' : `${b.dates.nights}-night trip`;
+}
+
+function renderSearch() {
+  clearTimers();
+  if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
+  const b = S.brief;
+  const r = S.result;
+  const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
+  const guesses = [b.origin, b.destination, b.travelers, b.anchor].filter((f) => f.mark === 'inferred').length
+    + Object.values(b.toggles).filter((t) => t.on && t.mark === 'inferred').length;
+  const toggleDrop = r.dropped.find((d) => d.kind === 'stay' && d.check.startsWith('T_'));
+  const stayNote = toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '';
+  const flightNote = r.overnight_fallback ? 'No daytime flights on this route; kept overnight options.' : '';
+  const steps = [
+    { name: 'Read your trip', looked: '—', passed: `${facts} facts, ${guesses} guesses` },
+    { name: 'Flights', looked: r.counts.flights.looked, passed: r.counts.flights.passed, note: flightNote },
+    { name: `Stays near ${b.anchor.value}`, looked: r.counts.stays.looked, passed: r.counts.stays.passed, note: stayNote },
+    { name: 'Build plans', looked: '—', passed: r.plans.length ? `${r.plans.length} plan${r.plans.length === 1 ? '' : 's'}` : 'None pass' },
+  ];
+  app().innerHTML = `
+  <div class="studio">
+    ${railHtml()}
+    <div class="stage">
+      <h2 tabindex="-1">Putting your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))} together.</h2>
+      <p class="ash" style="margin-top:14px">Sample data, so this takes a few seconds.</p>
+      <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
+        <caption class="sr">Search progress</caption>
+        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Looked at</th><th scope="col" class="r">Passed our checks</th></tr></thead>
+        <tbody id="progBody"></tbody>
+      </table>
+      <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
+    </div>
+  </div>`;
+  const body = document.getElementById('progBody');
+  const draw = (done) => {
+    body.innerHTML = steps.map((s, i) => {
+      const state = i < done ? 'done' : i === done ? 'now' : 'todo';
+      const words = state === 'done' ? 'done' : state === 'now' ? 'in progress' : 'not started';
+      const show = i < done;
+      return `<tr class="${state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words})</span>${show && s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
+        <td class="r num" data-l="Looked at">${show ? esc(s.looked) : ''}</td><td class="r num" data-l="Passed">${show ? esc(s.passed) : ''}</td></tr>`;
+    }).join('');
+  };
+  document.getElementById('stop').addEventListener('click', () => { clearTimers(); location.hash = '#/trip'; });
+  if (reducedMotion()) { draw(steps.length); S.timers.push(setTimeout(() => { location.hash = '#/plans'; }, 300)); return; }
+  draw(0);
+  steps.forEach((_, i) => S.timers.push(setTimeout(() => draw(i + 1), 450 * (i + 1))));
+  S.timers.push(setTimeout(() => { location.hash = '#/plans'; }, 450 * steps.length + 500));
+}
+
+// ---- 4 · Plans ---------------------------------------------------------------------
+
+function ctx() {
+  const r = S.result;
+  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget };
+}
+
+function cmpCell(row, c) {
+  if (row.id === 'total') {
+    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}</td>`;
+  }
+  if (row.id === 'reviews') return `<td class="num">${esc(c.main)} <span class="ash">${esc(c.sub)}</span></td>`;
+  const cls = ['per_person', 'bags'].includes(row.id) ? 'num' : c.muted ? 'ash' : '';
+  return `<td class="${cls}">${esc(c.main)}${sub(c.sub)}</td>`;
+}
+
+function howHtml(r) {
+  const h = howWePicked(r);
+  return `<details class="how"><summary class="ul">How we picked these</summary>
+    <p class="small ash" style="margin-top:12px">${h.summary.map(esc).join('<br>')}</p>
+    <table class="tbl stack"><caption class="sr">Offers dropped per check</caption>
+      <thead><tr><th scope="col">Check</th><th scope="col" class="r">Dropped</th></tr></thead>
+      <tbody>${h.rows.map((x) => `<tr><td class="head">${esc(x.check)}</td><td class="r num" data-l="Dropped">${x.dropped}</td></tr>`).join('')}</tbody>
+    </table>
+    <p class="small ash" style="margin-top:10px">${esc(h.rules)}</p>
+  </details>`;
+}
+
+function renderPlans() {
+  clearTimers();
+  if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
+  const r = S.result;
+  const b = S.brief;
+  const relaxedNote = S.relaxed.length ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>Using: ${esc(S.relaxed.join(' · '))}</p>` : '';
+  if (r.plans.length === 0) {
+    const rows = relaxationRows(r.relaxations);
+    app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
+      <h2 tabindex="-1">${esc(titleFor(0))}</h2>
+      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedNote}
+      ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
+        <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+        <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
+      </table>` : '<p class="note">No single change finds a plan. Edit the trip to try other dates or places.</p>'}
+      ${howHtml(r)}
+    </div></div>`;
+    app().querySelectorAll('[data-relax]').forEach((btn) => btn.addEventListener('click', () => applyRelaxation(r.relaxations[Number(btn.dataset.relax)])));
+    return;
+  }
+  const c = ctx();
+  const table = comparisonTable(r.plans, c);
+  const above = r.notes.filter((n) => n.code === 'overnight_fallback');
+  const below = r.notes.filter((n) => !['overnight_fallback', 'over_budget'].includes(n.code));
+  const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
+  app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
+    <h2 tabindex="-1">${esc(titleFor(r.plans.length))}</h2>
+    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay that pass every check.${r.plans.length > 1 ? ' The alternatives each change one part, for one reason.' : ''}</p>
+    ${relaxedNote}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
+    <div class="scroller lpin" tabindex="0" aria-label="Plan comparison, scrollable">
+      <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
+        <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
+        <tbody>
+          ${table.rows.map((row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`).join('')}
+          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">Open plan</a></td>`).join('')}</tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">Swipe to compare all ${r.plans.length === 3 ? 'three' : 'the'} plans →</p>
+    <div class="notes">${below.map(noteLine).join('')}</div>
+    <p class="fine">${esc(TOTALS_NOTE)} Sample data, not real prices.</p>
+    ${howHtml(r)}
+  </div></div>`;
+}
+
+function applyRelaxation(x) {
+  if (x.apply.turn_off_toggle) {
+    S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
+  } else if (x.apply.set) {
+    const copy = JSON.parse(JSON.stringify(S.config));
+    for (const [path, value] of Object.entries(x.apply.set)) {
+      const keys = path.split('.');
+      let o = copy;
+      for (const k of keys.slice(0, -1)) o = o[k];
+      o[keys[keys.length - 1]] = value;
+    }
+    S.config = copy;
+  }
+  S.relaxed.push(x.label);
+  startSearch();
+}
+
+// ---- 5 · Plan (panel) ----------------------------------------------------------------
+
+function currentPlan(key) {
+  return S.swaps[key] || S.result.plans.find((p) => p.key === key);
+}
+
+function flightBodyHtml(body, isCurrent, n) {
+  const [out, back] = body.directions;
+  const rows = [out, back].filter(Boolean);
+  const first = rows[0];
+  const spanned = `<td rowspan="${rows.length}">${esc(body.bags.main)}${sub(body.bags.sub)}</td>
+    <td rowspan="${rows.length}">${esc(body.source.main)}${sub(body.source.sub)}${link(body.source.link)}</td>
+    <td rowspan="${rows.length}" class="r num price"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s>` : ''}${esc(body.fare.main)}</span><small>${esc(body.fare.sub)}</small><span class="delta">${esc(body.fare.delta)}</span>${body.fare.choosable ? `<button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button>` : ''}</td>`;
+  const dirRow = (d, i) => `<tr><td>${i === 0 ? `<span class="tagc">${esc(body.tag)}</span>` : ''}<span class="strong">${esc(d.airline)}</span><small class="nw">${esc(d.numbers)}</small></td>
+    <td class="num nw">${esc(d.depart.main)}${sub(d.depart.sub)}</td><td class="num nw">${esc(d.arrive.main)}${sub(d.arrive.sub)}</td>
+    <td>${esc(d.stops.main)}${sub(d.stops.sub)}</td><td class="num nw">${esc(d.journey)}</td>${i === 0 ? spanned : ''}</tr>`;
+  return `<tbody class="${isCurrent ? 'cur' : 'alt'}">${rows.map(dirRow).join('')}</tbody>`;
+}
+
+function stayRowHtml(row, isCurrent) {
+  return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
+    <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
+    <td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
+    <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
+    <td>${esc(row.cancellation)}</td><td>${esc(row.source.main)}${sub(row.source.sub)}${link(row.source.link)}</td>
+    <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
+  </tr></tbody>`;
+}
+
+function renderPlan(key) {
+  clearTimers();
+  if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? '#/plans' : '#/'; return; }
+  const b = S.brief;
+  const plans = S.result.plans;
+  const plan = currentPlan(key);
+  const c = ctx();
+  const n = partyCount(b);
+  const ft = flightTable(plan, plans, c);
+  const st = stayTable(plan, plans, c);
+  const journey = journeyRows(plan, b, S.config, DATA.airports);
+  const book = bookRows(plan, b);
+  const otherLabel = (part) => [...new Set(swapOptions(plan, plans, part).flatMap((o) => o.in_plans))].join(' / ');
+  const fOther = otherLabel('flight');
+  const sOther = otherLabel('stay');
+  const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
+  // "The other part is unchanged" is only true when exactly one part differs from the shown plan.
+  const shown = plans.find((p) => p.key === key);
+  const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
+  const changeNote = changedParts && plan.delta !== 0
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Cheapest good${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+
+  app().innerHTML = `
+  <div class="planview">
+    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
+    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="pbody">
+        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        <p class="meta">${esc(travelersText(b))} · ${b.dates.nights} nights in ${esc(plan.stay.area)}</p>
+        <span class="r13">${esc(R13_LABEL)}</span>
+
+        <div class="sect">
+          <div class="sect-h"><h4>Journey</h4></div>
+          <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
+            <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
+            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}</td><td class="num" data-l="Time">${esc(j.time)}</td><td data-l="">${esc(j.text)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+
+        <div class="sect">
+          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="Show the ${esc(fOther)} plan's flight">Show the ${esc(fOther)} plan's flight</button></span>` : ''}</div>
+          ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
+          <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
+            <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
+              <thead><tr><th scope="col">Flight</th><th scope="col">Depart</th><th scope="col">Arrive</th><th scope="col">Stops</th><th scope="col">Journey</th><th scope="col">Bags</th><th scope="col">Source</th><th scope="col" class="r">Fare for ${n}</th></tr></thead>
+              ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
+            </table>
+          </div>
+          <p class="hint">Swipe the table for times, stops and bags →</p>
+        </div>
+
+        <div class="sect">
+          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="Show the ${esc(sOther)} plan's stay">Show the ${esc(sOther)} plan's stay</button></span>` : ''}</div>
+          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
+            <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
+              <thead><tr><th scope="col">Stay</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
+              ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
+            </table>
+          </div>
+          <p class="hint">Swipe the table for rating, room and cancellation →</p>
+        </div>
+
+        <details class="brk"><summary class="ul">Price breakdown</summary>
+          <table class="tbl stack"><caption class="sr">Price breakdown</caption>
+            <tbody>${breakdownRows(plan).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
+          </table>
+        </details>
+      </div>
+
+      <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+        <table class="tbl stack"><caption class="sr">Book each part</caption>
+          <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
+          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${link(x.link)}</td></tr>`).join('')}</tbody>
+        </table>
+        <p>${esc(BOOK_NOTE)} These are sample links to placeholder sites.</p>
+      </div></div>
+      <div class="pbar">
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each · sample data</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
+        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
+      </div>
+    </div>
+  </div>`;
+
+  app().querySelectorAll('[data-alts]').forEach((btn) => btn.addEventListener('click', () => {
+    const tbl = document.getElementById(btn.dataset.alts);
+    const open = tbl.classList.toggle('showalts');
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Hide' : btn.dataset.closed;
+  }));
+  app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
+    const [part, id] = btn.dataset.choose.split(':');
+    const pool = part === 'flight' ? S.result.flights : S.result.stays;
+    const offer = pool.find((o) => o.id === id);
+    const cheapestTotal = S.result.plans[0].total;
+    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal);
+    S.swaps[key] = next;
+    renderPlan(key);
+    const what = part === 'flight' ? `Flight changed to ${offer.airline}` : `Stay changed to ${offer.name}`;
+    const diff = next.delta === 0 ? '' : `, ${next.delta > 0 ? 'plus' : 'minus'} ${fmtMoney(Math.abs(next.delta))}`;
+    announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
+  }));
+  document.getElementById('bookBtn').addEventListener('click', (e) => {
+    S.bookOpen = !S.bookOpen;
+    document.getElementById('book').classList.toggle('open', S.bookOpen);
+    e.target.setAttribute('aria-expanded', String(S.bookOpen));
+    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
+  });
+}
+
+// ---- Static pages ----------------------------------------------------------------------
+
+function renderHow() {
+  const c = DATA.config;
+  const fc = c.flight_checks;
+  const sc = c.stay_checks;
+  const rows = (list) => list.map(([a, b2]) => `<tr><td class="head">${esc(a)}</td><td data-l="">${esc(b2)}</td></tr>`).join('');
+  const t = (cap, list) => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">Check</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
+  app().innerHTML = `<div class="static">
+    <h2 tabindex="-1">How it works</h2>
+    <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the cheapest total wins; at most two alternatives each change one part for one reason.</p>
+    <h4>A good flight</h4>${t('Flight checks', [
+      ['Stops', `At most ${fc.F1_max_stops} stop each way`],
+      ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
+      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fmtDuration(fc.F3_max_layover_min)} (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
+      ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
+      ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
+    ])}
+    <h4>A good stay</h4>${t('Stay checks', [
+      ['Location', `At most ${sc.S1_max_minutes_to_anchor} min on foot or by transit to where you want to be`],
+      ['Reviews', `At least ${sc.S2_min_score_out_of_10.toFixed(1)} / 10 from at least ${sc.S2_min_reviews} reviews`],
+      ['Fits the party', `Sleeps everyone, at most ${sc.S3_max_adults_per_room} adults per room`],
+      ['Private', 'A private room with a private bathroom'],
+      ['Honest price', 'Rate × nights + taxes + mandatory fees; unknown fees are labeled'],
+    ])}
+    <h4>The plans</h4>${t('Plan rules', [
+      ['Cheapest good', 'Lowest total trip cost; ties go to the shorter journey'],
+      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${fmtDuration(c.plans.fastest_min_saving_min)}`],
+      ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
+      ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
+    ])}
+    <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. In this prototype every price is sample data, not a real price. Rules version ${esc(c.version)}.</p>
+  </div>`;
+}
+
+function renderAbout() {
+  app().innerHTML = `<div class="static">
+    <h2 tabindex="-1">About</h2>
+    <p>Itinera is a travel concierge that brings back up to three plans worth booking, cheapest good first, and shows exactly why each one made the cut.</p>
+    <p>This is the Phase 0 prototype. It runs entirely in this page on hand-made sample data for three routes, to prove the flow and the curation rules before any real search. Nothing is booked or paid here, and links go to placeholder sample sites.</p>
+    <p>Prices and availability aren't guaranteed. Confirm the final price with each provider.</p>
+  </div>`;
+}
+
+// ---- Router ------------------------------------------------------------------------------
+
+function route() {
+  const h = location.hash || '#/';
+  const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
+  if (h.startsWith('#/plan/')) renderPlan(h.slice(7));
+  else if (h === '#/plans') renderPlans();
+  else if (h === '#/search') renderSearch();
+  else if (h === '#/trip') renderTrip();
+  else if (h === '#/how') renderHow();
+  else if (h === '#/about') renderAbout();
+  else renderHome();
+  window.scrollTo(0, 0);
+  if (h !== '#/' && h !== '') focusTitle();
+}
+
+function initTheme() {
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  const set = () => { document.documentElement.dataset.theme = mq.matches ? 'dark' : 'light'; };
+  set();
+  mq.addEventListener('change', set);
+}
+
+initTheme();
+window.addEventListener('hashchange', route);
+route();

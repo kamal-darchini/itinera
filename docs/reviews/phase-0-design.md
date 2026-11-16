@@ -127,3 +127,17 @@ I re-checked the fixed items at 1280 px and 400 px, light and dark, along the sa
 **Journey wording "Check-in from 2:00 pm for 6 nights.": accept, with one tweak.** It states a real fact from the data, so it's right to show it. As written, though, "from 2:00 pm for 6 nights" can read as a time window. Use "Check-in from 2:00 pm · 6 nights." (design-spec §8 Journey lines updated). This is Polish and doesn't block gate #2.
 
 **Reopened:** none. **Still open from the first review:** D-07, D-09 to D-11, D-13, D-14 and D-16 to D-24. For example, "16 h back" (D-16) is still there.
+
+## Re-check 2 (2026-11-16)
+
+I re-checked these at 1280 px and 400 px, light and dark. There were no page errors.
+
+| ID | Result | Evidence |
+|---|---|---|
+| D-07 | **Confirmed** | Home live chips now read "Walk to Chiado" with the "guessed" outline, the same as on the next screen. |
+| D-09 | **Confirmed** | Osaka after "Try this": "Showing plans with 1 stop allowed · Undo". Undo returns to "No plan passes every check." with "Nonstop only" restored. |
+| D-10 | **Confirmed** | The default chip is a button. Tapping it opens More options (the switches). |
+| D-11 | **Confirmed** | Focusing the textarea shows a 2 px terra outline on the writing sheet (`#AC4F2A` light, `#E08A62` dark). |
+| D-13 | **Reopened (partly)** | At 400 px the text links now meet 44 px. Still short: the "Choose" button (29 px) and the "Itinera" logo link (19 px). Give them the same 44 px hit area. |
+| D-16 | **Confirmed** | Durations read "16 h 00 m", "14 h 05 m", "17 h 10 m" in the comparison and flight tables. |
+| D-23 | **Confirmed** | At 400 px journey rows start "Mon Oct 4 · 3:20 am", then the text, with no "Time" label. |

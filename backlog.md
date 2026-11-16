@@ -3,10 +3,10 @@
 _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-). Updated 2026-11-16._
 
 ## Summary
-- **P0:** none open. The two Major items (D-01/PM-2, D-02) are fixed.
-- **P1 (9):** the intake drop bug, plus the interaction and accessibility fixes Kamal will notice while using the prototype.
+- **P0:** none open.
+- **P1 (2):** PM-4, for the Phase 1 intake agent: an unrecognized second destination in lower case is still dropped. D-13 is reopened: two tap targets on phones are still under 44 px.
 - **P2 (8):** polish and one parser nicety.
-- **Done this round (9 fixes; D-01 and PM-2 are one fix):** D-01/PM-2, D-02, D-03, D-04, D-05, D-06, D-08, D-12, D-15 (`docs/build-notes/phase-0.md`, "Review fixes").
+- **Done:** 17 fixes over two rounds; Designer re-check 2 confirmed D-07, D-09, D-10, D-11, D-16, D-23. PM-1 was re-checked against AC4 on 2026-11-16: "Lisbon and Rome", "Lisbon then Madrid" and "Lisbon and Porto" now show "Not supported yet". `node --test` gives 62 pass, 0 fail.
 
 ## P0 (now)
 - (none)
@@ -15,15 +15,8 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | User | Owner | Why P1 |
 |---|---|---|---|---|
-| PM-1 | Intake silently drops a destination it doesn't recognize ("Lisbon and Rome" becomes Lisbon only); should say "not supported yet" or ask (R1, R4, AC4) | Traveler | SWE | Wrong brief with no warning; the honesty rule |
-| D-10 | Default chip is not tappable (a span); every field must be editable without chat (R3) | Traveler | SWE | Spec requirement |
-| D-07 | Home live chip "Near Chiado" (default look) vs "Walk to Chiado · guessed" on the next screen | Traveler | SWE | Brief says two different things |
-| D-09 | After "Try this": "Showing plans with 1 stop allowed · Undo", with a working Undo | Traveler | SWE | Relaxation must be reversible |
-| D-11 | Writing sheet has no visible focus ring | Traveler | SWE | Accessibility |
-| D-13 | Phone text links under 44 px tap height | Traveler | SWE | Accessibility |
-| D-14 | Swap announcement stays in the live region across routes | Traveler | SWE | Accessibility; screen readers announce stale text |
-| D-23 | Journey rows on phone: 4 lines each, repeated "Time" label | Traveler | SWE | Main itinerary view is hard to read on a phone |
-| D-16 | Duration format "16 h" vs "16 h 00 m" | Traveler | SWE | Inconsistent numbers in a comparison table |
+| PM-4 | Lower-case "lisbon and rome" still reads as Lisbon only, with no "not supported yet". The Phase 0 parser only spots a capitalized unknown place. The Phase 1 intake agent must flag or ask about any second place, whatever the case (R1, R4, AC4) | Traveler | SWE (Phase 1 intake agent) | Wrong brief with no warning; the honesty rule |
+| D-13 | *Reopened (Designer re-check 2):* on phones the "Choose" button (29 px) and the "Itinera" logo link (19 px) are under the 44 px tap height | Traveler | SWE | Accessibility |
 
 ## P2 (later)
 
@@ -42,12 +35,20 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | Fixed in |
 |---|---|---|
-| D-01 / PM-2 | Stays priced from the landing date (spec §4 "Stay dates", AC32) | `docs/build-notes/phase-0.md`, Review fixes |
-| D-02 | Source cells cut to tag + label; per-row "Sample link" removed | same |
-| D-03 | Plan header becomes "Your plan" after a swap | same |
-| D-04 | Swap toggle reads "Show other plans' flight / stay" | same |
-| D-05 | No internal key in "How we picked" | same |
-| D-06 | Stay subline is total ÷ nights incl. taxes | same |
-| D-08 | No "within your budget" when no budget was given | same |
-| D-12 | "Overnight flight" no longer repeated under the route note | same |
-| D-15 | Double colon in the Prices row removed | same |
+| PM-1 | Intake no longer drops an unrecognized second destination ("Lisbon and Rome" → "Not supported yet"); PM verified against AC4 in the page | `docs/build-notes/phase-0.md`, round 2 |
+| D-07 | Home chip and brief chip agree on the anchor | round 2 |
+| D-09 | "Showing plans with 1 stop allowed · Undo", with a working Undo | round 2 |
+| D-10 | Default chip is tappable | round 2 |
+| D-11 | Writing sheet has a visible focus ring | round 2 |
+| D-14 | Swap announcement cleared across routes | round 2 |
+| D-16 | Consistent duration format | round 2 |
+| D-23 | Journey rows on phone tightened | round 2 |
+| D-01 / PM-2 | Stays priced from the landing date (spec §4 "Stay dates", AC32) | `docs/build-notes/phase-0.md`, round 1 |
+| D-02 | Source cells cut to tag + label; per-row "Sample link" removed | round 1 |
+| D-03 | Plan header becomes "Your plan" after a swap | round 1 |
+| D-04 | Swap toggle reads "Show other plans' flight / stay" | round 1 |
+| D-05 | No internal key in "How we picked" | round 1 |
+| D-06 | Stay subline is total ÷ nights incl. taxes | round 1 |
+| D-08 | No "within your budget" when no budget was given | round 1 |
+| D-12 | "Overnight flight" no longer repeated under the route note | round 1 |
+| D-15 | Double colon in the Prices row removed | round 1 |

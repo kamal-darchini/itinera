@@ -107,3 +107,23 @@ Each issue lists the screen, the problem, the expected behavior and the owner. T
 - Decisions I made: accepted 3 copy deviations, reworked 1; severity per the scale above.
 - Decisions I need: PM to order D-01 to D-24 in the backlog. I recommend D-01 and D-02 before gate #2.
 - Next: SWE fixes the Majors (and cheap Minors), then I re-check those screens. Design-spec §4.4, §4.5, §5.4 and §8 are already updated for the copy above.
+
+## Re-check (2026-11-16)
+
+I re-checked the fixed items at 1280 px and 400 px, light and dark, along the same click path as the first review. There were no console or page errors.
+
+| ID | Result | Evidence |
+|---|---|---|
+| D-01 | **Confirmed** | Header "6 nights in Graça, Oct 5 – 11"; stay table head "6 nights, incl. taxes"; Book row "Second, for Oct 5 – 11". Totals follow: $2,492 / $2,598 / $2,900. |
+| D-02 | **Confirmed** | Source cell is now a "Sample" tag + label, a subline and the link, with no "Sample link". At 1280 px, Stops, Bags, Stay and Cancellation no longer wrap. At 400 px the pinned name and price columns still work. |
+| D-03 | **Confirmed** | Header reads "Your plan" after a swap. |
+| D-04 | **Confirmed** | After a swap the toggles read "Show other plans' flight" / "Show other plans' stay"; before a swap, "Show the Fastest plan's flight". |
+| D-05 | **Confirmed** | "Rules 2026-11-15.1. No overnight flights was relaxed: no daytime flights on this route." |
+| D-06 | **Confirmed** | "$121 a night" = $726 ÷ 6; "$189 a night" = $1,134 ÷ 6. |
+| D-08 | **Confirmed** | Denver: "No stay is 10 minutes closer for up to 30% more." |
+| D-12 | **Confirmed** | Warnings row: "Fare excl. bags" / "None" / "Fare excl. bags". The overnight note stays at route level. |
+| D-15 | **Confirmed** | "Simulates: flight live-checked 12 min ago · stay seen 2 h ago" |
+
+**Journey wording "Check-in from 2:00 pm for 6 nights.": accept, with one tweak.** It states a real fact from the data, so it's right to show it. As written, though, "from 2:00 pm for 6 nights" can read as a time window. Use "Check-in from 2:00 pm · 6 nights." (design-spec §8 Journey lines updated). This is Polish and doesn't block gate #2.
+
+**Reopened:** none. **Still open from the first review:** D-07, D-09 to D-11, D-13, D-14 and D-16 to D-24. For example, "16 h back" (D-16) is still there.

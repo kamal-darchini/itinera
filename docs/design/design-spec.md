@@ -363,7 +363,7 @@ Placeholders are in `<angle brackets>`. Use the American spelling of "traveler".
   - "Leave home. <n> min to <airport>, <2 | 3> h before a <domestic | international> flight."
   - "<flight no.> <from> → <to>, lands <time>."
   - "<flight no.> <hub> → <to>, after <layover> to connect."
-  - "Land in <city>. Taxi to <stay>, about <n> min (estimate). Check-in from <time>."
+  - "Land in <city>. Taxi to <stay>, about <n> min (estimate). Check-in from <time> · <n> nights."
   - "Free days near <anchor>, <n> minutes on foot<, terrain note>."
   - "Check out and leave for the airport."
   - "<flight nos.> <from> → <hub> → <to>, lands <time>."

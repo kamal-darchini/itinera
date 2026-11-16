@@ -59,7 +59,7 @@ All thresholds are **default assumptions** for v0, held in `good-criteria.json`.
 | F2 | Journey time | Each direction ≤ 1.5 × the fastest offer on that route and date |
 | F3 | Safe connections | Each layover ≥ 60 min domestic, ≥ 90 min if it needs immigration/customs or a terminal change; ≤ 5 h; same airport; one ticket. If the source doesn't flag a layover, any connection on a journey that crosses a border counts as international. |
 | F4 | Sensible hours | Departs at or after 06:00 and doesn't land between 00:00 and 05:59, local time |
-| F5 | Honest price | Base fare incl. taxes known (else drop), plus bags: 1 carry-on each, and 1 checked bag each if ≥ 7 nights or asked. No bag fees from the source (usual for `cached`) → keep, label "Fare excl. bags", add the estimate below, warn. |
+| F5 | Honest price | Base fare incl. taxes known (else drop), plus bags: 1 carry-on each, and 1 checked bag each if the trip is ≥ 7 nights (return date − departure date, not stay nights) or asked. No bag fees from the source (usual for `cached`) → keep, label "Fare excl. bags", add the estimate below, warn. |
 
 **Bag estimate** (per traveler per direction, `estimate`): the carrier's fee from the table in `good-criteria.json`; if absent, carry-on $0 (full-service) / $40 (low-cost), checked bag $40 (flight < 6 h) / $70 (≥ 6 h).
 
@@ -87,7 +87,7 @@ Intake infers toggles from the text ("hate red-eyes" → No overnight flights; "
 
 ## 4. Picking and presenting plans
 
-**Stay dates:** a stay runs from the local date the outbound flight lands to the local date the return flight leaves, so an overnight flight never pays for an unused night.
+**Stay dates:** a stay runs from the local date the outbound flight lands to the local date the return flight leaves, so an overnight flight never pays for an unused night. The brief keeps the trip dates as typed (e.g. "Oct 4 – 11 · 7 nights"); the plan and stay table show the stay's own nights.
 
 **Total trip cost** = flights incl. bags (known or estimated) + stay incl. taxes and fees. Transfers, food and activities are excluded, and the plan says so.
 

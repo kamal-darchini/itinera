@@ -87,10 +87,15 @@ function normalizeDirection(dir, airports) {
 
   const first = segs[0];
   const last = segs[segs.length - 1];
+  // A cached fare (e.g. Travelpayouts) gives only the stop count, not the
+  // connecting flights. Then `stops` comes from the source and the layovers
+  // are unknown, which F3 must not read as "no risky layover".
+  const detailed = dir.connections_known !== false;
   return {
     segments: segs,
     layovers,
-    stops: segs.length - 1,
+    stops: detailed ? segs.length - 1 : dir.stops,
+    connections_known: detailed,
     dep: first.dep,
     dep_tz: first.dep_tz,
     arr: last.arr,

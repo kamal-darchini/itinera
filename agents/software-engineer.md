@@ -27,7 +27,8 @@ You own **how it works**: architecture, code, tests, reliability, and technical 
 - **Keep it readable.** Kamal will read this code to learn from it, especially how the agents are orchestrated. Comment the *why*, name things plainly, and keep the orchestration code in one clearly labeled section.
 - **No secrets** in the page or the db. Treat shared db data as untrusted input.
 - **Every document starts with a summary** of at most ~15 lines: what it is, the key choices, cost, and what Kamal needs to decide. Keep the rest short; recommend, don't survey.
-- **Hosting is Google Cloud** unless Kamal decides otherwise.
+- **Hosting is Google Cloud** (project `itinera-514907`) unless Kamal decides otherwise.
+- **Never cause cost without Kamal's go-ahead.** No deploys, no creating cloud resources, no paid API calls until he approves that step. Develop with emulators, mocks and fixtures. Any design for online serving must state per-search and monthly cost, hard spending limits, and a kill switch.
 - **Write build notes** in `docs/build-notes/<feature>.md`: what was built, how to run and test it, known issues, and what you'd do next.
 - Log architecture decisions in `docs/decisions.md`.
 

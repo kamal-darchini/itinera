@@ -1,6 +1,10 @@
-"""Headless check of dist/itinera-prototype.html (Phase 0).
+"""Headless check of the Itinera page.
 
-    python3 scripts/check_prototype.py [--shots DIR]
+    python3 scripts/check_prototype.py [--shots DIR] [--url http://localhost:3100/]
+
+Default: the Phase 0 file dist/itinera-prototype.html. With --url: the Phase 1
+Next.js app running locally (`npm run build && npm start`), which must have
+paid calls off so it serves the same sample data.
 
 Drives the three sample routes in headless Chrome at 1280 px and 400 px and
 checks: no console errors or page errors; the Lisbon plans show the spec's
@@ -17,7 +21,8 @@ import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PAGE = (ROOT / "dist" / "itinera-prototype.html").as_uri()
+PAGE = sys.argv[sys.argv.index("--url") + 1] if "--url" in sys.argv else (ROOT / "dist" / "itinera-prototype.html").as_uri()
+ORIGIN = re.match(r"(https?://[^/]+)", PAGE).group(1) if PAGE.startswith("http") else "file:"
 SHOTS = pathlib.Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 
@@ -59,10 +64,11 @@ def run(width):
         browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
         ctx = browser.new_context(viewport={"width": width, "height": 900})
         page = ctx.new_page()
-        page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+        page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text} @ {m.location.get('url', '')}") if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        page.on("response", lambda r: errors.append(f"HTTP {r.status}: {r.url}") if r.status >= 400 and "fonts.g" not in r.url else None)
         external = []
-        page.on("request", lambda r: external.append(r.url) if not r.url.startswith(("file:", "data:", "https://fonts.googleapis.com", "https://fonts.gstatic.com")) else None)
+        page.on("request", lambda r: external.append(r.url) if not r.url.startswith(("file:", "data:", ORIGIN, "https://fonts.googleapis.com", "https://fonts.gstatic.com")) else None)
 
         # --- Seattle → Lisbon: question, three plans, swaps, book ---------------
         page.goto(PAGE)

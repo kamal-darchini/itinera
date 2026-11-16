@@ -1,0 +1,109 @@
+// Settings: every switch and limit the server reads, in one place.
+//
+// Secrets (API keys) come from environment variables. On Cloud Run they are
+// mounted from Secret Manager with `--set-secrets` (see deploy/deploy.sh), so
+// the code never sees Secret Manager directly and never logs a key.
+//
+// Cost rule (decision #35): paid calls are OFF unless ITINERA_SEARCH_ENABLED
+// is exactly "true". With it off, or with a key missing, the app still works
+// on sample data and says so.
+
+export type Settings = {
+  /** Kill switch: false = no paid call of any kind (LLM or travel provider). */
+  searchEnabled: boolean;
+  keys: {
+    anthropic: string | null;
+    travelpayouts: string | null;
+    ignav: string | null;
+    liteapi: string | null;
+  };
+  limits: {
+    /** Searches per UTC day, all users together. */
+    searchesPerDay: number;
+    /** Anthropic spend caps in USD, enforced in code from response token usage. */
+    llmUsdPerDay: number;
+    llmUsdPerMonth: number;
+    /** Provider calls per UTC day. */
+    callsPerDay: { travelpayouts: number; ignav: number; liteapi: number };
+    /** Distinct stay windows (landing dates) searched per run; each costs LiteAPI calls. */
+    stayWindowsPerSearch: number;
+    /** Hotels sent in one LiteAPI rates call. */
+    hotelsPerRatesCall: number;
+  };
+  timeouts: { providerMs: number; llmMs: number; runMs: number };
+  llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
+  store: 'memory' | 'firestore';
+  gcpProject: string | null;
+  flightSearchSource: 'travelpayouts' | 'ignav';
+};
+
+type Env = Record<string, string | undefined>;
+
+function num(env: Env, name: string, fallback: number): number {
+  const v = env[name];
+  if (v === undefined || v === '') return fallback;
+  const n = Number(v);
+  // A bad value must not lift a limit: fall back to the safe default.
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function key(env: Env, name: string): string | null {
+  const v = (env[name] || '').trim();
+  return v && !v.startsWith('PLACEHOLDER') ? v : null;
+}
+
+export function readSettings(env: Env = process.env): Settings {
+  const onCloudRun = Boolean(env.K_SERVICE);
+  return {
+    searchEnabled: env.ITINERA_SEARCH_ENABLED === 'true',
+    keys: {
+      anthropic: key(env, 'ANTHROPIC_API_KEY'),
+      travelpayouts: key(env, 'TRAVELPAYOUTS_TOKEN'),
+      ignav: key(env, 'IGNAV_API_KEY'),
+      liteapi: key(env, 'LITEAPI_KEY'),
+    },
+    limits: {
+      searchesPerDay: num(env, 'ITINERA_SEARCHES_PER_DAY', 100),
+      llmUsdPerDay: num(env, 'ITINERA_LLM_USD_PER_DAY', 2),
+      llmUsdPerMonth: num(env, 'ITINERA_LLM_USD_PER_MONTH', 50),
+      callsPerDay: {
+        travelpayouts: num(env, 'ITINERA_TRAVELPAYOUTS_CALLS_PER_DAY', 300),
+        ignav: num(env, 'ITINERA_IGNAV_CALLS_PER_DAY', 200),
+        liteapi: num(env, 'ITINERA_LITEAPI_CALLS_PER_DAY', 300),
+      },
+      stayWindowsPerSearch: num(env, 'ITINERA_STAY_WINDOWS_PER_SEARCH', 2),
+      hotelsPerRatesCall: num(env, 'ITINERA_HOTELS_PER_RATES_CALL', 50),
+    },
+    timeouts: {
+      providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),
+      llmMs: num(env, 'ITINERA_LLM_TIMEOUT_MS', 20000),
+      runMs: num(env, 'ITINERA_RUN_TIMEOUT_MS', 90000),
+    },
+    llm: {
+      // Claude Haiku 5.5: $0.10 in / $0.50 out per million tokens (prompts ≤ 100K tokens).
+      model: env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
+      usdPerMTokIn: num(env, 'ANTHROPIC_USD_PER_MTOK_IN', 0.10),
+      usdPerMTokOut: num(env, 'ANTHROPIC_USD_PER_MTOK_OUT', 0.50),
+      maxTokens: num(env, 'ANTHROPIC_MAX_TOKENS', 2000),
+    },
+    store: env.ITINERA_STORE === 'firestore' || env.FIRESTORE_EMULATOR_HOST || onCloudRun ? 'firestore' : 'memory',
+    gcpProject: env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || null,
+    flightSearchSource: env.ITINERA_FLIGHT_SOURCE === 'ignav' ? 'ignav' : 'travelpayouts',
+  };
+}
+
+/** What /api/health may show: which parts are live, never the keys themselves. */
+export function publicStatus(s: Settings) {
+  const live = (k: string | null) => Boolean(s.searchEnabled && k);
+  return {
+    paid_calls_enabled: s.searchEnabled,
+    intake: live(s.keys.anthropic) ? `Claude (${s.llm.model})` : 'keyword parser',
+    flights: s.flightSearchSource === 'ignav'
+      ? (live(s.keys.ignav) ? 'Ignav (live)' : 'sample data')
+      : (live(s.keys.travelpayouts) ? 'Travelpayouts (cached)' : 'sample data'),
+    live_check: live(s.keys.ignav) && s.flightSearchSource === 'travelpayouts' ? 'Ignav' : 'off',
+    stays: live(s.keys.liteapi) ? 'LiteAPI' : 'sample data',
+    store: s.store,
+    limits: s.limits,
+  };
+}

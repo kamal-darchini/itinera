@@ -1,0 +1,43 @@
+// A brief sent back by the browser is untrusted: check every field the search
+// reads before it can drive a paid call. Returns a clean brief or throws.
+
+import { finishBrief } from '../src/intake/parse.js';
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds', 'must_haves'];
+const MUST = new Set(['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast']);
+const MARKS = new Set(['read', 'inferred', 'default', 'set']);
+
+export class BadBrief extends Error {}
+
+export function validateBrief(input: any, places: any, today: string): any {
+  const fail = (m: string): never => { throw new BadBrief(m); };
+  if (!input || typeof input !== 'object') fail('brief missing');
+  const b = structuredClone(input);
+  if (!(b.origin?.value in places.cities)) fail('unknown origin');
+  if (!(b.destination?.value in places.cities)) fail('unknown destination');
+  if (b.origin.value === b.destination.value) fail('origin equals destination');
+  const d = b.dates || {};
+  if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) fail('bad dates');
+  d.nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
+  if (d.nights < 1 || d.nights > 21) fail('nights out of range');
+  const t = b.travelers || {};
+  if (!Number.isInteger(t.adults) || t.adults < 1) fail('bad adults');
+  if (!Array.isArray(t.children) || t.children.some((a: any) => !Number.isInteger(a) || a < 0 || a > 17)) fail('bad children');
+  if (t.adults + t.children.length > 6) fail('too many travelers');
+  if (b.budget?.amount !== null && b.budget?.amount !== undefined && !(Number.isFinite(b.budget.amount) && b.budget.amount > 0)) fail('bad budget');
+  for (const k of TOGGLES) {
+    const g = b.toggles?.[k];
+    if (!g || typeof g.on !== 'boolean' || !MARKS.has(g.mark)) fail(`bad toggle ${k}`);
+  }
+  for (const k of ['depart_after', 'arrive_before']) if (!/^\d{2}:\d{2}$/.test(b.toggles[k].value)) fail(`bad ${k}`);
+  if (!Array.isArray(b.toggles.must_haves.items) || b.toggles.must_haves.items.some((i: any) => !MUST.has(i))) fail('bad must-haves');
+  const city = places.cities[b.destination.value];
+  b.anchor = { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
+  b.extra_destinations = [];
+  b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
+  b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';
+  const out = finishBrief(b, places);
+  if (out.unsupported) fail(`not supported: ${out.unsupported}`);
+  return out;
+}

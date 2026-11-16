@@ -1,16 +1,18 @@
-// Itinera Phase 0 prototype: the page.
+// Itinera: the page (v3 Studio). Used by both the Phase 0 prototype and the
+// Phase 1 app.
 //
 // This file only renders and wires clicks. Every number, label, check and plan
 // comes from the tested modules it imports (curation engine, present.js view
-// models, intake parser, sample adapter). The build script inlines those
-// modules and the JSON data (as DATA) above this file in one <script>.
+// models, intake parser). Where the brief is read and where the search runs is
+// the *backend* passed to startApp():
+//   - src/ui/backend-local.js   Phase 0: keyword parser + sample data + engine, in the page
+//   - src/ui/backend-remote.js  Phase 1: POST /api/trips, streamed POST /api/search
+// Live chips while typing always use the keyword parser, so typing costs nothing.
 //
 // Screens (one hash route each, so Back works): Home #/ → Your trip #/trip →
 // Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, sampleRouteFor } from '../intake/parse.js';
-import { searchSample } from '../search/sample-adapter.js';
-import { runCuration } from '../curation/engine.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
@@ -19,14 +21,21 @@ import {
 import { journeyRows } from '../curation/journey.js';
 import { fmtMoney, fmtDateRange } from '../curation/time.js';
 
-/* global DATA */
+// Set by startApp(): { config, places, airports } and the backend.
+let DATA = null;
+let BACKEND = null;
 
 // ---- State -------------------------------------------------------------------
 
 const S = {
   text: '',
   brief: null,
-  config: DATA.config, // replaced by a copy when a relaxation changes a threshold
+  config: null, // DATA.config, replaced by a copy when a relaxation changes a threshold
+  sample: true, // the last result was sample data (labels follow it)
+  progress: {}, // search step → latest progress event
+  searchToken: 0, // bumped by Stop / a new search, so late events from an old one are ignored
+  searchState: 'idle', // idle | running | blocked | error
+  searchMessage: '',
   relaxed: [], // ids of relaxations in force after "Try this" (D-09)
   undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
@@ -78,7 +87,8 @@ function partyCount(b) {
 // The banner says links go to placeholder sample sites, so rows don't repeat it (review D-02).
 function link(l) {
   if (!l) return '';
-  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener" title="Sample link to a placeholder site">${esc(l.text)} ↗</a>`;
+  const title = S.sample ? ' title="Sample link to a placeholder site"' : '';
+  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener"${title}>${esc(l.text)} ↗</a>`;
 }
 
 /** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
@@ -307,11 +317,22 @@ function renderHome() {
   }
 }
 
-function submitHome() {
+async function submitHome() {
   const t = document.getElementById('t1');
-  if (!t.value.trim()) return;
+  const btn = document.getElementById('planIt');
+  if (!t.value.trim() || btn.dataset.busy) return;
   S.text = t.value;
-  S.brief = parseTrip(S.text, DATA.places, todayLocal());
+  btn.dataset.busy = '1';
+  btn.textContent = 'Reading your trip…';
+  try {
+    // The backend may use the intake agent (Phase 1); it falls back to keywords itself.
+    const read = await BACKEND.read(S.text, todayLocal());
+    S.brief = read.brief;
+    S.intakeNote = read.note || '';
+  } catch {
+    S.brief = parseTrip(S.text, DATA.places, todayLocal());
+    S.intakeNote = '';
+  }
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
@@ -325,7 +346,8 @@ const QUESTION_WORDS = ['', 'One quick question.', 'Two quick questions.', 'Thre
 function tripStatus(b) {
   if (b.unsupported) return { ok: false, why: 'Not supported yet' };
   if (b.questions.length) return { ok: false, why: `Answer ${b.questions.length} question${b.questions.length === 1 ? '' : 's'} to continue` };
-  if (!sampleRouteFor(b, DATA.places)) return { ok: false, why: 'No sample data for this route' };
+  const can = BACKEND.canSearch(b);
+  if (!can.ok) return { ok: false, why: can.why };
   return { ok: true, why: '' };
 }
 
@@ -366,8 +388,8 @@ function renderTrip(refocusChip) {
   const n = b.questions.length;
   const status = tripStatus(b);
   const title = n ? `Got it. ${QUESTION_WORDS[n]}` : "Here's your trip.";
-  const routeNote = !b.unsupported && !n && !sampleRouteFor(b, DATA.places)
-    ? `<p class="note">Phase 0 has sample flights and stays only for Seattle → Lisbon, Denver → Mexico City and Boston → Osaka. Tap the route chip to pick one.</p>` : '';
+  const can = BACKEND.canSearch(b);
+  const routeNote = !b.unsupported && !n && !can.ok && can.note ? `<p class="note">${esc(can.note)}</p>` : '';
   const moreOpen = document.getElementById('more') && document.getElementById('more').getAttribute('aria-expanded') === 'true';
   app().innerHTML = `
   <div class="compose">
@@ -488,47 +510,106 @@ function railHtml() {
   </aside>`;
 }
 
-function runSearch() {
-  S.now = Date.now();
-  const found = searchSample(S.brief, DATA.offers, DATA.airports, S.now);
-  // searchStays: stays are searched per stay window (landing date → return departure, spec §4).
-  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config: S.config, airports: DATA.airports, now: S.now });
+/**
+ * Start a search through the backend and show its progress as it streams.
+ * Only the newest search may update the page (Stop or a new search bumps the token).
+ */
+function startSearch() {
+  const token = ++S.searchToken;
+  S.result = null;
+  S.progress = {};
+  S.searchState = 'running';
+  S.searchMessage = '';
   S.swaps = {};
   S.bookOpen = false;
-}
-
-function startSearch() {
-  runSearch();
-  location.hash = '#/search';
+  if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed }, (ev) => {
+    if (token !== S.searchToken) return;
+    S.progress[ev.step] = { ...(S.progress[ev.step] || {}), ...ev };
+    if (location.hash === '#/search') drawProgress();
+  }).then((res) => {
+    if (token !== S.searchToken) return;
+    if (res.blocked) { S.searchState = 'blocked'; S.searchMessage = res.message; renderSearch(); return; }
+    S.result = res.result;
+    S.sample = res.sample;
+    S.now = res.now;
+    S.searchState = 'idle';
+    if (location.hash === '#/search') location.hash = '#/plans'; else renderPlans();
+  }).catch((e) => {
+    if (token !== S.searchToken) return;
+    S.searchState = 'error';
+    S.searchMessage = String((e && e.message) || e);
+    if (location.hash === '#/search') renderSearch();
+  });
 }
 
 function tripLengthWord(b) {
   return b.dates.nights === 7 ? 'week' : `${b.dates.nights}-night trip`;
 }
 
-function renderSearch() {
-  clearTimers();
-  if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
+/** Progress rows: read the brief, flights, (live check), stays, build plans. */
+function progressRows() {
   const b = S.brief;
-  const r = S.result;
   const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
   const guesses = [b.origin, b.destination, b.travelers, b.anchor].filter((f) => f.mark === 'inferred').length
     + Object.values(b.toggles).filter((t) => t.on && t.mark === 'inferred').length;
-  const toggleDrop = r.dropped.find((d) => d.kind === 'stay' && d.check.startsWith('T_'));
-  const stayNote = toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '';
-  const flightNote = r.overnight_fallback ? 'No daytime flights on this route; kept overnight options.' : '';
-  const steps = [
-    { name: 'Read your trip', looked: '—', passed: `${facts} facts, ${guesses} guesses` },
-    { name: 'Flights', looked: r.counts.flights.looked, passed: r.counts.flights.passed, note: flightNote },
-    { name: `Stays near ${b.anchor.value}`, looked: r.counts.stays.looked, passed: r.counts.stays.passed, note: stayNote },
-    { name: 'Build plans', looked: '—', passed: r.plans.length ? `${r.plans.length} plan${r.plans.length === 1 ? '' : 's'}` : 'None pass' },
-  ];
+  const p = S.progress;
+  const plans = p.plans && p.plans.status === 'done' ? (p.plans.passed ? `${p.plans.passed} plan${p.plans.passed === 1 ? '' : 's'}` : 'None pass') : '';
+  const rows = [
+    { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} facts, ${guesses} guesses` },
+    { key: 'flights', name: 'Flights' },
+    p.live_check ? { key: 'live_check', name: 'Live check on the fares' } : null,
+    { key: 'stays', name: `Stays near ${b.anchor.value}` },
+    { key: 'plans', name: 'Build plans', looked: '—', passed: plans },
+  ].filter(Boolean);
+  return rows.map((r) => {
+    if (!r.key) return r;
+    const e = p[r.key];
+    const state = !e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done';
+    return {
+      ...r, state, note: e && e.note,
+      looked: r.looked !== undefined ? r.looked : e && e.looked !== undefined ? e.looked : state === 'done' ? '—' : '',
+      passed: r.passed !== undefined ? r.passed : e && e.passed !== undefined ? e.passed : '',
+    };
+  });
+}
+
+function drawProgress() {
+  const body = document.getElementById('progBody');
+  if (!body) return;
+  const words = { done: 'done', now: 'in progress', todo: 'not started', failed: 'failed' };
+  // The first not-started step pulses while nothing else is running.
+  const rows = progressRows();
+  if (S.searchState === 'running' && !rows.some((r) => r.state === 'now')) {
+    const next = rows.find((r) => r.state === 'todo');
+    if (next) next.state = 'now';
+  }
+  body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state]})</span>${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
+    <td class="r num" data-l="Looked at">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
+}
+
+function renderSearch() {
+  clearTimers();
+  if (!S.brief || (S.searchState === 'idle' && !S.result)) { location.hash = S.brief ? '#/trip' : '#/'; return; }
+  if (S.searchState === 'idle' && S.result) { location.hash = '#/plans'; return; }
+  const b = S.brief;
+  if (S.searchState === 'blocked' || S.searchState === 'error') {
+    const title = S.searchState === 'blocked' ? 'Searches are paused.' : "We couldn't finish this search.";
+    app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
+      <h2 tabindex="-1">${esc(title)}</h2>
+      <p class="ash" style="margin-top:14px">${esc(S.searchMessage)}</p>
+      <p style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">${S.searchState === 'error' ? '<button class="btn" type="button" id="again">Try again</button>' : ''}<a class="btn ghost" href="#/trip">Edit trip</a></p>
+    </div></div>`;
+    const again = document.getElementById('again');
+    if (again) again.addEventListener('click', () => startSearch());
+    return;
+  }
   app().innerHTML = `
   <div class="studio">
     ${railHtml()}
     <div class="stage">
       <h2 tabindex="-1">Putting your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))} together.</h2>
-      <p class="ash" style="margin-top:14px">Sample data, so this takes a few seconds.</p>
+      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute. Keep this tab open.'}</p>
       <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
         <caption class="sr">Search progress</caption>
         <thead><tr><th scope="col">Step</th><th scope="col" class="r">Looked at</th><th scope="col" class="r">Passed our checks</th></tr></thead>
@@ -537,28 +618,19 @@ function renderSearch() {
       <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
     </div>
   </div>`;
-  const body = document.getElementById('progBody');
-  const draw = (done) => {
-    body.innerHTML = steps.map((s, i) => {
-      const state = i < done ? 'done' : i === done ? 'now' : 'todo';
-      const words = state === 'done' ? 'done' : state === 'now' ? 'in progress' : 'not started';
-      const show = i < done;
-      return `<tr class="${state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words})</span>${show && s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
-        <td class="r num" data-l="Looked at">${show ? esc(s.looked) : ''}</td><td class="r num" data-l="Passed">${show ? esc(s.passed) : ''}</td></tr>`;
-    }).join('');
-  };
-  document.getElementById('stop').addEventListener('click', () => { clearTimers(); location.hash = '#/trip'; });
-  if (reducedMotion()) { draw(steps.length); S.timers.push(setTimeout(() => { location.hash = '#/plans'; }, 300)); return; }
-  draw(0);
-  steps.forEach((_, i) => S.timers.push(setTimeout(() => draw(i + 1), 450 * (i + 1))));
-  S.timers.push(setTimeout(() => { location.hash = '#/plans'; }, 450 * steps.length + 500));
+  drawProgress();
+  document.getElementById('stop').addEventListener('click', () => {
+    S.searchToken += 1; // ignore whatever the stopped search still sends
+    S.searchState = 'idle';
+    location.hash = '#/trip';
+  });
 }
 
 // ---- 4 · Plans ---------------------------------------------------------------------
 
 function ctx() {
   const r = S.result;
-  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
+  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
 function cmpCell(row, c) {
@@ -625,7 +697,7 @@ function renderPlans() {
     </div>
     <p class="hint">Swipe to compare all ${r.plans.length === 3 ? 'three' : 'the'} plans →</p>
     <div class="notes">${below.map(noteLine).join('')}</div>
-    <p class="fine">${esc(TOTALS_NOTE)} Sample data, not real prices.</p>
+    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
     ${howHtml(r)}
   </div></div>`;
   wireUndo();
@@ -638,17 +710,21 @@ function wireUndo() {
   btn.addEventListener('click', () => {
     const prev = S.undo.pop();
     if (!prev) return;
+    // Restore the earlier result as it was: no new search, so Undo never costs anything.
     S.brief = prev.brief;
     S.config = prev.config;
     S.relaxed = prev.relaxed;
-    runSearch();
+    S.result = prev.result;
+    S.sample = prev.sample;
+    S.now = prev.now;
+    S.swaps = {};
     renderPlans();
     announce(S.result.plans.length ? titleFor(S.result.plans.length) : `${titleFor(0)} ${blockingSentence(S.result.blocking)}`);
   });
 }
 
 function applyRelaxation(x) {
-  S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice() });
+  S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice(), result: S.result, sample: S.sample, now: S.now });
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
   } else if (x.apply.set) {
@@ -777,10 +853,10 @@ function renderPlan(key) {
           <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
           <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${link(x.link)}</td></tr>`).join('')}</tbody>
         </table>
-        <p>${esc(BOOK_NOTE)} These are sample links to placeholder sites.</p>
+        <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each · sample data</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
       </div>
     </div>
@@ -843,7 +919,7 @@ function renderHow() {
       ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
       ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
     ])}
-    <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. In this prototype every price is sample data, not a real price. Rules version ${esc(c.version)}.</p>
+    <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
   </div>`;
 }
 
@@ -851,7 +927,9 @@ function renderAbout() {
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">About</h2>
     <p>Itinera is a travel concierge that brings back up to three plans worth booking, cheapest good first, and shows exactly why each one made the cut.</p>
-    <p>This is the Phase 0 prototype. It runs entirely in this page on hand-made sample data for three routes, to prove the flow and the curation rules before any real search. Nothing is booked or paid here, and links go to placeholder sample sites.</p>
+    <p>${BACKEND.sample
+      ? 'This version runs on hand-made sample data for three routes, to prove the flow and the curation rules. Nothing is booked or paid here, and links go to placeholder sample sites.'
+      : 'Flights and stays come from the providers named on each row; each price shows its source and age. Nothing is booked or paid here: each part is booked with its provider.'}</p>
     <p>Prices and availability aren't guaranteed. Confirm the final price with each provider.</p>
   </div>`;
 }
@@ -880,6 +958,22 @@ function initTheme() {
   mq.addEventListener('change', set);
 }
 
-initTheme();
-window.addEventListener('hashchange', route);
-route();
+/**
+ * Start the page. env = { data: { config, places, airports }, backend }.
+ * backend = {
+ *   sample: boolean,                         prices are sample data
+ *   read(text, today) → Promise<{ brief, note }>,
+ *   canSearch(brief) → { ok, why, note },
+ *   search(brief, { config, relaxations }, onProgress) →
+ *     Promise<{ result, sample, now } | { blocked: true, message }>   (result.staysFor attached)
+ * }
+ */
+export function startApp(env) {
+  DATA = env.data;
+  BACKEND = env.backend;
+  S.config = DATA.config;
+  S.sample = BACKEND.sample;
+  initTheme();
+  window.addEventListener('hashchange', route);
+  route();
+}

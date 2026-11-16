@@ -62,6 +62,8 @@ src/                 # the app (SWE)
 
 **Kamal's repo is the source of truth.** Every file the team produces (code, tests, docs, agent files) lives in Kamal's git repository (`itinera/` on his Mac, remote `kamal-darchini/itinera`). Agents may work in a scratch copy, but no task is done until its changes are committed to that repo. The PL syncs the repo into the scratch copy before each task and commits the results back after it. Only Kamal pushes to GitHub.
 
+**No agent causes any cost without Kamal's explicit go-ahead.** No deploys, no creating cloud resources, no calls to paid APIs (LLM or travel providers) unless Kamal has approved that specific step. Develop locally with emulators, mocks and fixtures. Every proposal or report that touches online serving states how cost is managed: what it costs per search and per month, the hard limits that stop spending, and the kill switch.
+
 **Where facts below conflict with `docs/decisions.md`, the decision log wins.**
 
 ## Product facts every agent must know

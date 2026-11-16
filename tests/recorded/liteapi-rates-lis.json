@@ -1,0 +1,138 @@
+{
+  "data": [
+    {
+      "hotelId": "lp1",
+      "roomTypes": [
+        {
+          "offerId": "off-lp1-a",
+          "rates": [
+            {
+              "rateId": "r1",
+              "name": "Double Room with Private Bathroom",
+              "maxOccupancy": 2,
+              "boardName": "Room only",
+              "retailRate": {
+                "total": [
+                  {
+                    "amount": 1290,
+                    "currency": "USD"
+                  }
+                ],
+                "taxesAndFees": [
+                  {
+                    "included": true,
+                    "description": "VAT",
+                    "amount": 80,
+                    "currency": "USD"
+                  },
+                  {
+                    "included": false,
+                    "description": "City tax",
+                    "amount": 48,
+                    "currency": "USD"
+                  }
+                ]
+              },
+              "cancellationPolicies": {
+                "refundableTag": "RFN",
+                "cancelPolicyInfos": [
+                  {
+                    "cancelTime": "2027-10-02T23:59:00Z",
+                    "amount": 1290,
+                    "currency": "USD",
+                    "type": "amount"
+                  }
+                ]
+              }
+            },
+            {
+              "rateId": "r2",
+              "name": "Double Room, private bathroom - Non-refundable",
+              "maxOccupancy": 2,
+              "boardName": "Room only",
+              "retailRate": {
+                "total": [
+                  {
+                    "amount": 1150,
+                    "currency": "USD"
+                  }
+                ],
+                "taxesAndFees": [
+                  {
+                    "included": false,
+                    "description": "City tax",
+                    "amount": 48,
+                    "currency": "USD"
+                  }
+                ]
+              },
+              "cancellationPolicies": {
+                "refundableTag": "NRFN",
+                "cancelPolicyInfos": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hotelId": "lp2",
+      "roomTypes": [
+        {
+          "offerId": "off-lp2",
+          "rates": [
+            {
+              "rateId": "r3",
+              "name": "Double Room, Shared Bathroom",
+              "maxOccupancy": 2,
+              "retailRate": {
+                "total": [
+                  {
+                    "amount": 600,
+                    "currency": "USD"
+                  }
+                ],
+                "taxesAndFees": []
+              },
+              "cancellationPolicies": {
+                "refundableTag": "RFN",
+                "cancelPolicyInfos": [
+                  {
+                    "cancelTime": "2027-10-03T23:59:00Z"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hotelId": "lp3",
+      "roomTypes": [
+        {
+          "offerId": "off-lp3",
+          "rates": [
+            {
+              "rateId": "r4",
+              "name": "Standard Double Room",
+              "maxOccupancy": 2,
+              "retailRate": {
+                "total": [
+                  {
+                    "amount": 700,
+                    "currency": "USD"
+                  }
+                ]
+              },
+              "cancellationPolicies": {
+                "refundableTag": "NRFN"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "sandbox": true
+}

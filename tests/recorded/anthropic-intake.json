@@ -1,0 +1,22 @@
+{
+  "id": "msg_test",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "x"
+    },
+    {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": null, \"mark\": \"read\"}, \"other_places\": [{\"name\": \"Rome\", \"role\": \"destination\"}], \"dates\": {\"start\": null, \"end\": null, \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": 4000, \"anchor\": {\"said\": \"old town\", \"walkable\": \"inferred\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"inferred\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": []}"
+    }
+  ],
+  "usage": {
+    "input_tokens": 1450,
+    "output_tokens": 620
+  }
+}

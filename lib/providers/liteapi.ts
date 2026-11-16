@@ -1,0 +1,126 @@
+// LiteAPI (Nuitée): hotel content + rates (decision #20).
+//
+// Docs: https://docs.liteapi.travel (base https://api.liteapi.travel/v3.0, header X-API-Key)
+//   GET  /data/hotels?latitude&longitude&radius&limit   hotel content near the anchor
+//   POST /hotels/rates  {hotelIds, occupancies, currency, guestNationality, checkin, checkout}
+// Cost: no published per-call fee (commission model); still capped per day and
+// behind the kill switch. Calls per stay window: 1 content call + 1 rates call
+// per 50 hotels (ITINERA_HOTELS_PER_RATES_CALL).
+//
+// To confirm in the sandbox before go-live (spec Q2; marked VERIFY below):
+//   - content fields: rating (out of 10?), reviewCount, radius unit (meters assumed);
+//   - whether retailRate.total includes the `included: true` taxes (assumed yes);
+//   - bathroom type: not in the rates data as far as the docs show. We read it
+//     from the room name ("private bathroom", "en-suite", "shared bathroom")
+//     and otherwise leave it unknown, which S4 drops (PM decision needed);
+//   - the white-label booking URL format (set ITINERA_LITEAPI_BOOKING_URL).
+//     Without it a stay has no link and is excluded (AC30c).
+
+import { fetchJson } from '../http.ts';
+import { minutesToAnchor } from '../geo.ts';
+import { BudgetRefused } from './types.ts';
+import type { StaySource, Brief, StayWindow, SourceContext, RawStay } from './types.ts';
+
+const BASE = 'https://api.liteapi.travel/v3.0';
+
+export function bathroomFrom(name: string): 'private' | 'shared' | 'missing' {
+  if (/shared\s+bath/i.test(name)) return 'shared';
+  if (/private\s+bath|en-?suite|ensuite/i.test(name)) return 'private';
+  return 'missing';
+}
+
+function fillTemplate(tpl: string, v: Record<string, string>): string {
+  return tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(v[k] ?? ''));
+}
+
+/** One hotel's rates → up to two raw stays: the cheapest fitting rate, and the cheapest refundable one. */
+export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null): RawStay[] {
+  const party = brief.travelers.adults + brief.travelers.children.length;
+  const all = (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).map((r: any) => ({ ...r, offerId: rt.offerId })));
+  const fitting = all
+    .filter((r: any) => (r.maxOccupancy || 0) >= party && r.retailRate && r.retailRate.total && r.retailRate.total[0])
+    .map((r: any) => ({ r, total: Number(r.retailRate.total[0].amount) }))
+    .sort((a: any, b: any) => a.total - b.total);
+  const picks = [fitting[0], fitting.find((x: any) => x.r.cancellationPolicies?.refundableTag === 'RFN')].filter(Boolean);
+  const unique = [...new Set(picks)];
+  const toAnchor = minutesToAnchor(hotel.latitude, hotel.longitude, anchor.lat, anchor.lng);
+  return unique.map((p: any, i: number) => {
+    const fees = p.r.retailRate.taxesAndFees;
+    const excluded = Array.isArray(fees) ? fees.filter((f: any) => f.included === false).reduce((s: number, f: any) => s + Number(f.amount || 0), 0) : undefined;
+    const refundable = p.r.cancellationPolicies?.refundableTag === 'RFN';
+    const deadline = refundable ? (p.r.cancellationPolicies.cancelPolicyInfos || []).map((c: any) => c.cancelTime).filter(Boolean).sort()[0] : null;
+    const link = bookingUrl ? fillTemplate(bookingUrl, {
+      hotelId: hotel.id, checkin: win.check_in, checkout: win.check_out,
+      adults: String(brief.travelers.adults), children: brief.travelers.children.join(','),
+    }) : null;
+    return {
+      id: `la-${hotel.id}-${i === 0 ? 'low' : 'rfn'}`,
+      kind: 'stay',
+      source: 'LiteAPI',
+      price_type: 'live_quote',
+      retrieved_at: new Date(now).toISOString(),
+      expires_at: null,
+      currency: p.r.retailRate.total[0].currency || 'USD',
+      item_url: link,
+      search_url: null,
+      name: hotel.name,
+      type: hotel.hotelType || 'Hotel',
+      area: hotel.district || hotel.city || '',
+      lat: hotel.latitude,
+      lng: hotel.longitude,
+      to_anchor: toAnchor,
+      terrain_note: 'Itinera estimate from the map',
+      airport_transfer_min: null,
+      review: { score: hotel.rating, scale: 10, count: hotel.reviewCount }, // VERIFY scale
+      room: { type: p.r.name, rooms: 1, sleeps: p.r.maxOccupancy, beds: 'missing', separate_beds: false, bathroom: bathroomFrom(p.r.name || '') },
+      price: {
+        nightly: p.total / win.nights,
+        taxes_total: 0, // included in total (VERIFY)
+        // Fees paid at the hotel; unknown when the rate lists no taxes/fees at all.
+        fees_per_stay: excluded,
+      },
+      cancellation: { free: refundable, deadline: deadline ? String(deadline).slice(0, 10) : null },
+      amenities: [],
+      check_in: hotel.checkinCheckoutTimes?.checkin || null,
+      check_out: hotel.checkinCheckoutTimes?.checkout || null,
+    };
+  });
+}
+
+export const liteapiStays = (apiKey: string, bookingUrl: string | null): StaySource => ({
+  name: 'LiteAPI',
+  sample: false,
+  async search(brief: Brief, win: StayWindow, ctx: SourceContext) {
+    const city = ctx.data.places.cities[brief.destination.value];
+    const anchor = { lat: city.anchor_lat, lng: city.anchor_lng };
+    if (!Number.isFinite(anchor.lat)) throw new Error(`LiteAPI: no anchor coordinates for ${city.name}`);
+    const headers = { 'X-API-Key': apiKey, Accept: 'application/json', 'Content-Type': 'application/json' };
+
+    const ask = async () => {
+      const ok = await ctx.budget.allowCall('liteapi');
+      if (!ok.ok) throw new BudgetRefused('LiteAPI', ok.reason!);
+    };
+    await ask();
+    // S1 allows ≤ 30 min to the anchor, so 4 km covers every stay that could pass. VERIFY radius unit.
+    const content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${ctx.data.hotelsPerCall || 50}`, { headers }, ctx.timeoutMs);
+    const hotels: any[] = (content?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
+    if (!hotels.length) return [];
+
+    await ask();
+    const rates = await fetchJson(ctx.fetch, `${BASE}/hotels/rates`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        hotelIds: hotels.map((h) => h.id).slice(0, ctx.data.hotelsPerCall || 50),
+        occupancies: [{ adults: brief.travelers.adults, children: brief.travelers.children }],
+        currency: 'USD',
+        guestNationality: 'US',
+        checkin: win.check_in,
+        checkout: win.check_out,
+        timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
+      }),
+    }, ctx.timeoutMs);
+    const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
+    return hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl) : []));
+  },
+});

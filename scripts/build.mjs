@@ -29,6 +29,7 @@ const MODULES = [
   'src/curation/engine.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
+  'src/ui/backend-local.js',
   'src/ui/app.js',
 ];
 
@@ -60,9 +61,11 @@ const data = {
   offers: JSON.parse(read('fixtures/sample-offers.json')),
 };
 // "<" escaped so nothing in the data can close the <script> tag.
-const dataJs = `const DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`;
+const dataJs = `const ITINERA_DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`;
 
-const script = `(function () {\n'use strict';\n${dataJs}\n\n${parts.join('\n')}\n})();`;
+// Phase 0: the page runs on the local backend (sample data, no network).
+const start = 'startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA) });';
+const script = `(function () {\n'use strict';\n${dataJs}\n\n${parts.join('\n')}\n${start}\n})();`;
 const html = read('src/ui/template.html')
   .replace('/*__STYLES__*/', () => read('src/ui/styles.css'))
   .replace('/*__SCRIPT__*/', () => script);

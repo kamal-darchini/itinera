@@ -1,0 +1,125 @@
+// Intake: the traveler's words → an editable trip brief.
+//
+//   readTrip(text) → { brief, source, usd, note }
+//
+// With a key, the kill switch on and budget left: Claude Haiku reads the text
+// (handles what keywords miss: "for two", "lisbon and rome" in lower case…),
+// and its reading is validated field by field. Anything invalid, any error or
+// any refusal by the cost guard → the keyword parser's brief, with the reason
+// recorded. The keyword parser also drives the live chips while typing, so
+// typing never costs anything.
+
+import { parseTrip, finishBrief } from '../../src/intake/parse.js';
+import type { Settings } from '../settings.ts';
+import type { Budget } from '../cost.ts';
+import type { FetchLike } from '../http.ts';
+import { readWithHaiku } from './haiku.ts';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null };
+
+const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+const mark = (m: string) => (m === 'read' || m === 'inferred' ? m : 'inferred');
+const toggle = (t: string) => (t === 'read' || t === 'inferred' ? { on: true, mark: t } : { on: false, mark: 'default' });
+
+/** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
+export function applyReading(base: any, r: any, places: any, today: string): any {
+  const cities = places.cities;
+  const okCity = (c: unknown) => c === null || (typeof c === 'string' && c in cities);
+  if (!r || typeof r !== 'object') throw new Error('not an object');
+  if (!okCity(r.origin?.city) || !okCity(r.destination?.city)) throw new Error('unknown city key');
+  if (r.destination.ambiguous !== null && !(r.destination.ambiguous in places.ambiguous)) throw new Error('bad ambiguous key');
+
+  const b = structuredClone(base);
+  b.origin = r.origin.city ? { value: r.origin.city, mark: mark(r.origin.mark) } : { value: null, mark: 'default' };
+  b.destination = r.destination.city
+    ? { value: r.destination.city, mark: mark(r.destination.mark), ambiguous: null }
+    : { value: null, mark: r.destination.ambiguous ? 'read' : 'default', ambiguous: r.destination.ambiguous };
+
+  // Dates: exact, or a window + nights, or nothing.
+  const d = r.dates || {};
+  if (d.start && d.end) {
+    if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) throw new Error('bad dates');
+    const nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
+    b.dates = { start: d.start, end: d.end, nights, mark: 'read' };
+  } else {
+    if (d.nights !== null && !isInt(d.nights, 1, 60)) throw new Error('bad nights');
+    b.dates = { start: null, end: null, nights: d.nights ?? null, mark: 'default' };
+    if (d.window_month !== null) {
+      if (!isInt(d.window_month, 1, 12)) throw new Error('bad month');
+      const part = d.window_part || null;
+      b.dates.window = { month: d.window_month - 1, part, label: `${part ? part + ' ' : ''}${MONTHS[d.window_month - 1]}` };
+    }
+  }
+
+  const t = r.travelers || {};
+  if (t.adults !== null && !isInt(t.adults, 1, 20)) throw new Error('bad adults');
+  const ages = Array.isArray(t.children_ages) ? t.children_ages : [];
+  if (ages.some((a: unknown) => a !== null && !isInt(a, 0, 17))) throw new Error('bad ages');
+  b.travelers = { adults: t.adults ?? (ages.length ? 2 : null), children: ages, mark: t.adults === null ? 'default' : mark(t.mark), ages_missing: ages.some((a: unknown) => a === null) };
+
+  if (r.budget_usd !== null && !isInt(r.budget_usd, 100, 1_000_000)) throw new Error('bad budget');
+  b.budget = r.budget_usd ? { amount: r.budget_usd, mark: 'read' } : { amount: null, mark: 'default' };
+
+  // Anchor: we only measure distances to each city's anchor (its main area).
+  const dest = b.destination.value ? cities[b.destination.value] : null;
+  b.notes = [];
+  b.anchor = dest ? { value: dest.anchor || dest.name, mark: 'default', said: null } : { value: null, mark: 'default', said: null };
+  const said = typeof r.anchor?.said === 'string' ? r.anchor.said.trim().toLowerCase() : '';
+  if (dest && said) {
+    const aliases = [String(dest.anchor || '').toLowerCase(), ...(dest.anchor_aliases || [])];
+    if (aliases.includes(said) || aliases.includes(said.replace(/^the /, ''))) b.anchor = { ...b.anchor, mark: 'read', said };
+    else {
+      b.anchor = { ...b.anchor, mark: 'inferred', said };
+      b.notes.push(`Distances are measured to ${dest.anchor}, not "${r.anchor.said}".`);
+    }
+  }
+
+  const tg = r.toggles || {};
+  b.toggles = {
+    ...b.toggles,
+    nonstop_only: toggle(tg.nonstop_only),
+    no_overnight: toggle(tg.no_overnight),
+    checked_bags: toggle(tg.checked_bags),
+    free_cancellation_only: toggle(tg.free_cancellation_only),
+    separate_beds: toggle(tg.separate_beds),
+    walkable: toggle(r.anchor?.walkable),
+  };
+  const must = Array.isArray(r.must_haves) ? r.must_haves : [];
+  b.toggles.must_haves = must.length ? { on: true, mark: 'read', items: must } : { on: false, mark: 'default', items: [] };
+
+  // Places we can't search: never dropped silently (PM-1), same copy as the keyword parser.
+  const others = Array.isArray(r.other_places) ? r.other_places.filter((p: any) => p && typeof p.name === 'string') : [];
+  b.unknown_places = others;
+  b.extra_destinations = [];
+  const extraDest = others.filter((p: any) => p.role === 'destination').map((p: any) => p.name);
+  const extraOrigin = others.filter((p: any) => p.role === 'origin').map((p: any) => p.name);
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  if (extraDest.length && (b.destination.value || b.destination.ambiguous)) {
+    b.extra_destinations = extraDest;
+    const named = [dest ? dest.name : null, ...extraDest].filter(Boolean) as string[];
+    b.notes.push(`We read ${named.length} destinations: ${list(named)}.`);
+  } else if (extraDest.length) {
+    b.notes.push(`We don't have ${list(extraDest)} in this prototype yet. Pick a destination below.`);
+  }
+  if (extraOrigin.length && !b.origin.value) b.notes.push(`We don't have ${list(extraOrigin)} as a starting point in this prototype yet.`);
+
+  return finishBrief(b, places);
+}
+
+export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any }): Promise<IntakeResult> {
+  const base = parseTrip(text, deps.places, today);
+  const started = Date.now();
+  if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
+  if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
+
+  const llm = await readWithHaiku(text, today, deps.places, deps);
+  if (!llm.ok) return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude not used (${llm.reason}); read by keywords.` };
+  try {
+    return { brief: applyReading(base, llm.reading, deps.places, today), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+  } catch (e: any) {
+    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude's reading failed validation (${e.message}); read by keywords.` };
+  }
+}

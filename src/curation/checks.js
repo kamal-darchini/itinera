@@ -100,6 +100,8 @@ export function flightFailures(f, ctx) {
   if (!F1(f, cfg)) fails.push('F1');
   if (!F2(f, cfg, fastest)) fails.push('F2');
   if (!F3(f, cfg)) fails.push('F3');
+  // F3 needs the connection times; a cached fare with stops but no detail can't show they're safe.
+  else if (f.directions.some((d) => d.stops > 0 && !d.connections_known)) fails.push('F3_unknown');
   if (!F4(f, cfg)) fails.push('F4');
 
   if (toggleOn(brief, 'nonstop_only', suspended) && f.directions.some((d) => d.stops > 0)) fails.push('T_nonstop');
@@ -166,6 +168,7 @@ export function checkLabel(id, cfg, brief, kind) {
     F1: `Flights: more than ${fc.F1_max_stops} stop`,
     F2: `Flights: journey over ${fc.F2_max_journey_ratio} × the fastest`,
     F3: 'Flights: risky connection (too short, over 5 h, airport change or separate tickets)',
+    F3_unknown: 'Flights: connection times unknown (cached fare, not confirmed)',
     F4: 'Flights: departs before 6 am or lands between midnight and 6 am',
     T_nonstop: 'Flights: not nonstop',
     T_no_overnight: 'Flights: overnight',

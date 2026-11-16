@@ -1,0 +1,12 @@
+# Cloud Build: build and push the image only (deploying is a separate,
+# approved step in deploy/deploy.sh). Cost: Cloud Build's free tier covers a
+# build of this size (about 3–4 build-minutes on the default machine).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_IMAGE}', '.']
+images: ['${_IMAGE}']
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s
+substitutions:
+  _IMAGE: us-west1-docker.pkg.dev/itinera-514907/itinera/web:latest

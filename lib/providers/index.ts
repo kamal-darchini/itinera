@@ -1,0 +1,44 @@
+// Choose the sources for a search from settings.
+//
+// Rules:
+//   - Kill switch off (the default) → sample data for everything, no paid call.
+//   - Live prices only when BOTH a flight source and the stay source have keys:
+//     a plan total mixing real fares with sample hotels would look real and
+//     not be. Otherwise the whole search runs on sample data and says so.
+//   - The live check (Ignav) runs only when flights come from Travelpayouts
+//     (cached) and an Ignav key is set; with ITINERA_FLIGHT_SOURCE=ignav the
+//     search itself is live.
+
+import type { Settings } from '../settings.ts';
+import type { FlightSource, StaySource, LiveCheck } from './types.ts';
+import { fixtureFlights, fixtureStays } from './fixtures.ts';
+import { travelpayoutsFlights } from './travelpayouts.ts';
+import { ignavFlights, ignavLiveCheck } from './ignav.ts';
+import { liteapiStays } from './liteapi.ts';
+
+export type Sources = {
+  flights: FlightSource;
+  stays: StaySource;
+  liveCheck: LiveCheck | null;
+  sample: boolean;
+  why: string; // shown in /api/health and the run trace
+};
+
+export function chooseSources(s: Settings, env: Record<string, string | undefined> = process.env): Sources {
+  const sample = (why: string): Sources => ({ flights: fixtureFlights, stays: fixtureStays, liveCheck: null, sample: true, why });
+  if (!s.searchEnabled) return sample('Paid calls are off (ITINERA_SEARCH_ENABLED is not "true").');
+
+  const flightKey = s.flightSearchSource === 'ignav' ? s.keys.ignav : s.keys.travelpayouts;
+  if (!flightKey) return sample(`No key for the flight source (${s.flightSearchSource}).`);
+  if (!s.keys.liteapi) return sample('No LiteAPI key, so no real hotel prices.');
+
+  const flights = s.flightSearchSource === 'ignav' ? ignavFlights(s.keys.ignav!) : travelpayoutsFlights(s.keys.travelpayouts!);
+  const liveCheck = s.flightSearchSource === 'travelpayouts' && s.keys.ignav ? ignavLiveCheck(s.keys.ignav) : null;
+  return {
+    flights,
+    stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null),
+    liveCheck,
+    sample: false,
+    why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,
+  };
+}

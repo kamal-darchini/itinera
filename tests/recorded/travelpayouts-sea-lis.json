@@ -1,0 +1,57 @@
+{
+  "success": true,
+  "currency": "usd",
+  "data": [
+    {
+      "origin": "SEA",
+      "destination": "LIS",
+      "origin_airport": "SEA",
+      "destination_airport": "LIS",
+      "price": 743,
+      "airline": "UA",
+      "flight_number": "1288",
+      "departure_at": "2027-10-04T07:05:00-07:00",
+      "return_at": "2027-10-11T10:40:00+01:00",
+      "transfers": 1,
+      "return_transfers": 1,
+      "duration": 2060,
+      "duration_to": 1030,
+      "duration_back": 1030,
+      "link": "/search/SEA0410LIS11101?t=UA17909003001790967000001030SEALIS"
+    },
+    {
+      "origin": "SEA",
+      "destination": "LIS",
+      "origin_airport": "SEA",
+      "destination_airport": "LIS",
+      "price": 806,
+      "airline": "AC",
+      "flight_number": "542",
+      "departure_at": "2027-10-04T10:15:00-07:00",
+      "return_at": "2027-10-11T11:05:00+01:00",
+      "transfers": 1,
+      "return_transfers": 1,
+      "duration": 1805,
+      "duration_to": 845,
+      "duration_back": 960,
+      "link": "/search/SEA0410LIS11101?t=AC1790"
+    },
+    {
+      "origin": "SEA",
+      "destination": "LIS",
+      "origin_airport": "SEA",
+      "destination_airport": "LIS",
+      "price": 690,
+      "airline": "DL",
+      "flight_number": "144",
+      "departure_at": "2027-10-04T13:40:00-07:00",
+      "return_at": "2027-10-11T12:20:00+01:00",
+      "transfers": 1,
+      "return_transfers": 1,
+      "duration": 1855,
+      "duration_to": 960,
+      "duration_back": 895,
+      "link": "/search/SEA0410LIS11101?t=DL1790"
+    }
+  ]
+}

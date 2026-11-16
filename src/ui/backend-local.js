@@ -1,0 +1,50 @@
+// Local backend (Phase 0 prototype): everything runs in the page on sample
+// data. No network, no cost. Same interface as backend-remote.js.
+
+import { parseTrip, sampleRouteFor } from '../intake/parse.js';
+import { searchSample } from '../search/sample-adapter.js';
+import { runCuration } from '../curation/engine.js';
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function localBackend(data) {
+  return {
+    sample: true,
+
+    async read(text, today) {
+      return { brief: parseTrip(text, data.places, today), note: '' };
+    },
+
+    canSearch(brief) {
+      if (sampleRouteFor(brief, data.places)) return { ok: true };
+      return {
+        ok: false,
+        why: 'No sample data for this route',
+        note: 'Phase 0 has sample flights and stays only for Seattle → Lisbon, Denver → Mexico City and Boston → Osaka. Tap the route chip to pick one.',
+      };
+    },
+
+    async search(brief, opts, onProgress) {
+      const now = Date.now();
+      const found = searchSample(brief, data.offers, data.airports, now);
+      // Stays are searched per stay window (landing date → return departure, spec §4).
+      const result = runCuration({ brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config: opts.config, airports: data.airports, now });
+      // Replay the steps with a short pause each so the progress table reads
+      // like a search (design §4.3); instant with reduced motion.
+      const wait = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450;
+      const toggleDrop = result.dropped.find((d) => d.kind === 'stay' && d.check.startsWith('T_'));
+      const steps = [
+        ['flights', { looked: result.counts.flights.looked, passed: result.counts.flights.passed, note: result.overnight_fallback ? 'No daytime flights on this route; kept overnight options.' : '' }],
+        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '' }],
+        ['plans', { passed: result.plans.length }],
+      ];
+      for (const [step, info] of steps) {
+        onProgress({ step, status: 'running' });
+        await pause(wait);
+        onProgress({ step, status: 'done', ...info });
+      }
+      await pause(wait);
+      return { result, sample: true, now };
+    },
+  };
+}

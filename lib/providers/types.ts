@@ -1,0 +1,47 @@
+// One interface per kind of source. Raw offers use the shape the curation
+// engine's normalize.js reads (see fixtures/sample-offers.json after dating,
+// and src/search/sample-adapter.js), so every source feeds the same checks.
+
+import type { Budget } from '../cost.ts';
+import type { FetchLike } from '../http.ts';
+
+export type Brief = any; // the intake brief (src/intake/parse.js shape)
+export type RawFlight = any; // normalize.js normalizeFlight input
+export type RawStay = any; // normalize.js normalizeStay input
+export type StayWindow = { check_in: string; check_out: string; nights: number; key: string };
+
+export type SourceContext = {
+  budget: Budget;
+  fetch: FetchLike;
+  timeoutMs: number;
+  now: number;
+  data: { places: any; airports: any; offers: any; hotelsPerCall?: number };
+};
+
+export interface FlightSource {
+  name: string;
+  /** true when results are sample data, not a provider's. */
+  sample: boolean;
+  search(brief: Brief, ctx: SourceContext): Promise<RawFlight[]>;
+}
+
+export interface StaySource {
+  name: string;
+  sample: boolean;
+  search(brief: Brief, win: StayWindow, ctx: SourceContext): Promise<RawStay[]>;
+}
+
+/** Fills in what a cached fare lacks (segments, a current price) from a live source. */
+export interface LiveCheck {
+  name: string;
+  enrich(brief: Brief, flights: RawFlight[], ctx: SourceContext): Promise<{ flights: RawFlight[]; matched: number; updatedPrices: number }>;
+}
+
+/** Thrown when the cost guard says no; the orchestrator falls back and says so. */
+export class BudgetRefused extends Error {
+  reason: string;
+  constructor(source: string, reason: string) {
+    super(`${source}: ${reason}`);
+    this.reason = reason;
+  }
+}

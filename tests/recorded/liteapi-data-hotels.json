@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "id": "lp1",
+      "name": "Hotel Chiado Test",
+      "hotelType": "Hotel",
+      "city": "Lisbon",
+      "district": "Chiado",
+      "latitude": 38.711,
+      "longitude": -9.1425,
+      "rating": 8.9,
+      "reviewCount": 640,
+      "checkinCheckoutTimes": {
+        "checkin": "15:00",
+        "checkout": "12:00"
+      }
+    },
+    {
+      "id": "lp2",
+      "name": "Graça Guesthouse",
+      "hotelType": "Guesthouse",
+      "city": "Lisbon",
+      "district": "Graça",
+      "latitude": 38.7163,
+      "longitude": -9.131,
+      "rating": 8.4,
+      "reviewCount": 210
+    },
+    {
+      "id": "lp3",
+      "name": "Airport Inn",
+      "hotelType": "Hotel",
+      "city": "Lisbon",
+      "district": "Olivais",
+      "latitude": 38.774,
+      "longitude": -9.134,
+      "rating": 8.0,
+      "reviewCount": 900
+    }
+  ]
+}

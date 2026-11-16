@@ -34,3 +34,8 @@
 | 30 | 2026-11-15 | Phase 0 prototype approved: "looks good" | Kamal | Flow and plans feel right |
 | 31 | 2026-11-15 | Kamal's repo (`itinera/`, remote `kamal-darchini/itinera`) is the source of truth; every change is committed there; only Kamal pushes | Kamal | Keep all work in version control he owns |
 | 32 | 2026-11-15 | Only the PM writes `backlog.md`; others send items to the PM | Kamal | A designer edit overwrote the PM's backlog |
+| 33 | 2026-11-16 | Google Cloud project created: `itinera-514907` (budget alert set) | Kamal | Phase 1 hosting |
+| 34 | 2026-11-16 | Phase 1 build starts; flight and lodging API credentials are placeholders until Kamal provides them | Kamal | Build before accounts are ready |
+| 35 | 2026-11-16 | No agent causes any cost without Kamal's explicit go-ahead; every report touching online serving states how cost is managed | Kamal | Keep spending under his control |
+| 36 | 2026-11-16 | *Proposed (Engineer, Phase 1):* paid calls fail closed: only `ITINERA_SEARCH_ENABLED=true` enables them (deploy sets `false`); live prices only when both flight and stay keys are present, otherwise the whole search is sample data | Engineer | Decision #35; a plan total mixing real and sample prices would mislead |
+| 37 | 2026-11-16 | *Proposed (Engineer, Phase 1):* one Ignav call per search fills in connections and current prices for all matchable cached fares (instead of a post-pick shortlist check); cached fares with stops but no connection detail are dropped as "connection times unknown" | Engineer | Travelpayouts gives no layover data, so F3 can't be checked otherwise; same cost (1 call) |

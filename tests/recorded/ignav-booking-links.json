@@ -1,0 +1,23 @@
+{
+  "booking_options": [
+    {
+      "provider_name": "United Airlines",
+      "provider_type": "airline",
+      "price": {
+        "amount": 1530,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "links": [
+        {
+          "specificity": "search_results",
+          "url": "https://www.united.com/en/us/fsr/choose-flights?f=SEA&t=LIS"
+        },
+        {
+          "specificity": "exact_flight",
+          "url": "https://www.united.com/en/us/book-flight/ua1288"
+        }
+      ]
+    }
+  ]
+}

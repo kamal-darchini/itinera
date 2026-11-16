@@ -1,0 +1,79 @@
+// Firestore store (production, or local against the Firestore emulator).
+//
+// Layout:
+//   counters/{key}            { value }            e.g. counters/searches_2026-11-16
+//   runs/{runId}              run record without steps
+//   runs/{runId}/steps/{n}    one document per step (the trace)
+//
+// Counters use a transaction, so a cap can't be overshot by two requests at
+// once. Firestore free tier: 50k reads / 20k writes a day; one search writes
+// about 8 documents.
+
+import type { Store, RunRecord, RunStep, CounterResult } from './types.ts';
+
+/** The small slice of the Firestore client this store uses (lets tests pass a fake). */
+export type FirestoreLike = {
+  collection(path: string): any;
+  doc(path: string): any;
+  runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T>;
+};
+
+export class FirestoreStore implements Store {
+  db: FirestoreLike;
+  constructor(db: FirestoreLike) {
+    this.db = db;
+  }
+
+  async incrementIfBelow(key: string, by: number, limit: number): Promise<CounterResult> {
+    const ref = this.db.doc(`counters/${key}`);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const now = snap.exists ? Number(snap.data().value) || 0 : 0;
+      if (now + by > limit) return { ok: false, value: now };
+      tx.set(ref, { value: now + by, updated_at: new Date().toISOString() });
+      return { ok: true, value: now + by };
+    });
+  }
+
+  async increment(key: string, by: number): Promise<number> {
+    const ref = this.db.doc(`counters/${key}`);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const v = (snap.exists ? Number(snap.data().value) || 0 : 0) + by;
+      tx.set(ref, { value: v, updated_at: new Date().toISOString() });
+      return v;
+    });
+  }
+
+  async getCounter(key: string): Promise<number> {
+    const snap = await this.db.doc(`counters/${key}`).get();
+    return snap.exists ? Number(snap.data().value) || 0 : 0;
+  }
+
+  async createRun(run: RunRecord): Promise<void> {
+    const { steps, ...rest } = run;
+    await this.db.doc(`runs/${run.id}`).set(clean(rest));
+    for (const s of steps) await this.addStep(run.id, s);
+  }
+
+  async addStep(runId: string, step: RunStep): Promise<void> {
+    await this.db.collection(`runs/${runId}/steps`).add(clean(step));
+  }
+
+  async finishRun(runId: string, patch: Partial<RunRecord>): Promise<void> {
+    const { steps, ...rest } = patch;
+    await this.db.doc(`runs/${runId}`).set(clean(rest), { merge: true });
+  }
+
+  async getRun(runId: string): Promise<RunRecord | null> {
+    const snap = await this.db.doc(`runs/${runId}`).get();
+    if (!snap.exists) return null;
+    const steps = await this.db.collection(`runs/${runId}/steps`).orderBy('at').get();
+    return { ...(snap.data() as RunRecord), steps: steps.docs.map((d: any) => d.data() as RunStep) };
+  }
+}
+
+/** Firestore rejects `undefined`; drop those fields. */
+function clean<T>(o: T): T {
+  return JSON.parse(JSON.stringify(o));
+}

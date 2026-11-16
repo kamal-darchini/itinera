@@ -1,0 +1,61 @@
+// Remote backend (Phase 1): the server reads the brief (intake agent or
+// keywords) and runs the search; progress streams back as newline-delimited
+// JSON events. Same interface as backend-local.js.
+
+import { sampleRouteFor } from '../intake/parse.js';
+
+async function postJson(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    throw new Error(e.message || `The server answered ${res.status}.`);
+  }
+  return res;
+}
+
+export function remoteBackend({ sample, data }) {
+  return {
+    sample,
+
+    async read(text, today) {
+      const res = await postJson('/api/trips', { text, today });
+      return res.json(); // { brief, source, note }
+    },
+
+    canSearch(brief) {
+      if (!brief.origin.value || !brief.destination.value) return { ok: false, why: 'Pick where from and where to' };
+      if (sample && !sampleRouteFor(brief, data.places)) {
+        return { ok: false, why: 'No sample data for this route', note: 'Live search is off, so only the sample routes work: Seattle → Lisbon, Denver → Mexico City and Boston → Osaka.' };
+      }
+      return { ok: true };
+    },
+
+    async search(brief, opts, onProgress) {
+      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [] });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const ev = JSON.parse(line);
+          if (ev.type === 'step') onProgress(ev);
+          else if (ev.type === 'blocked') return { blocked: true, message: ev.message };
+          else if (ev.type === 'error') throw new Error(ev.message);
+          else if (ev.type === 'result') {
+            const result = ev.result;
+            // Stays per stay window came as data; swaps need them as a function again.
+            result.staysFor = (f) => result.stays_by_window[f.stay_window.key] || [];
+            return { result, sample: ev.sample, now: ev.now };
+          }
+        }
+        if (done) throw new Error('The search ended without a result.');
+      }
+    },
+  };
+}

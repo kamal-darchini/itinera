@@ -1,0 +1,165 @@
+{
+  "origin": "SEA",
+  "destination": "LIS",
+  "departure_date": "2027-10-04",
+  "return_date": "2027-10-11",
+  "observed_at": "2026-11-16T17:55:00Z",
+  "itineraries": [
+    {
+      "price": {
+        "amount": 1530,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "ignav_id": "ua1288a",
+      "outbound": {
+        "carrier": "United Airlines",
+        "duration_minutes": 1030,
+        "segments": [
+          {
+            "marketing_carrier_code": "UA",
+            "flight_number": "1288",
+            "departure_airport": "SEA",
+            "departure_time_local": "2027-10-04T07:05:00",
+            "departure_timezone": "America/Los_Angeles",
+            "departure_time_utc": "2027-10-04T14:05:00Z",
+            "arrival_airport": "EWR",
+            "arrival_time_local": "2027-10-04T15:30:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2027-10-04T19:30:00Z",
+            "duration_minutes": 325,
+            "aircraft": "Boeing 767"
+          },
+          {
+            "marketing_carrier_code": "UA",
+            "flight_number": "64",
+            "departure_airport": "EWR",
+            "departure_time_local": "2027-10-04T19:45:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2027-10-04T23:45:00Z",
+            "arrival_airport": "LIS",
+            "arrival_time_local": "2027-10-05T08:15:00",
+            "arrival_timezone": "Europe/Lisbon",
+            "arrival_time_utc": "2027-10-05T07:15:00Z",
+            "duration_minutes": 450,
+            "aircraft": "Boeing 767"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "United Airlines",
+        "duration_minutes": 1030,
+        "segments": [
+          {
+            "marketing_carrier_code": "UA",
+            "flight_number": "65",
+            "departure_airport": "LIS",
+            "departure_time_local": "2027-10-11T10:40:00",
+            "departure_timezone": "Europe/Lisbon",
+            "departure_time_utc": "2027-10-11T09:40:00Z",
+            "arrival_airport": "EWR",
+            "arrival_time_local": "2027-10-11T13:15:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2027-10-11T17:15:00Z",
+            "duration_minutes": 455,
+            "aircraft": "Boeing 767"
+          },
+          {
+            "marketing_carrier_code": "UA",
+            "flight_number": "2131",
+            "departure_airport": "EWR",
+            "departure_time_local": "2027-10-11T16:30:00",
+            "departure_timezone": "America/New_York",
+            "departure_time_utc": "2027-10-11T20:30:00Z",
+            "arrival_airport": "SEA",
+            "arrival_time_local": "2027-10-11T19:50:00",
+            "arrival_timezone": "America/Los_Angeles",
+            "arrival_time_utc": "2027-10-12T02:50:00Z",
+            "duration_minutes": 380,
+            "aircraft": "Boeing 767"
+          }
+        ]
+      }
+    },
+    {
+      "price": {
+        "amount": 1612,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "ignav_id": "ac542b",
+      "outbound": {
+        "carrier": "Air Canada",
+        "duration_minutes": 845,
+        "segments": [
+          {
+            "marketing_carrier_code": "AC",
+            "flight_number": "542",
+            "departure_airport": "SEA",
+            "departure_time_local": "2027-10-04T10:15:00",
+            "departure_timezone": "America/Los_Angeles",
+            "departure_time_utc": "2027-10-04T17:15:00Z",
+            "arrival_airport": "YYZ",
+            "arrival_time_local": "2027-10-04T17:55:00",
+            "arrival_timezone": "America/Toronto",
+            "arrival_time_utc": "2027-10-04T21:55:00Z",
+            "duration_minutes": 280,
+            "aircraft": "Boeing 767"
+          },
+          {
+            "marketing_carrier_code": "AC",
+            "flight_number": "1252",
+            "departure_airport": "YYZ",
+            "departure_time_local": "2027-10-04T20:10:00",
+            "departure_timezone": "America/Toronto",
+            "departure_time_utc": "2027-10-05T00:10:00Z",
+            "arrival_airport": "LIS",
+            "arrival_time_local": "2027-10-05T08:20:00",
+            "arrival_timezone": "Europe/Lisbon",
+            "arrival_time_utc": "2027-10-05T07:20:00Z",
+            "duration_minutes": 430,
+            "aircraft": "Boeing 767"
+          }
+        ]
+      },
+      "inbound": {
+        "carrier": "Air Canada",
+        "duration_minutes": 960,
+        "segments": [
+          {
+            "marketing_carrier_code": "AC",
+            "flight_number": "1253",
+            "departure_airport": "LIS",
+            "departure_time_local": "2027-10-11T11:05:00",
+            "departure_timezone": "Europe/Lisbon",
+            "departure_time_utc": "2027-10-11T10:05:00Z",
+            "arrival_airport": "YYZ",
+            "arrival_time_local": "2027-10-11T13:55:00",
+            "arrival_timezone": "America/Toronto",
+            "arrival_time_utc": "2027-10-11T17:55:00Z",
+            "duration_minutes": 470,
+            "aircraft": "Boeing 767"
+          },
+          {
+            "marketing_carrier_code": "AC",
+            "flight_number": "543",
+            "departure_airport": "YYZ",
+            "departure_time_local": "2027-10-11T16:40:00",
+            "departure_timezone": "America/Toronto",
+            "departure_time_utc": "2027-10-11T20:40:00Z",
+            "arrival_airport": "SEA",
+            "arrival_time_local": "2027-10-11T19:05:00",
+            "arrival_timezone": "America/Los_Angeles",
+            "arrival_time_utc": "2027-10-12T02:05:00Z",
+            "duration_minutes": 325,
+            "aircraft": "Boeing 767"
+          }
+        ]
+      }
+    }
+  ]
+}

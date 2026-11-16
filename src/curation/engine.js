@@ -139,6 +139,20 @@ function withConfig(config, changes) {
   return copy;
 }
 
+/**
+ * The config after the threshold relaxations the traveler tapped ("Try this").
+ * Takes relaxation ids, not values, so a client can only ask for changes the
+ * PM's config already offers. Toggle relaxations live in the brief instead.
+ */
+export function configWithRelaxations(config, ids = []) {
+  let out = config;
+  for (const id of ids) {
+    const r = config.relaxations.find((x) => x.id === id);
+    if (r && r.set) out = withConfig(out, r.set);
+  }
+  return out;
+}
+
 /** R8: try each relaxation from the config; keep the ones that produce plans (≤ 3). */
 export function findRelaxations(input, blocking) {
   const { brief, config } = input;

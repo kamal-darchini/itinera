@@ -99,8 +99,8 @@ export function runSample(text, dates, edits = []) {
   if (dates) brief = setBriefField(brief, 'dates', dates, places);
   for (const [field, value] of edits) brief = setBriefField(brief, field, value, places);
   const found = searchSample(brief, offers, airports, NOW);
-  const result = runCuration({ brief, flights: found.flights, stays: found.stays, config, airports, now: NOW });
-  return { brief, found, result, ctx: { brief, config, airports, now: NOW, sample: true, priceChanges: result.price_changes, overBudget: result.over_budget } };
+  const result = runCuration({ brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config, airports, now: NOW });
+  return { brief, found, result, ctx: { brief, config, airports, now: NOW, sample: true, priceChanges: result.price_changes, overBudget: result.over_budget, overnightFallback: result.overnight_fallback, staysFor: result.staysFor } };
 }
 
 export const LISBON_TEXT = 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in. We love food and walkable neighborhoods. No red-eyes, please.';

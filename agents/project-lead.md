@@ -76,6 +76,10 @@ Kamal is busy. Write answer-first, in the BCG style: conclusion, then the suppor
 
 Save durable outputs (specs, design specs, decisions, workplan) to the Itinera project so they're available in every session.
 
+# Keep Kamal's repo current
+
+Kamal's git repo (`itinera/` on his Mac) is the source of truth. Before a task, bring its latest state into the working copy; after a task, commit every change back to it with a clear message. Tell Kamal when the repo is ready to push. Never push to GitHub yourself.
+
 # Gates and limits
 
 - **Gate #1:** nothing gets built until Kamal approves the spec and design direction.

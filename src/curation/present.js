@@ -39,8 +39,12 @@ export function reviewText(stay) {
   return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
 }
 
-/** Warnings for a plan (design §8 vocabulary). */
-export function planWarnings(plan) {
+/**
+ * Warnings for a plan (design §8 vocabulary).
+ * opts.hideOvernight: the route-level note already says every flight is
+ * overnight, so don't repeat it per plan (review D-12).
+ */
+export function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
@@ -48,7 +52,7 @@ export function planWarnings(plan) {
   if (!s.fees_known) w.push('Excl. possible local fees');
   if (!s.cancellation.free) w.push('Non-refundable');
   if (f.directions.some((d) => timeOfDayMin(d.arr) >= 22 * 60)) w.push('Lands after 10 pm');
-  if (f.directions.some((d) => d.overnight)) w.push('Overnight flight');
+  if (!opts.hideOvernight && f.directions.some((d) => d.overnight)) w.push('Overnight flight');
   if (f.price_type === 'estimate' || s.price_type === 'estimate') w.push('Ranked on estimated prices');
   return w;
 }
@@ -73,10 +77,25 @@ export function whyText(plan, brief, airports) {
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
+/**
+ * Freshness text for a cell: at most two lines (design §5.4, review D-02).
+ * In Phase 0 the cell carries `sample: true`, which the page shows as a small
+ * "Sample" tag before the simulated label; the banner says the rest.
+ */
 export function freshness(offer, ctx, compact) {
   const label = priceLabel(offer, ctx.now, ctx.config);
-  if (ctx.sample) return { main: compact ? 'Sample data' : SAMPLE_LABEL, sub: `Simulates: ${compact ? label.compact.toLowerCase() : label.full}`, label };
-  return compact ? { main: label.compact, sub: '', label } : { main: label.main, sub: label.sub, label };
+  const sample = Boolean(ctx.sample);
+  return compact ? { main: label.compact, sub: '', label, sample } : { main: label.main, sub: label.sub, label, sample };
+}
+
+/** Short lower-case phrase for the comparison table: "flight seen 3 h ago", "flight live-checked 12 min ago". */
+function shortFreshness(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const kind = offer.kind === 'flight' ? 'flight' : 'stay';
+  const age = l.compact.replace(/^.*?(\d+ (?:min|h|days)) ago$/, '$1');
+  if (l.type === 'live_quote') return `${kind} live-checked ${age} ago`;
+  if (l.type === 'cached') return `${kind} seen ${age} ago`;
+  return `${kind}: Itinera estimate`;
 }
 
 // ---- Plan comparison (one column per plan) --------------------------------
@@ -90,6 +109,9 @@ export function comparisonTable(plans, ctx) {
   const n = partySize(brief);
   const changed = new Map((ctx.priceChanges || []).map((c) => [c.id, c]));
   const cell = (fn) => plans.map(fn);
+  // "Overnight flight" only tells plans apart when some plan has a daytime flight.
+  const isOvernight = (p) => p.flight.directions.some((d) => d.overnight);
+  const hideOvernight = Boolean(ctx.overnightFallback) || plans.every(isOvernight);
 
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
@@ -111,11 +133,10 @@ export function comparisonTable(plans, ctx) {
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
-    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     { id: 'prices', label: 'Prices', cells: cell((p) => {
-      const f = freshness(p.flight, ctx, true);
-      const s = freshness(p.stay, ctx, true);
-      return ctx.sample ? { main: 'Sample data', sub: `Simulates: ${f.label.compact.toLowerCase()} · ${s.label.compact.toLowerCase()}` } : { main: f.main, sub: s.main };
+      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
+      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
     }) },
   ];
   return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows };
@@ -144,7 +165,7 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     tag,
     directions: dirs,
     bags,
-    source: { main: fresh.main, sub: fresh.sub, link },
+    source: { main: fresh.main, sub: fresh.sub, link, sample: fresh.sample },
     fare: {
       main: fmtMoney(offer.total),
       sub: `Fare ${fmtMoney(offer.fare_total)}`,
@@ -159,7 +180,7 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
 export function flightTable(plan, plans, ctx) {
   const changes = new Map((ctx.priceChanges || []).map((c) => [c.id, c]));
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
-  const others = swapOptions(plan, plans, 'flight').map((o) =>
+  const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
   return { current, others };
 }
@@ -179,10 +200,11 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: `${room.beds} · ${room.bathroom} bathroom` },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer) },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample },
     total: {
       main: fmtMoney(offer.total),
-      sub: offer.fees_known ? `${fmtMoney(offer.nightly)} a night` : 'excl. possible local fees',
+      // Per night incl. taxes, so it agrees with the total beside it (review D-06).
+      sub: `${fmtMoney(offer.total / offer.nights)} a night` + (offer.fees_known ? '' : ' · excl. possible local fees'),
       delta: delta === null ? '' : `${delta >= 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. current`,
       choosable,
     },
@@ -191,7 +213,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 
 export function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
-  const others = swapOptions(plan, plans, 'stay').map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
+  const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights };
 }
 
@@ -212,7 +234,7 @@ export function bookRows(plan, brief) {
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(brief.dates.start, brief.dates.end)}`, link: st },
+    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st },
   ];
 }
 
@@ -229,11 +251,16 @@ export function noteText(note, brief) {
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'no_faster': return 'No faster flight saves 2 hours or more.';
-    case 'no_closer': return `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`;
+    case 'no_closer': return brief.budget && brief.budget.amount
+      ? `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`
+      : `No stay is 10 minutes closer for up to ${Math.round(((note.cap_ratio || 1.3) - 1) * 100)}% more.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
     default: return '';
   }
 }
+
+/** Plain words for a toggle suspended by the overnight fallback (review D-05). */
+const SUSPENDED_TEXT = { no_overnight: 'No overnight flights was relaxed: no daytime flights on this route.' };
 
 export function howWePicked(result) {
   const c = result.counts;
@@ -243,7 +270,7 @@ export function howWePicked(result) {
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules version ${result.config_version}` + (result.suspended_toggles.length ? ` · suspended: ${result.suspended_toggles.join(', ')}` : ''),
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join(''),
   };
 }
 

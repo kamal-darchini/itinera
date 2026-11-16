@@ -30,3 +30,7 @@
 | 26 | 2026-11-15 | D9 "Compare on Booking.com" links: off; each row links only to the source that priced it | Kamal | Consistent with D5 |
 | 27 | 2026-11-15 | Gate #1 passed: spec, v3 design and architecture approved; Phase 0 starts | Kamal | All D1–D9 decided |
 | 28 | 2026-11-15 | *Proposed (Engineer, Phase 0):* the "good" criteria file is `config/good-criteria.json` rather than YAML; same structure, version string logged per run | Engineer | Node and the browser read JSON with no parser or package; revisit if the PM prefers YAML for editing |
+| 29 | 2026-11-15 | *PM, after Phase 0 review:* F4 = departs at or after 06:00 and does not land 00:00–05:59; a layover with no source flag on a border-crossing journey counts as international (90 min); stays run from the outbound landing date to the return departure date | PM | Answers the Engineer's build-note questions 1–3 (`docs/reviews/phase-0-pm.md`, spec F3, F4, §4, AC32) |
+| 30 | 2026-11-15 | Phase 0 prototype approved: "looks good" | Kamal | Flow and plans feel right |
+| 31 | 2026-11-15 | Kamal's repo (`itinera/`, remote `kamal-darchini/itinera`) is the source of truth; every change is committed there; only Kamal pushes | Kamal | Keep all work in version control he owns |
+| 32 | 2026-11-15 | Only the PM writes `backlog.md`; others send items to the PM | Kamal | A designer edit overwrote the PM's backlog |

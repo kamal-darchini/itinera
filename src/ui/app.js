@@ -74,9 +74,16 @@ function partyCount(b) {
   return (b.travelers.adults || 0) + b.travelers.children.length;
 }
 
+// The banner says links go to placeholder sample sites, so rows don't repeat it (review D-02).
 function link(l) {
   if (!l) return '';
-  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a><small>Sample link</small>`;
+  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener" title="Sample link to a placeholder site">${esc(l.text)} ↗</a>`;
+}
+
+/** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
+function sourceCell(src) {
+  const tag = src.sample ? '<span class="stag" title="Sample data, not real prices">Sample</span>' : '';
+  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}`;
 }
 
 function clearTimers() {
@@ -454,7 +461,8 @@ function railHtml() {
 function runSearch() {
   S.now = Date.now();
   const found = searchSample(S.brief, DATA.offers, DATA.airports, S.now);
-  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, config: S.config, airports: DATA.airports, now: S.now });
+  // searchStays: stays are searched per stay window (landing date → return departure, spec §4).
+  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config: S.config, airports: DATA.airports, now: S.now });
   S.swaps = {};
   S.bookOpen = false;
 }
@@ -520,7 +528,7 @@ function renderSearch() {
 
 function ctx() {
   const r = S.result;
-  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget };
+  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
 function cmpCell(row, c) {
@@ -617,7 +625,7 @@ function flightBodyHtml(body, isCurrent, n) {
   const rows = [out, back].filter(Boolean);
   const first = rows[0];
   const spanned = `<td rowspan="${rows.length}">${esc(body.bags.main)}${sub(body.bags.sub)}</td>
-    <td rowspan="${rows.length}">${esc(body.source.main)}${sub(body.source.sub)}${link(body.source.link)}</td>
+    <td rowspan="${rows.length}">${sourceCell(body.source)}</td>
     <td rowspan="${rows.length}" class="r num price"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s>` : ''}${esc(body.fare.main)}</span><small>${esc(body.fare.sub)}</small><span class="delta">${esc(body.fare.delta)}</span>${body.fare.choosable ? `<button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button>` : ''}</td>`;
   const dirRow = (d, i) => `<tr><td>${i === 0 ? `<span class="tagc">${esc(body.tag)}</span>` : ''}<span class="strong">${esc(d.airline)}</span><small class="nw">${esc(d.numbers)}</small></td>
     <td class="num nw">${esc(d.depart.main)}${sub(d.depart.sub)}</td><td class="num nw">${esc(d.arrive.main)}${sub(d.arrive.sub)}</td>
@@ -630,7 +638,7 @@ function stayRowHtml(row, isCurrent) {
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
     <td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}</td><td>${esc(row.source.main)}${sub(row.source.sub)}${link(row.source.link)}</td>
+    <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
   </tr></tbody>`;
 }
@@ -647,12 +655,20 @@ function renderPlan(key) {
   const st = stayTable(plan, plans, c);
   const journey = journeyRows(plan, b, S.config, DATA.airports);
   const book = bookRows(plan, b);
-  const otherLabel = (part) => [...new Set(swapOptions(plan, plans, part).flatMap((o) => o.in_plans))].join(' / ');
-  const fOther = otherLabel('flight');
-  const sOther = otherLabel('stay');
+  // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
+  const toggleText = (part) => {
+    const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
+    if (!from.length) return '';
+    return from.length === 1 ? `Show the ${from[0]} plan's ${part}` : `Show other plans' ${part}`;
+  };
+  const fOther = toggleText('flight');
+  const sOther = toggleText('stay');
   const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
   // "The other part is unchanged" is only true when exactly one part differs from the shown plan.
   const shown = plans.find((p) => p.key === key);
+  // D-03: once a part differs from the opened plan, it is no longer that named plan.
+  const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
+  const headerColor = headerLabel === 'Cheapest good' ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
     ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Cheapest good${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
@@ -661,10 +677,10 @@ function renderPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${b.dates.nights} nights in ${esc(plan.stay.area)}</p>
+        <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
 
         <div class="sect">
@@ -676,7 +692,7 @@ function renderPlan(key) {
         </div>
 
         <div class="sect">
-          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="Show the ${esc(fOther)} plan's flight">Show the ${esc(fOther)} plan's flight</button></span>` : ''}</div>
+          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
@@ -688,7 +704,7 @@ function renderPlan(key) {
         </div>
 
         <div class="sect">
-          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="Show the ${esc(sOther)} plan's stay">Show the ${esc(sOther)} plan's stay</button></span>` : ''}</div>
+          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
               <thead><tr><th scope="col">Stay</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
@@ -730,7 +746,7 @@ function renderPlan(key) {
     const pool = part === 'flight' ? S.result.flights : S.result.stays;
     const offer = pool.find((o) => o.id === id);
     const cheapestTotal = S.result.plans[0].total;
-    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal);
+    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal, S.result.staysFor);
     S.swaps[key] = next;
     renderPlan(key);
     const what = part === 'flight' ? `Flight changed to ${offer.airline}` : `Stay changed to ${offer.name}`;

@@ -10,12 +10,13 @@
 //   - put each segment on a real calendar date and attach the UTC offset of
 //     its airport *on that date* (so daylight saving is handled);
 //   - turn "seen 3 h ago" / "expires in 2 days" into timestamps;
-//   - scale stay taxes to the number of nights;
+//   - date stays for the win asked (landing date → return departure);
 //   - build the links the source would give: the item's own page, or a
 //     search pre-filled with route, dates, travelers and flight/property.
 // It never decides whether an offer is good; that's the curation engine.
 
 import { addDays } from '../curation/time.js';
+import { briefWindow } from '../curation/normalize.js';
 
 /** Minutes east of UTC for a zone at a UTC instant, e.g. Lisbon in October → 60. */
 function offsetMinutesAt(utcMs, tz) {
@@ -57,8 +58,8 @@ function flightLinks(fx, host, brief, out) {
   return { item_url: null, search_url: null };
 }
 
-function stayLinks(fx, host, brief) {
-  const q = `checkin=${brief.dates.start}&checkout=${brief.dates.end}&${travelerParams(brief)}`;
+function stayLinks(fx, host, brief, win) {
+  const q = `checkin=${win.check_in}&checkout=${win.check_out}&${travelerParams(brief)}`;
   if (fx.link === 'item') return { item_url: `https://${host}/stay/${fx.id}?${q}`, search_url: `https://${host}/search?${q}&property=${fx.id}` };
   if (fx.link === 'search') return { item_url: null, search_url: `https://${host}/search?${q}&property=${fx.id}` };
   return { item_url: null, search_url: null };
@@ -110,14 +111,13 @@ export function datedFlight(fx, brief, airports, sources, now) {
   };
 }
 
-/** One fixture stay → raw stay offer for the brief's nights. */
-export function datedStay(fx, brief, sources, now) {
-  const nights = brief.dates.nights;
+/** One fixture stay → raw stay offer for one stay win (check-in on the landing date). */
+export function datedStay(fx, brief, sources, now, win) {
   const p = fx.price || {};
   const free = fx.cancellation && fx.cancellation.free;
   return {
     ...common(fx, 'stay', now),
-    ...stayLinks(fx, sources[fx.source].host, brief),
+    ...stayLinks(fx, sources[fx.source].host, brief, win),
     name: fx.name,
     type: fx.type,
     area: fx.area,
@@ -130,13 +130,13 @@ export function datedStay(fx, brief, sources, now) {
     room: fx.room,
     price: {
       nightly: p.nightly,
-      taxes_total: p.taxes_per_night === undefined ? undefined : p.taxes_per_night * nights,
+      taxes_per_night: p.taxes_per_night,
       fees_per_night: p.fees_per_night,
     },
     cancellation: {
       free: Boolean(free),
       deadline: free && fx.cancellation.free_until_days_before !== undefined
-        ? addDays(brief.dates.start, -fx.cancellation.free_until_days_before)
+        ? addDays(win.check_in, -fx.cancellation.free_until_days_before)
         : null,
     },
     amenities: fx.amenities,
@@ -147,16 +147,20 @@ export function datedStay(fx, brief, sources, now) {
 
 /**
  * Search the sample data for a brief.
- * Returns { route, flights, stays } or { route: null } when Phase 0 has no
- * sample for this origin and destination.
+ * Returns { route, flights, stays, searchStays } or { route: null } when Phase 0
+ * has no sample for this origin and destination. `searchStays(win)` returns
+ * the stays for one stay win (spec §4 Stay dates); the engine calls it once
+ * per landing date. `stays` is the same for the trip dates.
  */
 export function searchSample(brief, offers, airports, now) {
   const route = `${brief.origin.value}>${brief.destination.value}`;
   const data = offers.routes[route];
-  if (!data) return { route: null, flights: [], stays: [] };
+  if (!data) return { route: null, flights: [], stays: [], searchStays: () => [] };
+  const searchStays = (win) => data.stays.map((fx) => datedStay(fx, brief, offers.sources, now, win));
   return {
     route,
     flights: data.flights.map((fx) => datedFlight(fx, brief, airports, offers.sources, now)),
-    stays: data.stays.map((fx) => datedStay(fx, brief, offers.sources, now)),
+    stays: searchStays(briefWindow(brief)),
+    searchStays,
   };
 }

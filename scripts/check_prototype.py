@@ -77,28 +77,39 @@ def run(width):
         find_plans(page)
         check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three good ways to go.")
         totals = comparison_totals(page)
-        check(f"{tag} Lisbon totals $2,613 / $2,719 / $3,089", totals == ["$2,613", "$2,719", "$3,089"], str(totals))
+        check(f"{tag} Lisbon totals $2,492 / $2,598 / $2,900 (stay Oct 5 – 11)", totals == ["$2,492", "$2,598", "$2,900"], str(totals))
         body = page.locator("main").inner_text()
         check(f"{tag} overnight fallback note shown", "No daytime flights on this route; showing overnight options." in body)
-        check(f"{tag} why-this-one cells", "+$106: 4 h 15 m less travel" in body and "+$476: 10 min closer to Chiado" in body)
+        check(f"{tag} why-this-one cells", "+$106: 4 h 15 m less travel" in body and "+$408: 10 min closer to Chiado" in body)
         check(f"{tag} prices labeled sample", "Sample data" in body)
         shot(page, f"{width}-3-plans")
 
         page.get_by_role("link", name="Open plan").first.click()
         page.wait_for_selector("#tot")
-        check(f"{tag} plan total $2,613", page.locator("#tot").inner_text() == "$2,613")
+        check(f"{tag} plan total $2,492", page.locator("#tot").inner_text() == "$2,492")
+        meta = page.locator(".pbody .meta").inner_text()
+        check(f"{tag} AC32: header says 6 nights, Oct 5 – 11", meta == "2 adults · 6 nights in Graça, Oct 5 – 11", meta)
+        check(f"{tag} AC32: stay column head says 6 nights", "6 nights, incl. taxes" in page.locator("#hT thead").inner_text())
+        check(f"{tag} AC32: journey says check-in for 6 nights", "for 6 nights." in page.locator("table.itin").inner_text())
+        src = page.locator("#fT tbody.cur td").nth(6)
+        check(f"{tag} D-02: source cell has a Sample tag, no per-row 'Sample link'",
+              src.locator(".stag").count() == 1 and "Sample link" not in page.locator(".panel").inner_text())
         check(f"{tag} journey table has 7 rows", page.locator("table.itin tbody tr").count() == 7)
-        check(f"{tag} sources say Sample data, not real prices", page.locator("#fT").inner_text().count("Sample data, not real prices") >= 1)
         page.get_by_role("button", name="Show the Fastest plan's flight").click()
         page.locator("#fT [data-choose]").first.click()
-        check(f"{tag} choosing the Fastest flight updates total to $2,719", page.locator("#tot").inner_text() == "$2,719")
+        check(f"{tag} choosing the Fastest flight updates total to $2,598", page.locator("#tot").inner_text() == "$2,598")
+        check(f"{tag} D-03: header becomes 'Your plan' after a swap", page.locator(".ph span").first.inner_text() == "Your plan")
         check(f"{tag} change note", page.locator("#chg").inner_text() == "+$106 vs. Cheapest good · the other part is unchanged", page.locator("#chg").inner_text())
         check(f"{tag} flight is now Air Canada, stay unchanged",
               "Air Canada" in page.locator("#fT tbody.cur").inner_text() and "Casa Graça" in page.locator("#hT tbody.cur").inner_text())
         page.get_by_role("button", name="Show the Best located plan's stay").click()
         page.locator("#hT [data-choose]").first.click()
-        check(f"{tag} choosing the Best located stay updates total to $3,195", page.locator("#tot").inner_text() == "$3,195")
-        check(f"{tag} both parts changed: no 'other part is unchanged'", page.locator("#chg").inner_text() == "+$582 vs. Cheapest good", page.locator("#chg").inner_text())
+        check(f"{tag} choosing the Best located stay updates total to $3,006", page.locator("#tot").inner_text() == "$3,006")
+        check(f"{tag} both parts changed: no 'other part is unchanged'", page.locator("#chg").inner_text() == "+$514 vs. Cheapest good", page.locator("#chg").inner_text())
+        toggle = page.locator('[data-alts="fT"]').inner_text()
+        check(f"{tag} D-04: toggle reads 'Show other plans' flight' when rows come from 2 plans", toggle == "Show other plans' flight", toggle)
+        book_text = page.locator("#book").inner_text()
+        check(f"{tag} AC32: Book row says Second, for Oct 5 – 11", "Second, for Oct 5 – 11" in book_text)
         page.get_by_role("button", name="Book →").click()
         page.wait_for_timeout(600)  # let the drawer finish opening before the screenshot
         book = page.locator("#book")
@@ -130,7 +141,7 @@ def run(width):
         body = page.locator("main").inner_text()
         check(f"{tag} AC28b: set toggle → no plan, blocking named",
               "No plan passes every check." in body and "No overnight flights ruled out every flight." in body, body[:200])
-        check(f"{tag} AC28b: relaxation 'Allow overnight flights' from $2,613", re.search(r"Allow overnight flights\s+3\s+\$2,613", body) is not None)
+        check(f"{tag} AC28b: relaxation 'Allow overnight flights' from $2,492", re.search(r"Allow overnight flights\s+3\s+\$2,492", body) is not None)
 
         # --- Denver → Mexico City: one plan ------------------------------------
         start(page, "Denver to Mexico City, solo →")
@@ -140,6 +151,7 @@ def run(width):
         body = page.locator("main").inner_text()
         check(f"{tag} Denver: one good way to go, $724", page.locator("main h2").inner_text() == "One good way to go." and comparison_totals(page) == ["$724"], str(comparison_totals(page)))
         check(f"{tag} Denver: fewer-plans notes", "No faster flight saves 2 hours or more." in body)
+        check(f"{tag} D-08: no-budget copy", "No stay is 10 minutes closer for up to 30% more." in body and "within your budget" not in body)
 
         # --- Boston → Osaka: no plan, relax, three plans ------------------------
         start(page, "Boston to Osaka, family of four →")
@@ -150,7 +162,7 @@ def run(width):
         page.get_by_role("button", name="Try this").first.click()
         page.wait_for_url(re.compile(r"#/plans$"), timeout=8000)
         page.wait_for_selector("table.cmp")
-        check(f"{tag} Osaka after 'Allow 1 stop': $4,775 / $5,635 / $5,391", comparison_totals(page) == ["$4,775", "$5,635", "$5,391"], str(comparison_totals(page)))
+        check(f"{tag} Osaka after 'Allow 1 stop': $4,610 / $5,470 / $5,138", comparison_totals(page) == ["$4,610", "$5,470", "$5,138"], str(comparison_totals(page)))
 
         # --- Page-wide checks ----------------------------------------------------
         for hash_ in ["#/how", "#/about"]:

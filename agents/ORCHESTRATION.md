@@ -58,6 +58,12 @@ backlog.md           # prioritized: P0 now / P1 next / P2 later (PM owns order)
 src/                 # the app (SWE)
 ```
 
+**The PM owns `backlog.md`.** Only the PM writes to it. The Designer, Engineer and PL send their items to the PM (in their review file or handoff), and the PM files and orders them. This keeps two agents from overwriting each other's edits.
+
+**Kamal's repo is the source of truth.** Every file the team produces (code, tests, docs, agent files) lives in Kamal's git repository (`itinera/` on his Mac, remote `kamal-darchini/itinera`). Agents may work in a scratch copy, but no task is done until its changes are committed to that repo. The PL syncs the repo into the scratch copy before each task and commits the results back after it. Only Kamal pushes to GitHub.
+
+**Where facts below conflict with `docs/decisions.md`, the decision log wins.**
+
 ## Product facts every agent must know
 
 - **Platform (v0):** a single-page web app published as a Claude artifact. The in-product agents call Claude through the page's `sample` capability; run logs live in the artifact's `db`. The owner and contributors can run and log trips; public visitors can read shared runs but cannot write, and live runs need a signed-in Claude viewer. A standalone deploy (own domain, own API key) is a later decision for Kamal.

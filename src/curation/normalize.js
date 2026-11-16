@@ -6,7 +6,7 @@
 // string 'missing' (AC5). Nothing here decides whether an offer is good;
 // that is checks.js.
 
-import { MISSING, known, minutesBetween, localDate } from './time.js';
+import { MISSING, known, minutesBetween, localDate, nightsBetween } from './time.js';
 
 /** Party size helpers. brief.travelers = { adults, children: [ages] }. */
 export function partySize(brief) {
@@ -15,6 +15,26 @@ export function partySize(brief) {
 
 export function tripNights(brief) {
   return brief.dates.nights;
+}
+
+/**
+ * Stay dates (spec §4, AC32): a stay runs from the local date the outbound
+ * flight lands to the local date the return flight leaves, so an overnight
+ * flight never pays for an unused night. Each flight therefore implies its
+ * own stay window; stays are searched and priced per window.
+ */
+export function stayWindow(flight, brief) {
+  const [out, back] = flight.directions;
+  return makeWindow(localDate(out.arr), back ? localDate(back.dep) : brief.dates.end);
+}
+
+/** The window the traveler typed (trip dates), used when no flight sets one. */
+export function briefWindow(brief) {
+  return makeWindow(brief.dates.start, brief.dates.end);
+}
+
+function makeWindow(checkIn, checkOut) {
+  return { check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` };
 }
 
 function orMissing(v) {
@@ -176,9 +196,9 @@ export function normalizeFlight(raw, brief, config, airports) {
   };
 }
 
-/** Raw stay → normalized stay offer. */
-export function normalizeStay(raw, brief) {
-  const nights = tripNights(brief);
+/** Raw stay → normalized stay offer, priced for one stay window (default: the trip dates). */
+export function normalizeStay(raw, brief, win = briefWindow(brief)) {
+  const nights = win.nights;
   const p = raw.price || {};
   const toAnchor = raw.to_anchor || {};
   const walk = known(toAnchor.walk_min) ? toAnchor.walk_min : null;
@@ -192,7 +212,9 @@ export function normalizeStay(raw, brief) {
   const feesKnown = known(p.fees_per_night) || known(p.fees_per_stay);
   const fees = (known(p.fees_per_night) ? p.fees_per_night * nights : 0) + (known(p.fees_per_stay) ? p.fees_per_stay : 0);
   const priceKnown = known(p.nightly);
-  const total = priceKnown ? p.nightly * nights + (known(p.taxes_total) ? p.taxes_total : 0) + fees : MISSING;
+  // Taxes may come as a total for these dates or per night (scaled to the window).
+  const taxes = known(p.taxes_total) ? p.taxes_total : known(p.taxes_per_night) ? p.taxes_per_night * nights : 0;
+  const total = priceKnown ? p.nightly * nights + taxes + fees : MISSING;
 
   const review = raw.review || {};
   const score10 = known(review.score) && known(review.scale) ? Math.round((review.score / review.scale) * 100) / 10 : MISSING;
@@ -220,10 +242,12 @@ export function normalizeStay(raw, brief) {
       bathroom: orMissing(raw.room && raw.room.bathroom),
     },
     nightly: orMissing(p.nightly),
-    taxes_total: orMissing(p.taxes_total),
+    taxes_total: known(p.taxes_total) || known(p.taxes_per_night) ? taxes : MISSING,
     fees_total: feesKnown ? fees : MISSING,
     fees_known: feesKnown,
     nights,
+    check_in_date: win.check_in,
+    check_out_date: win.check_out,
     total,
     cancellation: {
       free: Boolean(raw.cancellation && raw.cancellation.free),

@@ -8,12 +8,12 @@ import { runSample, places, offers, airports, NOW, TODAY, LISBON_TEXT, LISBON_DA
 
 const plansOf = (result) => result.plans.map((p) => [p.label, p.flight.id, p.stay.id, p.total]);
 
-test('Seattle → Lisbon: Cheapest good + Fastest + Best located with the design numbers', () => {
+test('Seattle → Lisbon: Cheapest good + Fastest + Best located (stays 6 nights, Oct 5 – 11)', () => {
   const { result, ctx } = runSample(LISBON_TEXT, LISBON_DATES);
   assert.deepEqual(plansOf(result), [
-    ['Cheapest good', 'lis-ua', 'lis-casa-graca', 2613],
-    ['Fastest', 'lis-ac', 'lis-casa-graca', 2719],
-    ['Best located', 'lis-ua', 'lis-rua-nova', 3089],
+    ['Cheapest good', 'lis-ua', 'lis-casa-graca', 2492],
+    ['Fastest', 'lis-ac', 'lis-casa-graca', 2598],
+    ['Best located', 'lis-ua', 'lis-rua-nova', 2900],
   ]);
   assert.equal(result.over_budget, 0); // $4,000 budget
   assert.equal(titleFor(result.plans.length), 'Three good ways to go.');
@@ -44,7 +44,7 @@ test('Denver → Mexico City: only Cheapest good, with both "fewer plans" notes'
   assert.equal(titleFor(1), 'One good way to go.');
   assert.deepEqual(result.notes.map((n) => noteText(n, brief)), [
     'No faster flight saves 2 hours or more.',
-    'No stay is 10 minutes closer to Roma Norte within your budget.',
+    'No stay is 10 minutes closer for up to 30% more.', // no budget given (D-08)
   ]);
   // Low-cost carrier with no bag data: carry-on estimated from the carrier table ($35 × 2 directions).
   const y4 = result.plans[0].flight;
@@ -58,9 +58,9 @@ test('Boston → Osaka: "nonstop only" leaves no plan; allowing 1 stop gives thr
   assert.equal(result.plans.length, 0);
   const relaxed = runSample(OSAKA_TEXT, null, [['toggle:nonstop_only', { on: false }]]).result;
   assert.deepEqual(plansOf(relaxed), [
-    ['Cheapest good', 'kix-ke', 'kix-shinsaibashi', 4775],
-    ['Fastest', 'kix-jl', 'kix-shinsaibashi', 5635],
-    ['Best located', 'kix-ke', 'kix-dotonbori', 5391],
+    ['Cheapest good', 'kix-ke', 'kix-shinsaibashi', 4610],
+    ['Fastest', 'kix-jl', 'kix-shinsaibashi', 5470],
+    ['Best located', 'kix-ke', 'kix-dotonbori', 5138],
   ]);
 });
 

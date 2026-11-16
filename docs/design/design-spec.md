@@ -1,6 +1,6 @@
 # Itinera v0 — design spec (The Studio)
 
-_Owner: Product Designer · 2026-11-15 · Status: for build (Phase 0 prototype) · Visual source of truth: `docs/design/mockups/v3-studio.html`_
+_Owner: Product Designer · 2026-11-15 (rev. after the Phase 0 design review) · Status: for build (Phase 0 prototype) · Visual source of truth: `docs/design/mockups/v3-studio.html`_
 
 ## Summary
 
@@ -134,10 +134,11 @@ The layout of each screen is in v3. States not drawn in v3 are specified here.
 | Allow overnight flights | 2 | $2,480 |
 | Stay up to 45 min from Chiado | 3 | $2,390 |
 
-  Each row has a "Try this" button that re-runs the search with that change and keeps everything else. There are at most 3 rows.
+  Each row has a "Try this" button that re-runs the search with that change and keeps everything else. There are at most 3 rows. The resulting plans show the note "Showing plans with <relaxation> · Undo"; Undo restores the brief and the no-plan state.
 
 ### 4.5 Plan (panel)
 - **Default:** the header (plan label in terra if Cheapest good, otherwise ink; "Back to plans"), the title, the meta line, the R13 label pill, then the Journey, Flight and Stay tables (§5.3–5.5), the collapsed breakdown, and the plan bar.
+- **Header after a swap:** once either part differs from the opened plan, the header label becomes "Your plan" (ink).
 - **Change one part:** "Show the <Fastest> plan's flight" / "Show the <Best located> plan's stay" reveals the other plans' parts as extra rows, each with a "+$X vs. current" difference and a Choose button. Choosing one makes it the current row and updates the total, the Journey table, the breakdown and the Book table. The plan bar shows "+$X vs. Cheapest good · the other part is unchanged". The link is hidden when no other plan has a different part.
 - **Book:** the drawer with the Book table (§5.7). The flight row is first.
 - **Stale price at hand-off:** if a re-check on click changes the price, show a confirm step in the drawer row, "Price changed: $1,766 → $1,840", with "Continue to FareSite" and "Cancel".
@@ -145,7 +146,7 @@ The layout of each screen is in v3. States not drawn in v3 are specified here.
 
 ### 4.6 Global
 - **Permanent note** (footer of Plans and Plan): "Prices and availability aren't guaranteed. Confirm the final price with each provider."
-- **Phase 0** (a published page with sample data, D1): every price reads "Sample data, not real prices" in place of its freshness label. The page footer also says "Sample data".
+- **Phase 0** (a published page with sample data, D1): the top banner says "Sample data, not real prices". Each price carries a small "Sample" tag next to the freshness label it simulates (max 2 lines; see §5.4). The page footer also says "Sample data".
 - **Errors** say what happened and what to do. No codes in the UI.
 
 ### 4.7 Limited visitor (low priority, D7)
@@ -215,7 +216,7 @@ The leave-home time follows spec R10. Built from data only: **never add facts th
 | Source (spans both rows) | left | Price label (§6) + the link |
 | Fare for 2 (spans both rows) | right | Total incl. bags · subline "Fare $1,486" · "+$X vs. current" on other rows · Choose button |
 
-The return row has a lighter airline cell (ash, 400) and no top rule. Phone: Pattern B (Flight pinned left, Fare pinned right).
+The return row has a lighter airline cell (ash, 400) and no top rule. Phone: Pattern B (Flight pinned left, Fare pinned right). **Phase 0 Source cell:** a small "Sample" tag + the simulated label, max 2 lines + link; no per-row "Sample link" (the banner says it).
 
 ### 5.5 Stays (one row per stay)
 | Column | Align | Content |
@@ -313,7 +314,7 @@ Placeholders are in `<angle brackets>`. Use the American spelling of "traveler".
   - "When do you want to go?" [pick dates]
   - "Where are you flying from?" [city]
   - "How many travelers?" [1] [2] [3] [4+]
-- Red-eye note: "**About red-eyes:** every flight from <origin> to <region> crosses <ocean> overnight. We'll avoid late-night departures and bring you home in daylight."
+- Red-eye note: "**About red-eyes:** every flight from <origin> to <region> crosses <ocean> overnight. If there's no daytime flight, we'll show overnight options and say so."
 - More options: "More options" · toggles: "Nonstop only" · "No overnight flights" · "Walkable to <anchor>" · "Free cancellation only" · "Checked bags"
 - Button: "Find plans →" · disabled hint: "Answer <n> question(s) to continue"
 - Not supported (R4): "Itinera can plan one destination, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above."
@@ -338,12 +339,13 @@ Placeholders are in `<angle brackets>`. Use the American spelling of "traveler".
   - Cheapest good: "Lowest total that passes every check. Gives up: <fact>; <fact>."
   - Fastest: "+$<x>: <h> less travel"
   - Best located: "+$<x>: <n> min closer to <anchor>"
-- Fewer plans: "No faster flight saves 2 hours or more." · "No stay is 10 minutes closer within your budget."
+- Fewer plans: "No faster flight saves 2 hours or more." · "No stay is 10 minutes closer within your budget." (no budget given: "No stay is 10 minutes closer for up to 30% more.")
 - Notes:
   - "No daytime flights on this route; showing overnight options."
   - "Over your budget by $<x>"
   - "A live check changed a price, so we re-picked the plans."
   - "Built from saved prices; <Source> didn't respond."
+  - After "Try this": "Showing plans with <relaxation> · Undo"
 - Warnings vocabulary: "Fare excl. bags" · "Excl. possible local fees" · "Non-refundable" · "Lands after 10 pm" · "Overnight flight" · "Ranked on estimated prices"
 - Button: "Open plan"
 - Totals note: "Totals: flights including bags (estimated where the source doesn't say) plus the stay including taxes. Airport transfers, food and activities aren't included."
@@ -351,11 +353,11 @@ Placeholders are in `<angle brackets>`. Use the American spelling of "traveler".
 - No good plan: H "No plan passes every check." · "<Check> ruled out every <flight | stay>." · heads "Try" · "Plans" · "From" · button "Try this"
 
 **Plan**
-- Header: "<Plan label>" · "Back to plans"
+- Header: "<Plan label>", or "Your plan" after any swap · "Back to plans"
 - Title: "<Origin> to <Destination>, <dates>" · meta: "<n> adults · <n> nights in <area>"
 - R13 pill: "Flight + stay, combined by Itinera — booked separately with each provider"
 - Section heads: "Journey" · "Flight" · "Stay"
-- Toggles: "Show the <plan> plan's flight" / "Show the <plan> plan's stay" · "Hide"
+- Toggles: "Show the <plan> plan's flight" / "Show the <plan> plan's stay"; when more than one other plan has a different part: "Show other plans' flight" / "Show other plans' stay" · "Hide"
 - Row tags: "Current" · "In <plan>" · button "Choose" · difference "+$<x> vs. current"
 - Journey lines:
   - "Leave home. <n> min to <airport>, <2 | 3> h before a <domestic | international> flight."
@@ -402,4 +404,4 @@ Placeholders are in `<angle brackets>`. Use the American spelling of "traveler".
 - **PM:** the compact price labels in the comparison table (§6) shorten the spec §4 wording. Please confirm, or I'll show the full label on two lines.
 - **PM:** "Over your budget" is only defined for Cheapest good. Confirm that alternatives are never over budget (the cost cap implies it).
 - **SWE:** live chips while typing (Phase 0 or later); how long a "Reading your trip" call takes; which sources set `item_url` versus `search_url`.
-- **Kamal:** none for now. The prototype is approved; I'll review the build against this spec (step 7).
+- **Kamal:** none for now. The Phase 0 build review is in `docs/reviews/phase-0-design.md`.

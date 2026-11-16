@@ -55,7 +55,10 @@ export function journeyRows(plan, brief, config, airports) {
   });
 
   const transfer = known(stay.airport_transfer_min) ? `about ${stay.airport_transfer_min} min (estimate)` : 'time not known';
-  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)}.` : '';
+  // The stay starts the day the flight lands (spec §4 Stay dates), so the
+  // landing row is where the itinerary states the nights (AC32).
+  const nights = `${stay.nights} night${stay.nights === 1 ? '' : 's'}`;
+  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} for ${nights}.` : ` Stay ${nights}.`;
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),

@@ -289,6 +289,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .srlive{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:980px){.switches{grid-template-columns:1fr}.foot{padding:24px}.static{padding:32px 24px}}
 @media (max-width:640px){.foot{padding:20px 18px}.static{padding:28px 18px}}
+.stag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--ash);box-shadow:inset 0 0 0 1px var(--mist);border-radius:999px;padding:1px 7px;margin-right:6px;vertical-align:1px}
+/* D-02: keep short values on one line on wide screens so tables stay calm */
+@media (min-width:981px){#fT td:nth-child(4),#fT td:nth-child(6),#hT td:nth-child(6),#hT td:nth-child(1) .strong{white-space:nowrap}}
 
 </style>
 </head>
@@ -542,6 +545,26 @@ function tripNights(brief) {
   return brief.dates.nights;
 }
 
+/**
+ * Stay dates (spec §4, AC32): a stay runs from the local date the outbound
+ * flight lands to the local date the return flight leaves, so an overnight
+ * flight never pays for an unused night. Each flight therefore implies its
+ * own stay window; stays are searched and priced per window.
+ */
+function stayWindow(flight, brief) {
+  const [out, back] = flight.directions;
+  return makeWindow(localDate(out.arr), back ? localDate(back.dep) : brief.dates.end);
+}
+
+/** The window the traveler typed (trip dates), used when no flight sets one. */
+function briefWindow(brief) {
+  return makeWindow(brief.dates.start, brief.dates.end);
+}
+
+function makeWindow(checkIn, checkOut) {
+  return { check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` };
+}
+
 function orMissing(v) {
   return known(v) ? v : MISSING;
 }
@@ -701,9 +724,9 @@ function normalizeFlight(raw, brief, config, airports) {
   };
 }
 
-/** Raw stay → normalized stay offer. */
-function normalizeStay(raw, brief) {
-  const nights = tripNights(brief);
+/** Raw stay → normalized stay offer, priced for one stay window (default: the trip dates). */
+function normalizeStay(raw, brief, win = briefWindow(brief)) {
+  const nights = win.nights;
   const p = raw.price || {};
   const toAnchor = raw.to_anchor || {};
   const walk = known(toAnchor.walk_min) ? toAnchor.walk_min : null;
@@ -717,7 +740,9 @@ function normalizeStay(raw, brief) {
   const feesKnown = known(p.fees_per_night) || known(p.fees_per_stay);
   const fees = (known(p.fees_per_night) ? p.fees_per_night * nights : 0) + (known(p.fees_per_stay) ? p.fees_per_stay : 0);
   const priceKnown = known(p.nightly);
-  const total = priceKnown ? p.nightly * nights + (known(p.taxes_total) ? p.taxes_total : 0) + fees : MISSING;
+  // Taxes may come as a total for these dates or per night (scaled to the window).
+  const taxes = known(p.taxes_total) ? p.taxes_total : known(p.taxes_per_night) ? p.taxes_per_night * nights : 0;
+  const total = priceKnown ? p.nightly * nights + taxes + fees : MISSING;
 
   const review = raw.review || {};
   const score10 = known(review.score) && known(review.scale) ? Math.round((review.score / review.scale) * 100) / 10 : MISSING;
@@ -745,10 +770,12 @@ function normalizeStay(raw, brief) {
       bathroom: orMissing(raw.room && raw.room.bathroom),
     },
     nightly: orMissing(p.nightly),
-    taxes_total: orMissing(p.taxes_total),
+    taxes_total: known(p.taxes_total) || known(p.taxes_per_night) ? taxes : MISSING,
     fees_total: feesKnown ? fees : MISSING,
     fees_known: feesKnown,
     nights,
+    check_in_date: win.check_in,
+    check_out_date: win.check_out,
     total,
     cancellation: {
       free: Boolean(raw.cancellation && raw.cancellation.free),
@@ -974,6 +1001,13 @@ function checkShortName(id, cfg, brief) {
 // if the best one breaks the cap we use the best one that fits. Never pad to 3.
 
 
+/**
+ * Stays can be one list (all flights share the trip dates) or a function
+ * flight → good stays priced for that flight's stay window (spec §4 Stay
+ * dates: check-in on the landing date). Both shapes become a function here.
+ */
+const staysFor = (stays) => (typeof stays === 'function' ? stays : () => stays);
+
 const PLAN_LABELS = {
   cheapest: 'Cheapest good',
   fastest: 'Fastest',
@@ -1003,7 +1037,7 @@ function alternativeCap(cheapestTotal, brief, config) {
 function pickCheapest(flights, stays, brief) {
   let best = null;
   for (const f of flights) {
-    for (const s of stays) {
+    for (const s of staysFor(stays)(f)) {
       const total = f.total + s.total;
       const better = !best || total < best.total ||
         (total === best.total && f.journey_total_min < best.flight.journey_total_min);
@@ -1013,21 +1047,23 @@ function pickCheapest(flights, stays, brief) {
   return best ? makePlan('cheapest', best.flight, best.stay, brief) : null;
 }
 
-function pickFastest(flights, cheapest, brief, config) {
+function pickFastest(flights, cheapest, brief, config, stays = [cheapest.stay]) {
   const cap = alternativeCap(cheapest.total, brief, config);
+  // The same stay as Cheapest good, priced for this flight's stay window.
+  const sameStay = (f) => staysFor(stays)(f).find((s) => s.id === cheapest.stay.id);
   const byJourney = [...flights].sort((a, b) => a.journey_total_min - b.journey_total_min || a.total - b.total);
-  const fit = byJourney.find((f) => f.total + cheapest.stay.total <= cap);
+  const fit = byJourney.find((f) => sameStay(f) && f.total + sameStay(f).total <= cap);
   if (!fit) return null;
   const saving = cheapest.flight.journey_total_min - fit.journey_total_min;
   if (saving < config.plans.fastest_min_saving_min) return null;
-  const plan = makePlan('fastest', fit, cheapest.stay, brief);
+  const plan = makePlan('fastest', fit, sameStay(fit), brief);
   plan.saving_min = saving;
   return plan;
 }
 
 function pickBestLocated(stays, cheapest, brief, config) {
   const cap = alternativeCap(cheapest.total, brief, config);
-  const byDistance = [...stays].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total);
+  const byDistance = [...staysFor(stays)(cheapest.flight)].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total);
   const fit = byDistance.find((s) => cheapest.flight.total + s.total <= cap);
   if (!fit) return null;
   const closer = cheapest.stay.minutes_to_anchor - fit.minutes_to_anchor;
@@ -1047,7 +1083,7 @@ function pickPlans(goodFlights, goodStays, brief, config) {
 
   const plans = [cheapest];
   const fewer = [];
-  const fastest = pickFastest(goodFlights, cheapest, brief, config);
+  const fastest = pickFastest(goodFlights, cheapest, brief, config, goodStays);
   if (fastest) plans.push(fastest); else fewer.push('no_faster');
   const located = pickBestLocated(goodStays, cheapest, brief, config);
   if (located) plans.push(located); else fewer.push('no_closer');
@@ -1063,9 +1099,17 @@ function pickPlans(goodFlights, goodStays, brief, config) {
  * Change one part (R11, AC26): swap in the flight or stay of another shown
  * plan. Returns a new plan object; the other part is unchanged.
  */
-function swapPart(plan, part, offer, brief, cheapestTotal) {
+/** The flight and stay after swapping one part, the stay priced for the flight's stay window. */
+function swapped(plan, part, offer, stays) {
   const flight = part === 'flight' ? offer : plan.flight;
-  const stay = part === 'stay' ? offer : plan.stay;
+  const pool = stays ? staysFor(stays)(flight) : [];
+  const stayId = part === 'stay' ? offer.id : plan.stay.id;
+  const stay = pool.find((s) => s.id === stayId) || (part === 'stay' ? offer : plan.stay);
+  return { flight, stay };
+}
+
+function swapPart(plan, part, offer, brief, cheapestTotal, stays) {
+  const { flight, stay } = swapped(plan, part, offer, stays);
   const next = makePlan(plan.key, flight, stay, brief);
   next.delta = next.total - cheapestTotal;
   next.swapped = part;
@@ -1073,14 +1117,17 @@ function swapPart(plan, part, offer, brief, cheapestTotal) {
 }
 
 /** Parts the traveler may swap in: only those from the other shown plans (R11). */
-function swapOptions(plan, plans, part) {
+function swapOptions(plan, plans, part, stays) {
   const seen = new Set([plan[part].id]);
   const out = [];
   for (const p of plans) {
     const o = p[part];
     if (seen.has(o.id)) continue;
     seen.add(o.id);
-    out.push({ offer: o, delta: o.total - plan[part].total, in_plans: plans.filter((q) => q[part].id === o.id).map((q) => q.label) });
+    // Delta = how the plan total would change, with the stay priced for the right dates.
+    const next = swapped(plan, part, o, stays);
+    const offer = part === 'stay' ? next.stay : o;
+    out.push({ offer, delta: next.flight.total + next.stay.total - plan.total, in_plans: plans.filter((q) => q[part].id === o.id).map((q) => q.label) });
   }
   return out;
 }
@@ -1123,8 +1170,12 @@ function reviewText(stay) {
   return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
 }
 
-/** Warnings for a plan (design §8 vocabulary). */
-function planWarnings(plan) {
+/**
+ * Warnings for a plan (design §8 vocabulary).
+ * opts.hideOvernight: the route-level note already says every flight is
+ * overnight, so don't repeat it per plan (review D-12).
+ */
+function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
@@ -1132,7 +1183,7 @@ function planWarnings(plan) {
   if (!s.fees_known) w.push('Excl. possible local fees');
   if (!s.cancellation.free) w.push('Non-refundable');
   if (f.directions.some((d) => timeOfDayMin(d.arr) >= 22 * 60)) w.push('Lands after 10 pm');
-  if (f.directions.some((d) => d.overnight)) w.push('Overnight flight');
+  if (!opts.hideOvernight && f.directions.some((d) => d.overnight)) w.push('Overnight flight');
   if (f.price_type === 'estimate' || s.price_type === 'estimate') w.push('Ranked on estimated prices');
   return w;
 }
@@ -1157,10 +1208,25 @@ function whyText(plan, brief, airports) {
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
+/**
+ * Freshness text for a cell: at most two lines (design §5.4, review D-02).
+ * In Phase 0 the cell carries `sample: true`, which the page shows as a small
+ * "Sample" tag before the simulated label; the banner says the rest.
+ */
 function freshness(offer, ctx, compact) {
   const label = priceLabel(offer, ctx.now, ctx.config);
-  if (ctx.sample) return { main: compact ? 'Sample data' : SAMPLE_LABEL, sub: `Simulates: ${compact ? label.compact.toLowerCase() : label.full}`, label };
-  return compact ? { main: label.compact, sub: '', label } : { main: label.main, sub: label.sub, label };
+  const sample = Boolean(ctx.sample);
+  return compact ? { main: label.compact, sub: '', label, sample } : { main: label.main, sub: label.sub, label, sample };
+}
+
+/** Short lower-case phrase for the comparison table: "flight seen 3 h ago", "flight live-checked 12 min ago". */
+function shortFreshness(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const kind = offer.kind === 'flight' ? 'flight' : 'stay';
+  const age = l.compact.replace(/^.*?(\d+ (?:min|h|days)) ago$/, '$1');
+  if (l.type === 'live_quote') return `${kind} live-checked ${age} ago`;
+  if (l.type === 'cached') return `${kind} seen ${age} ago`;
+  return `${kind}: Itinera estimate`;
 }
 
 // ---- Plan comparison (one column per plan) --------------------------------
@@ -1174,6 +1240,9 @@ function comparisonTable(plans, ctx) {
   const n = partySize(brief);
   const changed = new Map((ctx.priceChanges || []).map((c) => [c.id, c]));
   const cell = (fn) => plans.map(fn);
+  // "Overnight flight" only tells plans apart when some plan has a daytime flight.
+  const isOvernight = (p) => p.flight.directions.some((d) => d.overnight);
+  const hideOvernight = Boolean(ctx.overnightFallback) || plans.every(isOvernight);
 
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
@@ -1195,11 +1264,10 @@ function comparisonTable(plans, ctx) {
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
-    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     { id: 'prices', label: 'Prices', cells: cell((p) => {
-      const f = freshness(p.flight, ctx, true);
-      const s = freshness(p.stay, ctx, true);
-      return ctx.sample ? { main: 'Sample data', sub: `Simulates: ${f.label.compact.toLowerCase()} · ${s.label.compact.toLowerCase()}` } : { main: f.main, sub: s.main };
+      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
+      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
     }) },
   ];
   return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows };
@@ -1228,7 +1296,7 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     tag,
     directions: dirs,
     bags,
-    source: { main: fresh.main, sub: fresh.sub, link },
+    source: { main: fresh.main, sub: fresh.sub, link, sample: fresh.sample },
     fare: {
       main: fmtMoney(offer.total),
       sub: `Fare ${fmtMoney(offer.fare_total)}`,
@@ -1243,7 +1311,7 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
 function flightTable(plan, plans, ctx) {
   const changes = new Map((ctx.priceChanges || []).map((c) => [c.id, c]));
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
-  const others = swapOptions(plan, plans, 'flight').map((o) =>
+  const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
   return { current, others };
 }
@@ -1263,10 +1331,11 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: `${room.beds} · ${room.bathroom} bathroom` },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer) },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample },
     total: {
       main: fmtMoney(offer.total),
-      sub: offer.fees_known ? `${fmtMoney(offer.nightly)} a night` : 'excl. possible local fees',
+      // Per night incl. taxes, so it agrees with the total beside it (review D-06).
+      sub: `${fmtMoney(offer.total / offer.nights)} a night` + (offer.fees_known ? '' : ' · excl. possible local fees'),
       delta: delta === null ? '' : `${delta >= 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. current`,
       choosable,
     },
@@ -1275,7 +1344,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 
 function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
-  const others = swapOptions(plan, plans, 'stay').map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
+  const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights };
 }
 
@@ -1296,7 +1365,7 @@ function bookRows(plan, brief) {
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(brief.dates.start, brief.dates.end)}`, link: st },
+    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st },
   ];
 }
 
@@ -1313,11 +1382,16 @@ function noteText(note, brief) {
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'no_faster': return 'No faster flight saves 2 hours or more.';
-    case 'no_closer': return `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`;
+    case 'no_closer': return brief.budget && brief.budget.amount
+      ? `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`
+      : `No stay is 10 minutes closer for up to ${Math.round(((note.cap_ratio || 1.3) - 1) * 100)}% more.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
     default: return '';
   }
 }
+
+/** Plain words for a toggle suspended by the overnight fallback (review D-05). */
+const SUSPENDED_TEXT = { no_overnight: 'No overnight flights was relaxed: no daytime flights on this route.' };
 
 function howWePicked(result) {
   const c = result.counts;
@@ -1327,7 +1401,7 @@ function howWePicked(result) {
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules version ${result.config_version}` + (result.suspended_toggles.length ? ` · suspended: ${result.suspended_toggles.join(', ')}` : ''),
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join(''),
   };
 }
 
@@ -1403,7 +1477,10 @@ function journeyRows(plan, brief, config, airports) {
   });
 
   const transfer = known(stay.airport_transfer_min) ? `about ${stay.airport_transfer_min} min (estimate)` : 'time not known';
-  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)}.` : '';
+  // The stay starts the day the flight lands (spec §4 Stay dates), so the
+  // landing row is where the itinerary states the nights (AC32).
+  const nights = `${stay.nights} night${stay.nights === 1 ? '' : 's'}`;
+  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} for ${nights}.` : ` Stay ${nights}.`;
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),
@@ -1443,6 +1520,8 @@ function journeyRows(plan, brief, config, airports) {
 //
 //   1. Normalize every raw offer into one shape           (normalize.js)
 //   2. Run the 5 flight + 5 stay checks and the toggles   (checks.js)
+//      - Stays are priced per stay window: from the day the outbound
+//        flight lands to the day the return leaves (spec §4, AC32).
 //      - Overnight fallback: an *inferred* "No overnight flights" that rules
 //        out every flight is suspended, with a note (spec §3.3, AC28a).
 //   3. Pick Cheapest good, Fastest, Best located          (pick.js)
@@ -1461,7 +1540,6 @@ function journeyRows(plan, brief, config, airports) {
 function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;
   const flights = rawFlights.map((r) => normalizeFlight(r, brief, config, airports));
-  const stays = input.stays.map((r) => normalizeStay(r, brief));
   const fastest = fastestPerDirection(flights);
 
   const judge = (susp) => {
@@ -1486,12 +1564,43 @@ function evaluate(input, rawFlights, suspended) {
     }
   }
 
-  const stayCtx = { config, brief, now, suspended };
-  for (const s of stays) s.failures = stayFailures(s, stayCtx);
-  const goodStays = stays.filter((s) => s.failures.length === 0);
+  // Stays are searched and priced per stay window: landing date → return
+  // departure date of each flight (spec §4 Stay dates, AC32). Flights landing
+  // on the same day share one search. `input.searchStays(window)` returns raw
+  // stays for those dates; with only `input.stays`, the same raw stays are
+  // re-priced for each window.
+  for (const f of flights) f.stay_window = stayWindow(f, brief);
+  const byWindow = new Map();
+  const staysIn = (w) => {
+    if (!byWindow.has(w.key)) {
+      const raws = w.nights < 1 ? [] : input.searchStays ? input.searchStays(w) : input.stays;
+      const list = raws.map((r) => normalizeStay(r, brief, w));
+      const stayCtx = { config, brief, now, suspended };
+      for (const st of list) st.failures = stayFailures(st, stayCtx);
+      byWindow.set(w.key, { stays: list, good: list.filter((st) => st.failures.length === 0) });
+    }
+    return byWindow.get(w.key);
+  };
+  const goodStaysFor = (f) => staysIn(f.stay_window).good;
 
-  const picked = pickPlans(goodFlights, goodStays, brief, config);
-  return { flights, stays, goodFlights, goodStays, fastest, picked, overnightFallback, suspended };
+  const picked = pickPlans(goodFlights, goodStaysFor, brief, config);
+  // "How we picked" and the no-plan view count stays in one window: the one
+  // the plans use, else the most common one among the flights, else the trip dates.
+  const main = picked.plans.length ? picked.plans[0].flight.stay_window : commonWindow(goodFlights.length ? goodFlights : flights) || briefWindow(brief);
+  const { stays, good: goodStays } = staysIn(main);
+  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, overnightFallback, suspended };
+}
+
+/** The stay window most flights share (earliest wins ties); null with no flights. */
+function commonWindow(flights) {
+  const counts = new Map();
+  for (const f of flights) {
+    const c = counts.get(f.stay_window.key) || { w: f.stay_window, n: 0 };
+    c.n += 1;
+    counts.set(f.stay_window.key, c);
+  }
+  const ranked = [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key));
+  return ranked.length ? ranked[0].w : null;
 }
 
 /** Apply live quotes to the shortlisted flights. Returns new raw flights and the price changes. */
@@ -1605,7 +1714,7 @@ function runCuration(input) {
 
   if (state.overnightFallback) notes.unshift({ code: 'overnight_fallback' });
   const { plans, fewer, over_budget } = state.picked;
-  for (const f of fewer) notes.push({ code: f });
+  for (const f of fewer) notes.push({ code: f, cap_ratio: input.config.plans.alternative_cost_cap_ratio });
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
 
   const { config, brief } = input;
@@ -1625,6 +1734,8 @@ function runCuration(input) {
     dropped: [...countDrops(state.flights, 'flight', config, brief), ...countDrops(state.stays, 'stay', config, brief)],
     flights: state.flights,
     stays: state.stays,
+    // flight → good stays priced for that flight's stay window (for swaps).
+    staysFor: state.goodStaysFor,
     blocking: null,
     relaxations: [],
   };
@@ -1971,7 +2082,7 @@ function sampleRouteFor(brief, places) {
 //   - put each segment on a real calendar date and attach the UTC offset of
 //     its airport *on that date* (so daylight saving is handled);
 //   - turn "seen 3 h ago" / "expires in 2 days" into timestamps;
-//   - scale stay taxes to the number of nights;
+//   - date stays for the win asked (landing date → return departure);
 //   - build the links the source would give: the item's own page, or a
 //     search pre-filled with route, dates, travelers and flight/property.
 // It never decides whether an offer is good; that's the curation engine.
@@ -2017,8 +2128,8 @@ function flightLinks(fx, host, brief, out) {
   return { item_url: null, search_url: null };
 }
 
-function stayLinks(fx, host, brief) {
-  const q = `checkin=${brief.dates.start}&checkout=${brief.dates.end}&${travelerParams(brief)}`;
+function stayLinks(fx, host, brief, win) {
+  const q = `checkin=${win.check_in}&checkout=${win.check_out}&${travelerParams(brief)}`;
   if (fx.link === 'item') return { item_url: `https://${host}/stay/${fx.id}?${q}`, search_url: `https://${host}/search?${q}&property=${fx.id}` };
   if (fx.link === 'search') return { item_url: null, search_url: `https://${host}/search?${q}&property=${fx.id}` };
   return { item_url: null, search_url: null };
@@ -2070,14 +2181,13 @@ function datedFlight(fx, brief, airports, sources, now) {
   };
 }
 
-/** One fixture stay → raw stay offer for the brief's nights. */
-function datedStay(fx, brief, sources, now) {
-  const nights = brief.dates.nights;
+/** One fixture stay → raw stay offer for one stay win (check-in on the landing date). */
+function datedStay(fx, brief, sources, now, win) {
   const p = fx.price || {};
   const free = fx.cancellation && fx.cancellation.free;
   return {
     ...common(fx, 'stay', now),
-    ...stayLinks(fx, sources[fx.source].host, brief),
+    ...stayLinks(fx, sources[fx.source].host, brief, win),
     name: fx.name,
     type: fx.type,
     area: fx.area,
@@ -2090,13 +2200,13 @@ function datedStay(fx, brief, sources, now) {
     room: fx.room,
     price: {
       nightly: p.nightly,
-      taxes_total: p.taxes_per_night === undefined ? undefined : p.taxes_per_night * nights,
+      taxes_per_night: p.taxes_per_night,
       fees_per_night: p.fees_per_night,
     },
     cancellation: {
       free: Boolean(free),
       deadline: free && fx.cancellation.free_until_days_before !== undefined
-        ? addDays(brief.dates.start, -fx.cancellation.free_until_days_before)
+        ? addDays(win.check_in, -fx.cancellation.free_until_days_before)
         : null,
     },
     amenities: fx.amenities,
@@ -2107,17 +2217,21 @@ function datedStay(fx, brief, sources, now) {
 
 /**
  * Search the sample data for a brief.
- * Returns { route, flights, stays } or { route: null } when Phase 0 has no
- * sample for this origin and destination.
+ * Returns { route, flights, stays, searchStays } or { route: null } when Phase 0
+ * has no sample for this origin and destination. `searchStays(win)` returns
+ * the stays for one stay win (spec §4 Stay dates); the engine calls it once
+ * per landing date. `stays` is the same for the trip dates.
  */
 function searchSample(brief, offers, airports, now) {
   const route = `${brief.origin.value}>${brief.destination.value}`;
   const data = offers.routes[route];
-  if (!data) return { route: null, flights: [], stays: [] };
+  if (!data) return { route: null, flights: [], stays: [], searchStays: () => [] };
+  const searchStays = (win) => data.stays.map((fx) => datedStay(fx, brief, offers.sources, now, win));
   return {
     route,
     flights: data.flights.map((fx) => datedFlight(fx, brief, airports, offers.sources, now)),
-    stays: data.stays.map((fx) => datedStay(fx, brief, offers.sources, now)),
+    stays: searchStays(briefWindow(brief)),
+    searchStays,
   };
 }
 
@@ -2188,9 +2302,16 @@ function partyCount(b) {
   return (b.travelers.adults || 0) + b.travelers.children.length;
 }
 
+// The banner says links go to placeholder sample sites, so rows don't repeat it (review D-02).
 function link(l) {
   if (!l) return '';
-  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a><small>Sample link</small>`;
+  return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener" title="Sample link to a placeholder site">${esc(l.text)} ↗</a>`;
+}
+
+/** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
+function sourceCell(src) {
+  const tag = src.sample ? '<span class="stag" title="Sample data, not real prices">Sample</span>' : '';
+  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}`;
 }
 
 function clearTimers() {
@@ -2568,7 +2689,8 @@ function railHtml() {
 function runSearch() {
   S.now = Date.now();
   const found = searchSample(S.brief, DATA.offers, DATA.airports, S.now);
-  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, config: S.config, airports: DATA.airports, now: S.now });
+  // searchStays: stays are searched per stay window (landing date → return departure, spec §4).
+  S.result = runCuration({ brief: S.brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config: S.config, airports: DATA.airports, now: S.now });
   S.swaps = {};
   S.bookOpen = false;
 }
@@ -2634,7 +2756,7 @@ function renderSearch() {
 
 function ctx() {
   const r = S.result;
-  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget };
+  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: true, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
 function cmpCell(row, c) {
@@ -2731,7 +2853,7 @@ function flightBodyHtml(body, isCurrent, n) {
   const rows = [out, back].filter(Boolean);
   const first = rows[0];
   const spanned = `<td rowspan="${rows.length}">${esc(body.bags.main)}${sub(body.bags.sub)}</td>
-    <td rowspan="${rows.length}">${esc(body.source.main)}${sub(body.source.sub)}${link(body.source.link)}</td>
+    <td rowspan="${rows.length}">${sourceCell(body.source)}</td>
     <td rowspan="${rows.length}" class="r num price"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s>` : ''}${esc(body.fare.main)}</span><small>${esc(body.fare.sub)}</small><span class="delta">${esc(body.fare.delta)}</span>${body.fare.choosable ? `<button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button>` : ''}</td>`;
   const dirRow = (d, i) => `<tr><td>${i === 0 ? `<span class="tagc">${esc(body.tag)}</span>` : ''}<span class="strong">${esc(d.airline)}</span><small class="nw">${esc(d.numbers)}</small></td>
     <td class="num nw">${esc(d.depart.main)}${sub(d.depart.sub)}</td><td class="num nw">${esc(d.arrive.main)}${sub(d.arrive.sub)}</td>
@@ -2744,7 +2866,7 @@ function stayRowHtml(row, isCurrent) {
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
     <td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}</td><td>${esc(row.source.main)}${sub(row.source.sub)}${link(row.source.link)}</td>
+    <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
   </tr></tbody>`;
 }
@@ -2761,12 +2883,20 @@ function renderPlan(key) {
   const st = stayTable(plan, plans, c);
   const journey = journeyRows(plan, b, S.config, DATA.airports);
   const book = bookRows(plan, b);
-  const otherLabel = (part) => [...new Set(swapOptions(plan, plans, part).flatMap((o) => o.in_plans))].join(' / ');
-  const fOther = otherLabel('flight');
-  const sOther = otherLabel('stay');
+  // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
+  const toggleText = (part) => {
+    const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
+    if (!from.length) return '';
+    return from.length === 1 ? `Show the ${from[0]} plan's ${part}` : `Show other plans' ${part}`;
+  };
+  const fOther = toggleText('flight');
+  const sOther = toggleText('stay');
   const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
   // "The other part is unchanged" is only true when exactly one part differs from the shown plan.
   const shown = plans.find((p) => p.key === key);
+  // D-03: once a part differs from the opened plan, it is no longer that named plan.
+  const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
+  const headerColor = headerLabel === 'Cheapest good' ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
     ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Cheapest good${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
@@ -2775,10 +2905,10 @@ function renderPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${b.dates.nights} nights in ${esc(plan.stay.area)}</p>
+        <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
 
         <div class="sect">
@@ -2790,7 +2920,7 @@ function renderPlan(key) {
         </div>
 
         <div class="sect">
-          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="Show the ${esc(fOther)} plan's flight">Show the ${esc(fOther)} plan's flight</button></span>` : ''}</div>
+          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
@@ -2802,7 +2932,7 @@ function renderPlan(key) {
         </div>
 
         <div class="sect">
-          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="Show the ${esc(sOther)} plan's stay">Show the ${esc(sOther)} plan's stay</button></span>` : ''}</div>
+          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
               <thead><tr><th scope="col">Stay</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
@@ -2844,7 +2974,7 @@ function renderPlan(key) {
     const pool = part === 'flight' ? S.result.flights : S.result.stays;
     const offer = pool.find((o) => o.id === id);
     const cheapestTotal = S.result.plans[0].total;
-    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal);
+    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal, S.result.staysFor);
     S.swaps[key] = next;
     renderPlan(key);
     const what = part === 'flight' ? `Flight changed to ${offer.airline}` : `Stay changed to ${offer.name}`;

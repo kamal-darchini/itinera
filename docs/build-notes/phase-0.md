@@ -1,13 +1,14 @@
 # Build notes: Phase 0 prototype
 
-_Owner: Software Engineer · 2026-11-15 · Status: built, ready for PM and Designer review (cycle step 7)_
+_Owner: Software Engineer · 2026-11-15, revised 2026-11-16 after the PM and design reviews · Status: review fixes done, ready for the Designer's re-check_
 
 ## Summary
 - **What:** `dist/itinera-prototype.html` is one self-contained page (inline JS/CSS, Google Fonts only, no other network calls). The full flow runs on sample data: describe → read-back brief with chips → searching → plan comparison → plan detail (journey, flight and stay tables, swaps, Book).
 - **Engine:** the curation code in `src/curation/` runs in the page on `fixtures/sample-offers.json`. Rules come from `config/good-criteria.json`, and no LLM is involved.
-- **Sample routes:** Seattle → Lisbon gives 3 plans, $2,613 / $2,719 / $3,089, matching the v3 design. Denver → Mexico City gives 1 plan, $724. Boston → Osaka gives no plan; "Allow 1 stop" then gives 3 plans from $4,775.
-- **Tests:** 51 unit tests (`node --test`), **51 passed, 0 failed**, named by acceptance criterion. Headless Chrome check at 1280 and 400 px: **62 passed, 0 failed**, with no console errors.
-- **For the PM, not settled by the spec:** the F4 reading of "lands by 23:59", the international-layover rule when the source gives no flag, and a stay's first night after an overnight flight (Known issues).
+- **Sample routes:** Seattle → Lisbon gives 3 plans, $2,492 / $2,598 / $2,900, with the stay Oct 5 – 11 (6 nights, from the landing date). Denver → Mexico City gives 1 plan, $724. Boston → Osaka gives no plan; "Allow 1 stop" then gives 3 plans from $4,610.
+- **Tests:** 57 unit tests (`node --test`), **57 passed, 0 failed**, named by acceptance criterion. Headless Chrome check at 1280 and 400 px: **76 passed, 0 failed**, with no console errors.
+- **Review fixes (2026-11-16):** D-01 / PM-2 (stay dates, AC32), D-02, D-03, D-04, D-05, D-06, D-08 and D-12 are fixed; D-15 was fixed along with D-02. See "Review fixes" below.
+- **For the PM, still open:** the international-layover rule when the source gives no flag, and the stay-date details listed under Known issues. F4 is settled by decision #29.
 - **For the Designer:** three copy deviations (Deviations).
 
 ## How to run
@@ -32,7 +33,7 @@ To try it, open `dist/itinera-prototype.html` in a browser and tap one of the th
 ## Fixture cases (brief deliverable 1)
 | Case | Where |
 |---|---|
-| Cheapest good + Fastest + Best located | Seattle → Lisbon, Oct 4 – 11, 2 adults, $4,000, walk to Chiado |
+| Cheapest good + Fastest + Best located | Seattle → Lisbon, travel Oct 4 – 11, stay Oct 5 – 11, 2 adults, $4,000, walk to Chiado |
 | Fare with missing bags (estimated, "Fare excl. bags") | `lis-ua` (in the Cheapest good plan) and `mex-y4` (low-cost carrier-table rate) |
 | International connection under 90 min fails | `lis-fi`: 65 min in Reykjavík. It is also the fastest offer on the route and sets the F2 yardstick. |
 | No good plan | Boston → Osaka, "nonstop only" (said by the traveler). Lisbon also gives none if the traveler sets No overnight flights by hand (AC28b). |
@@ -60,18 +61,37 @@ To try it, open `dist/itinera-prototype.html` in a browser and tap one of the th
 - The prototype is not published; publishing is the PL's step after review.
 
 ## Known issues and spec questions
-1. **F4 "lands by 23:59" (PM).** Read literally against a clock time it never fails. The code reads it as "doesn't land between 00:00 and 06:00" (config `F4_earliest_arrival: "06:00"`), which satisfies AC9 (00:20 fails). That 06:00 lower bound is my assumption, not the spec's. Please confirm.
+1. **F4 "lands by 23:59" (settled, decision #29: no landing 00:00–05:59).** Read literally against a clock time it never fails. The code reads it as "doesn't land between 00:00 and 06:00" (config `F4_earliest_arrival: "06:00"`), which satisfies AC9 (00:20 fails). That 06:00 lower bound is my assumption, not the spec's. Please confirm.
 2. **International layover without a source flag (PM).** The derived rule counts any connection on a cross-border journey as international. That is conservative: an outbound US→Europe connection in Newark gets the 90-min rule even though there's no immigration there. Real sources should send the flag.
-3. **Stay nights vs. landing day (PM).** Stays are priced for the trip dates (Oct 4 – 11), but overnight flights land Oct 5, so the first night goes unused. Phase 1 should search stays from the landing date.
+3. **Stay dates (fixed, AC32).** Stays now run from the outbound flight's local landing date to the return's departure date. Open choices for the PM:
+   - The checked-bag rule ("≥ 7 nights") still counts the trip's nights (7 for Lisbon), not the stay's 6.
+   - The plan title keeps the travel dates ("Seattle to Lisbon, Oct 4 – 11"), and the meta line gives the stay dates ("6 nights in Graça, Oct 5 – 11").
+   - The brief's date chip still reads "Oct 4 – 11 · 7 nights" (the trip as typed).
 4. The search animation is cosmetic (about 2 s); the engine finishes immediately.
 5. Brief state lives in memory only. Reloading on `#/plans` returns to Home.
 6. The config is JSON, not the YAML the architecture names (logged as decision #28).
+
+## Review fixes (2026-11-16)
+| Item | Fix | Where |
+|---|---|---|
+| D-01 / PM-2 (AC32) | Each flight implies a stay window (landing date → return departure). The engine searches and prices stays per window (`searchStays(window)`) and picks plans flight × stays-for-that-flight. Fastest re-prices the Cheapest good stay for its own window. Swaps re-price the stay. Nights, totals, the stay column head, the journey landing row ("Check-in from 2:00 pm for 6 nights."), the Book row ("Second, for Oct 5 – 11"), the plan meta line, stay links and cancellation deadlines all follow. | `normalize.js` (`stayWindow`), `engine.js`, `pick.js`, `sample-adapter.js`, `present.js`, `journey.js`, `app.js`; tests in `tests/stay-dates.test.js` |
+| D-02 | The source cell is a small "Sample" tag + the simulated label (main) + subline + link. The per-row "Sample link" is gone (the link `title` and the banner say it). Stops, Bags, Cancellation and the stay name don't wrap at ≥ 981 px. | `present.js` (`freshness`), `app.js` (`sourceCell`), `styles.css` |
+| D-03 | The header becomes "Your plan" (ink) once either part differs from the opened plan. | `app.js` |
+| D-04 | The toggle reads "Show other plans' flight / stay" when the rows come from more than one plan. | `app.js` |
+| D-05 | Rules line: "Rules 2026-11-15.1. No overnight flights was relaxed: no daytime flights on this route." | `present.js` |
+| D-06 | The stay subline is total ÷ nights incl. taxes ("$121 a night"). | `present.js` |
+| D-08 | With no budget: "No stay is 10 minutes closer for up to 30% more." (the percentage comes from the config cap) | `present.js`, `engine.js` |
+| D-12 | "Overnight flight" is hidden in Warnings when the fallback note is shown or every plan is overnight. | `present.js` |
+| D-15 (bonus) | Prices row: "Simulates: flight live-checked 12 min ago · stay seen 2 h ago" (no double colon). | `present.js` |
+
+Not done from the review: D-07, D-09, D-10, D-11, D-13, D-14 and D-16 – D-24 (not requested in this round).
 
 ## Deviations from the design (Designer)
 - **Starters:** "Somewhere warm from Chicago" and "Boston to Tokyo" have no sample data, so the starters are the three sample routes (Lisbon, Mexico City, Osaka).
 - **Red-eye note, second sentence:** "We'll avoid late-night departures and bring you home in daylight" promises a rule the engine doesn't have. It now says what the code does: "If there's no daytime flight, we'll show overnight options and say so."
 - **Searching subline:** "About a minute" became "Sample data, so this takes a few seconds."
-- **Plan comparison:** the "Overnight flight" warning appears on the Lisbon plans (true for the data), which the v3 mockup didn't show.
+- **Plan comparison:** the "Overnight flight" warning is now hidden when it would repeat the route note (reworked per D-12).
+- **Journey landing row:** it now ends "Check-in from <time> for <n> nights." so the itinerary states the nights (AC32).
 
 ## Next
 PM checks each AC against the tests and the page. The Designer reviews the build against `design-spec.md`. After that, publish the prototype for Kamal (gate #2).

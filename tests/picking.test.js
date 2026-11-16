@@ -80,7 +80,7 @@ test('AC22: every flight fails Nonstop only → the blocking check is named and 
   assert.equal(result.blocking.check, 'T_nonstop');
   assert.equal(blockingSentence(result.blocking), 'Nonstop only ruled out every flight.');
   assert.ok(result.relaxations.length >= 1 && result.relaxations.length <= 3);
-  assert.deepEqual(relaxationRows(result.relaxations).map((r) => [r.try, r.plans, r.from]), [['Allow 1 stop', '3', '$4,775']]);
+  assert.deepEqual(relaxationRows(result.relaxations).map((r) => [r.try, r.plans, r.from]), [['Allow 1 stop', '3', '$4,610']]);
 });
 
 test('AC24: the live-check source fails → it is named and plans are built from cached fares', () => {
@@ -108,5 +108,5 @@ test('AC28b: the same with the toggle set by the traveler → no plans; the R8 r
   assert.equal(result.blocking.check, 'T_no_overnight');
   assert.equal(blockingSentence(result.blocking), 'No overnight flights ruled out every flight.');
   const rows = relaxationRows(result.relaxations);
-  assert.deepEqual(rows[0], { id: 'overnight_off', try: 'Allow overnight flights', plans: '3', from: '$2,613', apply: { turn_off_toggle: 'no_overnight' } });
+  assert.deepEqual(rows[0], { id: 'overnight_off', try: 'Allow overnight flights', plans: '3', from: '$2,492', apply: { turn_off_toggle: 'no_overnight' } });
 });

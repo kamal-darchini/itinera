@@ -73,7 +73,7 @@ test('AC18 (copy): "why this one" follows the spec patterns', () => {
   assert.deepEqual(whys, [
     'Lowest total that passes every check. Gives up: 1 stop, 4 h 15 m in Newark; 14 min walk to Chiado.',
     '+$106: 4 h 15 m less travel',
-    '+$476: 10 min closer to Chiado',
+    '+$408: 10 min closer to Chiado',
   ]);
 });
 
@@ -146,7 +146,7 @@ test('R10: the journey table is built from the plan data only', () => {
     ['Mon Oct 4', '3:20 am', 'Leave home. 45 min to SEA, 3 h before an international flight.'],
     ['Mon Oct 4', '7:05 am', 'UA 1288 SEA → EWR, lands 3:30 pm.'],
     ['Mon Oct 4', '7:45 pm', 'UA 64 EWR → LIS, after 4 h 15 m to connect.'],
-    ['Tue Oct 5', '8:15 am', 'Land in Lisbon. Taxi to Casa Graça, about 25 min (estimate). Check-in from 2:00 pm.'],
+    ['Tue Oct 5', '8:15 am', 'Land in Lisbon. Taxi to Casa Graça, about 25 min (estimate). Check-in from 2:00 pm for 6 nights.'],
     ['Oct 6 – 10', '—', 'Free days near Chiado, 14 minutes on foot, uphill on the way back.'],
     ['Mon Oct 11', '7:15 am', 'Check out and leave for the airport.'],
     ['Mon Oct 11', '10:40 am', 'UA 65 · UA 2131 LIS → EWR → SEA, lands 7:50 pm.'],
@@ -157,16 +157,16 @@ test('AC26: "Change stay" offers only stays from the other shown plans, with pri
   const { result, ctx } = lisbon();
   const cheapest = result.plans[0];
   const opts = swapOptions(cheapest, result.plans, 'stay');
-  assert.deepEqual(opts.map((o) => [o.offer.id, o.delta, o.in_plans]), [['lis-rua-nova', 476, ['Best located']]]);
+  assert.deepEqual(opts.map((o) => [o.offer.id, o.delta, o.in_plans]), [['lis-rua-nova', 408, ['Best located']]]);
   const table = stayTable(cheapest, result.plans, ctx);
   assert.equal(table.others.length, 1);
-  assert.equal(table.others[0].total.delta, '+$476 vs. current');
+  assert.equal(table.others[0].total.delta, '+$408 vs. current');
 
   const swapped = swapPart(cheapest, 'stay', opts[0].offer, ctx.brief, cheapest.total);
   assert.equal(swapped.flight.id, cheapest.flight.id);
   assert.equal(swapped.stay.id, 'lis-rua-nova');
-  assert.equal(swapped.total, 3089);
-  assert.equal(swapped.delta, 476);
+  assert.equal(swapped.total, 2900);
+  assert.equal(swapped.delta, 408);
 });
 
 test('AC27: a plan with cached prices → two provider links, labeled as searches, flight first', () => {
@@ -188,8 +188,8 @@ test('AC29: plans, flights and stays each appear in their R14 table with every m
   assert.deepEqual(cmp.columns.map((c) => c.label), ['Cheapest good', 'Fastest', 'Best located']);
   assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'per_person', 'why', 'flight', 'stay', 'reviews', 'cancel', 'bags', 'warnings', 'prices']);
   for (const r of cmp.rows) for (const c of r.cells) assert.ok(c.main, `comparison ${r.id} empty`);
-  assert.deepEqual(cmp.rows[0].cells.map((c) => c.main), ['$2,613', '$2,719', '$3,089']);
-  assert.deepEqual(cmp.rows[1].cells.map((c) => c.main), ['$1,307', '$1,360', '$1,545']);
+  assert.deepEqual(cmp.rows[0].cells.map((c) => c.main), ['$2,492', '$2,598', '$2,900']);
+  assert.deepEqual(cmp.rows[1].cells.map((c) => c.main), ['$1,246', '$1,299', '$1,450']);
 
   const ft = flightTable(result.plans[0], result.plans, ctx);
   for (const body of [ft.current, ...ft.others]) {
@@ -205,7 +205,7 @@ test('AC29: plans, flights and stays each appear in their R14 table with every m
     for (const k of ['stay', 'area', 'to_anchor', 'reviews', 'room', 'cancellation', 'source', 'total']) assert.ok(row[k], `stay ${k}`);
     assert.ok(row.source.link);
   }
-  assert.equal(st.current.cancellation, 'Free until Sep 27');
+  assert.equal(st.current.cancellation, 'Free until Sep 28');
 });
 
 test('AC30: item page → "View on <source>"; search only → "View search on <source>"; neither → excluded and counted under "no link"', () => {
@@ -244,12 +244,32 @@ test('AC31: every shown flight and stay link goes to the source that priced it, 
   }
 });
 
-test('Phase 0: every price in the tables reads "Sample data, not real prices"', () => {
+test('Phase 0 (D-02, D-15): source cells are a Sample tag + the simulated label in two lines; the Prices row reads "Sample data"', () => {
   const { result, ctx } = lisbon();
   const ft = flightTable(result.plans[0], result.plans, ctx);
   const st = stayTable(result.plans[0], result.plans, ctx);
-  assert.equal(ft.current.source.main, 'Sample data, not real prices');
-  assert.equal(st.current.source.main, 'Sample data, not real prices');
+  assert.deepEqual([ft.current.source.sample, ft.current.source.main, ft.current.source.sub],
+    [true, 'Seen on FareSite 3 h ago', 'Not a quote, may have changed']);
+  assert.deepEqual([st.current.source.sample, st.current.source.main], [true, 'Seen on StaySite 2 h ago']);
   const prices = comparisonTable(result.plans, ctx).rows.find((r) => r.id === 'prices');
   assert.ok(prices.cells.every((c) => c.main === 'Sample data'));
+  assert.equal(prices.cells[1].sub, 'Simulates: flight live-checked 12 min ago · stay seen 2 h ago');
+  for (const c of prices.cells) assert.doesNotMatch(c.sub, /:.*:/); // no double colon
+});
+
+test('D-06: the stay subline is the per-night price including taxes, matching the total', () => {
+  const { result, ctx } = lisbon();
+  const st = stayTable(result.plans[0], result.plans, ctx);
+  assert.deepEqual([st.current.total.main, st.current.total.sub], ['$726', '$121 a night']);
+});
+
+test('D-12: "Overnight flight" is not repeated per plan when every plan is overnight (fallback note shown)', () => {
+  const { result, ctx } = lisbon();
+  const warnings = comparisonTable(result.plans, { ...ctx, overnightFallback: result.overnight_fallback }).rows.find((r) => r.id === 'warnings');
+  assert.deepEqual(warnings.cells.map((c) => c.main), ['Fare excl. bags', 'None', 'Fare excl. bags']);
+});
+
+test('D-05: "How we picked" names a relaxed toggle in words, not its internal key', () => {
+  const { result } = lisbon();
+  assert.equal(howWePicked(result).rules, 'Rules 2026-11-15.1. No overnight flights was relaxed: no daytime flights on this route.');
 });

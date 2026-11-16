@@ -279,3 +279,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .srlive{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:980px){.switches{grid-template-columns:1fr}.foot{padding:24px}.static{padding:32px 24px}}
 @media (max-width:640px){.foot{padding:20px 18px}.static{padding:28px 18px}}
+.stag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--ash);box-shadow:inset 0 0 0 1px var(--mist);border-radius:999px;padding:1px 7px;margin-right:6px;vertical-align:1px}
+/* D-02: keep short values on one line on wide screens so tables stay calm */
+@media (min-width:981px){#fT td:nth-child(4),#fT td:nth-child(6),#hT td:nth-child(6),#hT td:nth-child(1) .strong{white-space:nowrap}}

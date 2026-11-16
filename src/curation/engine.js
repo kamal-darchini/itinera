@@ -5,6 +5,8 @@
 //
 //   1. Normalize every raw offer into one shape           (normalize.js)
 //   2. Run the 5 flight + 5 stay checks and the toggles   (checks.js)
+//      - Stays are priced per stay window: from the day the outbound
+//        flight lands to the day the return leaves (spec §4, AC32).
 //      - Overnight fallback: an *inferred* "No overnight flights" that rules
 //        out every flight is suspended, with a note (spec §3.3, AC28a).
 //   3. Pick Cheapest good, Fastest, Best located          (pick.js)
@@ -18,7 +20,7 @@
 // Everything here is plain code: no LLM decides a price, a check or a plan.
 // ============================================================================
 
-import { normalizeFlight, normalizeStay } from './normalize.js';
+import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
 import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName } from './checks.js';
 import { pickPlans } from './pick.js';
 
@@ -26,7 +28,6 @@ import { pickPlans } from './pick.js';
 function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;
   const flights = rawFlights.map((r) => normalizeFlight(r, brief, config, airports));
-  const stays = input.stays.map((r) => normalizeStay(r, brief));
   const fastest = fastestPerDirection(flights);
 
   const judge = (susp) => {
@@ -51,12 +52,43 @@ function evaluate(input, rawFlights, suspended) {
     }
   }
 
-  const stayCtx = { config, brief, now, suspended };
-  for (const s of stays) s.failures = stayFailures(s, stayCtx);
-  const goodStays = stays.filter((s) => s.failures.length === 0);
+  // Stays are searched and priced per stay window: landing date → return
+  // departure date of each flight (spec §4 Stay dates, AC32). Flights landing
+  // on the same day share one search. `input.searchStays(window)` returns raw
+  // stays for those dates; with only `input.stays`, the same raw stays are
+  // re-priced for each window.
+  for (const f of flights) f.stay_window = stayWindow(f, brief);
+  const byWindow = new Map();
+  const staysIn = (w) => {
+    if (!byWindow.has(w.key)) {
+      const raws = w.nights < 1 ? [] : input.searchStays ? input.searchStays(w) : input.stays;
+      const list = raws.map((r) => normalizeStay(r, brief, w));
+      const stayCtx = { config, brief, now, suspended };
+      for (const st of list) st.failures = stayFailures(st, stayCtx);
+      byWindow.set(w.key, { stays: list, good: list.filter((st) => st.failures.length === 0) });
+    }
+    return byWindow.get(w.key);
+  };
+  const goodStaysFor = (f) => staysIn(f.stay_window).good;
 
-  const picked = pickPlans(goodFlights, goodStays, brief, config);
-  return { flights, stays, goodFlights, goodStays, fastest, picked, overnightFallback, suspended };
+  const picked = pickPlans(goodFlights, goodStaysFor, brief, config);
+  // "How we picked" and the no-plan view count stays in one window: the one
+  // the plans use, else the most common one among the flights, else the trip dates.
+  const main = picked.plans.length ? picked.plans[0].flight.stay_window : commonWindow(goodFlights.length ? goodFlights : flights) || briefWindow(brief);
+  const { stays, good: goodStays } = staysIn(main);
+  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, overnightFallback, suspended };
+}
+
+/** The stay window most flights share (earliest wins ties); null with no flights. */
+function commonWindow(flights) {
+  const counts = new Map();
+  for (const f of flights) {
+    const c = counts.get(f.stay_window.key) || { w: f.stay_window, n: 0 };
+    c.n += 1;
+    counts.set(f.stay_window.key, c);
+  }
+  const ranked = [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key));
+  return ranked.length ? ranked[0].w : null;
 }
 
 /** Apply live quotes to the shortlisted flights. Returns new raw flights and the price changes. */
@@ -170,7 +202,7 @@ export function runCuration(input) {
 
   if (state.overnightFallback) notes.unshift({ code: 'overnight_fallback' });
   const { plans, fewer, over_budget } = state.picked;
-  for (const f of fewer) notes.push({ code: f });
+  for (const f of fewer) notes.push({ code: f, cap_ratio: input.config.plans.alternative_cost_cap_ratio });
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
 
   const { config, brief } = input;
@@ -190,6 +222,8 @@ export function runCuration(input) {
     dropped: [...countDrops(state.flights, 'flight', config, brief), ...countDrops(state.stays, 'stay', config, brief)],
     flights: state.flights,
     stays: state.stays,
+    // flight → good stays priced for that flight's stay window (for swaps).
+    staysFor: state.goodStaysFor,
     blocking: null,
     relaxations: [],
   };

@@ -1,11 +1,11 @@
 # Spec: Plan a trip (v0)
 
-_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26. Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
+_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26 and the Phase 0 review (F3, F4, stay dates). Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
 
 ## Summary
 
 - **What we're building:** the traveler types their trip in one box (no chat). Itinera reads it into an editable trip brief, asks at most 3 quick questions, searches flights and stays, and shows **at most 3 complete plans** (flight + stay). The traveler can swap one part, then books each part with the provider. No payments.
-- **What "good" means:** a flight passes 5 checks: ≤ 1 stop; journey ≤ 1.5 × the route's fastest; connections 60 min–5 h (90 min minimum if international or changing terminals); departs after 06:00, lands before midnight; known fare with bags added (estimated if missing). A stay passes 5 checks: ≤ 30 min from where the traveler wants to be; reviews ≥ 8.0/10 from ≥ 50; fits the party; private bathroom; total incl. taxes and fees.
+- **What "good" means:** a flight passes 5 checks: ≤ 1 stop; journey ≤ 1.5 × the route's fastest; connections 60 min–5 h (90 min minimum if international or changing terminals); departs at or after 06:00 and doesn't land between midnight and 06:00; known fare with bags added (estimated if missing). A stay passes 5 checks: ≤ 30 min from where the traveler wants to be; reviews ≥ 8.0/10 from ≥ 50; fits the party; private bathroom; total incl. taxes and fees.
 - **The traveler's own preferences** (e.g. "Nonstop only", "No overnight flights", "Walkable to the old town", "Free cancellation only") are one-tap toggles that add checks. No scores or weights.
 - **How plans are picked:** among good options, **Cheapest good** = lowest total trip cost. Up to two alternatives, each changing one part for one reason: **Fastest** (much shorter journey) and **Best located** (stay much closer). They're shown only if they cost ≤ 30% more and stay within the budget.
 - **Honesty:** every price shows its source, its type (`live_quote` / `cached` / `estimate`) and its age. Each plan is one flight + one stay, each booked separately with its own provider; no packages.
@@ -49,7 +49,7 @@ Finding a cheap trip today means searching several sites and spotting for yourse
 
 ## 3. What "good" means
 
-All thresholds are **default assumptions** for v0, held in `good-criteria.yaml`.
+All thresholds are **default assumptions** for v0, held in `good-criteria.json`.
 
 ### 3.1 Good flight: top 5 checks
 
@@ -57,11 +57,11 @@ All thresholds are **default assumptions** for v0, held in `good-criteria.yaml`.
 |---|---|---|
 | F1 | Stops | ≤ 1 stop each way |
 | F2 | Journey time | Each direction ≤ 1.5 × the fastest offer on that route and date |
-| F3 | Safe connections | Each layover ≥ 60 min domestic, ≥ 90 min if it needs immigration/customs or a terminal change; ≤ 5 h; same airport; one ticket |
-| F4 | Sensible hours | Departs at or after 06:00 and lands by 23:59, local time |
+| F3 | Safe connections | Each layover ≥ 60 min domestic, ≥ 90 min if it needs immigration/customs or a terminal change; ≤ 5 h; same airport; one ticket. If the source doesn't flag a layover, any connection on a journey that crosses a border counts as international. |
+| F4 | Sensible hours | Departs at or after 06:00 and doesn't land between 00:00 and 05:59, local time |
 | F5 | Honest price | Base fare incl. taxes known (else drop), plus bags: 1 carry-on each, and 1 checked bag each if ≥ 7 nights or asked. No bag fees from the source (usual for `cached`) → keep, label "Fare excl. bags", add the estimate below, warn. |
 
-**Bag estimate** (per traveler per direction, `estimate`): the carrier's fee from the table in `good-criteria.yaml`; if absent, carry-on $0 (full-service) / $40 (low-cost), checked bag $40 (flight < 6 h) / $70 (≥ 6 h).
+**Bag estimate** (per traveler per direction, `estimate`): the carrier's fee from the table in `good-criteria.json`; if absent, carry-on $0 (full-service) / $40 (low-cost), checked bag $40 (flight < 6 h) / $70 (≥ 6 h).
 
 ### 3.2 Good stay: top 5 checks
 
@@ -86,6 +86,8 @@ Intake infers toggles from the text ("hate red-eyes" → No overnight flights; "
 **Overnight fallback:** if no flight passes an *inferred* No overnight flights, ignore that toggle for this route and show the plans with the note "No daytime flights on this route; showing overnight options". A toggle the traveler set themselves stays hard and leads to the R8 relaxations.
 
 ## 4. Picking and presenting plans
+
+**Stay dates:** a stay runs from the local date the outbound flight lands to the local date the return flight leaves, so an overnight flight never pays for an unused night.
 
 **Total trip cost** = flights incl. bags (known or estimated) + stay incl. taxes and fees. Transfers, food and activities are excluded, and the plan says so.
 
@@ -115,7 +117,7 @@ A permanent note says prices and availability aren't guaranteed. "Available", "l
 ## 5. Data needed per offer
 
 - **Every offer:** `source`, `price_type`, `retrieved_at` (for `cached`: when last seen), `expires_at` (if given), `currency`, `item_url` (the item's own page on the source, if provided), `search_url` (pre-filled search fallback).
-- **Flight:** fare incl. taxes per traveler type; carry-on and checked-bag fees (or `missing`); carrier type (full-service / low-cost); single or separate tickets; per segment: carrier, flight number, airports, local times with time zone, duration; per layover: duration, airport change, terminal change, international (immigration/customs).
+- **Flight:** fare incl. taxes per traveler type; carry-on and checked-bag fees (or `missing`); carrier type (full-service / low-cost); single or separate tickets; per segment: carrier, flight number, airports, local times with time zone, duration; per layover: duration, airport change, terminal change, international (immigration/customs; if missing, derived per F3).
 - **Stay:** id, name, type, lat/long; review score, scale, count; room type, max occupancy, beds, bathroom (private/shared); nightly rate, taxes, mandatory fees, total; cancellation policy and deadline; amenities; check-in/out times.
 - **Derived (our code):** stay-to-anchor minutes, ground times, fastest journey per route, bag estimates.
 
@@ -139,7 +141,7 @@ The Engineer supplies fixture offers so every row runs without live data.
 | AC5 | A fixture search | It finishes | Every offer has all §5 fields or `missing` |
 | AC6 | A 2-stop flight; with Nonstop only on, a 1-stop flight | Plans are built | Both are excluded (F1) |
 | AC7 | Fastest offer is 5 h; a 1-stop takes 7 h 45 min | Plans are built | It is excluded (F2) |
-| AC8 | Layovers of 45 min (domestic), 75 min (international), 75 min (domestic, terminal change), 5 h 30 min; an airport change; separate tickets; a 65-min domestic same-terminal layover | Plans are built | All are excluded except the 65-min layover (F3) |
+| AC8 | Layovers of 45 min (domestic), 75 min (international), 75 min (domestic, terminal change), 5 h 30 min; an airport change; separate tickets; a 65-min domestic same-terminal layover | Plans are built | All are excluded except the 65-min layover (F3). With no source flag, a 75-min connection on a US → Europe journey is excluded |
 | AC9 | Departs 05:30; lands 00:20; with No overnight flights on, 22:30 → 06:10 | Plans are built | All are excluded (F4) |
 | AC10 | (a) Base fare unknown. (b) $300 per traveler + carry-on $20 per traveler per direction, 2 travelers. (c) `cached` $300 per traveler, no bag data, full-service carrier not in the table, 9 h flights, 8 nights, 2 travelers | Totals are computed | (a) Excluded. (b) $680. (c) Kept as "Fare excl. bags" with estimated bags $280 and a warning; ranked on $880 |
 | AC11 | A stay 40 min by transit; with Walkable to old town on, one 20 min walk away | Plans are built | Both are excluded (S1) |
@@ -163,6 +165,7 @@ The Engineer supplies fixture offers so every row runs without live data.
 | AC29 | Any run with plans | Plans, flights and stays are shown | Each appears in its R14 table with every minimum column; no option is described only in prose |
 | AC30 | (a) An offer with `item_url`. (b) One with only `search_url`. (c) One with neither | Its row is shown | (a) "View on <source>" opens the item page in a new tab. (b) "View search on <source>" opens the pre-filled search. (c) The offer is excluded, and the "How we picked" panel counts it under a "no link" reason |
 | AC31 | Any shown flight or stay row | Its links are inspected | Every link goes to the source that priced that item; none is a "Compare on …" link to another site; none carries an affiliate ID |
+| AC32 | Outbound departs Oct 4 and lands Oct 5 local; return leaves Oct 11 | Stays are searched and priced | Check-in Oct 5, check-out Oct 11 (6 nights); the itinerary and stay table say 6 nights |
 
 ## 8. Out of scope (v0)
 

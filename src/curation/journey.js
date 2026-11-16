@@ -58,7 +58,8 @@ export function journeyRows(plan, brief, config, airports) {
   // The stay starts the day the flight lands (spec §4 Stay dates), so the
   // landing row is where the itinerary states the nights (AC32).
   const nights = `${stay.nights} night${stay.nights === 1 ? '' : 's'}`;
-  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} for ${nights}.` : ` Stay ${nights}.`;
+  // Design spec §8: "Check-in from <time> · <n> nights."
+  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} · ${nights}.` : ` ${nights[0].toUpperCase()}${nights.slice(1)}.`;
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),

@@ -58,6 +58,51 @@ function findCities(lower, places) {
   return found.sort((a, b) => a.start - b.start);
 }
 
+// Capitalized words that are never places to plan for (PM-1 guard).
+const NOT_PLACES = new Set([
+  ...MONTH_NAMES, ...MONTH_SHORT, 'Sept', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+  'I', 'We', 'My', 'Our', 'The', 'Economy', 'Business', 'Christmas', 'Easter', 'Thanksgiving',
+  'Portugal', 'Spain', 'France', 'Italy', 'Germany', 'Japan', 'Korea', 'Mexico', 'Canada', 'Iceland', 'England',
+  'Europe', 'Asia', 'America', 'USA', 'US', 'UK', 'Netherlands',
+]);
+
+/**
+ * PM-1: places the traveler named that the Phase 0 city table doesn't know.
+ * We must never drop one silently ("Lisbon and Rome" read as Lisbon only).
+ * A capitalized name counts as a place when it follows a travel word:
+ * "from X" (origin), "X to <known city>" (origin), or "to / in / visit /
+ * and / then / & / plus / →" (destination). Months, days, countries and
+ * every city's own neighborhoods (anchors) are ignored.
+ * Returns [{ name, role: 'origin' | 'destination' }].
+ */
+export function findUnknownPlaces(text, places) {
+  const known = new Set();
+  for (const c of Object.values(places.cities)) {
+    known.add(c.name.toLowerCase());
+    for (const a of c.aliases || []) known.add(a);
+    if (c.anchor) known.add(c.anchor.toLowerCase());
+    for (const a of c.anchor_aliases || []) known.add(a);
+  }
+  for (const a of Object.keys(places.ambiguous)) known.add(a);
+  const NAME = "([A-Z][\\p{L}'’-]+(?:\\s+[A-Z][\\p{L}'’-]+)*)";
+  const isKnown = (name) => known.has(name.toLowerCase()) || NOT_PLACES.has(name) || NOT_PLACES.has(name.split(/\s+/)[0]);
+  const found = [];
+  const add = (raw, role) => {
+    const name = raw.replace(/^(?:From|To|In|Visit|Visiting|And|Then)\s+/, ''); // "From Rome" → "Rome"
+    if (name && !isKnown(name) && !found.some((f) => f.name === name)) found.push({ name, role });
+  };
+  const knownAfterTo = (rest) => [...known].some((k) => rest.toLowerCase().startsWith(k));
+
+  for (const m of text.matchAll(new RegExp(`\\b[Ff]rom\\s+${NAME}`, 'gu'))) add(m[1], 'origin');
+  for (const m of text.matchAll(new RegExp(`${NAME}\\s+(?:to|→|->)\\s+(.*)$`, 'gmu'))) {
+    if (knownAfterTo(m[2])) add(m[1], 'origin');
+  }
+  const DEST = `(?:\\b(?:[Tt]o|[Ii]n|[Vv]isit(?:ing)?|and|then|plus)|&|→|->)\\s+(?:then\\s+)?${NAME}`;
+  for (const m of text.matchAll(new RegExp(DEST, 'gu'))) add(m[1], 'destination');
+  // The first role found wins: "from X" is checked first, so X stays an origin.
+  return found;
+}
+
 function emptyToggles() {
   const off = () => ({ on: false, mark: 'default' });
   return {
@@ -104,6 +149,10 @@ export function parseTrip(text, places, today) {
     const toIdx = lower.search(/\s(?:to|→|->)\s/);
     if (toIdx > -1 && cities.length >= 2 && cities[0].start < toIdx && cities[1].start > toIdx) origin = cities[0];
   }
+  // "Seattle to Rome": the only known city sits right before "to", so it is the origin.
+  const unknown = findUnknownPlaces(text, places);
+  if (!origin && cities.length === 1 && unknown.some((u) => u.role === 'destination') &&
+      /^\s+(?:to|→|->)\s/.test(lower.slice(cities[0].end))) origin = cities[0];
   const dests = cities.filter((c) => c !== origin);
   const uniqueDests = [...new Set(dests.map((d) => d.key || d.ambiguous))];
   if (origin) brief.origin = { value: origin.key, mark: 'read' };
@@ -113,6 +162,22 @@ export function parseTrip(text, places, today) {
       ? { value: null, mark: 'read', ambiguous: d.ambiguous }
       : { value: d.key, mark: 'read', ambiguous: null };
     brief.extra_destinations = uniqueDests.slice(1);
+  }
+
+  // PM-1: say what we couldn't use instead of dropping it.
+  brief.unknown_places = unknown;
+  const unknownDests = unknown.filter((u) => u.role === 'destination').map((u) => u.name);
+  const unknownOrigins = unknown.filter((u) => u.role === 'origin').map((u) => u.name);
+  if (unknownDests.length && (brief.destination.value || brief.destination.ambiguous)) {
+    // A second destination: v0 plans one (R4), so this is "not supported yet".
+    brief.extra_destinations.push(...unknownDests);
+    const named = [cityNameOf(brief, places), ...unknownDests].filter(Boolean);
+    brief.notes.push(`We read ${named.length} destinations: ${listWords(named)}.`);
+  } else if (unknownDests.length) {
+    brief.notes.push(`We don't have ${listWords(unknownDests)} in this prototype yet. Pick a destination below.`);
+  }
+  if (unknownOrigins.length && !brief.origin.value) {
+    brief.notes.push(`We don't have ${listWords(unknownOrigins)} as a starting point in this prototype yet.`);
   }
 
   // --- When --------------------------------------------------------------
@@ -214,6 +279,15 @@ export function parseTrip(text, places, today) {
   return finishBrief(brief, places);
 }
 
+function cityNameOf(brief, places) {
+  if (brief.destination.value) return places.cities[brief.destination.value].name;
+  return brief.destination.ambiguous ? brief.destination.ambiguous[0].toUpperCase() + brief.destination.ambiguous.slice(1) : null;
+}
+
+function listWords(items) {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /** Recompute questions and limits after any change. */
 export function finishBrief(brief, places) {
   // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
@@ -291,10 +365,14 @@ export const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights
  */
 export function setBriefField(brief, field, value, places) {
   const b = JSON.parse(JSON.stringify(brief));
-  if (field === 'origin') b.origin = { value, mark: 'set' };
-  else if (field === 'destination') {
+  if (field === 'origin') {
+    b.origin = { value, mark: 'set' };
+    b.notes = b.notes.filter((n) => !/as a starting point in this prototype yet/.test(n)); // answered
+  } else if (field === 'destination') {
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
+    // The traveler picked one destination, so the PM-1 notes are answered.
+    b.notes = b.notes.filter((n) => !/^We read \d+ destinations|in this prototype yet\. Pick a destination/.test(n));
     const d = places.cities[value];
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   } else if (field === 'dates') {

@@ -82,16 +82,18 @@ export function fmtTime(localOrClock) {
   return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
-/** Minutes → "17 h 10 m", "45 m", "6 h". */
+/**
+ * Minutes → "17 h 10 m", "16 h 00 m", "45 m". Multi-hour durations always
+ * show minutes, so numbers line up in comparison tables (review D-16).
+ */
 export function fmtDuration(min) {
   const h = Math.floor(min / 60);
   const m = min % 60;
   if (h === 0) return `${m} m`;
-  if (m === 0) return `${h} h`;
   return `${h} h ${String(m).padStart(2, '0')} m`;
 }
 
-/** Shorter form for "why this one": 360 → "6 h", 255 → "4 h 15 m". */
+/** Same format for "why this one": 360 → "6 h 00 m", 255 → "4 h 15 m". */
 export function fmtHours(min) {
   return fmtDuration(min);
 }

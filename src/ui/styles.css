@@ -282,3 +282,18 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .stag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--ash);box-shadow:inset 0 0 0 1px var(--mist);border-radius:999px;padding:1px 7px;margin-right:6px;vertical-align:1px}
 /* D-02: keep short values on one line on wide screens so tables stay calm */
 @media (min-width:981px){#fT td:nth-child(4),#fT td:nth-child(6),#hT td:nth-child(6),#hT td:nth-child(1) .strong{white-space:nowrap}}
+
+/* ===== P1 fixes (2026-11-16) ===== */
+/* D-11: a visible focus ring on the writing sheet, without boxing the big text in */
+.sheetbox:has(textarea:focus){outline:2px solid var(--terra);outline-offset:3px}
+/* D-23: the journey's time joins the day line on phones */
+.itin .tphone{display:none}
+@media (max-width:640px){
+  .itin .tphone{display:inline}
+  .stack.itin td.time{display:none}
+  .stack.itin td.what{display:block}
+  .stack.itin td.what::before{content:none}
+  /* D-13: text links get a 44 px tap area without changing how they look */
+  .ext,.ul,.edit,.site nav a,.starts button,.how summary,.brk summary{position:relative}
+  .ext::after,.ul::after,.edit::after,.site nav a::after,.starts button::after,.how summary::after,.brk summary::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
+}

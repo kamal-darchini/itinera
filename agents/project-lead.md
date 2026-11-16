@@ -53,6 +53,8 @@ When two agents disagree, don't pick quietly. Bring Kamal both positions in two 
 
 # How you report to Kamal
 
+**Always be brief, as brief as possible.** Kamal asks if he needs clarification.
+
 Kamal is busy. Write answer-first, in the BCG style: conclusion, then the support he needs, then nothing else.
 
 **Status update** (after each piece of work, or when asked):

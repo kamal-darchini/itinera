@@ -14,10 +14,10 @@ import { runCuration } from '../curation/engine.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
-  blockingSentence, relaxationRows, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
+  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
 } from '../curation/present.js';
 import { journeyRows } from '../curation/journey.js';
-import { fmtMoney, fmtDateRange, fmtDuration } from '../curation/time.js';
+import { fmtMoney, fmtDateRange } from '../curation/time.js';
 
 /* global DATA */
 
@@ -27,7 +27,8 @@ const S = {
   text: '',
   brief: null,
   config: DATA.config, // replaced by a copy when a relaxation changes a threshold
-  relaxed: [], // labels of relaxations the traveler tapped
+  relaxed: [], // ids of relaxations in force after "Try this" (D-09)
+  undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
   now: 0,
   swaps: {}, // plan key → plan after "Change flight / stay"
@@ -124,10 +125,17 @@ function briefChips(b) {
   return chips;
 }
 
-function chipsHtml(b, interactive) {
-  return briefChips(b).map((c) => {
+/**
+ * interactive: chips are buttons with menus (Your trip). heardOnly: show only
+ * what the traveler's words gave us, no defaults (Home live chips, D-07), so a
+ * chip never changes look between Home and Your trip.
+ */
+function chipsHtml(b, interactive, heardOnly) {
+  return briefChips(b).filter((c) => !heardOnly || (c.mark !== 'default' && !c.static)).map((c) => {
     const cls = `chip ${markClass(c.mark)}${c.pref ? ' pref' : ''}`;
-    if (!interactive || c.static) return `<span class="${cls}">${esc(c.text)}</span>`;
+    if (!interactive) return `<span class="${cls}">${esc(c.text)}</span>`;
+    // D-10: the defaults chip is tappable too; it opens More options.
+    if (c.static) return `<button class="${cls}" type="button" data-defaults="1" aria-controls="moreBox" aria-label="${esc(c.text)}, default, change">${esc(c.text)}</button>`;
     return `<button class="${cls}" type="button" data-chip="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(c.text)}, ${markWord(c.mark)}, change">${esc(c.text)}</button>`;
   }).join('');
 }
@@ -261,8 +269,8 @@ function renderHome() {
     count.textContent = `${v.length} of 1,000`;
     if (!v.trim()) { heard.innerHTML = hint; return; }
     const b = parseTrip(v, DATA.places, todayLocal());
-    const chips = briefChips(b).filter((c) => !c.static);
-    heard.innerHTML = chips.length ? chipsHtml(b, false) : hint;
+    const html = chipsHtml(b, false, true);
+    heard.innerHTML = html || hint;
   };
   let typing = null;
   t.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(read, 120); });
@@ -279,7 +287,13 @@ function renderHome() {
   // The demo sentence types itself once, only on an empty sheet, never with reduced motion.
   let demoTimer = null;
   const stopDemo = () => { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; heard.setAttribute('aria-live', 'polite'); } };
-  t.addEventListener('focus', stopDemo);
+  // If the traveler starts writing mid-demo, clear the half-typed sample so
+  // their words don't get glued onto it.
+  t.addEventListener('focus', () => {
+    const wasTyping = Boolean(demoTimer);
+    stopDemo();
+    if (wasTyping && DEMO.startsWith(t.value)) { t.value = ''; read(); }
+  });
   if (!demoDone && !t.value && !reducedMotion()) {
     demoDone = true;
     let i = 0;
@@ -300,6 +314,7 @@ function submitHome() {
   S.brief = parseTrip(S.text, DATA.places, todayLocal());
   S.config = DATA.config;
   S.relaxed = [];
+  S.undo = [];
   location.hash = '#/trip';
 }
 
@@ -382,6 +397,13 @@ function renderTrip(refocusChip) {
   </div>`;
 
   document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
+  const defaults = app().querySelector('[data-defaults]');
+  if (defaults) defaults.addEventListener('click', () => {
+    const box = document.getElementById('moreBox');
+    box.hidden = false;
+    document.getElementById('more').setAttribute('aria-expanded', 'true');
+    box.querySelector('[data-switch]').focus();
+  });
   if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
 
   // Answers to questions.
@@ -427,7 +449,15 @@ function renderTrip(refocusChip) {
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
   }));
-  document.getElementById('find').addEventListener('click', () => { if (tripStatus(S.brief).ok) startSearch(); });
+  document.getElementById('find').addEventListener('click', () => {
+    if (!tripStatus(S.brief).ok) return;
+    // A fresh search from the brief: relaxations from "Try this" end here
+    // (toggle relaxations already show as switches the traveler can see).
+    S.config = DATA.config;
+    S.relaxed = [];
+    S.undo = [];
+    startSearch();
+  });
 }
 
 /** Re-parse edited text, then re-apply every field the traveler set by hand. */
@@ -557,12 +587,14 @@ function renderPlans() {
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   const r = S.result;
   const b = S.brief;
-  const relaxedNote = S.relaxed.length ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>Using: ${esc(S.relaxed.join(' · '))}</p>` : '';
+  // D-09: "Showing plans with 1 stop allowed · Undo".
+  const relaxedLine = S.relaxed.length
+    ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>${esc(relaxedNote(S.relaxed, b))} · <button class="ul" type="button" id="undo">Undo</button></p>` : '';
   if (r.plans.length === 0) {
     const rows = relaxationRows(r.relaxations);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedNote}
+      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedLine}
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
@@ -570,6 +602,7 @@ function renderPlans() {
       ${howHtml(r)}
     </div></div>`;
     app().querySelectorAll('[data-relax]').forEach((btn) => btn.addEventListener('click', () => applyRelaxation(r.relaxations[Number(btn.dataset.relax)])));
+    wireUndo();
     return;
   }
   const c = ctx();
@@ -580,7 +613,7 @@ function renderPlans() {
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(r.plans.length))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay that pass every check.${r.plans.length > 1 ? ' The alternatives each change one part, for one reason.' : ''}</p>
-    ${relaxedNote}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
+    ${relaxedLine}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
     <div class="scroller lpin" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
@@ -595,9 +628,27 @@ function renderPlans() {
     <p class="fine">${esc(TOTALS_NOTE)} Sample data, not real prices.</p>
     ${howHtml(r)}
   </div></div>`;
+  wireUndo();
+}
+
+/** Undo the last "Try this": restore the brief and rules from before it and show that result again. */
+function wireUndo() {
+  const btn = document.getElementById('undo');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const prev = S.undo.pop();
+    if (!prev) return;
+    S.brief = prev.brief;
+    S.config = prev.config;
+    S.relaxed = prev.relaxed;
+    runSearch();
+    renderPlans();
+    announce(S.result.plans.length ? titleFor(S.result.plans.length) : `${titleFor(0)} ${blockingSentence(S.result.blocking)}`);
+  });
 }
 
 function applyRelaxation(x) {
+  S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice() });
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
   } else if (x.apply.set) {
@@ -610,7 +661,7 @@ function applyRelaxation(x) {
     }
     S.config = copy;
   }
-  S.relaxed.push(x.label);
+  S.relaxed.push(x.id);
   startSearch();
 }
 
@@ -687,7 +738,7 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}</td><td class="num" data-l="Time">${esc(j.time)}</td><td data-l="">${esc(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>
 
@@ -775,7 +826,7 @@ function renderHow() {
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
-      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fmtDuration(fc.F3_max_layover_min)} (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
+      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
       ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
       ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
     ])}
@@ -788,7 +839,7 @@ function renderHow() {
     ])}
     <h4>The plans</h4>${t('Plan rules', [
       ['Cheapest good', 'Lowest total trip cost; ties go to the shorter journey'],
-      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${fmtDuration(c.plans.fastest_min_saving_min)}`],
+      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
       ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
       ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
     ])}
@@ -809,6 +860,7 @@ function renderAbout() {
 
 function route() {
   const h = location.hash || '#/';
+  document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
   if (h.startsWith('#/plan/')) renderPlan(h.slice(7));
   else if (h === '#/plans') renderPlans();

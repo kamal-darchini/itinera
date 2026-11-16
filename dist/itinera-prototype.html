@@ -293,6 +293,21 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* D-02: keep short values on one line on wide screens so tables stay calm */
 @media (min-width:981px){#fT td:nth-child(4),#fT td:nth-child(6),#hT td:nth-child(6),#hT td:nth-child(1) .strong{white-space:nowrap}}
 
+/* ===== P1 fixes (2026-11-16) ===== */
+/* D-11: a visible focus ring on the writing sheet, without boxing the big text in */
+.sheetbox:has(textarea:focus){outline:2px solid var(--terra);outline-offset:3px}
+/* D-23: the journey's time joins the day line on phones */
+.itin .tphone{display:none}
+@media (max-width:640px){
+  .itin .tphone{display:inline}
+  .stack.itin td.time{display:none}
+  .stack.itin td.what{display:block}
+  .stack.itin td.what::before{content:none}
+  /* D-13: text links get a 44 px tap area without changing how they look */
+  .ext,.ul,.edit,.site nav a,.starts button,.how summary,.brk summary{position:relative}
+  .ext::after,.ul::after,.edit::after,.site nav a::after,.starts button::after,.how summary::after,.brk summary::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
+}
+
 </style>
 </head>
 <body>
@@ -397,16 +412,18 @@ function fmtTime(localOrClock) {
   return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
-/** Minutes → "17 h 10 m", "45 m", "6 h". */
+/**
+ * Minutes → "17 h 10 m", "16 h 00 m", "45 m". Multi-hour durations always
+ * show minutes, so numbers line up in comparison tables (review D-16).
+ */
 function fmtDuration(min) {
   const h = Math.floor(min / 60);
   const m = min % 60;
   if (h === 0) return `${m} m`;
-  if (m === 0) return `${h} h`;
   return `${h} h ${String(m).padStart(2, '0')} m`;
 }
 
-/** Shorter form for "why this one": 360 → "6 h", 255 → "4 h 15 m". */
+/** Same format for "why this one": 360 → "6 h 00 m", 255 → "4 h 15 m". */
 function fmtHours(min) {
   return fmtDuration(min);
 }
@@ -1416,6 +1433,25 @@ function relaxationRows(relaxations) {
   return relaxations.map((r) => ({ id: r.id, try: r.label, plans: String(r.plans), from: fmtMoney(r.from), apply: r.apply }));
 }
 
+/** How each relaxation reads once applied: "Showing plans with 1 stop allowed" (design §4.4, review D-09). */
+const RELAXED_TEXT = {
+  nonstop_off: '1 stop allowed',
+  overnight_off: 'overnight flights allowed',
+  depart_after_off: 'any departure time',
+  arrive_before_off: 'any arrival time',
+  walkable_off: 'stays up to 30 min from {anchor}',
+  free_cancel_off: 'non-refundable stays allowed',
+  separate_beds_off: 'any bed setup',
+  s1_45: 'stays up to 45 min from {anchor}',
+  s2_75: 'reviews from 7.5 / 10',
+};
+
+/** The note after "Try this", without the Undo control the page adds. */
+function relaxedNote(ids, brief) {
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value));
+  return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
+}
+
 function titleFor(count) {
   return ['No plan passes every check.', 'One good way to go.', 'Two good ways to go.', 'Three good ways to go.'][count];
 }
@@ -1480,7 +1516,8 @@ function journeyRows(plan, brief, config, airports) {
   // The stay starts the day the flight lands (spec §4 Stay dates), so the
   // landing row is where the itinerary states the nights (AC32).
   const nights = `${stay.nights} night${stay.nights === 1 ? '' : 's'}`;
-  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} for ${nights}.` : ` Stay ${nights}.`;
+  // Design spec §8: "Check-in from <time> · <n> nights."
+  const checkIn = known(stay.check_in) ? ` Check-in from ${fmtTime(stay.check_in)} · ${nights}.` : ` ${nights[0].toUpperCase()}${nights.slice(1)}.`;
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),
@@ -1811,6 +1848,51 @@ function findCities(lower, places) {
   return found.sort((a, b) => a.start - b.start);
 }
 
+// Capitalized words that are never places to plan for (PM-1 guard).
+const NOT_PLACES = new Set([
+  ...MONTH_NAMES, ...MONTH_SHORT, 'Sept', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+  'I', 'We', 'My', 'Our', 'The', 'Economy', 'Business', 'Christmas', 'Easter', 'Thanksgiving',
+  'Portugal', 'Spain', 'France', 'Italy', 'Germany', 'Japan', 'Korea', 'Mexico', 'Canada', 'Iceland', 'England',
+  'Europe', 'Asia', 'America', 'USA', 'US', 'UK', 'Netherlands',
+]);
+
+/**
+ * PM-1: places the traveler named that the Phase 0 city table doesn't know.
+ * We must never drop one silently ("Lisbon and Rome" read as Lisbon only).
+ * A capitalized name counts as a place when it follows a travel word:
+ * "from X" (origin), "X to <known city>" (origin), or "to / in / visit /
+ * and / then / & / plus / →" (destination). Months, days, countries and
+ * every city's own neighborhoods (anchors) are ignored.
+ * Returns [{ name, role: 'origin' | 'destination' }].
+ */
+function findUnknownPlaces(text, places) {
+  const known = new Set();
+  for (const c of Object.values(places.cities)) {
+    known.add(c.name.toLowerCase());
+    for (const a of c.aliases || []) known.add(a);
+    if (c.anchor) known.add(c.anchor.toLowerCase());
+    for (const a of c.anchor_aliases || []) known.add(a);
+  }
+  for (const a of Object.keys(places.ambiguous)) known.add(a);
+  const NAME = "([A-Z][\\p{L}'’-]+(?:\\s+[A-Z][\\p{L}'’-]+)*)";
+  const isKnown = (name) => known.has(name.toLowerCase()) || NOT_PLACES.has(name) || NOT_PLACES.has(name.split(/\s+/)[0]);
+  const found = [];
+  const add = (raw, role) => {
+    const name = raw.replace(/^(?:From|To|In|Visit|Visiting|And|Then)\s+/, ''); // "From Rome" → "Rome"
+    if (name && !isKnown(name) && !found.some((f) => f.name === name)) found.push({ name, role });
+  };
+  const knownAfterTo = (rest) => [...known].some((k) => rest.toLowerCase().startsWith(k));
+
+  for (const m of text.matchAll(new RegExp(`\\b[Ff]rom\\s+${NAME}`, 'gu'))) add(m[1], 'origin');
+  for (const m of text.matchAll(new RegExp(`${NAME}\\s+(?:to|→|->)\\s+(.*)$`, 'gmu'))) {
+    if (knownAfterTo(m[2])) add(m[1], 'origin');
+  }
+  const DEST = `(?:\\b(?:[Tt]o|[Ii]n|[Vv]isit(?:ing)?|and|then|plus)|&|→|->)\\s+(?:then\\s+)?${NAME}`;
+  for (const m of text.matchAll(new RegExp(DEST, 'gu'))) add(m[1], 'destination');
+  // The first role found wins: "from X" is checked first, so X stays an origin.
+  return found;
+}
+
 function emptyToggles() {
   const off = () => ({ on: false, mark: 'default' });
   return {
@@ -1857,6 +1939,10 @@ function parseTrip(text, places, today) {
     const toIdx = lower.search(/\s(?:to|→|->)\s/);
     if (toIdx > -1 && cities.length >= 2 && cities[0].start < toIdx && cities[1].start > toIdx) origin = cities[0];
   }
+  // "Seattle to Rome": the only known city sits right before "to", so it is the origin.
+  const unknown = findUnknownPlaces(text, places);
+  if (!origin && cities.length === 1 && unknown.some((u) => u.role === 'destination') &&
+      /^\s+(?:to|→|->)\s/.test(lower.slice(cities[0].end))) origin = cities[0];
   const dests = cities.filter((c) => c !== origin);
   const uniqueDests = [...new Set(dests.map((d) => d.key || d.ambiguous))];
   if (origin) brief.origin = { value: origin.key, mark: 'read' };
@@ -1866,6 +1952,22 @@ function parseTrip(text, places, today) {
       ? { value: null, mark: 'read', ambiguous: d.ambiguous }
       : { value: d.key, mark: 'read', ambiguous: null };
     brief.extra_destinations = uniqueDests.slice(1);
+  }
+
+  // PM-1: say what we couldn't use instead of dropping it.
+  brief.unknown_places = unknown;
+  const unknownDests = unknown.filter((u) => u.role === 'destination').map((u) => u.name);
+  const unknownOrigins = unknown.filter((u) => u.role === 'origin').map((u) => u.name);
+  if (unknownDests.length && (brief.destination.value || brief.destination.ambiguous)) {
+    // A second destination: v0 plans one (R4), so this is "not supported yet".
+    brief.extra_destinations.push(...unknownDests);
+    const named = [cityNameOf(brief, places), ...unknownDests].filter(Boolean);
+    brief.notes.push(`We read ${named.length} destinations: ${listWords(named)}.`);
+  } else if (unknownDests.length) {
+    brief.notes.push(`We don't have ${listWords(unknownDests)} in this prototype yet. Pick a destination below.`);
+  }
+  if (unknownOrigins.length && !brief.origin.value) {
+    brief.notes.push(`We don't have ${listWords(unknownOrigins)} as a starting point in this prototype yet.`);
   }
 
   // --- When --------------------------------------------------------------
@@ -1967,6 +2069,15 @@ function parseTrip(text, places, today) {
   return finishBrief(brief, places);
 }
 
+function cityNameOf(brief, places) {
+  if (brief.destination.value) return places.cities[brief.destination.value].name;
+  return brief.destination.ambiguous ? brief.destination.ambiguous[0].toUpperCase() + brief.destination.ambiguous.slice(1) : null;
+}
+
+function listWords(items) {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /** Recompute questions and limits after any change. */
 function finishBrief(brief, places) {
   // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
@@ -2044,10 +2155,14 @@ const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights, for 1
  */
 function setBriefField(brief, field, value, places) {
   const b = JSON.parse(JSON.stringify(brief));
-  if (field === 'origin') b.origin = { value, mark: 'set' };
-  else if (field === 'destination') {
+  if (field === 'origin') {
+    b.origin = { value, mark: 'set' };
+    b.notes = b.notes.filter((n) => !/as a starting point in this prototype yet/.test(n)); // answered
+  } else if (field === 'destination') {
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
+    // The traveler picked one destination, so the PM-1 notes are answered.
+    b.notes = b.notes.filter((n) => !/^We read \d+ destinations|in this prototype yet\. Pick a destination/.test(n));
     const d = places.cities[value];
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   } else if (field === 'dates') {
@@ -2255,7 +2370,8 @@ const S = {
   text: '',
   brief: null,
   config: DATA.config, // replaced by a copy when a relaxation changes a threshold
-  relaxed: [], // labels of relaxations the traveler tapped
+  relaxed: [], // ids of relaxations in force after "Try this" (D-09)
+  undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
   now: 0,
   swaps: {}, // plan key → plan after "Change flight / stay"
@@ -2352,10 +2468,17 @@ function briefChips(b) {
   return chips;
 }
 
-function chipsHtml(b, interactive) {
-  return briefChips(b).map((c) => {
+/**
+ * interactive: chips are buttons with menus (Your trip). heardOnly: show only
+ * what the traveler's words gave us, no defaults (Home live chips, D-07), so a
+ * chip never changes look between Home and Your trip.
+ */
+function chipsHtml(b, interactive, heardOnly) {
+  return briefChips(b).filter((c) => !heardOnly || (c.mark !== 'default' && !c.static)).map((c) => {
     const cls = `chip ${markClass(c.mark)}${c.pref ? ' pref' : ''}`;
-    if (!interactive || c.static) return `<span class="${cls}">${esc(c.text)}</span>`;
+    if (!interactive) return `<span class="${cls}">${esc(c.text)}</span>`;
+    // D-10: the defaults chip is tappable too; it opens More options.
+    if (c.static) return `<button class="${cls}" type="button" data-defaults="1" aria-controls="moreBox" aria-label="${esc(c.text)}, default, change">${esc(c.text)}</button>`;
     return `<button class="${cls}" type="button" data-chip="${esc(c.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(c.text)}, ${markWord(c.mark)}, change">${esc(c.text)}</button>`;
   }).join('');
 }
@@ -2489,8 +2612,8 @@ function renderHome() {
     count.textContent = `${v.length} of 1,000`;
     if (!v.trim()) { heard.innerHTML = hint; return; }
     const b = parseTrip(v, DATA.places, todayLocal());
-    const chips = briefChips(b).filter((c) => !c.static);
-    heard.innerHTML = chips.length ? chipsHtml(b, false) : hint;
+    const html = chipsHtml(b, false, true);
+    heard.innerHTML = html || hint;
   };
   let typing = null;
   t.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(read, 120); });
@@ -2507,7 +2630,13 @@ function renderHome() {
   // The demo sentence types itself once, only on an empty sheet, never with reduced motion.
   let demoTimer = null;
   const stopDemo = () => { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; heard.setAttribute('aria-live', 'polite'); } };
-  t.addEventListener('focus', stopDemo);
+  // If the traveler starts writing mid-demo, clear the half-typed sample so
+  // their words don't get glued onto it.
+  t.addEventListener('focus', () => {
+    const wasTyping = Boolean(demoTimer);
+    stopDemo();
+    if (wasTyping && DEMO.startsWith(t.value)) { t.value = ''; read(); }
+  });
   if (!demoDone && !t.value && !reducedMotion()) {
     demoDone = true;
     let i = 0;
@@ -2528,6 +2657,7 @@ function submitHome() {
   S.brief = parseTrip(S.text, DATA.places, todayLocal());
   S.config = DATA.config;
   S.relaxed = [];
+  S.undo = [];
   location.hash = '#/trip';
 }
 
@@ -2610,6 +2740,13 @@ function renderTrip(refocusChip) {
   </div>`;
 
   document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
+  const defaults = app().querySelector('[data-defaults]');
+  if (defaults) defaults.addEventListener('click', () => {
+    const box = document.getElementById('moreBox');
+    box.hidden = false;
+    document.getElementById('more').setAttribute('aria-expanded', 'true');
+    box.querySelector('[data-switch]').focus();
+  });
   if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
 
   // Answers to questions.
@@ -2655,7 +2792,15 @@ function renderTrip(refocusChip) {
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
   }));
-  document.getElementById('find').addEventListener('click', () => { if (tripStatus(S.brief).ok) startSearch(); });
+  document.getElementById('find').addEventListener('click', () => {
+    if (!tripStatus(S.brief).ok) return;
+    // A fresh search from the brief: relaxations from "Try this" end here
+    // (toggle relaxations already show as switches the traveler can see).
+    S.config = DATA.config;
+    S.relaxed = [];
+    S.undo = [];
+    startSearch();
+  });
 }
 
 /** Re-parse edited text, then re-apply every field the traveler set by hand. */
@@ -2785,12 +2930,14 @@ function renderPlans() {
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   const r = S.result;
   const b = S.brief;
-  const relaxedNote = S.relaxed.length ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>Using: ${esc(S.relaxed.join(' · '))}</p>` : '';
+  // D-09: "Showing plans with 1 stop allowed · Undo".
+  const relaxedLine = S.relaxed.length
+    ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>${esc(relaxedNote(S.relaxed, b))} · <button class="ul" type="button" id="undo">Undo</button></p>` : '';
   if (r.plans.length === 0) {
     const rows = relaxationRows(r.relaxations);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedNote}
+      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedLine}
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
@@ -2798,6 +2945,7 @@ function renderPlans() {
       ${howHtml(r)}
     </div></div>`;
     app().querySelectorAll('[data-relax]').forEach((btn) => btn.addEventListener('click', () => applyRelaxation(r.relaxations[Number(btn.dataset.relax)])));
+    wireUndo();
     return;
   }
   const c = ctx();
@@ -2808,7 +2956,7 @@ function renderPlans() {
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(r.plans.length))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay that pass every check.${r.plans.length > 1 ? ' The alternatives each change one part, for one reason.' : ''}</p>
-    ${relaxedNote}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
+    ${relaxedLine}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
     <div class="scroller lpin" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
@@ -2823,9 +2971,27 @@ function renderPlans() {
     <p class="fine">${esc(TOTALS_NOTE)} Sample data, not real prices.</p>
     ${howHtml(r)}
   </div></div>`;
+  wireUndo();
+}
+
+/** Undo the last "Try this": restore the brief and rules from before it and show that result again. */
+function wireUndo() {
+  const btn = document.getElementById('undo');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const prev = S.undo.pop();
+    if (!prev) return;
+    S.brief = prev.brief;
+    S.config = prev.config;
+    S.relaxed = prev.relaxed;
+    runSearch();
+    renderPlans();
+    announce(S.result.plans.length ? titleFor(S.result.plans.length) : `${titleFor(0)} ${blockingSentence(S.result.blocking)}`);
+  });
 }
 
 function applyRelaxation(x) {
+  S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice() });
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
   } else if (x.apply.set) {
@@ -2838,7 +3004,7 @@ function applyRelaxation(x) {
     }
     S.config = copy;
   }
-  S.relaxed.push(x.label);
+  S.relaxed.push(x.id);
   startSearch();
 }
 
@@ -2915,7 +3081,7 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}</td><td class="num" data-l="Time">${esc(j.time)}</td><td data-l="">${esc(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>
 
@@ -3003,7 +3169,7 @@ function renderHow() {
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
-      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fmtDuration(fc.F3_max_layover_min)} (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
+      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
       ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
       ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
     ])}
@@ -3016,7 +3182,7 @@ function renderHow() {
     ])}
     <h4>The plans</h4>${t('Plan rules', [
       ['Cheapest good', 'Lowest total trip cost; ties go to the shorter journey'],
-      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${fmtDuration(c.plans.fastest_min_saving_min)}`],
+      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
       ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
       ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
     ])}
@@ -3037,6 +3203,7 @@ function renderAbout() {
 
 function route() {
   const h = location.hash || '#/';
+  document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
   if (h.startsWith('#/plan/')) renderPlan(h.slice(7));
   else if (h === '#/plans') renderPlans();

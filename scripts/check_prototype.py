@@ -76,6 +76,7 @@ def run(width):
         check(f"{tag} answering the question gives Here's your trip.", page.locator("main h2").inner_text() == "Here's your trip.")
         find_plans(page)
         check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three good ways to go.")
+        check(f"{tag} D-16: '16 h 00 m back' in the comparison", "14 h 05 m out · 16 h 00 m back" in page.locator("table.cmp").inner_text())
         totals = comparison_totals(page)
         check(f"{tag} Lisbon totals $2,492 / $2,598 / $2,900 (stay Oct 5 – 11)", totals == ["$2,492", "$2,598", "$2,900"], str(totals))
         body = page.locator("main").inner_text()
@@ -90,7 +91,15 @@ def run(width):
         meta = page.locator(".pbody .meta").inner_text()
         check(f"{tag} AC32: header says 6 nights, Oct 5 – 11", meta == "2 adults · 6 nights in Graça, Oct 5 – 11", meta)
         check(f"{tag} AC32: stay column head says 6 nights", "6 nights, incl. taxes" in page.locator("#hT thead").inner_text())
-        check(f"{tag} AC32: journey says check-in for 6 nights", "for 6 nights." in page.locator("table.itin").inner_text())
+        check(f"{tag} AC32: journey says 'Check-in from 2:00 pm · 6 nights.'", "Check-in from 2:00 pm · 6 nights." in page.locator("table.itin").inner_text())
+        if width <= 640:
+            first = page.locator("table.itin tbody tr").nth(1)
+            check(f"{tag} D-23: phone journey row reads 'Mon Oct 4 · 7:05 am' with no Time label",
+                  first.locator("td.head").inner_text().strip() == "Mon Oct 4 · 7:05 am" and not first.locator("td.time").is_visible(),
+                  first.inner_text())
+            ext = page.locator(".panel a.ext").first
+            h = page.evaluate("e => getComputedStyle(e, '::after').height", ext.element_handle())
+            check(f"{tag} D-13: text links have a 44 px tap area", h == "44px", h)
         src = page.locator("#fT tbody.cur td").nth(6)
         check(f"{tag} D-02: source cell has a Sample tag, no per-row 'Sample link'",
               src.locator(".stag").count() == 1 and "Sample link" not in page.locator(".panel").inner_text())
@@ -127,6 +136,7 @@ def run(width):
 
         page.go_back()
         page.wait_for_url(re.compile(r"#/plans$"))
+        check(f"{tag} D-14: the swap announcement is cleared on leaving the plan", page.locator("#announce").inner_text() == "")
         check(f"{tag} Back returns to the plans", page.locator("main h2").inner_text() == "Three good ways to go.")
 
         # --- AC28b: traveler sets No overnight flights → no plans + relaxation ---
@@ -163,6 +173,30 @@ def run(width):
         page.wait_for_url(re.compile(r"#/plans$"), timeout=8000)
         page.wait_for_selector("table.cmp")
         check(f"{tag} Osaka after 'Allow 1 stop': $4,610 / $5,470 / $5,138", comparison_totals(page) == ["$4,610", "$5,470", "$5,138"], str(comparison_totals(page)))
+        check(f"{tag} D-09: 'Showing plans with 1 stop allowed · Undo'", "Showing plans with 1 stop allowed · Undo" in page.locator("main").inner_text())
+        page.get_by_role("button", name="Undo").click()
+        body = page.locator("main").inner_text()
+        check(f"{tag} D-09: Undo restores the no-plan state", "No plan passes every check." in body and "Nonstop only ruled out every flight." in body and "Undo" not in body)
+
+        # --- Home and brief: D-07, D-11, D-10, PM-1 -------------------------------
+        page.goto(PAGE + "#/")
+        page.reload()
+        page.locator("#t1").click()
+        page.locator("#t1").fill("From Seattle, a week in Lisbon in early October with my wife.")
+        page.wait_for_timeout(300)
+        home_chips = page.locator("#heard1 .chip").all_inner_texts()
+        check(f"{tag} D-07: Home shows only heard chips (no default 'Near Chiado')", home_chips and not any("Near" in c or "Economy" in c for c in home_chips), str(home_chips))
+        outline = page.evaluate("getComputedStyle(document.querySelector('.sheetbox')).outlineStyle")
+        check(f"{tag} D-11: the writing sheet shows a focus ring", outline == "solid", outline)
+        page.locator("#t1").fill("Lisbon and Rome from Seattle, Mar 12–16, 2 adults")
+        page.get_by_role("button", name="Plan it →").click()
+        page.wait_for_selector("main h2")
+        body = page.locator("main").inner_text()
+        check(f"{tag} PM-1: 'Lisbon and Rome' → not supported yet, with what we read",
+              "Itinera can plan one destination" in body and "We read 2 destinations: Lisbon and Rome." in body and page.locator("#find").is_disabled(), body[:300])
+        start(page, "Seattle to Lisbon, early October →")
+        page.locator("[data-defaults]").click()
+        check(f"{tag} D-10: the defaults chip opens More options", page.locator("#moreBox").is_visible() and page.locator("#more").get_attribute("aria-expanded") == "true")
 
         # --- Page-wide checks ----------------------------------------------------
         for hash_ in ["#/how", "#/about"]:

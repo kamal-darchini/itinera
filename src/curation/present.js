@@ -285,6 +285,25 @@ export function relaxationRows(relaxations) {
   return relaxations.map((r) => ({ id: r.id, try: r.label, plans: String(r.plans), from: fmtMoney(r.from), apply: r.apply }));
 }
 
+/** How each relaxation reads once applied: "Showing plans with 1 stop allowed" (design §4.4, review D-09). */
+const RELAXED_TEXT = {
+  nonstop_off: '1 stop allowed',
+  overnight_off: 'overnight flights allowed',
+  depart_after_off: 'any departure time',
+  arrive_before_off: 'any arrival time',
+  walkable_off: 'stays up to 30 min from {anchor}',
+  free_cancel_off: 'non-refundable stays allowed',
+  separate_beds_off: 'any bed setup',
+  s1_45: 'stays up to 45 min from {anchor}',
+  s2_75: 'reviews from 7.5 / 10',
+};
+
+/** The note after "Try this", without the Undo control the page adds. */
+export function relaxedNote(ids, brief) {
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value));
+  return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
+}
+
 export function titleFor(count) {
   return ['No plan passes every check.', 'One good way to go.', 'Two good ways to go.', 'Three good ways to go.'][count];
 }

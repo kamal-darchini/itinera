@@ -15,7 +15,7 @@ test('AC32: departs Oct 4, lands Oct 5, returns Oct 11 → check-in Oct 5, check
   assert.deepEqual([plan.stay.check_in_date, plan.stay.check_out_date, plan.stay.nights], ['2027-10-05', '2027-10-11', 6]);
   assert.equal(stayTable(plan, result.plans, ctx).nights, 6); // the "6 nights, incl. taxes" column head
   const land = journeyRows(plan, ctx.brief, config, airports).find((r) => r.text.startsWith('Land in'));
-  assert.match(land.text, /for 6 nights\.$/);
+  assert.match(land.text, /Check-in from 2:00 pm · 6 nights\.$/);
   assert.equal(bookRows(plan, ctx.brief)[1].order, 'Second, for Oct 5 – 11');
   assert.equal(breakdownRows(plan)[2].item, 'Stay, 6 nights incl. taxes');
   // Priced for 6 nights: Casa Graça $113 + $8 fees a night.

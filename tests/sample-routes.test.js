@@ -20,7 +20,7 @@ test('Seattle → Lisbon: Cheapest good + Fastest + Best located (stays 6 nights
   const flightRow = comparisonTable(result.plans, ctx).rows.find((r) => r.id === 'flight');
   assert.deepEqual(flightRow.cells.map((c) => [c.main, c.sub]), [
     ['United, 1 stop', '17 h 10 m out · 17 h 10 m back'],
-    ['Air Canada, 1 stop', '14 h 05 m out · 16 h back'],
+    ['Air Canada, 1 stop', '14 h 05 m out · 16 h 00 m back'], // D-16
     ['United, 1 stop', '17 h 10 m out · 17 h 10 m back'],
   ]);
 });

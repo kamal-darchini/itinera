@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickPlans } from '../src/curation/pick.js';
-import { noteText, blockingSentence, relaxationRows } from '../src/curation/present.js';
+import { noteText, blockingSentence, relaxationRows, relaxedNote } from '../src/curation/present.js';
 import { config, makeBrief, rawFlight, rawStay, seg, nonstop, curate, runSample, LISBON_TEXT, LISBON_DATES, OSAKA_TEXT } from './helpers.js';
 
 // AC15–AC17 name only totals, journey times and minutes, so the picker is
@@ -109,4 +109,11 @@ test('AC28b: the same with the toggle set by the traveler → no plans; the R8 r
   assert.equal(blockingSentence(result.blocking), 'No overnight flights ruled out every flight.');
   const rows = relaxationRows(result.relaxations);
   assert.deepEqual(rows[0], { id: 'overnight_off', try: 'Allow overnight flights', plans: '3', from: '$2,492', apply: { turn_off_toggle: 'no_overnight' } });
+});
+
+test('D-09: after "Try this" the plans say which change is in force ("Showing plans with 1 stop allowed")', () => {
+  const { brief, result } = runSample(OSAKA_TEXT);
+  assert.equal(relaxedNote([result.relaxations[0].id], brief), 'Showing plans with 1 stop allowed');
+  assert.equal(relaxedNote(['s1_45'], makeBrief()), 'Showing plans with stays up to 45 min from Chiado');
+  assert.equal(relaxedNote([], brief), '');
 });

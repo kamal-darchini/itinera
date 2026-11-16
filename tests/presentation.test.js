@@ -9,6 +9,7 @@ import { priceLabel, viewLink, bannedWords, SAMPLE_LABEL } from '../src/curation
 import { swapOptions, swapPart } from '../src/curation/pick.js';
 import { leaveHomeTime, journeyRows } from '../src/curation/journey.js';
 import { normalizeFlight, normalizeStay } from '../src/curation/normalize.js';
+import { fmtDuration } from '../src/curation/time.js';
 import {
   config, airports, offers, NOW, makeBrief, rawFlight, rawStay, seg, nonstop, curate, runSample,
   LISBON_TEXT, LISBON_DATES, MEXICO_TEXT, MEXICO_DATES,
@@ -146,7 +147,7 @@ test('R10: the journey table is built from the plan data only', () => {
     ['Mon Oct 4', '3:20 am', 'Leave home. 45 min to SEA, 3 h before an international flight.'],
     ['Mon Oct 4', '7:05 am', 'UA 1288 SEA → EWR, lands 3:30 pm.'],
     ['Mon Oct 4', '7:45 pm', 'UA 64 EWR → LIS, after 4 h 15 m to connect.'],
-    ['Tue Oct 5', '8:15 am', 'Land in Lisbon. Taxi to Casa Graça, about 25 min (estimate). Check-in from 2:00 pm for 6 nights.'],
+    ['Tue Oct 5', '8:15 am', 'Land in Lisbon. Taxi to Casa Graça, about 25 min (estimate). Check-in from 2:00 pm · 6 nights.'],
     ['Oct 6 – 10', '—', 'Free days near Chiado, 14 minutes on foot, uphill on the way back.'],
     ['Mon Oct 11', '7:15 am', 'Check out and leave for the airport.'],
     ['Mon Oct 11', '10:40 am', 'UA 65 · UA 2131 LIS → EWR → SEA, lands 7:50 pm.'],
@@ -272,4 +273,8 @@ test('D-12: "Overnight flight" is not repeated per plan when every plan is overn
 test('D-05: "How we picked" names a relaxed toggle in words, not its internal key', () => {
   const { result } = lisbon();
   assert.equal(howWePicked(result).rules, 'Rules 2026-11-15.1. No overnight flights was relaxed: no daytime flights on this route.');
+});
+
+test('D-16: multi-hour durations always show minutes ("16 h 00 m"), short ones stay "45 m"', () => {
+  assert.deepEqual([fmtDuration(960), fmtDuration(1030), fmtDuration(45), fmtDuration(120)], ['16 h 00 m', '17 h 10 m', '45 m', '2 h 00 m']);
 });

@@ -1,7 +1,7 @@
 // Intake (spec §2 steps 1–2): the Phase 0 keyword parser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrip, setBriefField } from '../src/intake/parse.js';
+import { parseTrip, setBriefField, findUnknownPlaces } from '../src/intake/parse.js';
 import { places, TODAY, LISBON_TEXT } from './helpers.js';
 
 test('AC1: places, dates and travelers are read; No overnight flights is inferred; economy and bags are default', () => {
@@ -69,4 +69,39 @@ test('Intake reads the design sample sentence: origin, destination, a week, 2 ad
   assert.deepEqual(b.toggles.walkable, { on: true, mark: 'inferred' });
   assert.deepEqual(b.toggles.no_overnight, { on: true, mark: 'inferred' });
   assert.equal(b.anchor.value, 'Chiado');
+});
+
+test('PM-1 (AC4): "Lisbon and Rome" is not silently read as Lisbon only → not supported yet, and the brief says what it read', () => {
+  for (const text of ['Lisbon and Rome from Seattle, Mar 12–16, 2 adults', 'Lisbon then Madrid from Seattle, Mar 12–16, 2 adults']) {
+    const b = parseTrip(text, places, TODAY);
+    assert.equal(b.destination.value, 'lisbon');
+    assert.equal(b.unsupported, 'destinations', text);
+    assert.match(b.notes.join(' '), /^We read 2 destinations: Lisbon and (Rome|Madrid)\.$/);
+  }
+});
+
+test('PM-1: an unknown sole destination or origin is named and asked about, never dropped', () => {
+  const to = parseTrip('Seattle to Rome, Mar 12–16, 2 adults', places, TODAY);
+  assert.deepEqual([to.origin.value, to.destination.value], ['seattle', null]);
+  assert.deepEqual(to.questions.map((q) => q.id), ['destination']);
+  assert.match(to.notes[0], /We don't have Rome in this prototype yet/);
+  // Picking a destination answers the note.
+  assert.deepEqual(setBriefField(to, 'destination', 'lisbon', places).notes, []);
+
+  const from = parseTrip('From Rome to Lisbon, Mar 12–16, 2 adults', places, TODAY);
+  assert.deepEqual([from.origin.value, from.destination.value], [null, 'lisbon']);
+  assert.match(from.notes[0], /We don't have Rome as a starting point/);
+});
+
+test('PM-1: months, neighborhoods, countries and known cities are not read as extra places', () => {
+  for (const text of [
+    'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in. No red-eyes, please.',
+    'Lisbon from Seattle, Mar 12–16, 2 adults, walkable to Chiado',
+    'Denver to Mexico City, 5 nights in March, just me, near Roma Norte.',
+    'Boston to Osaka, Apr 3 – 10, 2 adults and 2 kids (8 and 11), nonstop only.',
+    'Lisbon, Portugal from Seattle in October, 2 adults',
+  ]) {
+    assert.deepEqual(findUnknownPlaces(text, places), [], text);
+    assert.equal(parseTrip(text, places, TODAY).unsupported, null, text);
+  }
 });

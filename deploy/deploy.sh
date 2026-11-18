@@ -74,7 +74,7 @@ gcloud run deploy "$SERVICE" \
   --min-instances 0 --max-instances 1 --concurrency 10 \
   --cpu 1 --memory 512Mi --timeout 120 \
   --set-env-vars "ITINERA_SEARCH_ENABLED=false,ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1" \
-  "${SECRET_FLAG[@]}"
+  ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"}
 
 echo "Done. Open it privately with: gcloud run services proxy $SERVICE --region $REGION --port 8080"
 echo "Paid calls are OFF. Turning them on is a separate approval (see the header)."

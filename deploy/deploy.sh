@@ -30,7 +30,7 @@ PROJECT=itinera-514907
 REGION=us-west1
 SERVICE=itinera
 REPO=itinera
-IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/web:$(git rev-parse --short HEAD)"
+IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/web:$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
 SECRETS=(ANTHROPIC_API_KEY TRAVELPAYOUTS_TOKEN IGNAV_API_KEY LITEAPI_KEY)
 
 gcloud config set project "$PROJECT"

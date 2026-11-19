@@ -454,11 +454,29 @@ function renderTrip(refocusChip) {
   }));
 
   // Re-read edited text after 800 ms idle, keeping what the traveler set by hand.
+  // The redraw replaces the text box, so the cursor, selection and scroll are
+  // carried over; otherwise focus puts the cursor back at the start (PM-5).
   let idle = null;
-  document.getElementById('t2').addEventListener('input', (e) => {
+  const box = document.getElementById('t2');
+  box.addEventListener('input', (e) => {
     clearTimeout(idle);
-    idle = setTimeout(() => { S.text = e.target.value; S.brief = rereadKeepingSet(S.text, S.brief); renderTrip(); document.getElementById('t2').focus(); }, 800);
+    if (e.isComposing) return; // mid-character (IME): wait for compositionend
+    idle = setTimeout(rereadNow, 800);
   });
+  box.addEventListener('compositionend', () => { clearTimeout(idle); idle = setTimeout(rereadNow, 800); });
+  function rereadNow() {
+    const old = document.getElementById('t2');
+    if (!old) return;
+    const keep = { start: old.selectionStart, end: old.selectionEnd, dir: old.selectionDirection, scroll: old.scrollTop, focused: document.activeElement === old };
+    S.text = old.value;
+    S.brief = rereadKeepingSet(S.text, S.brief);
+    renderTrip();
+    const t = document.getElementById('t2');
+    if (!keep.focused) return;
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(keep.start, keep.end, keep.dir || 'none');
+    t.scrollTop = keep.scroll;
+  }
 
   document.getElementById('more').addEventListener('click', (e) => {
     const box = document.getElementById('moreBox');

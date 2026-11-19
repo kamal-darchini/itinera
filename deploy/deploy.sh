@@ -11,9 +11,11 @@
 #   3. Secret Manager secrets for the four keys (empty until Kamal adds values)
 #   4. Artifact Registry repo + image built by Cloud Build
 #   5. Cloud Run service: private (no public access), min 0 / max 1 instance,
-#      120 s timeout, concurrency 10, 1 vCPU / 512 MiB, and paid calls OFF
-#      (ITINERA_SEARCH_ENABLED=false). The app runs on sample data until the
-#      separate step 6 flips that switch.
+#      120 s timeout, concurrency 10, 1 vCPU / 512 MiB. On first creation
+#      paid calls are OFF (ITINERA_SEARCH_ENABLED=false); the app runs on
+#      sample data until the separate step 6 flips that switch. A redeploy
+#      keeps the switches Kamal set (ITINERA_SEARCH_ENABLED,
+#      ITINERA_FLIGHT_SOURCE, ITINERA_ALLOW_UNLINKED_STAYS) and prints them.
 #
 # Step 6 (separate approval): turn paid calls on:
 #   gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_SEARCH_ENABLED=true
@@ -65,16 +67,55 @@ MOUNTS=()
 for s in "${SECRETS[@]}"; do
   if [ -n "$(gcloud secrets versions list "$s" --filter=state=enabled --limit=1 --format='value(name)')" ]; then MOUNTS+=("$s=$s:latest"); fi
 done
+# Env vars. Two kinds:
+#   - image-level, always (re)set by this script: store, project, telemetry;
+#   - Kamal's switches, set by him with `gcloud run services update`:
+#     ITINERA_SEARCH_ENABLED, ITINERA_FLIGHT_SOURCE, ITINERA_ALLOW_UNLINKED_STAYS.
+# `--set-env-vars` would replace ALL env vars (wiping his switches), so it is
+# used only when the service is first created. A redeploy uses
+# `--update-env-vars`, which changes only the keys it names and keeps the rest.
+IMAGE_ENV="ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1"
+SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS)
+
+# Value of one env var on the live service, or empty if not set.
+env_value() {
+  # Portable awk (macOS BSD awk and GNU/mawk): quotes are passed in as variables.
+  printf '%s\n' "$CURRENT_ENV" | awk -v k="$1" -v sq="'" -v dq='"' '
+    $0 ~ "name: " k "$" { getline; if ($1 == "value:") { sub(/^[^:]*: */, ""); gsub(sq, ""); gsub(dq, ""); print }; exit }'
+}
+read_env() {
+  CURRENT_ENV="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='yaml(spec.template.spec.containers[0].env)' 2>/dev/null || true)"
+}
+
+if gcloud run services describe "$SERVICE" --region "$REGION" >/dev/null 2>&1; then
+  echo "Updating the existing service: Kamal's switches are kept as they are."
+  read_env
+  ENV_FLAG=(--update-env-vars "$IMAGE_ENV")
+  # Fail closed: if the kill switch was never set, set it to off (never turn it on here).
+  if [ -z "$(env_value ITINERA_SEARCH_ENABLED)" ]; then
+    ENV_FLAG=(--update-env-vars "$IMAGE_ENV,ITINERA_SEARCH_ENABLED=false")
+  fi
+  SECRET_MODE=--update-secrets
+else
+  echo "Creating the service: paid calls OFF (ITINERA_SEARCH_ENABLED=false)."
+  ENV_FLAG=(--set-env-vars "$IMAGE_ENV,ITINERA_SEARCH_ENABLED=false")
+  SECRET_MODE=--set-secrets
+fi
 SECRET_FLAG=()
-[ ${#MOUNTS[@]} -gt 0 ] && SECRET_FLAG=(--set-secrets "$(IFS=,; echo "${MOUNTS[*]}")")
+[ ${#MOUNTS[@]} -gt 0 ] && SECRET_FLAG=("$SECRET_MODE" "$(IFS=,; echo "${MOUNTS[*]}")")
 
 gcloud run deploy "$SERVICE" \
   --image "$IMAGE" --region "$REGION" --service-account "$SA" \
   --no-allow-unauthenticated \
   --min-instances 0 --max-instances 1 --concurrency 10 \
   --cpu 1 --memory 512Mi --timeout 120 \
-  --set-env-vars "ITINERA_SEARCH_ENABLED=false,ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1" \
+  "${ENV_FLAG[@]}" \
   ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"}
 
 echo "Done. Open it privately with: gcloud run services proxy $SERVICE --region $REGION --port 8080"
-echo "Paid calls are OFF. Turning them on is a separate approval (see the header)."
+echo "Switches on the service now:"
+read_env
+for k in "${SWITCHES[@]}"; do
+  v="$(env_value "$k")"
+  echo "  $k=${v:-(not set; the app treats it as off / default)}"
+done

@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// Fake gcloud for tests/phase1/deploy-script.test.ts. Logs every call and
+// keeps the Cloud Run service's env vars in a JSON state file, merging them
+// the way Cloud Run does: --set-env-vars replaces all, --update-env-vars merges.
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const state = process.env.STUB_STATE;
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(args) + '\n');
+const load = () => (fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : null);
+const has = (a) => args.includes(a) || args.some((x) => x.startsWith(a + '='));
+// Flags come as "--flag value" or "--flag=value"; handle both, as gcloud does.
+const val = (flag) => {
+  const i = args.indexOf(flag);
+  if (i >= 0) return args[i + 1];
+  const eq = args.find((a) => a.startsWith(flag + '='));
+  return eq ? eq.slice(flag.length + 1) : null;
+};
+const pairs = (s) => Object.fromEntries(s.split(',').map((kv) => kv.split('=')));
+
+if (args[0] === 'run' && args[1] === 'services' && args[2] === 'describe') {
+  const svc = load();
+  if (!svc) process.exit(1); // service doesn't exist yet
+  if ((val('--format') || '').startsWith('yaml')) {
+    const lines = ['spec:', '  template:', '    spec:', '      containers:', '      - env:'];
+    for (const [k, v] of Object.entries(svc.env)) lines.push(`        - name: ${k}`, `          value: '${v}'`);
+    process.stdout.write(lines.join('\n') + '\n');
+  }
+  process.exit(0);
+}
+if (args[0] === 'run' && args[1] === 'deploy') {
+  const svc = load() || { env: {} };
+  if (has('--set-env-vars')) svc.env = pairs(val('--set-env-vars'));
+  if (has('--update-env-vars')) Object.assign(svc.env, pairs(val('--update-env-vars')));
+  fs.writeFileSync(state, JSON.stringify(svc));
+  process.exit(0);
+}
+// Everything else (enable APIs, describe/create resources, builds, IAM): succeed quietly.
+process.exit(0);

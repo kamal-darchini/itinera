@@ -204,6 +204,23 @@ def run(width):
         page.locator("[data-defaults]").click()
         check(f"{tag} D-10: the defaults chip opens More options", page.locator("#moreBox").is_visible() and page.locator("#more").get_attribute("aria-expanded") == "true")
 
+        # --- PM-5: the cursor stays put while the brief is re-read ------------------
+        start(page, "Seattle to Lisbon, early October →")
+        box = page.locator("#t2")
+        box.click()
+        page.keyboard.press("Control+End")
+        page.keyboard.type(" Two")
+        page.wait_for_timeout(1200)  # the 800 ms re-read redraws the screen
+        page.keyboard.type("XYZ")
+        v = page.locator("#t2").input_value()
+        check(f"{tag} PM-5: typing after a re-read continues at the end", v.endswith("please. TwoXYZ") and v.startswith("From Seattle"), repr(v[:12] + " … " + v[-16:]))
+        page.evaluate("() => { const t = document.getElementById('t2'); t.focus(); t.setSelectionRange(5, 5); }")
+        page.keyboard.type("Q")
+        page.wait_for_timeout(1200)
+        page.keyboard.type("R")
+        v = page.locator("#t2").input_value()
+        check(f"{tag} PM-5: typing mid-text after a re-read stays mid-text", v.startswith("From QRSeattle"), repr(v[:20]))
+
         # --- Page-wide checks ----------------------------------------------------
         for hash_ in ["#/how", "#/about"]:
             page.goto(PAGE + hash_)

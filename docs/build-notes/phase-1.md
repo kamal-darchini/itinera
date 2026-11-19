@@ -10,7 +10,7 @@ _Owner: Software Engineer · 2026-11-16 · Status: built and tested locally; no 
 - **Runs today, free:** with no keys (or with the kill switch off, the default), it runs on the Phase 0 sample data. The same 94 browser checks pass against it.
 - **Cost controls are in the code:** one kill switch, a daily search cap, per-provider daily call caps, and an Anthropic spend cap per day and per month. All counters are atomic, so they can't be overshot.
 - **Deploy files are written, not run:** a Dockerfile, `deploy/cloudbuild.yaml` and `deploy/deploy.sh` (it refuses to run without Kamal's go-ahead variable), plus `.env.example`.
-- **Tests:** 95 passed, 0 failed (62 Phase 0 + 33 Phase 1 covering adapters, cost caps, kill switch, intake, orchestrator and store). Browser check: 94 / 94 on the prototype file and 94 / 94 on the local Next.js server. TypeScript and `next build` are clean.
+- **Tests:** 104 passed, 0 failed (62 Phase 0 + 42 Phase 1 covering adapters, cost caps, kill switch, intake, orchestrator, store, the test-mode switch and the deploy script). Browser check: 98 / 98 on the prototype file and 98 / 98 on the local Next.js server. TypeScript and `next build` are clean (updated 2026-11-18).
 - **Cost (details below):** about $0.003 per live search and about $1 a month at Kamal's likely use. The hard ceilings are $50 a month for Anthropic and $12 a month for Ignav; Cloud Run is private with at most 1 instance.
 - **Kamal decides:** (1) approve the deploy (expected $0 on free tiers); (2) separately, approve turning paid calls on; (3) the three product questions under "Decisions needed".
 
@@ -55,10 +55,14 @@ Deploy defaults it to `false`.
 1. **Running `deploy/deploy.sh`** (approval A) creates billable resources: Firestore, Secret Manager, Artifact Registry, Cloud Build and Cloud Run. Expected cost is $0, because every item stays inside a free tier while the service is private and paid calls are off. The earliest charges would be image storage above 0.5 GB (old images piling up) or Cloud Run time beyond the free tier.
 2. **Turning paid calls on** (approval B: `ITINERA_SEARCH_ENABLED=true` with keys in Secret Manager). This is the first real per-call spend: Anthropic from the first intake (needs billing on the Anthropic account), and Ignav after its first 1,000 free calls.
 
+## Fixes after Kamal's live test (2026-11-18)
+- **Redeploys keep Kamal's switches.** `deploy/deploy.sh` uses `--set-env-vars` only when it first creates the service, with paid calls off. A redeploy uses `--update-env-vars` for the image-level keys only, so `ITINERA_SEARCH_ENABLED`, `ITINERA_FLIGHT_SOURCE` and `ITINERA_ALLOW_UNLINKED_STAYS` keep their values. If the kill switch was never set, it is set to `false`, never turned on. The script prints the three values at the end. Tested against a fake `gcloud` (`tests/phase1/deploy-script.test.ts`); no cloud call is made.
+- **PM-5 (cursor jumped to the start of the trip box).** The 800 ms re-read redraws the trip screen, and focusing the new box put the cursor at 0. The cursor, selection and scroll are now carried over, and re-reads wait for IME composition to finish. Two browser checks were added (typing at the end, and mid-text, across a re-read).
+
 ## How to run
 ```
 npm install
-npm test                         # 95 tests, no network
+npm test                         # 104 tests, no network
 npm run build && npm start       # http://localhost:3000, sample data, $0
 npm run typecheck
 python3 scripts/check_prototype.py --url http://localhost:3000/   # browser check against the app

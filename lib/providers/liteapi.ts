@@ -22,7 +22,7 @@
 import { fetchJson } from '../http.ts';
 import { minutesToAnchor } from '../geo.ts';
 import { BudgetRefused } from './types.ts';
-import type { StaySource, Brief, StayWindow, SourceContext, RawStay } from './types.ts';
+import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
 
 const BASE = 'https://api.liteapi.travel/v3.0';
 const TYPES_TTL_MS = 24 * 3600 * 1000;
@@ -128,11 +128,29 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       const ok = await ctx.budget.allowCall('liteapi');
       if (!ok.ok) throw new BudgetRefused('LiteAPI', ok.reason!);
     };
+    const limit = ctx.data.hotelsPerCall || 50;
+    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0 };
+    const report = () => ctx.onStats?.(stats);
+    const usable = (body: any) => (body?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
+
+    // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
     await ask();
-    // S1 allows ≤ 30 min to the anchor, so 4 km covers every stay that could pass. VERIFY radius unit.
-    const content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${ctx.data.hotelsPerCall || 50}`, { headers }, ctx.timeoutMs);
-    const hotels: any[] = (content?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
-    if (!hotels.length) return [];
+    let content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, ctx.timeoutMs);
+    stats.hotels = (content?.data || []).length;
+    let hotels: any[] = usable(content);
+    // 2. Fallback, one more capped call: the city-wide query that Kamal's direct
+    //    test proved works (countryCode + cityName), keeping the hotels nearest
+    //    the anchor. Used only when the radius query gave nothing usable.
+    if (!hotels.length) {
+      stats.query = 'city';
+      await ask();
+      content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, ctx.timeoutMs);
+      stats.hotels += (content?.data || []).length;
+      const d = (h: any) => (h.latitude - anchor.lat) ** 2 + (h.longitude - anchor.lng) ** 2;
+      hotels = usable(content).sort((a: any, b: any) => d(a) - d(b)).slice(0, limit);
+    }
+    stats.with_coords = hotels.length;
+    if (!hotels.length) { report(); return []; }
     // Resolve type ids to names only if some hotel needs it (uses the cache when warm).
     const needTypes = hotels.some((h) => !(typeof h.hotelType === 'string' && h.hotelType) && h.hotelTypeId !== undefined);
     const names = needTypes ? await hotelTypeNames(headers, ctx, ask) : new Map<number, string>();
@@ -153,6 +171,11 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       }),
     }, ctx.timeoutMs);
     const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
-    return hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));
+    stats.rate_hotels = byHotel.size;
+    stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);
+    const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));
+    stats.stays = stays.length;
+    report();
+    return stays;
   },
 });

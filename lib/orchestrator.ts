@@ -145,7 +145,12 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     emit({ type: 'step', step: 'stays', status: 'running', source: sources.stays.name });
     t = now();
     const stayCache = new Map<string, any[]>();
-    const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, ctx).then((list) => stayCache.set(w.key, list))));
+    // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
+    const windowStats: any[] = [];
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays}`); } };
+    if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
+    const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
+    settled.forEach((s, i) => { if (s.status === 'rejected') console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`); });
     const failedStays = settled.filter((s) => s.status === 'rejected');
     const stayCount = [...stayCache.values()].reduce((n, l) => n + l.length, 0);
     if (windows.length && failedStays.length === windows.length) {
@@ -154,7 +159,12 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
       emit({ type: 'step', step: 'stays', status: 'failed', note });
       throw new Error(note);
     }
-    await log({ step: 'stays', status: 'done', ms: now() - t, source: sources.stays.name, looked: stayCount, note: `${windows.length} stay window(s)` });
+    const noteWin = windows.length
+      ? windowStats.map((st) => `${st.check_in}→${st.check_out}: ${st.hotels} hotels, ${st.rate_entries} rates, ${st.stays} stays`).join('; ') || `${windows.length} stay window(s)`
+      : 'No stay window: no flight gave landing and return dates';
+    await log({ step: 'stays', status: 'done', ms: now() - t, source: sources.stays.name, looked: stayCount, note: noteWin, details: { windows: windows.map((w) => w.key), counts: windowStats, failed: failedStays.length } });
+    // A live search that finds no stay at all is worth saying on the page too.
+    if (!sources.sample && stayCount === 0) emit({ type: 'step', step: 'stays', status: 'done', looked: 0, note: `${sources.stays.name} returned no stays (${noteWin}).` });
 
     // 4. Curation: checks and plans (code, no LLM).
     t = now();

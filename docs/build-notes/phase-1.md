@@ -10,7 +10,7 @@ _Owner: Software Engineer · 2026-11-16 · Status: built and tested locally; no 
 - **Runs today, free:** with no keys (or with the kill switch off, the default), it runs on the Phase 0 sample data. The same 94 browser checks pass against it.
 - **Cost controls are in the code:** one kill switch, a daily search cap, per-provider daily call caps, and an Anthropic spend cap per day and per month. All counters are atomic, so they can't be overshot.
 - **Deploy files are written, not run:** a Dockerfile, `deploy/cloudbuild.yaml` and `deploy/deploy.sh` (it refuses to run without Kamal's go-ahead variable), plus `.env.example`.
-- **Tests:** 112 passed, 0 failed (67 Phase 0 + 45 Phase 1 covering adapters, cost caps, kill switch, intake, orchestrator, store, the test-mode switch, the deploy script, AC33 and AC34). Browser check: 102 / 102 on the prototype file and 102 / 102 on the local Next.js server. TypeScript and `next build` are clean (updated 2026-11-18).
+- **Tests:** 116 passed, 0 failed (67 Phase 0 + 49 Phase 1; also passes in a clean copy filtered like the Docker build, with `next build` covering adapters, cost caps, kill switch, intake, orchestrator, store, the test-mode switch, the deploy script, AC33 and AC34). Browser check: 102 / 102 on the prototype file and 102 / 102 on the local Next.js server. TypeScript and `next build` are clean (updated 2026-11-18).
 - **Cost (details below):** about $0.003 per live search and about $1 a month at Kamal's likely use. The hard ceilings are $50 a month for Anthropic and $12 a month for Ignav; Cloud Run is private with at most 1 instance.
 - **Kamal decides:** (1) approve the deploy (expected $0 on free tiers); (2) separately, approve turning paid calls on; (3) the three product questions under "Decisions needed".
 
@@ -68,10 +68,16 @@ Deploy defaults it to `false`.
   - Travelpayouts' endpoint has no cabin parameter, so for non-economy cabins it isn't called and the run says why. Use `ITINERA_FLIGHT_SOURCE=ignav`.
   - Sample data is economy-only and stays labeled as sample.
 
+## P0 fix: live run found 0 stays (2026-11-18)
+- **Finding:** the adapter maps Kamal's real LiteAPI responses correctly (Corpo Santo etc. pass every check). The empty result came from the hotel-list request: our 4 km latitude/longitude query (vs. his city query) gave the adapter no usable hotels, and it returned `[]` without saying so. Which part came back empty isn't proven yet (no live call from here); the new counts will show it on the next run.
+- **Fix:** if the radius query gives no hotels with coordinates, the adapter makes one more capped call with the city query (`countryCode` + `cityName`) and keeps the hotels nearest the anchor.
+- **Visibility:** each stay window now logs a line and saves counts in the run trace (query used, hotels, with coordinates, hotels with rates, rate entries, mapped stays, dates). A live run with 0 stays says so on the page.
+- **Fixtures:** `tests/recorded/real-liteapi-*.json` are trimmed from the real sandbox responses (2.3 MB → 22 KB) and tested in `tests/phase1/liteapi-real.test.ts`.
+
 ## How to run
 ```
 npm install
-npm test                         # 112 tests, no network
+npm test                         # 116 tests, no network
 npm run build && npm start       # http://localhost:3000, sample data, $0
 npm run typecheck
 python3 scripts/check_prototype.py --url http://localhost:3000/   # browser check against the app

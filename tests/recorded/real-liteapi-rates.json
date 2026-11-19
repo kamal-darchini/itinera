@@ -1,0 +1,900 @@
+{
+ "_note": "Trimmed from a real LiteAPI sandbox response (POST /hotels/rates, Lisbon 2027-02-24→27, 2 adults), 2026-11-18: the same 3 hotels, first 3 room types each; long ids shortened; every field and its shape kept.",
+ "data": [
+  {
+   "hotelId": "lp65571137",
+   "roomTypes": [
+    {
+     "roomTypeId": "GE2TINRNGE3TAMBSGA2DQNJVPRHFERSOPQZDAMRWGEYTCOBRGIYTK7BZPRJDCMBQGJ6DEOJZGM2A",
+     "offerId": "AwJ2MQAAAABq_60usAPjn8wD…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MTERCNJZFFOTKNGNKEWTS2…",
+       "occupancyNumber": 1,
+       "name": "Deluxe, 1 Twin, City View",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": -0.01,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 299.33,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 299.94,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 299.33,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "sales_tax",
+          "amount": 16.33,
+          "currency": "USD"
+         },
+         {
+          "included": false,
+          "description": "hotel_fee",
+          "amount": 26.4,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 299.33,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 299.94,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 299.33,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GE2TINRNGE3TAMBSGA2DQNJVPRHFERSOPQZDAMRWGEYTCOBRGIYTK7BSGF6FEMJQGAZHYMRZHEZTI",
+     "offerId": "AwJ2MQAAAABq_60use7PuLpU…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MTERCNJZFFOTKNGNKEWTS2…",
+       "occupancyNumber": 1,
+       "name": "Deluxe, King, City View",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": -0.01,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 299.33,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 299.94,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 299.33,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "sales_tax",
+          "amount": 16.33,
+          "currency": "USD"
+         },
+         {
+          "included": false,
+          "description": "hotel_fee",
+          "amount": 26.4,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 299.33,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 299.94,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 299.33,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GIZTKNRNGE3TAMBSGA2DQNJVPRHFERSOPQYTSOJRGAYTAMZRGAYDA7BUPRJDCMBQGJ6DGMBRGY4Q",
+     "offerId": "AwJ2MQAAAABq_60unlmbNpP1…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MTERCNJZFFOTKNGNKEWTS2…",
+       "occupancyNumber": 1,
+       "name": "Deluxe Double Room with City View",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 301.69,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 302.29,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 301.69,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "VAT",
+          "amount": 17.08,
+          "currency": "USD"
+         },
+         {
+          "included": false,
+          "description": "City tax",
+          "amount": 26.88,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 301.69,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 302.29,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 301.69,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "package",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    }
+   ],
+   "et": 10800
+  },
+  {
+   "hotelId": "lp9fdca",
+   "roomTypes": [
+    {
+     "roomTypeId": "GEZDIOBNGY2TINZZGR6E4USGJZ6DEMBSGYYTCMJZGAYTCNL4GF6FEMJQGM3XYNBUGU2DM",
+     "offerId": "AwJ2MQAAAABq_60ulq1OZmeU…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MTERCNLJJFQR2VGNCEKTSU…",
+       "occupancyNumber": 1,
+       "name": "Double Standard",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 445.46,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 461.94,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 445.46,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": false,
+          "description": "City Tax",
+          "amount": 26.38,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 445.46,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 461.94,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 445.46,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GE3TMMBNGY2TINZZGR6E4USGJZ6DEMBSGYYTCMJYGEYDAMD4GF6FEMJQGM3XYNBUHA4DM",
+     "offerId": "AwJ2MQAAAABq_60uu-s2_Juu…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MTERCNLJJFQR2VGNCEKTSU…",
+       "occupancyNumber": 1,
+       "name": "Double Standard Room - Non Refundable",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "City tax not included. Paid Directly at the hotel<br/>As of 1st January 2019 and according to information of the Lisbon City Hall, city tax will be increased. It will continue to be charged per guest (13+ years old) until a maximum of 7 nights. The present rates do not include this tax, which shall be paid directly by the guest to the hotel.<br/>Check-in available from 3 p.m. until March 31, 2026. From April 1 to November 15, 2026, only available from 4 p.m.<br/>Booking considered as group when booked more than 4 rooms.<br/>New breakfast hours: 07:30am to 11 am<br/><span style=\"font-size:1.1em;\">  <strong><span style=\"color:red;\">IMPORTANT &#128308;</span> <span style=\"color:red;\">Rates and conditions valid only for individual bookings. 3 or more rooms will be considered group and rates/conditions may change.</span></strong></span><br/>Rates and conditions valid only for individual bookings. 3 or more rooms will be considered group and rates/conditions may change.<br/>The hotel may charge City Taxes or a Resort Fee, paid directly at the hotel<br/>Baby cot subject to availability and may have an additional cost.<br/>Note that some hotels may require cash or credit card deposit as guarantee. This will be returned on departure minus any deduction incurred during the stay.<br/>Double/Twin beds are subject to hotel availability.<br/>",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 448.86,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 465.47,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 448.86,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": false,
+          "description": "As per information of the local authorities, city tax will be charged  in Lisbon, 4€ per night and per person with more than 13 years, up to a maximum of 7 nights. Tax to be paid directly at the hotel (subject to change)",
+          "amount": 26.4,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 448.86,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 465.47,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 448.86,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GEZDIOBNGY2TINZZGR6E4USGJZ6DEMBSGYYTCMJXGIZTAMD4GEZXYURRGAZTO7BUGQ4TSNA",
+     "offerId": "AwJ2MQAAAABq_60u9S3Co1hJ…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I42FUVCPJZBFOR2FGNDUWTSS…",
+       "occupancyNumber": 1,
+       "name": "STANDARD, DOUBLE BED",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "RO",
+       "boardName": "Room Only",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 449.94,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 466.59,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 449.94,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "VAT",
+          "amount": 25.47,
+          "currency": "USD"
+         },
+         {
+          "included": false,
+          "description": "City tax",
+          "amount": 27,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [],
+        "hotelRemarks": [],
+        "refundableTag": "NRFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 449.94,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 466.59,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 449.94,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    }
+   ],
+   "et": 10800
+  },
+  {
+   "hotelId": "lpaf35b",
+   "roomTypes": [
+    {
+     "roomTypeId": "GE2DENZNG4YTONRVHF6FERSOPQZDAMRXGAYTENBQGAYDA7BRPRJDCMBTGF6DMNJRGYZQ",
+     "offerId": "AwJ2MQAAAABq_60uLssrVPjW…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MVUVCNLFNFOR2FGNKEOTS2…",
+       "occupancyNumber": 1,
+       "name": "Classic Double or Twin Room",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "BI",
+       "boardName": "Breakfast Included",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 651.63,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 671.83,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 651.63,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "Tax",
+          "amount": 66.15,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [
+         {
+          "cancelTime": "2027-01-24 00:00:00",
+          "amount": 651.63,
+          "currency": "USD",
+          "type": "amount",
+          "timezone": "GMT"
+         },
+         {
+          "cancelTime": "2027-02-23 00:00:00",
+          "amount": 651.63,
+          "currency": "USD",
+          "type": "amount",
+          "timezone": "GMT"
+         }
+        ],
+        "hotelRemarks": [],
+        "refundableTag": "RFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 651.63,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 671.83,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 651.63,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GEZTINJNG4YTONRVHF6FERSOPQZDAMRXGAYTENBQHE2TS7BVPRJDCMBSGB6DMNJXHEZA",
+     "offerId": "AwJ2MQAAAABq_60u7oMXqGef…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MVUVCNLFNFOR2FGNKEOTS2…",
+       "occupancyNumber": 1,
+       "name": "Classic Double or Twin Room",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "BI",
+       "boardName": "Breakfast Included",
+       "remarks": "",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 657.92,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 671.73,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 657.92,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "City tax",
+          "amount": 25.04,
+          "currency": "USD"
+         },
+         {
+          "included": true,
+          "description": "VAT",
+          "amount": 35.82,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [
+         {
+          "cancelTime": "2027-01-24 09:59:00",
+          "amount": 657.92,
+          "currency": "USD",
+          "type": "amount",
+          "timezone": "GMT"
+         }
+        ],
+        "hotelRemarks": [],
+        "refundableTag": "RFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 657.92,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 671.73,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 657.92,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    },
+    {
+     "roomTypeId": "GE3TMMBNG4YTONRVHF6FERSOPQZDAMRXGAYTEMRRGAYDA7BRPRJDCMBTGF6DOMBUGYYQ",
+     "offerId": "AwJ2MQAAAABq_60udl-d0oZ6…",
+     "supplier": "nuitee",
+     "supplierId": 2,
+     "rates": [
+      {
+       "rateId": "I5MVUVCNLFNFOR2FGNKEOTS2…",
+       "occupancyNumber": 1,
+       "name": "Classic Double Or Twin Room",
+       "maxOccupancy": 2,
+       "adultCount": 2,
+       "childCount": 0,
+       "childrenAges": [],
+       "boardType": "BI",
+       "boardName": "Breakfast Included",
+       "remarks": "The hotel may charge City Taxes or a Resort Fee, paid directly at the hotel<br/>Baby cot subject to availability and may have an additional cost.<br/>Note that some hotels may require cash or credit card deposit as guarantee. This will be returned on departure minus any deduction incurred during the stay.<br/>Double/Twin beds are subject to hotel availability.<br/>",
+       "priceType": "commission",
+       "commission": [
+        {
+         "amount": 0,
+         "currency": "USD"
+        }
+       ],
+       "retailRate": {
+        "total": [
+         {
+          "amount": 704.61,
+          "currency": "USD"
+         }
+        ],
+        "suggestedSellingPrice": [
+         {
+          "amount": 726.45,
+          "currency": "USD",
+          "source": "providerDirect"
+         }
+        ],
+        "initialPrice": [
+         {
+          "amount": 704.61,
+          "currency": "USD"
+         }
+        ],
+        "taxesAndFees": [
+         {
+          "included": true,
+          "description": "VAT",
+          "amount": 39.88,
+          "currency": "USD"
+         },
+         {
+          "included": false,
+          "description": "City tax",
+          "amount": 27,
+          "currency": "USD"
+         }
+        ]
+       },
+       "cancellationPolicies": {
+        "cancelPolicyInfos": [
+         {
+          "cancelTime": "2027-01-22 10:00:00",
+          "amount": 704.61,
+          "currency": "USD",
+          "type": "amount",
+          "timezone": "GMT"
+         },
+         {
+          "cancelTime": "2027-02-23 10:00:00",
+          "amount": 704.61,
+          "currency": "USD",
+          "type": "amount",
+          "timezone": "GMT"
+         }
+        ],
+        "hotelRemarks": [],
+        "refundableTag": "RFN"
+       },
+       "paymentTypes": [
+        "NUITEE_PAY"
+       ],
+       "providerCommission": {
+        "amount": 0,
+        "currency": ""
+       },
+       "perks": [],
+       "promotions": null
+      }
+     ],
+     "offerRetailRate": {
+      "amount": 704.61,
+      "currency": "USD"
+     },
+     "suggestedSellingPrice": {
+      "amount": 726.45,
+      "currency": "USD",
+      "source": "providerDirect"
+     },
+     "offerInitialPrice": {
+      "amount": 704.61,
+      "currency": "USD"
+     },
+     "priceType": "commission",
+     "rateType": "standard",
+     "paymentTypes": [
+      "NUITEE_PAY"
+     ],
+     "paymentSchedule": "now"
+    }
+   ],
+   "et": 10800
+  }
+ ],
+ "guestLevel": 0,
+ "sandbox": true
+}

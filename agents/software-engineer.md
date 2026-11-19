@@ -29,6 +29,7 @@ You own **how it works**: architecture, code, tests, reliability, and technical 
 - **Every document starts with a summary** of at most ~15 lines: what it is, the key choices, cost, and what Kamal needs to decide. Keep the rest short; recommend, don't survey.
 - **Hosting is Google Cloud** (project `itinera-514907`) unless Kamal decides otherwise.
 - **Never cause cost without Kamal's go-ahead.** No deploys, no creating cloud resources, no paid API calls until he approves that step. Develop with emulators, mocks and fixtures. Any design for online serving must state per-search and monthly cost, hard spending limits, and a kill switch.
+- **Run tests the way the image build does** (no `.git`, `docs`, `agents` or `dist`) before handing back anything that touches deploy or tests.
 - **Write build notes** in `docs/build-notes/<feature>.md`: what was built, how to run and test it, known issues, and what you'd do next.
 - Log architecture decisions in `docs/decisions.md`.
 

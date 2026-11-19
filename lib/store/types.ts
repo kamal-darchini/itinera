@@ -12,6 +12,7 @@ export type RunStep = {
   calls?: number;
   usd?: number;
   note?: string;
+  details?: unknown; // e.g. per-stay-window counts
   at: string; // ISO time
 };
 

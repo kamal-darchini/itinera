@@ -16,6 +16,21 @@ export type SourceContext = {
   timeoutMs: number;
   now: number;
   data: { places: any; airports: any; offers: any; hotelsPerCall?: number };
+  /** Sources report what they got (per stay window) so a run never ends with an unexplained 0. */
+  onStats?: (stats: StayStats) => void;
+};
+
+/** What a stay search got back for one window: logged and saved in the run trace. */
+export type StayStats = {
+  source: string;
+  check_in: string;
+  check_out: string;
+  query: string; // which hotel-list query produced the hotels
+  hotels: number; // hotels returned by the list call(s)
+  with_coords: number; // of those, with latitude/longitude
+  rate_hotels: number; // hotels with at least one rate
+  rate_entries: number; // rates across them
+  stays: number; // raw stays mapped (before the checks)
 };
 
 export interface FlightSource {

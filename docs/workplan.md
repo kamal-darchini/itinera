@@ -1,29 +1,24 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-15._
+_Owner: PL. Last updated 2026-11-18 18:20 PT._
 
-## Summary
-Gate #1 passed on 2026-11-15: spec, v3 Studio design and architecture approved, D1–D9 decided (decisions #17–#27). Phase 0, a clickable prototype with sample data, is in progress. Kamal is the only user for now.
+## Status (pick up here)
+- **Live on Cloud Run** (project `itinera-514907`, us-west1, private; open with `gcloud run services proxy itinera --region us-west1 --port 8080`). `/api/health` shows: paid calls ON, flights Ignav (live), stays LiteAPI sandbox, intake Claude Haiku, test mode for unlinked stays ON.
+- **Open bug (P0):** live search finds flights (87 seen, 11 pass) but **0 stays**. LiteAPI itself works: Kamal's direct curl returned hotels and rates for Lisbon 2027-02-24→27. So our adapter (`lib/providers/liteapi.ts`) mishandles the real response. Real responses saved in Kamal's repo: `tests/recorded/real-liteapi-hotels.json`, `tests/recorded/real-liteapi-rates.json` (sandbox data, not yet copied to the PL workspace or committed). Suspects: rate field names (`maxOccupancy`, `retailRate.total`), the new `/data/hotelTypes` lookup, or the stay-window dates.
+- **Next:** bring the two real files into the workspace → Engineer fixes the adapter against them, adds per-step counts (hotels, rate entries, mapped stays) to the run trace and logs → commit to Kamal's repo → Kamal pushes and runs `I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh` → rerun Seattle → Lisbon (write "premium economy flight", not "hotel").
+- **Repo sync method:** commit in the PL workspace, `git bundle` → write the bundle into Kamal's repo folder → `git fetch <bundle> main && git merge --ff-only FETCH_HEAD`. Only Kamal pushes. Kamal's repo: `~/Desktop/Desktop/01_Next_role/99_agentic_project/itinera`, remote `kamal-darchini/itinera`. Last synced commit: `1b011ea`. Pending, not yet synced: one-line rule in `agents/software-engineer.md` ("run tests the way the image build does").
+- **Token budget is tight:** use the engineer only for real code changes; the PL does small fixes and syncing.
 
-## Current cycle: Phase 0 prototype
+## Waiting on Kamal
+- Email Ignav: where does the fare data come from (airlines, GDS, OTAs, scraping)?
+- Email Nuitée (LiteAPI): who is merchant of record and takes payment; caching and display rules.
+- LiteAPI white-label site (then set `ITINERA_LITEAPI_BOOKING_URL` and turn test mode off).
+- Optional: Travelpayouts token (not needed while flights come from Ignav).
 
-| Workstream | Owner | Deliverable | Status |
-|---|---|---|---|
-| Spec updates for D1–D9 (no packages, no Compare links) | PM | `docs/specs/plan-a-trip.md` | In progress |
-| Design spec + v3 updates for D4/D9 | Designer | `docs/design/design-spec.md`, `mockups/v3-studio.html` | In progress |
-| Architecture §7 updated with decisions | Engineer | `docs/architecture/v0-architecture.md` | In progress |
-| Phase 0 build: curation engine, fixtures, tests, prototype page | Engineer | `src/`, `fixtures/`, `tests/`, `dist/itinera-prototype.html`, `docs/build-notes/phase-0.md` | In progress |
-| Review build vs spec (PM) and design (Designer); publish prototype | PL | Review notes, published prototype | Waiting on build |
+## Backlog highlights (PM owns `backlog.md`)
+- P0: stays = 0 in live (above). PM-5 cursor fix shipped, needs Kamal re-check.
+- P1: PM-4 lower-case place names; D-13 tap targets; multi-city trips (Kamal interested); show passing flights when no plan.
+- Later: public access (D7), packages (D4), RL layer (#3), keyless Anthropic auth (workload identity) instead of an API key.
 
-## Next milestone
-Gate #2 (lighter, since Kamal is the only user): Kamal tries the prototype and decides whether to start Phase 1 (real search on Google Cloud).
-
-## Before Phase 1
-- Ask Ignav where its fare data comes from (in writing).
-- Confirm with Nuitée (LiteAPI) who takes payment and their caching rules.
-- Kamal: Google Cloud project, Anthropic API key, Travelpayouts, Ignav and LiteAPI accounts.
-
-## Later
-- Public access and limits (D7, to discuss)
-- Packages (D4, skipped for now)
-- RL layer (decision #3)
+## Cost controls in place
+100 searches/day; Anthropic $2/day and $50/month in code plus a $50 workspace limit in the Anthropic Console; Ignav ≤200 calls/day; Cloud Run max 1 instance, scales to 0; kill switch `ITINERA_SEARCH_ENABLED=false`; GCP budget alert at $25/month.

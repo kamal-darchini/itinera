@@ -1,0 +1,129 @@
+{
+ "_note": "Trimmed from a real LiteAPI sandbox response (GET /data/hotels, countryCode=PT&cityName=Lisbon), 2026-11-18: 3 of 5 hotels, long text and id lists shortened; every field and its shape kept.",
+ "data": [
+  {
+   "id": "lp65571137",
+   "primaryHotelId": null,
+   "name": "Lumen Hotel & The Lisbon Light Show",
+   "hotelDescription": "<p><strong>Luxurious Accommodation with Unique Light Show</strong></p><p><strong>Immersive Light Experience</strong>: Witness a captivating daily videomapping s…",
+   "hotelTypeId": 204,
+   "chainId": 13519,
+   "chain": "Fatima Hotels Group",
+   "currency": "EUR",
+   "country": "pt",
+   "city": "Lisbon",
+   "latitude": 38.729584,
+   "longitude": -9.14559,
+   "address": "20 Rua Sousa Martins",
+   "zip": "1050-217",
+   "main_photo": "https://static.cupid.travel/hotels/325387714.jpg",
+   "thumbnail": "https://static.cupid.travel/hotels/thumbnail/325387714.jpg",
+   "stars": 4,
+   "rating": 9.2,
+   "reviewCount": 3540,
+   "facilityIds": [
+    492,
+    47,
+    107,
+    2,
+    16
+   ],
+   "accessibilityAttributes": {
+    "attributes": null,
+    "showerChair": null,
+    "entranceType": null,
+    "petFriendly": "",
+    "rampAngle": 0,
+    "rampLength": 0,
+    "entranceDoorWidth": 0,
+    "roomMaxGuestsNumber": 0,
+    "distanceFromTheElevatorToTheAccessibleRoom": 0
+   },
+   "deletedAt": null
+  },
+  {
+   "id": "lpaf35b",
+   "primaryHotelId": null,
+   "name": "Corpo Santo Lisbon Historical Hotel",
+   "hotelDescription": "<p><strong>Historical Charm and Modern Luxury</strong></p><p><strong>Luxurious Accommodations</strong>: Step into a blend of history and comfort with rooms feat…",
+   "hotelTypeId": 204,
+   "chain": "Not Available",
+   "currency": "EUR",
+   "country": "pt",
+   "city": "Lisbon",
+   "latitude": 38.707324,
+   "longitude": -9.142008,
+   "address": "Largo do Corpo Santo, 25",
+   "zip": "1200-129",
+   "main_photo": "https://static.cupid.travel/hotels/238790205.jpg",
+   "thumbnail": "https://static.cupid.travel/hotels/thumbnail/238790205.jpg",
+   "stars": 5,
+   "rating": 9.8,
+   "reviewCount": 2645,
+   "facilityIds": [
+    492,
+    47,
+    107,
+    2,
+    16
+   ],
+   "accessibilityAttributes": {
+    "attributes": null,
+    "showerChair": null,
+    "entranceType": null,
+    "petFriendly": "",
+    "rampAngle": 0,
+    "rampLength": 0,
+    "entranceDoorWidth": 0,
+    "roomMaxGuestsNumber": 0,
+    "distanceFromTheElevatorToTheAccessibleRoom": 0
+   },
+   "deletedAt": null
+  },
+  {
+   "id": "lp9fdca",
+   "primaryHotelId": null,
+   "name": "Lisboa Pessoa Hotel",
+   "hotelDescription": "<p><strong>Luxurious Accommodations</strong><br>Lisboa Pessoa Hotel, inspired by Fernando Pessoa, offers a variety of rooms including interconnecting rooms and …",
+   "hotelTypeId": 204,
+   "chain": "Not Available",
+   "currency": "EUR",
+   "country": "pt",
+   "city": "Lisbon",
+   "latitude": 38.712545,
+   "longitude": -9.141515,
+   "address": "Rua da Oliveira ao Carmo, 8",
+   "zip": "1200-309",
+   "main_photo": "https://static.cupid.travel/hotels/503589128.jpg",
+   "thumbnail": "https://static.cupid.travel/hotels/thumbnail/503589128.jpg",
+   "stars": 4,
+   "rating": 9.3,
+   "reviewCount": 4761,
+   "facilityIds": [
+    492,
+    47,
+    107,
+    2,
+    16
+   ],
+   "accessibilityAttributes": {
+    "attributes": null,
+    "showerChair": null,
+    "entranceType": null,
+    "petFriendly": "",
+    "rampAngle": 0,
+    "rampLength": 0,
+    "entranceDoorWidth": 0,
+    "roomMaxGuestsNumber": 0,
+    "distanceFromTheElevatorToTheAccessibleRoom": 0
+   },
+   "deletedAt": null
+  }
+ ],
+ "hotelIds": [
+  "lp65571137",
+  "lpaf35b",
+  "lp9fdca"
+ ],
+ "total": 5961
+}

@@ -94,7 +94,8 @@ function link(l) {
 /** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
 function sourceCell(src) {
   const tag = src.sample ? '<span class="stag" title="Sample data, not real prices">Sample</span>' : '';
-  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}`;
+  const noLink = src.no_link ? `<small>${esc(src.no_link)}</small>` : '';
+  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}${noLink}`;
 }
 
 function clearTimers() {
@@ -851,7 +852,7 @@ function renderPlan(key) {
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
         <table class="tbl stack"><caption class="sr">Book each part</caption>
           <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${link(x.link)}</td></tr>`).join('')}</tbody>
+          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${x.link ? link(x.link) : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>

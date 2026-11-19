@@ -240,6 +240,8 @@ export function runCuration(input) {
     staysFor: state.goodStaysFor,
     blocking: null,
     relaxations: [],
+    // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
+    unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
   };
 
   // Step 6: nothing passed.

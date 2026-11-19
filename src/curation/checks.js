@@ -121,7 +121,9 @@ export function flightFailures(f, ctx) {
 export function stayFailures(s, ctx) {
   const { config: cfg, brief, now, suspended } = ctx;
   const fails = [];
-  if (!hasLink(s)) fails.push('no_link');
+  // AC30c drops a stay with no link, except one an adapter kept in test mode
+  // (ITINERA_ALLOW_UNLINKED_STAYS); its row then says it has no booking link.
+  if (!hasLink(s) && !s.unlinked_test_mode) fails.push('no_link');
   if (isExpired(s, now)) fails.push('expired');
   if (!S5_price(s)) fails.push('S5_price');
   if (!S1(s, cfg)) fails.push('S1');

@@ -96,6 +96,7 @@ npm run build:prototype          # the Phase 0 single file, as before
 1. **Kamal (D2 detail):** cached Travelpayouts fares can't show connection times, so a 1-stop fare passes only if Ignav matches it. Option A: keep Travelpayouts + Ignav (the default; 1 Ignav call). Option B: Ignav as the flight source (`ITINERA_FLIGHT_SOURCE=ignav`, also 1 call, full detail and children's fares). **I recommend B** once Ignav confirms its data source in writing.
 2. **PM (spec Q2):** LiteAPI's rates don't state the bathroom type as far as the docs show. Under the current rule (unknown → not shown) most real stays would drop. I recommend accepting "private" for hotel and aparthotel room types, keeping hostels and guesthouses as unknown, and verifying in the sandbox.
 3. **Kamal:** the LiteAPI white-label booking URL (`ITINERA_LITEAPI_BOOKING_URL`). Without it stays have no link and can't be shown (AC30c).
+   - **Test mode (2026-11-18):** `ITINERA_ALLOW_UNLINKED_STAYS=true` keeps LiteAPI stays that have no link. Their rows and the Book table say "No booking link (test mode)", and "How we picked" notes it. It is off unless exactly `"true"` and not set by deploy; flights and sample data are unaffected (tests in `tests/phase1/unlinked-stays.test.ts`).
 
 ## Known gaps
 - **Searchable cities:** only those in `fixtures/places.json` (13; sample data for 3 routes). Live search for any city needs an airport and city table, e.g. a free airports dataset.

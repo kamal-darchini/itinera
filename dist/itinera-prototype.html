@@ -520,9 +520,11 @@ function viewLink(offer) {
 function bookLink(offer) {
   if (offer.price_type === 'live_quote') {
     const url = known(offer.item_url) ? offer.item_url : offer.search_url;
+    if (!known(url)) return null; // only a test-mode stay has no link at all
     return { text: `Book on ${offer.source}`, url, is_search: !known(offer.item_url) };
   }
   const url = known(offer.search_url) ? offer.search_url : offer.item_url;
+  if (!known(url)) return null; // only a test-mode stay has no link at all
   return { text: `Search on ${offer.source}`, url, is_search: true };
 }
 
@@ -723,6 +725,8 @@ const COMMON = (raw) => ({
   currency: orMissing(raw.currency),
   item_url: orMissing(raw.item_url),
   search_url: orMissing(raw.search_url),
+  // Test mode only (ITINERA_ALLOW_UNLINKED_STAYS): a stay kept without a link.
+  unlinked_test_mode: raw.unlinked_test_mode === true,
 });
 
 /** Raw flight → normalized flight offer. */
@@ -931,7 +935,9 @@ function flightFailures(f, ctx) {
 function stayFailures(s, ctx) {
   const { config: cfg, brief, now, suspended } = ctx;
   const fails = [];
-  if (!hasLink(s)) fails.push('no_link');
+  // AC30c drops a stay with no link, except one an adapter kept in test mode
+  // (ITINERA_ALLOW_UNLINKED_STAYS); its row then says it has no booking link.
+  if (!hasLink(s) && !s.unlinked_test_mode) fails.push('no_link');
   if (isExpired(s, now)) fails.push('expired');
   if (!S5_price(s)) fails.push('S5_price');
   if (!S1(s, cfg)) fails.push('S1');
@@ -1356,7 +1362,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: `${room.beds} · ${room.bathroom} bathroom` },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
     total: {
       main: fmtMoney(offer.total),
       // Per night incl. taxes, so it agrees with the total beside it (review D-06).
@@ -1390,9 +1396,12 @@ function bookRows(plan, brief) {
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st },
+    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st, no_link: st ? '' : NO_LINK_TEST_TEXT },
   ];
 }
+
+/** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
+const NO_LINK_TEST_TEXT = 'No booking link (test mode)';
 
 const R13_LABEL = 'Flight + stay, combined by Itinera — booked separately with each provider';
 const BOOK_NOTE = 'Booked separately with each provider. Confirm the final price on their site; Itinera never takes payment.';
@@ -1426,7 +1435,8 @@ function howWePicked(result) {
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join(''),
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join('')
+      + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
 
@@ -1797,6 +1807,8 @@ function runCuration(input) {
     staysFor: state.goodStaysFor,
     blocking: null,
     relaxations: [],
+    // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
+    unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
   };
 
   // Step 6: nothing passed.
@@ -2510,7 +2522,8 @@ function link(l) {
 /** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
 function sourceCell(src) {
   const tag = src.sample ? '<span class="stag" title="Sample data, not real prices">Sample</span>' : '';
-  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}`;
+  const noLink = src.no_link ? `<small>${esc(src.no_link)}</small>` : '';
+  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}${noLink}`;
 }
 
 function clearTimers() {
@@ -3267,7 +3280,7 @@ function renderPlan(key) {
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
         <table class="tbl stack"><caption class="sr">Book each part</caption>
           <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${link(x.link)}</td></tr>`).join('')}</tbody>
+          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${x.link ? link(x.link) : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>

@@ -178,6 +178,8 @@ const COMMON = (raw) => ({
   currency: orMissing(raw.currency),
   item_url: orMissing(raw.item_url),
   search_url: orMissing(raw.search_url),
+  // Test mode only (ITINERA_ALLOW_UNLINKED_STAYS): a stay kept without a link.
+  unlinked_test_mode: raw.unlinked_test_mode === true,
 });
 
 /** Raw flight → normalized flight offer. */

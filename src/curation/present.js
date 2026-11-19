@@ -200,7 +200,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: `${room.beds} · ${room.bathroom} bathroom` },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
     total: {
       main: fmtMoney(offer.total),
       // Per night incl. taxes, so it agrees with the total beside it (review D-06).
@@ -234,9 +234,12 @@ export function bookRows(plan, brief) {
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st },
+    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st, no_link: st ? '' : NO_LINK_TEST_TEXT },
   ];
 }
+
+/** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
+export const NO_LINK_TEST_TEXT = 'No booking link (test mode)';
 
 export const R13_LABEL = 'Flight + stay, combined by Itinera — booked separately with each provider';
 export const BOOK_NOTE = 'Booked separately with each provider. Confirm the final price on their site; Itinera never takes payment.';
@@ -270,7 +273,8 @@ export function howWePicked(result) {
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join(''),
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join('')
+      + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
 

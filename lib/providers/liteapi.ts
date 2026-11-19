@@ -14,7 +14,9 @@
 //     from the room name ("private bathroom", "en-suite", "shared bathroom")
 //     and otherwise leave it unknown, which S4 drops (PM decision needed);
 //   - the white-label booking URL format (set ITINERA_LITEAPI_BOOKING_URL).
-//     Without it a stay has no link and is excluded (AC30c).
+//     Without it a stay has no link and is excluded (AC30c), unless the
+//     test-only switch ITINERA_ALLOW_UNLINKED_STAYS=true keeps it, marked
+//     `unlinked_test_mode` so its row says "No booking link (test mode)".
 
 import { fetchJson } from '../http.ts';
 import { minutesToAnchor } from '../geo.ts';
@@ -34,7 +36,7 @@ function fillTemplate(tpl: string, v: Record<string, string>): string {
 }
 
 /** One hotel's rates → up to two raw stays: the cheapest fitting rate, and the cheapest refundable one. */
-export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null): RawStay[] {
+export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null, allowUnlinked = false): RawStay[] {
   const party = brief.travelers.adults + brief.travelers.children.length;
   const all = (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).map((r: any) => ({ ...r, offerId: rt.offerId })));
   const fitting = all
@@ -63,6 +65,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       currency: p.r.retailRate.total[0].currency || 'USD',
       item_url: link,
       search_url: null,
+      unlinked_test_mode: !link && allowUnlinked,
       name: hotel.name,
       type: hotel.hotelType || 'Hotel',
       area: hotel.district || hotel.city || '',
@@ -87,7 +90,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
   });
 }
 
-export const liteapiStays = (apiKey: string, bookingUrl: string | null): StaySource => ({
+export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnlinked = false): StaySource => ({
   name: 'LiteAPI',
   sample: false,
   async search(brief: Brief, win: StayWindow, ctx: SourceContext) {
@@ -121,6 +124,6 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null): StaySou
       }),
     }, ctx.timeoutMs);
     const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
-    return hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl) : []));
+    return hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));
   },
 });

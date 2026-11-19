@@ -35,6 +35,11 @@ export type Settings = {
   store: 'memory' | 'firestore';
   gcpProject: string | null;
   flightSearchSource: 'travelpayouts' | 'ignav';
+  /**
+   * TEST ONLY: keep LiteAPI stays that have no booking link (no white-label
+   * site yet). Their rows say "No booking link (test mode)". Off unless exactly "true".
+   */
+  allowUnlinkedStays: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -89,6 +94,7 @@ export function readSettings(env: Env = process.env): Settings {
     store: env.ITINERA_STORE === 'firestore' || env.FIRESTORE_EMULATOR_HOST || onCloudRun ? 'firestore' : 'memory',
     gcpProject: env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || null,
     flightSearchSource: env.ITINERA_FLIGHT_SOURCE === 'ignav' ? 'ignav' : 'travelpayouts',
+    allowUnlinkedStays: env.ITINERA_ALLOW_UNLINKED_STAYS === 'true',
   };
 }
 
@@ -104,6 +110,7 @@ export function publicStatus(s: Settings) {
     live_check: live(s.keys.ignav) && s.flightSearchSource === 'travelpayouts' ? 'Ignav' : 'off',
     stays: live(s.keys.liteapi) ? 'LiteAPI' : 'sample data',
     store: s.store,
+    unlinked_stays_test_mode: s.allowUnlinkedStays,
     limits: s.limits,
   };
 }

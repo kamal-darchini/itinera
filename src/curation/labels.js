@@ -78,9 +78,11 @@ export function viewLink(offer) {
 export function bookLink(offer) {
   if (offer.price_type === 'live_quote') {
     const url = known(offer.item_url) ? offer.item_url : offer.search_url;
+    if (!known(url)) return null; // only a test-mode stay has no link at all
     return { text: `Book on ${offer.source}`, url, is_search: !known(offer.item_url) };
   }
   const url = known(offer.search_url) ? offer.search_url : offer.item_url;
+  if (!known(url)) return null; // only a test-mode stay has no link at all
   return { text: `Search on ${offer.source}`, url, is_search: true };
 }
 

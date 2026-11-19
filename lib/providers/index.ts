@@ -36,7 +36,7 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
   const liveCheck = s.flightSearchSource === 'travelpayouts' && s.keys.ignav ? ignavLiveCheck(s.keys.ignav) : null;
   return {
     flights,
-    stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null),
+    stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays),
     liveCheck,
     sample: false,
     why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,

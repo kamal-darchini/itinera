@@ -185,6 +185,12 @@ export function flightTable(plan, plans, ctx) {
   return { current, others };
 }
 
+/** "private bathroom", or "private bathroom (assumed, hotel)" when the source didn't say (decision #39). */
+export function bathroomText(offer) {
+  if (offer.bathroom_assumed) return 'private bathroom (assumed, hotel)';
+  return known(offer.room.bathroom) ? `${offer.room.bathroom} bathroom` : 'bathroom not stated';
+}
+
 function stayRow(offer, tag, ctx, delta, choosable) {
   const fresh = freshness(offer, ctx, false);
   const anchorText = known(offer.minutes_to_anchor)
@@ -198,7 +204,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     area: offer.area,
     to_anchor: { main: anchorText, sub: known(offer.terrain_note) ? offer.terrain_note : '' },
     reviews: reviewText(offer),
-    room: { main: room.type, sub: `${room.beds} · ${room.bathroom} bathroom` },
+    room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
     source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
     total: {
@@ -267,10 +273,13 @@ const SUSPENDED_TEXT = { no_overnight: 'No overnight flights was relaxed: no day
 
 export function howWePicked(result) {
   const c = result.counts;
+  const assumed = result.bathroom_assumed || 0;
   return {
     summary: [
       `We looked at ${c.flights.looked} flights and ${c.stays.looked} stays.`,
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
+      // Decision #39: say when the bathroom check rested on the property type.
+      ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
     rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join('')

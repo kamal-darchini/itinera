@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-15.1",
+  "version": "2026-11-18.1",
   "_note": "PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.",
 
   "flight_checks": {
@@ -33,7 +33,9 @@
     "S2_min_score_out_of_10": 8.0,
     "S2_min_reviews": 50,
     "S3_max_adults_per_room": 2,
-    "S4_private_bathroom": true
+    "S4_private_bathroom": true,
+    "_S4_note": "Decision #39: when the source doesn't state the bathroom type, these property types count as private bathroom. Every other type (hostel, guesthouse, unknown…) stays unknown and is dropped. Compared case-insensitively, ignoring spaces and hyphens.",
+    "S4_assume_private_for_types": ["hotel", "aparthotel"]
   },
 
   "toggles": {

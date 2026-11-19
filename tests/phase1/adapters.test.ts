@@ -59,7 +59,7 @@ test('Ignav: round-trip itineraries map to full segments with local times from U
   const { ctx, calls } = await ctxFor();
   const flights = await ignavFlights('test-ig').search(brief, ctx);
   assert.equal(calls[0].init.headers['X-Api-Key'], 'test-ig');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { origin: 'SEA', destination: 'LIS', departure_date: '2027-10-04', return_date: '2027-10-11', adults: 2, max_stops: 1 });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { origin: 'SEA', destination: 'LIS', departure_date: '2027-10-04', return_date: '2027-10-11', adults: 2, max_stops: 1, cabin_class: 'economy' });
   const ua = flights[0];
   assert.equal(ua.price_type, 'live_quote');
   assert.equal(ua.fare.adult, 765); // $1,530 for 2
@@ -94,17 +94,20 @@ test('Ignav booking link: exact-flight link preferred; one capped call', async (
   assert.equal((await budget.usage()).calls_today.ignav, 1);
 });
 
-test('LiteAPI: content near the anchor, then one rates call; cheapest and cheapest refundable per hotel; fees and cancellation mapped', async () => {
+test('LiteAPI: content near the anchor, hotel type names, then one rates call; cheapest and cheapest refundable per hotel; fees and cancellation mapped', async () => {
   const brief = await lisbonBrief();
   const { ctx, calls } = await ctxFor({ ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/hotels/{hotelId}?checkin={checkin}&checkout={checkout}&adults={adults}' });
   const win = { check_in: '2027-10-05', check_out: '2027-10-11', nights: 6, key: '2027-10-05>2027-10-11' };
   const stays = await liteapiStays('test-la', 'https://stays.example/hotels/{hotelId}?checkin={checkin}&checkout={checkout}&adults={adults}').search(brief, win, ctx);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.match(calls[0].url, /latitude=38\.7106&longitude=-9\.1422/);
-  const body = JSON.parse(calls[1].init.body);
+  assert.equal(calls[1].url, 'https://api.liteapi.travel/v3.0/data/hotelTypes');
+  const body = JSON.parse(calls[2].init.body);
   assert.deepEqual([body.checkin, body.checkout, body.currency, body.occupancies], ['2027-10-05', '2027-10-11', 'USD', [{ adults: 2, children: [] }]]);
   const byId = Object.fromEntries(stays.map((s: any) => [s.id, s]));
-  assert.deepEqual(Object.keys(byId).sort(), ['la-lp1-low', 'la-lp1-rfn', 'la-lp2-low', 'la-lp3-low']);
+  assert.deepEqual(Object.keys(byId).sort(), ['la-lp1-low', 'la-lp1-rfn', 'la-lp2-low', 'la-lp3-low', 'la-lp4-low', 'la-lp5-low', 'la-lp6-low', 'la-lp7-low']);
+  // Type names come from /data/hotelTypes; an id it doesn't list stays unknown (never guessed as "Hotel").
+  assert.deepEqual(['lp1', 'lp4', 'lp5', 'lp6', 'lp7'].map((h) => byId[`la-${h}-low`].type), ['Hotel', 'Hostel', 'Guest house', 'Apart-hotel', 'missing']);
   const low = byId['la-lp1-low'];
   assert.deepEqual([low.price.nightly * 6, low.price.fees_per_stay, low.cancellation.free, low.room.bathroom], [1150, 48, false, 'private']);
   const rfn = byId['la-lp1-rfn'];
@@ -127,4 +130,22 @@ test('LiteAPI: without a booking URL template a stay has no link (excluded by AC
   const win = { check_in: '2027-10-05', check_out: '2027-10-11', nights: 6, key: 'k' };
   const stays = await liteapiStays('test-la', null).search(brief, win, ctx);
   assert.ok(stays.every((s: any) => s.item_url === null && s.search_url === null));
+});
+
+test('AC34: Ignav searches the brief\'s cabin; Travelpayouts (economy-only data) refuses other cabins without a call', async () => {
+  const brief = await lisbonBrief();
+  brief.cabin = { value: 'premium_economy', mark: 'read' };
+  const { ctx, calls } = await ctxFor();
+  await ignavFlights('test-ig').search(brief, ctx);
+  assert.equal(JSON.parse(calls[0].init.body).cabin_class, 'premium_economy');
+  const tp = await ctxFor();
+  await assert.rejects(travelpayoutsFlights('test-tp').search(brief, tp.ctx), /economy only/);
+  assert.equal(tp.calls.length, 0);
+});
+
+test('AC34: Ignav itineraries in another cabin than asked are dropped', async () => {
+  const brief = await lisbonBrief();
+  brief.cabin = { value: 'business', mark: 'read' };
+  const { ctx } = await ctxFor();
+  assert.equal((await ignavFlights('test-ig').search(brief, ctx)).length, 0); // recorded fares are economy
 });

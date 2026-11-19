@@ -1,6 +1,6 @@
 # Spec: Plan a trip (v0)
 
-_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26 and the Phase 0 review (F3, F4, stay dates). Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
+_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26 and the Phase 0 review (F3, F4, stay dates); 2026-11-18 for S4 bathroom default and cabin class (decision #39). Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
 
 ## Summary
 
@@ -21,7 +21,7 @@ Finding a cheap trip today means searching several sites and spotting for yourse
 **Anchor** = where the traveler wants to be (inferred from the text; default: the destination's main visitor area).
 
 1. **Describe** in one free-text box (≤ 1,000 chars), e.g. "Lisbon from Seattle, 4 nights mid-March, 2 of us, walkable to the old town, under $2,500".
-   - **R1** Read it into a trip brief; mark every field `read`, `inferred` or `default`.
+   - **R1** Read it into a trip brief; mark every field `read`, `inferred` or `default`. Read the cabin class from the text (economy, premium economy, business, first); if none is stated, default to economy.
 2. **Confirm the brief.**
    - **R2** Required: origin, destination, dates (or window + length), travelers (children's ages). Ask only for missing or ambiguous ones: ≤ 3 questions, each a tap or single value ("Portland, OR / ME").
    - **R3** Every field and toggle (§3.3) is editable without chat.
@@ -70,7 +70,7 @@ All thresholds are **default assumptions** for v0, held in `good-criteria.json`.
 | S1 | Location | ≤ 30 min one-way to the anchor on foot or by public transit (code estimate, labeled) |
 | S2 | Reviews | ≥ 8.0/10 **and** ≥ 50 reviews (normalize to /10: 4.0/5 = 8.0) |
 | S3 | Fits the party | Sleeps everyone, with ≤ 2 adults per room |
-| S4 | Private | Private room with a private bathroom |
+| S4 | Private | Private room with a private bathroom. If the source doesn't state the bathroom type: hotels and aparthotels count as private; hostels, guesthouses and all other types count as unknown and are dropped. |
 | S5 | Honest price | Rate × nights + taxes + mandatory fees; fees unknown → keep, label "excl. possible local fees" |
 
 ### 3.3 Traveler toggles (each adds a check)
@@ -166,6 +166,8 @@ The Engineer supplies fixture offers so every row runs without live data.
 | AC30 | (a) An offer with `item_url`. (b) One with only `search_url`. (c) One with neither | Its row is shown | (a) "View on <source>" opens the item page in a new tab. (b) "View search on <source>" opens the pre-filled search. (c) The offer is excluded, and the "How we picked" panel counts it under a "no link" reason |
 | AC31 | Any shown flight or stay row | Its links are inspected | Every link goes to the source that priced that item; none is a "Compare on …" link to another site; none carries an affiliate ID |
 | AC32 | Outbound departs Oct 4 and lands Oct 5 local; return leaves Oct 11 | Stays are searched and priced | Check-in Oct 5, check-out Oct 11 (6 nights); the itinerary and stay table say 6 nights |
+| AC33 | Stays with no bathroom data: a hotel, an aparthotel, a hostel, a guesthouse | Plans are built | The hotel and aparthotel can appear (S4); the hostel and guesthouse are dropped and counted under the bathroom check |
+| AC34 | "Lisbon from Seattle, Mar 12–16, 2 adults, premium economy" | Submitted | Cabin reads premium economy (`read`), and searches use it; without a cabin in the text, economy is `default` |
 
 ## 8. Out of scope (v0)
 
@@ -182,7 +184,7 @@ The Engineer supplies fixture offers so every row runs without live data.
 | # | Question | For | PM recommendation |
 |---|---|---|---|
 | Q1 | ~~Data sources and platform~~ | Kamal | Resolved at gate #1 (decisions #18–#22) |
-| Q2 | Does LiteAPI give mandatory fees, review counts and bathroom type? | Engineer, sandbox week 1 | Missing fees → "excl. possible local fees"; missing bathroom type → don't show that stay |
+| Q2 | Does LiteAPI give mandatory fees, review counts and bathroom type? | Engineer | Bathroom type: often missing (live test dropped 79 of 80 stays); resolved by the S4 default (decision #39). Missing fees → "excl. possible local fees" |
 | Q3 | ~~Accept the §3 thresholds, the 1.3× cap and the 2 h / 10 min margins as v0 defaults?~~ | Kamal | Resolved: spec approved at gate #1 (#27) |
 | Q4 | ~~Activities in the itinerary?~~ | Kamal | Resolved: later (spec approved at gate #1, #27) |
 | Q5 | Which v0 sources give per-item links (`item_url`) and which only pre-filled search? E.g. Aviasales links are fetched only on click and expire after 15 min (architecture §3.1). | Engineer | Use `item_url` where given, `search_url` otherwise; fetch on click where the source requires it. If a source gives neither, its offers can't be shown (AC30c). |

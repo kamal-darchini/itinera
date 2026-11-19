@@ -80,3 +80,21 @@ test('The intake request sends at most 1,000 characters of the traveler\'s text'
   const req = buildRequest('x'.repeat(5000), TODAY, data.places, liveSettings());
   assert.equal(req.messages[0].content.length, 1000);
 });
+
+test('AC34 (Claude intake): the schema asks for cabin; a premium-economy reading becomes the brief\'s cabin; an invalid cabin falls back to keywords', async () => {
+  const schemaReq = buildRequest('x', TODAY, data.places, liveSettings());
+  assert.deepEqual(schemaReq.output_config.format.schema.properties.cabin.anyOf[0].enum, ['economy', 'premium_economy', 'business', 'first']);
+  assert.match(schemaReq.system, /premium_economy/);
+  const withCabin = (cabin: any) => ({ match: () => true, respond: () => {
+    const b = recorded('anthropic-intake.json');
+    const reading = JSON.parse(b.content[1].text);
+    reading.cabin = cabin;
+    return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(reading) }] } };
+  } });
+  for (const [cabin, source, want] of [['premium_economy', 'claude', 'premium_economy'], ['spaceship', 'keywords', 'economy']] as const) {
+    const settings = liveSettings();
+    const { budget } = budgetFor(settings);
+    const r = await readTrip('seattle to lisbon in early october', TODAY, { settings, budget, fetch: fakeFetch([withCabin(cabin)]).fn as any, places: data.places });
+    assert.deepEqual([r.source, r.brief.cabin.value], [source, want], cabin);
+  }
+});

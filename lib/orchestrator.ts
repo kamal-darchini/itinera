@@ -24,7 +24,7 @@ import type { Store, RunStep } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
-import { BudgetRefused } from './providers/types.ts';
+import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string }
@@ -99,7 +99,9 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     try {
       rawFlights = await sources.flights.search(brief, ctx);
     } catch (e: any) {
-      const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond.`;
+      const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
+        : e instanceof SourceUnsupported ? e.message
+        : `${sources.flights.name} didn't respond.`;
       await log({ step: 'flights', status: 'failed', ms: now() - t, source: sources.flights.name, note });
       emit({ type: 'step', step: 'flights', status: 'failed', note, source: sources.flights.name });
       throw new Error(note);

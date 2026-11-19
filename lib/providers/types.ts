@@ -37,6 +37,9 @@ export interface LiveCheck {
   enrich(brief: Brief, flights: RawFlight[], ctx: SourceContext): Promise<{ flights: RawFlight[]; matched: number; updatedPrices: number }>;
 }
 
+/** A source that can't serve this request at all; `message` is shown to the traveler. */
+export class SourceUnsupported extends Error {}
+
 /** Thrown when the cost guard says no; the orchestrator falls back and says so. */
 export class BudgetRefused extends Error {
   reason: string;

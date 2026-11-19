@@ -19,10 +19,10 @@ async function search(settings: any, routes: any[], extra: any = {}) {
   return { events, calls: f.calls, store, budget, result: (events.find((e) => e.type === 'result') as any)?.result };
 }
 
-test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay window → plans; 4 capped calls; trace saved', async () => {
+test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay window → plans; 5 capped calls; trace saved', async () => {
   const { events, calls, store, budget, result } = await search(liveSettings(), providerRoutes(), { env: { ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/h/{hotelId}' } });
-  assert.deepEqual(calls.map((c) => new URL(c.url).host), ['api.travelpayouts.com', 'ignav.com', 'api.liteapi.travel', 'api.liteapi.travel']);
-  assert.deepEqual((await budget.usage()).calls_today, { travelpayouts: 1, ignav: 1, liteapi: 2 });
+  assert.deepEqual(calls.map((c) => new URL(c.url).host), ['api.travelpayouts.com', 'ignav.com', 'api.liteapi.travel', 'api.liteapi.travel', 'api.liteapi.travel']);
+  assert.deepEqual((await budget.usage()).calls_today, { travelpayouts: 1, ignav: 1, liteapi: 3 }); // hotels, hotel types, rates
   assert.equal((events.find((e) => e.type === 'result') as any).sample, false);
   // UA: $765 × 2 + $280 estimated bags; Hotel Chiado Test non-refundable: $1,150 + $48 city tax, Oct 5 – 11.
   assert.deepEqual(result.plans.map((p: any) => [p.label, p.flight.source, p.stay.name, p.total]), [
@@ -32,7 +32,13 @@ test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay windo
   assert.deepEqual([result.plans[0].stay.check_in_date, result.plans[0].stay.nights], ['2027-10-05', 6]);
   const drops = Object.fromEntries(result.dropped.map((d: any) => [d.check, d.count]));
   assert.equal(drops.F3_unknown, 1, 'the unconfirmed cached fare (Delta) is dropped');
-  assert.equal(drops.S4, 1, 'shared bathroom');
+  assert.equal(drops.S4, 4, 'shared bathroom, hostel, guesthouse and unknown type, all without a stated private bathroom');
+  // AC33 on real-shaped data: the Apart-hotel has no bathroom data and passes as assumed private.
+  const good = result.stays_by_window['2027-10-05>2027-10-11'];
+  const apart = good.find((s: any) => s.id === 'la-lp6-low');
+  assert.deepEqual([apart.type, apart.room.bathroom, apart.bathroom_assumed], ['Apart-hotel', 'missing', true]);
+  assert.ok(!good.some((s: any) => ['la-lp4-low', 'la-lp5-low', 'la-lp7-low'].includes(s.id)), 'hostel, guesthouse, unknown type dropped');
+  assert.equal(result.bathroom_assumed, 1);
   assert.ok(Object.keys(result.stays_by_window).includes('2027-10-05>2027-10-11'));
   assert.doesNotThrow(() => JSON.stringify(result));
   const run = await store.getRun('run-1');

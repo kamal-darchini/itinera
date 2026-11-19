@@ -10,7 +10,7 @@ _Owner: Software Engineer · 2026-11-16 · Status: built and tested locally; no 
 - **Runs today, free:** with no keys (or with the kill switch off, the default), it runs on the Phase 0 sample data. The same 94 browser checks pass against it.
 - **Cost controls are in the code:** one kill switch, a daily search cap, per-provider daily call caps, and an Anthropic spend cap per day and per month. All counters are atomic, so they can't be overshot.
 - **Deploy files are written, not run:** a Dockerfile, `deploy/cloudbuild.yaml` and `deploy/deploy.sh` (it refuses to run without Kamal's go-ahead variable), plus `.env.example`.
-- **Tests:** 104 passed, 0 failed (62 Phase 0 + 42 Phase 1 covering adapters, cost caps, kill switch, intake, orchestrator, store, the test-mode switch and the deploy script). Browser check: 98 / 98 on the prototype file and 98 / 98 on the local Next.js server. TypeScript and `next build` are clean (updated 2026-11-18).
+- **Tests:** 112 passed, 0 failed (67 Phase 0 + 45 Phase 1 covering adapters, cost caps, kill switch, intake, orchestrator, store, the test-mode switch, the deploy script, AC33 and AC34). Browser check: 102 / 102 on the prototype file and 102 / 102 on the local Next.js server. TypeScript and `next build` are clean (updated 2026-11-18).
 - **Cost (details below):** about $0.003 per live search and about $1 a month at Kamal's likely use. The hard ceilings are $50 a month for Anthropic and $12 a month for Ignav; Cloud Run is private with at most 1 instance.
 - **Kamal decides:** (1) approve the deploy (expected $0 on free tiers); (2) separately, approve turning paid calls on; (3) the three product questions under "Decisions needed".
 
@@ -59,10 +59,19 @@ Deploy defaults it to `false`.
 - **Redeploys keep Kamal's switches.** `deploy/deploy.sh` uses `--set-env-vars` only when it first creates the service, with paid calls off. A redeploy uses `--update-env-vars` for the image-level keys only, so `ITINERA_SEARCH_ENABLED`, `ITINERA_FLIGHT_SOURCE` and `ITINERA_ALLOW_UNLINKED_STAYS` keep their values. If the kill switch was never set, it is set to `false`, never turned on. The script prints the three values at the end. Tested against a fake `gcloud` (`tests/phase1/deploy-script.test.ts`); no cloud call is made.
 - **PM-5 (cursor jumped to the start of the trip box).** The 800 ms re-read redraws the trip screen, and focusing the new box put the cursor at 0. The cursor, selection and scroll are now carried over, and re-reads wait for IME composition to finish. Two browser checks were added (typing at the end, and mid-text, across a re-read).
 
+## Fixes after Kamal's second live test (2026-11-18, decision #39)
+- **Bathroom default (AC33):** `config/good-criteria.json` (rules `2026-11-18.1`) adds `S4_assume_private_for_types: ["hotel", "aparthotel"]`. When the source doesn't state the bathroom, those types pass S4, marked as assumed; hostels, guesthouses and unknown types still drop. A stated bathroom always wins. "How we picked" adds "N of those stays: bathroom assumed private (hotel), because the source doesn't say", and the stay row says "private bathroom (assumed, hotel)".
+- **Root cause found on the way:** LiteAPI's `/data/hotels` gives a numeric `hotelTypeId`, not a name, and the adapter defaulted every property to "Hotel". Under the new rule, hostels would have counted as hotels. The adapter now resolves names with `GET /data/hotelTypes`: one capped call, cached 24 h per instance. An id it can't resolve stays unknown, so it is dropped. **Verify** the real type names in the live data ("Apart-hotel" and "ApartHotel" both match; "Boutique hotel" would not unless added to the config list).
+- **Cabin class (AC34):**
+  - The keyword parser and the Claude intake read economy, premium economy (also "prem econ", capital "PE", "economy plus"), business ("business class", "flying business", but not "a business trip") and first.
+  - It shows as its own chip with a menu, and Ignav searches with `cabin_class`; Ignav fares in another cabin are dropped. **Verify** the request values.
+  - Travelpayouts' endpoint has no cabin parameter, so for non-economy cabins it isn't called and the run says why. Use `ITINERA_FLIGHT_SOURCE=ignav`.
+  - Sample data is economy-only and stays labeled as sample.
+
 ## How to run
 ```
 npm install
-npm test                         # 104 tests, no network
+npm test                         # 112 tests, no network
 npm run build && npm start       # http://localhost:3000, sample data, $0
 npm run typecheck
 python3 scripts/check_prototype.py --url http://localhost:3000/   # browser check against the app

@@ -272,7 +272,7 @@ test('D-12: "Overnight flight" is not repeated per plan when every plan is overn
 
 test('D-05: "How we picked" names a relaxed toggle in words, not its internal key', () => {
   const { result } = lisbon();
-  assert.equal(howWePicked(result).rules, 'Rules 2026-11-15.1. No overnight flights was relaxed: no daytime flights on this route.');
+  assert.equal(howWePicked(result).rules, `Rules ${config.version}. No overnight flights was relaxed: no daytime flights on this route.`);
 });
 
 test('D-16: multi-hour durations always show minutes ("16 h 00 m"), short ones stay "45 m"', () => {

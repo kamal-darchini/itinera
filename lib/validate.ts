@@ -1,7 +1,7 @@
 // A brief sent back by the browser is untrusted: check every field the search
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
-import { finishBrief } from '../src/intake/parse.js';
+import { finishBrief, CABINS } from '../src/intake/parse.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds', 'must_haves'];
@@ -26,6 +26,7 @@ export function validateBrief(input: any, places: any, today: string): any {
   if (!Array.isArray(t.children) || t.children.some((a: any) => !Number.isInteger(a) || a < 0 || a > 17)) fail('bad children');
   if (t.adults + t.children.length > 6) fail('too many travelers');
   if (b.budget?.amount !== null && b.budget?.amount !== undefined && !(Number.isFinite(b.budget.amount) && b.budget.amount > 0)) fail('bad budget');
+  if (!CABINS.includes(b.cabin?.value) || !MARKS.has(b.cabin?.mark)) fail('bad cabin');
   for (const k of TOGGLES) {
     const g = b.toggles?.[k];
     if (!g || typeof g.on !== 'boolean' || !MARKS.has(g.mark)) fail(`bad toggle ${k}`);

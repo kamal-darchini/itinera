@@ -12,7 +12,7 @@
 // Screens (one hash route each, so Back works): Home #/ → Your trip #/trip →
 // Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
@@ -132,7 +132,11 @@ function briefChips(b) {
   if (tg.separate_beds.on) chips.push({ id: 'toggle:separate_beds', text: 'Separate beds', mark: tg.separate_beds.mark, pref: true });
   if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
   if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
-  chips.push({ id: 'defaults', text: `${b.cabin.value[0].toUpperCase()}${b.cabin.value.slice(1)} · ${b.bags.value.toLowerCase()} · private bath`, mark: 'default', static: true });
+  // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
+  const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
+  if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
+  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel : null, b.bags.value.toLowerCase(), 'private bath'].filter(Boolean).join(' · ');
+  chips.push({ id: 'defaults', text: defaultsText[0].toUpperCase() + defaultsText.slice(1), mark: 'default', static: true });
   return chips;
 }
 
@@ -181,6 +185,8 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+  } else if (id === 'cabin') {
+    for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
   } else if (id.startsWith('toggle:')) {
     const on = b.toggles[id.slice(7)].on;
     items.push({ label: 'On', current: on, apply: (x) => setBriefField(x, id, { on: true }, places) });

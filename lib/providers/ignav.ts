@@ -15,7 +15,9 @@
 // To confirm in the sandbox before go-live (marked VERIFY below):
 //   - whether price.amount is for the whole party (assumed) or per adult;
 //   - request field names for children's ages and currency;
-//   - whether has_mixed_carriers means separate tickets (assumed: maybe, so F3 drops it).
+//   - whether has_mixed_carriers means separate tickets (assumed: maybe, so F3 drops it);
+//   - cabin_class request values (we send economy / premium_economy / business / first,
+//     matching the response's "economy"); offers in another cabin are dropped.
 
 import { fetchJson } from '../http.ts';
 import { utcToLocal } from '../time.ts';
@@ -34,6 +36,7 @@ export function ignavRequest(brief: Brief, places: any) {
     // VERIFY: field name for children's ages in the one-way parameter list.
     children: brief.travelers.children.length || undefined,
     max_stops: 1, // F1 already requires ≤ 1 stop; asking for more would only cost time
+    cabin_class: brief.cabin?.value || 'economy', // AC34
   };
 }
 
@@ -102,9 +105,14 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
   async search(brief: Brief, ctx: SourceContext) {
     const body = await roundTrip(apiKey, brief, ctx);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
-    return body.itineraries.map((it: any) => mapIgnavItinerary(it, brief, observed));
+    return body.itineraries.filter((it: any) => sameCabin(it, brief)).map((it: any) => mapIgnavItinerary(it, brief, observed));
   },
 });
+
+/** A fare in another cabin than asked (if Ignav says) is not a match for this trip. */
+function sameCabin(it: any, brief: Brief): boolean {
+  return !it.cabin_class || it.cabin_class === (brief.cabin?.value || 'economy');
+}
 
 /** Key for matching a cached fare to a live itinerary: first flight number + departure date. */
 function matchKey(dir: any): string {
@@ -118,7 +126,7 @@ export const ignavLiveCheck = (apiKey: string): LiveCheck => ({
     const body = await roundTrip(apiKey, brief, ctx);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const live = new Map<string, RawFlight>();
-    for (const it of body.itineraries) {
+    for (const it of body.itineraries.filter((i: any) => sameCabin(i, brief))) {
       const f = mapIgnavItinerary(it, brief, observed);
       const k = matchKey(f.directions[0]);
       // Keep the cheapest live itinerary per key.

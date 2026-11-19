@@ -103,6 +103,25 @@ export function findUnknownPlaces(text, places) {
   return found;
 }
 
+// Cabin classes (spec R1, AC34). The values are what the search adapters send.
+export const CABINS = ['economy', 'premium_economy', 'business', 'first'];
+export const CABIN_LABELS = { economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' };
+
+/**
+ * Cabin class from the traveler's words, or null if none is stated.
+ * Premium economy is checked first ("premium economy" contains "economy").
+ * "PE" counts only in capitals; "business" needs "class" or "fly/flying"
+ * so "a business trip" isn't read as a cabin.
+ */
+export function findCabin(text) {
+  const t = text.toLowerCase();
+  if (/\bprem(?:ium)?\.?[\s-]*econ(?:omy)?\b|\beconomy\s*(?:plus|\+)|\bpremium cabin\b/.test(t) || /\bPE\b/.test(text)) return 'premium_economy';
+  if (/\bbusiness[\s-]*class\b|\bfly(?:ing)?\s+business\b|\bin\s+business\b|\bbiz\s+class\b|\blie-?flat\b/.test(t)) return 'business';
+  if (/\bfirst[\s-]*class\s+(?:flights?|seats?|cabin|tickets?)\b|\bfly(?:ing)?\s+first(?:\s+class)?\b|\bin\s+first\s+class\b/.test(t)) return 'first';
+  if (/\beconomy\b|\bcoach\b/.test(t)) return 'economy';
+  return null;
+}
+
 function emptyToggles() {
   const off = () => ({ on: false, mark: 'default' });
   return {
@@ -237,6 +256,10 @@ export function parseTrip(text, places, today) {
     if (money[2]) amount *= 1000;
     if (amount >= 100) brief.budget = { amount: Math.round(amount), mark: 'read' };
   }
+
+  // --- Cabin (AC34) ------------------------------------------------------
+  const cabin = findCabin(text);
+  if (cabin) brief.cabin = { value: cabin, mark: 'read' };
 
   // --- Anchor and toggles ------------------------------------------------
   const dest = brief.destination.value ? places.cities[brief.destination.value] : null;
@@ -381,6 +404,7 @@ export function setBriefField(brief, field, value, places) {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
   else if (field === 'anchor') b.anchor = { ...b.anchor, value, mark: 'set' };
+  else if (field === 'cabin') b.cabin = { value: CABINS.includes(value) ? value : 'economy', mark: 'set' };
   else if (field.startsWith('toggle:')) {
     const name = field.slice(7);
     b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };

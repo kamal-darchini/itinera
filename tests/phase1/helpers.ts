@@ -9,6 +9,7 @@ import { readSettings } from '../../lib/settings.ts';
 import type { Settings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
 import { Budget } from '../../lib/cost.ts';
+import { resetHotelTypeCache } from '../../lib/providers/liteapi.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const json = (p: string) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
@@ -35,6 +36,7 @@ export function liveSettings(extra: Record<string, string> = {}): Settings {
 }
 
 export function budgetFor(settings: Settings, store = new MemoryStore()) {
+  resetHotelTypeCache(); // each test starts cold, so call counts don't depend on test order
   return { store, budget: new Budget(settings, store, clock) };
 }
 
@@ -61,6 +63,7 @@ export function providerRoutes(): Route[] {
     { match: (u) => u.startsWith('https://api.travelpayouts.com/aviasales/v3/prices_for_dates'), respond: () => ({ body: recorded('travelpayouts-sea-lis.json') }) },
     { match: (u) => u === 'https://ignav.com/api/fares/round-trip', respond: () => ({ body: recorded('ignav-sea-lis.json') }) },
     { match: (u) => u === 'https://ignav.com/api/fares/booking-links', respond: () => ({ body: recorded('ignav-booking-links.json') }) },
+    { match: (u) => u === 'https://api.liteapi.travel/v3.0/data/hotelTypes', respond: () => ({ body: recorded('liteapi-hotel-types.json') }) },
     { match: (u) => u.startsWith('https://api.liteapi.travel/v3.0/data/hotels'), respond: () => ({ body: recorded('liteapi-data-hotels.json') }) },
     { match: (u) => u === 'https://api.liteapi.travel/v3.0/hotels/rates', respond: () => ({ body: recorded('liteapi-rates-lis.json') }) },
     { match: (u) => u === 'https://api.anthropic.com/v1/messages', respond: () => ({ body: recorded('anthropic-intake.json') }) },

@@ -3,7 +3,7 @@
 _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-). Updated 2026-11-18._
 
 ## Summary
-- **P0 (1):** PM-5: the cursor jumps to the start of the trip box while editing (found by Kamal in the deployed app).
+- **P0 (1):** PM-5: the cursor jumps to the start of the trip box while editing (found by Kamal in the deployed app). Fixed; ready for PM re-check.
 - **P1 (2):** PM-4, for the Phase 1 intake agent: an unrecognized second destination in lower case is still dropped. D-13 is reopened: two tap targets on phones are still under 44 px.
 - **P2 (8):** polish and one parser nicety.
 - **Done:** 17 fixes over two rounds; Designer re-check 2 confirmed D-07, D-09, D-10, D-11, D-16, D-23. PM-1 was re-checked against AC4 on 2026-11-16: "Lisbon and Rome", "Lisbon then Madrid" and "Lisbon and Porto" now show "Not supported yet". `node --test` gives 62 pass, 0 fail.
@@ -12,7 +12,7 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | User | Size | Owner | Why P0 |
 |---|---|---|---|---|---|
-| PM-5 | Editing the trip text makes the cursor jump back to the beginning of the box (found by Kamal in the deployed app, 2026-11-18) | Traveler | ? (Engineer to size) | SWE | Breaks the main input (R1, R3) |
+| PM-5 | Editing the trip text makes the cursor jump back to the beginning of the box (found by Kamal in the deployed app, 2026-11-18) | Traveler | ? (Engineer to size) | SWE | Breaks the main input (R1, R3). **Status: fixed by the Engineer, ready for PM re-check** |
 
 ## P1 (next)
 

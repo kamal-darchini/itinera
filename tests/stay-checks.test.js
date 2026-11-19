@@ -1,7 +1,8 @@
 // Stay checks S1–S5 and stay toggles (spec §3.2, §3.3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBrief, rawStay, nonstop, curate } from './helpers.js';
+import { makeBrief, rawStay, nonstop, curate, config } from './helpers.js';
+import { howWePicked, bathroomText } from '../src/curation/present.js';
 
 const fails = (result, id) => result.stays.find((s) => s.id === id).failures;
 
@@ -65,4 +66,35 @@ test('Stay toggles: free cancellation only, separate beds and must-haves each ad
   } });
   const r = curate(brief, [nonstop('f')], [s]);
   assert.deepEqual(fails(r, 's'), ['T_free_cancel', 'T_separate_beds', 'T_must_have']);
+});
+
+test('AC33: with no bathroom data, a hotel and an aparthotel can appear (assumed private); a hostel and a guesthouse are dropped under S4', () => {
+  const noBath = (id, type) => rawStay(id, { type, room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: undefined } });
+  const stays = [noBath('hotel', 'Hotel'), noBath('apart', 'Apart-hotel'), noBath('hostel', 'Hostel'), noBath('guest', 'Guest house'), noBath('unknown', undefined)];
+  const r = curate(makeBrief(), [nonstop('f')], stays);
+  assert.deepEqual(fails(r, 'hotel'), []);
+  assert.deepEqual(fails(r, 'apart'), []);
+  assert.deepEqual(fails(r, 'hostel'), ['S4']);
+  assert.deepEqual(fails(r, 'guest'), ['S4']);
+  assert.deepEqual(fails(r, 'unknown'), ['S4']);
+  const byId = Object.fromEntries(r.stays.map((s) => [s.id, s]));
+  assert.deepEqual([byId.hotel.bathroom_assumed, byId.apart.bathroom_assumed, byId.hostel.bathroom_assumed], [true, true, false]);
+  assert.equal(r.bathroom_assumed, 2);
+  assert.equal(howWePicked(r).summary[2], '2 of those stays: bathroom assumed private (hotel), because the source doesn\'t say.');
+  assert.equal(bathroomText(byId.hotel), 'private bathroom (assumed, hotel)');
+});
+
+test('AC33: a stated bathroom always wins (shared hotel dropped, private guesthouse kept), and the assumed types come from the config', () => {
+  const sharedHotel = rawStay('sh', { type: 'Hotel', room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: 'shared' } });
+  const privateGuest = rawStay('pg', { type: 'Guest house', room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: 'private' } });
+  const r = curate(makeBrief(), [nonstop('f')], [sharedHotel, privateGuest]);
+  assert.deepEqual([fails(r, 'sh'), fails(r, 'pg')], [['S4'], []]);
+  assert.equal(r.stays.find((s) => s.id === 'pg').bathroom_assumed, false);
+
+  const strict = JSON.parse(JSON.stringify(config));
+  strict.stay_checks.S4_assume_private_for_types = [];
+  const hotel = rawStay('h', { type: 'Hotel', room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double' } });
+  const r2 = curate(makeBrief(), [nonstop('f')], [hotel], { config: strict });
+  assert.deepEqual(fails(r2, 'h'), ['S4']);
+  assert.equal(config.stay_checks.S4_assume_private_for_types.join(), 'hotel,aparthotel');
 });

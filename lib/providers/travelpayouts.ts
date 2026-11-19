@@ -17,10 +17,13 @@
 //   - no child fares → a party with children gets no Travelpayouts offer.
 //   - no "seen at" per fare: the docs say "found by users in the last 48 hours",
 //     so we date every fare 48 h back (the honest upper bound).
+//   - no cabin parameter on this endpoint: fares are economy. For premium
+//     economy, business or first we don't call it at all (no economy fare
+//     passed off as another cabin); use ITINERA_FLIGHT_SOURCE=ignav.
 
 import { fetchJson } from '../http.ts';
 import { splitIso, utcToLocal } from '../time.ts';
-import { BudgetRefused } from './types.ts';
+import { BudgetRefused, SourceUnsupported } from './types.ts';
 import type { FlightSource, Brief, SourceContext, RawFlight } from './types.ts';
 
 const BASE = 'https://api.travelpayouts.com/aviasales/v3/prices_for_dates';
@@ -89,6 +92,9 @@ export const travelpayoutsFlights = (token: string): FlightSource => ({
   name: 'Aviasales',
   sample: false,
   async search(brief: Brief, ctx: SourceContext) {
+    if (brief.cabin && brief.cabin.value !== 'economy') {
+      throw new SourceUnsupported('Aviasales cached fares are economy only. Premium economy, business and first need live search (ITINERA_FLIGHT_SOURCE=ignav).');
+    }
     const ok = await ctx.budget.allowCall('travelpayouts');
     if (!ok.ok) throw new BudgetRefused('Aviasales', ok.reason!);
     const body = await fetchJson(ctx.fetch, travelpayoutsUrl(brief, ctx.data.places), { headers: { 'X-Access-Token': token, Accept: 'application/json' } }, ctx.timeoutMs);

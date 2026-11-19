@@ -79,8 +79,26 @@ export const S3 = (s, cfg, brief) =>
   s.room.sleeps >= partySize(brief) &&
   brief.travelers.adults <= cfg.stay_checks.S3_max_adults_per_room * s.room.rooms;
 
-/** S4: private room with a private bathroom. Unknown bathroom → not shown (spec Q2). */
-export const S4 = (s) => s.room.bathroom === 'private' && s.type !== 'hostel dorm';
+/** "Apart-hotel", "ApartHotel", "apart hotel" → "aparthotel". */
+export const typeKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+
+/**
+ * S4: private room with a private bathroom.
+ * The source said "private" → pass. It said "shared" → fail. It said nothing:
+ * pass only for the property types in config S4_assume_private_for_types
+ * (hotels, aparthotels: decision #39), marked as an assumption; anything else
+ * (hostel, guesthouse, unknown type) stays unknown and fails.
+ */
+export function S4(s, cfg) {
+  if (s.type === 'hostel dorm') return false;
+  if (s.room.bathroom === 'private') return true;
+  if (s.room.bathroom !== 'missing') return false;
+  const assume = ((cfg && cfg.stay_checks.S4_assume_private_for_types) || []).map(typeKey);
+  return assume.includes(typeKey(s.type));
+}
+
+/** True when S4 passed only by the hotel/aparthotel assumption (for "How we picked"). */
+export const bathroomAssumed = (s, cfg) => s.room.bathroom === 'missing' && S4(s, cfg);
 
 /** S5 (drop part): the nightly rate must be known. Unknown fees are labeled, not dropped. */
 export const S5_price = (s) => known(s.total);
@@ -129,7 +147,9 @@ export function stayFailures(s, ctx) {
   if (!S1(s, cfg)) fails.push('S1');
   if (!S2(s, cfg)) fails.push('S2');
   if (!S3(s, cfg, brief)) fails.push('S3');
-  if (!S4(s)) fails.push('S4');
+  if (!S4(s, cfg)) fails.push('S4');
+  // Remember the assumption so the page can say so (decision #39).
+  s.bathroom_assumed = bathroomAssumed(s, cfg);
 
   if (toggleOn(brief, 'walkable', suspended)) {
     if (!known(s.walk_min) || s.walk_min > cfg.toggles.walkable_max_walk_min) fails.push('T_walkable');

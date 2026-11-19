@@ -1,0 +1,20 @@
+{
+  "data": [
+    {
+      "id": 204,
+      "name": "Hotel"
+    },
+    {
+      "id": 205,
+      "name": "Apart-hotel"
+    },
+    {
+      "id": 208,
+      "name": "Hostel"
+    },
+    {
+      "id": 216,
+      "name": "Guest house"
+    }
+  ]
+}

@@ -204,6 +204,19 @@ def run(width):
         page.locator("[data-defaults]").click()
         check(f"{tag} D-10: the defaults chip opens More options", page.locator("#moreBox").is_visible() and page.locator("#more").get_attribute("aria-expanded") == "true")
 
+        # --- AC34: cabin class read from the text, shown as its own chip, editable ---
+        page.goto(PAGE + "#/")
+        page.locator("#t1").click()
+        page.locator("#t1").fill("From Seattle, a week in Lisbon in early October with my wife. I prefer premium economy.")
+        page.get_by_role("button", name="Plan it →").click()
+        page.wait_for_selector("[data-chip='cabin']")
+        chips = page.locator(".heard .chip").all_inner_texts()
+        check(f"{tag} AC34: 'premium economy' → a 'Premium economy' chip; the defaults chip no longer says Economy",
+              "Premium economy" in chips and not any(c.startswith("Economy") for c in chips), str(chips))
+        page.locator("[data-chip='cabin']").click()
+        page.locator("#pop [data-item]", has_text="Business").click()
+        check(f"{tag} AC34: the cabin chip menu changes the cabin", page.locator("[data-chip='cabin']").inner_text() == "Business")
+
         # --- PM-5: the cursor stays put while the brief is re-read ------------------
         start(page, "Seattle to Lisbon, early October →")
         box = page.locator("#t2")

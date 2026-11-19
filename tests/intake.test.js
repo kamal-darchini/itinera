@@ -1,7 +1,7 @@
 // Intake (spec §2 steps 1–2): the Phase 0 keyword parser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrip, setBriefField, findUnknownPlaces } from '../src/intake/parse.js';
+import { parseTrip, setBriefField, findUnknownPlaces, findCabin } from '../src/intake/parse.js';
 import { places, TODAY, LISBON_TEXT } from './helpers.js';
 
 test('AC1: places, dates and travelers are read; No overnight flights is inferred; economy and bags are default', () => {
@@ -104,4 +104,27 @@ test('PM-1: months, neighborhoods, countries and known cities are not read as ex
     assert.deepEqual(findUnknownPlaces(text, places), [], text);
     assert.equal(parseTrip(text, places, TODAY).unsupported, null, text);
   }
+});
+
+test('AC34: "premium economy" reads as cabin premium economy (read); with no cabin in the text, economy is default', () => {
+  const pe = parseTrip('Lisbon from Seattle, Mar 12–16, 2 adults, premium economy', places, TODAY);
+  assert.deepEqual(pe.cabin, { value: 'premium_economy', mark: 'read' });
+  assert.deepEqual(parseTrip('Lisbon from Seattle, Mar 12–16, 2 adults', places, TODAY).cabin, { value: 'economy', mark: 'default' });
+  // Kamal's live-test wording.
+  assert.equal(parseTrip('Seattle to Lisbon late Feb, 3 nights, central and walkable. I prefer premium economy.', places, TODAY).cabin.value, 'premium_economy');
+});
+
+test('AC34: cabin variants are read; "a business trip", "first class hotel" and lower-case "pe" are not', () => {
+  const cases = {
+    'prem econ please': 'premium_economy', 'PE if possible': 'premium_economy', 'economy plus': 'premium_economy', 'Premium-Economy': 'premium_economy',
+    'business class': 'business', 'flying business': 'business', 'first class seats': 'first', 'fly first': 'first', 'economy is fine': 'economy',
+    'a business trip': null, 'a first class hotel': null, 'pe teacher': null,
+  };
+  for (const [text, want] of Object.entries(cases)) assert.equal(findCabin(text), want, text);
+});
+
+test('AC34: the cabin can be changed on the brief and marks as traveler-set', () => {
+  const b = setBriefField(parseTrip('Lisbon from Seattle, Mar 12–16, 2 adults', places, TODAY), 'cabin', 'business', places);
+  assert.deepEqual(b.cabin, { value: 'business', mark: 'set' });
+  assert.equal(setBriefField(b, 'cabin', 'spaceship', places).cabin.value, 'economy');
 });

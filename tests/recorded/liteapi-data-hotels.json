@@ -3,7 +3,6 @@
     {
       "id": "lp1",
       "name": "Hotel Chiado Test",
-      "hotelType": "Hotel",
       "city": "Lisbon",
       "district": "Chiado",
       "latitude": 38.711,
@@ -13,29 +12,74 @@
       "checkinCheckoutTimes": {
         "checkin": "15:00",
         "checkout": "12:00"
-      }
+      },
+      "hotelTypeId": 204
     },
     {
       "id": "lp2",
       "name": "Graça Guesthouse",
-      "hotelType": "Guesthouse",
       "city": "Lisbon",
       "district": "Graça",
       "latitude": 38.7163,
       "longitude": -9.131,
       "rating": 8.4,
-      "reviewCount": 210
+      "reviewCount": 210,
+      "hotelTypeId": 216
     },
     {
       "id": "lp3",
       "name": "Airport Inn",
-      "hotelType": "Hotel",
       "city": "Lisbon",
       "district": "Olivais",
       "latitude": 38.774,
       "longitude": -9.134,
       "rating": 8.0,
-      "reviewCount": 900
+      "reviewCount": 900,
+      "hotelTypeId": 204
+    },
+    {
+      "id": "lp4",
+      "name": "Bairro Alto Hostel",
+      "hotelTypeId": 208,
+      "city": "Lisbon",
+      "district": "Bairro Alto",
+      "latitude": 38.713,
+      "longitude": -9.145,
+      "rating": 9.0,
+      "reviewCount": 1500
+    },
+    {
+      "id": "lp5",
+      "name": "Casa do Largo",
+      "hotelTypeId": 216,
+      "city": "Lisbon",
+      "district": "Chiado",
+      "latitude": 38.7108,
+      "longitude": -9.1418,
+      "rating": 9.1,
+      "reviewCount": 300
+    },
+    {
+      "id": "lp6",
+      "name": "Rossio Aparthotel",
+      "hotelTypeId": 205,
+      "city": "Lisbon",
+      "district": "Baixa",
+      "latitude": 38.7139,
+      "longitude": -9.1394,
+      "rating": 8.7,
+      "reviewCount": 700
+    },
+    {
+      "id": "lp7",
+      "name": "Mystery Lodging",
+      "hotelTypeId": 999,
+      "city": "Lisbon",
+      "district": "Chiado",
+      "latitude": 38.7109,
+      "longitude": -9.1421,
+      "rating": 9.5,
+      "reviewCount": 400
     }
   ]
 }

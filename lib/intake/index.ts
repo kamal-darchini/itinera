@@ -9,7 +9,7 @@
 // recorded. The keyword parser also drives the live chips while typing, so
 // typing never costs anything.
 
-import { parseTrip, finishBrief } from '../../src/intake/parse.js';
+import { parseTrip, finishBrief, CABINS } from '../../src/intake/parse.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
@@ -61,6 +61,8 @@ export function applyReading(base: any, r: any, places: any, today: string): any
   b.travelers = { adults: t.adults ?? (ages.length ? 2 : null), children: ages, mark: t.adults === null ? 'default' : mark(t.mark), ages_missing: ages.some((a: unknown) => a === null) };
 
   if (r.budget_usd !== null && !isInt(r.budget_usd, 100, 1_000_000)) throw new Error('bad budget');
+  if (r.cabin !== null && r.cabin !== undefined && !CABINS.includes(r.cabin)) throw new Error('bad cabin');
+  b.cabin = r.cabin ? { value: r.cabin, mark: 'read' } : { value: 'economy', mark: 'default' };
   b.budget = r.budget_usd ? { amount: r.budget_usd, mark: 'read' } : { amount: null, mark: 'default' };
 
   // Anchor: we only measure distances to each city's anchor (its main area).

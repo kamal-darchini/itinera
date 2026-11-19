@@ -2,6 +2,7 @@
 //
 // Docs: https://docs.liteapi.travel (base https://api.liteapi.travel/v3.0, header X-API-Key)
 //   GET  /data/hotels?latitude&longitude&radius&limit   hotel content near the anchor
+//   GET  /data/hotelTypes                               hotelTypeId → name (cached 24 h)
 //   POST /hotels/rates  {hotelIds, occupancies, currency, guestNationality, checkin, checkout}
 // Cost: no published per-call fee (commission model); still capped per day and
 // behind the kill switch. Calls per stay window: 1 content call + 1 rates call
@@ -24,6 +25,30 @@ import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay } from './types.ts';
 
 const BASE = 'https://api.liteapi.travel/v3.0';
+const TYPES_TTL_MS = 24 * 3600 * 1000;
+
+// Hotel types rarely change: one call per server instance per day. The type
+// name decides the S4 bathroom default (decision #39), so an id we can't
+// resolve stays unknown instead of being guessed as "Hotel".
+let typeCache: { at: number; names: Map<number, string> } | null = null;
+export function resetHotelTypeCache() {
+  typeCache = null;
+}
+
+async function hotelTypeNames(headers: any, ctx: SourceContext, ask: () => Promise<void>): Promise<Map<number, string>> {
+  if (typeCache && ctx.now - typeCache.at < TYPES_TTL_MS) return typeCache.names;
+  await ask();
+  const body = await fetchJson(ctx.fetch, `${BASE}/data/hotelTypes`, { headers }, ctx.timeoutMs);
+  const names = new Map<number, string>((body?.data || []).filter((t: any) => Number.isFinite(t.id) && typeof t.name === 'string').map((t: any) => [t.id, t.name]));
+  typeCache = { at: ctx.now, names };
+  return names;
+}
+
+/** The property type name: a name field if the source gives one, else the id resolved by /data/hotelTypes, else 'missing'. */
+export function hotelTypeName(hotel: any, names: Map<number, string>): string {
+  if (typeof hotel.hotelType === 'string' && hotel.hotelType) return hotel.hotelType;
+  return names.get(hotel.hotelTypeId) || 'missing';
+}
 
 export function bathroomFrom(name: string): 'private' | 'shared' | 'missing' {
   if (/shared\s+bath/i.test(name)) return 'shared';
@@ -67,7 +92,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       search_url: null,
       unlinked_test_mode: !link && allowUnlinked,
       name: hotel.name,
-      type: hotel.hotelType || 'Hotel',
+      type: hotel.typeName || 'missing',
       area: hotel.district || hotel.city || '',
       lat: hotel.latitude,
       lng: hotel.longitude,
@@ -108,6 +133,10 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     const content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${ctx.data.hotelsPerCall || 50}`, { headers }, ctx.timeoutMs);
     const hotels: any[] = (content?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
     if (!hotels.length) return [];
+    // Resolve type ids to names only if some hotel needs it (uses the cache when warm).
+    const needTypes = hotels.some((h) => !(typeof h.hotelType === 'string' && h.hotelType) && h.hotelTypeId !== undefined);
+    const names = needTypes ? await hotelTypeNames(headers, ctx, ask) : new Map<number, string>();
+    for (const h of hotels) h.typeName = hotelTypeName(h, names);
 
     await ask();
     const rates = await fetchJson(ctx.fetch, `${BASE}/hotels/rates`, {

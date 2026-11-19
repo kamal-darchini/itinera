@@ -242,6 +242,8 @@ export function runCuration(input) {
     relaxations: [],
     // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
     unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
+    // Stays that passed S4 only because hotels/aparthotels count as private (decision #39).
+    bathroom_assumed: state.stays.filter((s) => s.bathroom_assumed && s.failures.length === 0).length,
   };
 
   // Step 6: nothing passed.

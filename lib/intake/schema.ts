@@ -11,7 +11,7 @@ export function readingSchema(places: any) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'anchor', 'toggles', 'must_haves'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: nullable({ type: 'string', enum: cities }), mark: MARK } },
       destination: {
@@ -34,6 +34,8 @@ export function readingSchema(places: any) {
         properties: { adults: nullable({ type: 'integer' }), children_ages: { type: 'array', items: nullable({ type: 'integer' }) }, mark: MARK },
       },
       budget_usd: nullable({ type: 'integer' }),
+      // AC34: null when the text names no cabin (economy is then our default).
+      cabin: nullable({ type: 'string', enum: ['economy', 'premium_economy', 'business', 'first'] }),
       anchor: { type: 'object', additionalProperties: false, required: ['said', 'walkable'], properties: { said: nullable({ type: 'string' }), walkable: TOGGLE } },
       toggles: {
         type: 'object', additionalProperties: false,
@@ -58,6 +60,7 @@ export function systemPrompt(places: any, today: string): string {
     '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off".',
     '- anchor.said: the neighborhood or landmark they want to be near, as written; walkable "read"/"inferred" if they want to walk there.',
     '- budget_usd: the total budget in US dollars if stated, else null.',
+    '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
     'Cities you can use:',
     cities,
   ].join('\n');

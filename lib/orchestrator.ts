@@ -148,7 +148,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     const stayCache = new Map<string, any[]>();
     // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
     const windowStats: any[] = [];
-    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays}`); } };
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => { if (s.status === 'rejected') console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`); });

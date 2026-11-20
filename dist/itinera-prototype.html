@@ -805,6 +805,8 @@ function normalizeFlight(raw, brief, config, airports) {
     stops_max: Math.max(...directions.map((d) => d.stops)),
     journey_total_min: directions.reduce((s, d) => s + d.journey_min, 0),
     fare_total: fare === null ? MISSING : fare,
+    // PM-10: the source priced each child at the adult fare (searched as adults).
+    children_as_adults: raw.children_priced_as_adults === true,
     bags,
     total: fare === null ? MISSING : fare + bags.total,
   };
@@ -1556,6 +1558,8 @@ function planWarnings(plan, opts = {}) {
   const s = plan.stay;
   // R25: a wish the source doesn't state, let in by the traveler or the fallback.
   for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
+  // PM-10: children searched and priced as adults (Ignav's child search is thin).
+  if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT);
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
   // fact. Measured against the default rules (opts.config = the PM's config,
   // not the relaxed copy), so these can't appear in a plan built on the defaults.
@@ -1772,6 +1776,9 @@ function breakdownRows(plan) {
     { item: 'Transfers, food, activities', amount: 'Not included' },
   ];
 }
+
+/** PM-10 copy (Engineer draft; Designer to review). */
+const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
 /** R25 copy (PM draft; Designer to review). */
 const capFirst = (t) => t[0].toUpperCase() + t.slice(1);

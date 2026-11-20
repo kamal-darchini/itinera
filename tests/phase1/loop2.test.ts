@@ -46,7 +46,8 @@ test('AC47 (Claude intake): the schema and prompt allow "soft"; soft readings be
 test('PM-8: Ignav searches Osaka by its metro code OSA (KIX + ITM + UKB); other cities keep their airport', () => {
   const t3 = parseTrip('Boston to Osaka, Apr 10 – 20, 2 adults and a 9 year old', data.places, TODAY);
   const req = ignavRequest(t3, data.places);
-  assert.deepEqual([req.origin, req.destination, req.adults, req.children, req.max_stops], ['BOS', 'OSA', 2, 1, 1]);
+  // PM-10 (loop 6a): the child is now searched as an adult, so 3 adults and no `children`.
+  assert.deepEqual([req.origin, req.destination, req.adults, req.children, req.max_stops], ['BOS', 'OSA', 3, undefined, 1]);
   const lis = parseTrip('Lisbon from Seattle, Oct 4 – 11, 2 adults', data.places, TODAY);
   assert.deepEqual([ignavRequest(lis, data.places).origin, ignavRequest(lis, data.places).destination], ['SEA', 'LIS']);
   // Every airport the metro code can return is known, so times, cities and borders come out right.

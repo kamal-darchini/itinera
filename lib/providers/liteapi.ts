@@ -19,7 +19,7 @@
 //     test-only switch ITINERA_ALLOW_UNLINKED_STAYS=true keeps it, marked
 //     `unlinked_test_mode` so its row says "No booking link (test mode)".
 
-import { fetchJson } from '../http.ts';
+import { fetchJson, HttpError } from '../http.ts';
 import { minutesToAnchor } from '../geo.ts';
 import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
@@ -227,13 +227,34 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       if (!ok.ok) throw new BudgetRefused('LiteAPI', ok.reason!);
     };
     const limit = ctx.data.hotelsPerCall || 50;
-    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0 };
+    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0, retries: 0 };
+    // PM-11: one automatic retry for a call that times out, inside this window's
+    // time budget (two provider timeouts). Each try goes through the cost guard.
+    // If the retry fails too, the error names LiteAPI.
+    const windowStarted = Date.now();
+    const windowBudgetMs = 2 * ctx.timeoutMs;
+    const call = async (url: string, init: any, what: string) => {
+      await ask();
+      try {
+        return await fetchJson(ctx.fetch, url, init, ctx.timeoutMs);
+      } catch (e: any) {
+        const left = windowStarted + windowBudgetMs - Date.now();
+        if (!(e instanceof HttpError && e.status === 0) || left < Math.min(1000, ctx.timeoutMs / 2)) throw e;
+        stats.retries = (stats.retries || 0) + 1;
+        await ask();
+        try {
+          return await fetchJson(ctx.fetch, url, init, Math.min(ctx.timeoutMs, left));
+        } catch (e2: any) {
+          if (e2 instanceof HttpError && e2.status === 0) throw new Error(`LiteAPI timed out twice (${what})`);
+          throw e2;
+        }
+      }
+    };
     const report = () => ctx.onStats?.(stats);
     const usable = (body: any) => (body?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
 
     // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
-    await ask();
-    let content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, ctx.timeoutMs);
+    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, 'hotels');
     stats.hotels = (content?.data || []).length;
     let hotels: any[] = usable(content);
     // 2. Fallback, one more capped call: the city-wide query that Kamal's direct
@@ -241,8 +262,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     //    the anchor. Used only when the radius query gave nothing usable.
     if (!hotels.length) {
       stats.query = 'city';
-      await ask();
-      content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, ctx.timeoutMs);
+      content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, 'hotels');
       stats.hotels += (content?.data || []).length;
       const d = (h: any) => (h.latitude - anchor.lat) ** 2 + (h.longitude - anchor.lng) ** 2;
       hotels = usable(content).sort((a: any, b: any) => d(a) - d(b)).slice(0, limit);
@@ -254,8 +274,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     const names = needTypes ? await hotelTypeNames(headers, ctx, ask) : new Map<number, string>();
     for (const h of hotels) h.typeName = hotelTypeName(h, names);
 
-    await ask();
-    const rates = await fetchJson(ctx.fetch, `${BASE}/hotels/rates`, {
+    const rates = await call(`${BASE}/hotels/rates`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -267,7 +286,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
         checkout: win.check_out,
         timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
       }),
-    }, ctx.timeoutMs);
+    }, 'rates');
     const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
     stats.rate_hotels = byHotel.size;
     stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);

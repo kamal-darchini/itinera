@@ -31,6 +31,7 @@ export type StayStats = {
   rate_hotels: number; // hotels with at least one rate
   rate_entries: number; // rates across them
   stays: number; // raw stays mapped (before the checks)
+  retries?: number; // PM-11: timeouts retried once in this window
 };
 
 export interface FlightSource {

@@ -200,6 +200,8 @@ export function normalizeFlight(raw, brief, config, airports) {
     stops_max: Math.max(...directions.map((d) => d.stops)),
     journey_total_min: directions.reduce((s, d) => s + d.journey_min, 0),
     fare_total: fare === null ? MISSING : fare,
+    // PM-10: the source priced each child at the adult fare (searched as adults).
+    children_as_adults: raw.children_priced_as_adults === true,
     bags,
     total: fare === null ? MISSING : fare + bags.total,
   };

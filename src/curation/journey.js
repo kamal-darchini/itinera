@@ -71,7 +71,10 @@ export function journeyRows(plan, brief, config, airports) {
     const lastFree = addDays(localDate(back.dep), -1);
     if (firstFree <= lastFree) {
       // R33: the minutes are our estimate ("about"); one free day is "Free day" (L4-D7, L4-D11).
-      const how = stay.anchor_mode === 'walk' ? `about ${stay.minutes_to_anchor} min walk` : `about ${stay.minutes_to_anchor} min by transit`;
+      // R61: with Walkable on, the walk (and, if let in by transit, both).
+      const how = stay.walk_shown
+        ? `about ${stay.walk_min} min walk${stay.not_walkable && known(stay.transit_min) ? `, about ${stay.transit_min} min by transit` : ''}`
+        : stay.anchor_mode === 'walk' ? `about ${stay.minutes_to_anchor} min walk` : `about ${stay.minutes_to_anchor} min by transit`;
       const terrain = known(stay.terrain_note) && !/estimate/i.test(stay.terrain_note) ? `, ${stay.terrain_note.toLowerCase()}` : '';
       const oneDay = firstFree === lastFree;
       rows.push({

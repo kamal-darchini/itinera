@@ -19,9 +19,9 @@ import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
-  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText,
+  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
-  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -152,7 +152,8 @@ function briefChips(b) {
     });
   } else if (b.anchor.value) {
     const w = b.toggles.walkable;
-    if (w.on) chips.push({ id: 'anchor', text: `Walk to ${b.anchor.value}`, mark: w.mark === 'default' ? b.anchor.mark : w.mark });
+    // R61: the walk limit and the words behind it ('Walk to Chiado · up to 10 min (you said "very walkable")').
+    if (w.on) chips.push({ id: 'anchor', text: walkChipText(b, S.config || DATA.config), mark: w.mark === 'default' ? b.anchor.mark : w.mark });
     else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
   }
   const tg = b.toggles;
@@ -263,7 +264,7 @@ function chipMenu(id, b) {
     items.push({ other: 'budget' });
   } else if (id === 'anchor') {
     const a = b.anchor.value;
-    items.push({ label: `Walk to ${a} (≤ ${S.config.toggles.walkable_max_walk_min} min on foot)`, current: b.toggles.walkable.on,
+    items.push({ label: `${walkChipText(b, S.config || DATA.config)} on foot`, current: b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
@@ -1373,6 +1374,30 @@ function flightBodyHtml(body, isCurrent, n) {
   return `<tbody class="${isCurrent ? 'cur' : 'alt'}">${rows.map(dirRow).join('')}</tbody>`;
 }
 
+const SWIPE_FLIGHTS = 'Swipe the table to compare flights →';
+
+/**
+ * R62: the plan's flight as a timeline, one table per direction. Columns:
+ * Step · Day and time (local) · Airport · Details. On phones each row stacks
+ * (step and time on one line, then airport and details), so nothing scrolls sideways.
+ */
+function timelineHtml(tl) {
+  return tl.directions.map((d) => `<table class="tbl tl">
+    <caption><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></caption>
+    <thead><tr><th scope="col">Step</th><th scope="col">Day and time</th><th scope="col">Airport</th><th scope="col">Details</th></tr></thead>
+    <tbody>${d.rows.map((r) => `<tr class="${r.kind}"><th scope="row">${esc(r.step)}</th><td class="num when">${esc(r.when)}</td><td class="ap">${esc(r.airport)}${sub(r.terminal)}</td><td class="det">${esc(r.details)}</td></tr>`).join('')}</tbody>
+  </table>`).join('');
+}
+
+/** R62: fare for the party, bags, the price-checked label and "View on … ↗", once under the timeline (one ticket). */
+function flightFactsHtml(body, n) {
+  return `<dl class="ffacts">
+    <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span>${sub(body.fare.sub)}</dd></div>
+    <div><dt>Bags</dt><dd>${esc(body.bags.main)}${sub(body.bags.sub)}</dd></div>
+    <div><dt>Price checked</dt><dd>${sourceCell(body.source)}</dd></div>
+  </dl>`;
+}
+
 function stayRowHtml(row, isCurrent) {
   return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
@@ -1502,7 +1527,6 @@ function renderPlan(key) {
     if (!from.length) return '';
     return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Swap in another plan's ${part}`;
   };
-  const fOther = toggleText('flight');
   const sOther = toggleText('stay');
   const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
   // "The other part is unchanged" is only true when exactly one part differs from the shown plan.
@@ -1521,7 +1545,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
+        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
         ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
 
@@ -1534,16 +1558,21 @@ function renderPlan(key) {
         </div>
 
         <div class="sect">
-          <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
+          <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
-          <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
-            <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
-              ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
-            </table>
-          </div>
-          <p class="hint" id="fHint">${fOther ? 'Swipe the table to compare flights →' : 'Swipe the table for times, stops and bags →'}</p>
+          ${timelineHtml(ft.timeline)}
+          ${flightFactsHtml(ft.current, n)}
+          ${ft.others.length ? `<div class="fother">
+            <h5>Flights from your other plans</h5>
+            <div class="scroller pinR" tabindex="0" aria-label="Flights from your other plans, scrollable">
+              <table class="tbl pairs showalts" id="fT"><caption class="sr">Flights from your other plans</caption>
+                <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+                ${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
+              </table>
+            </div>
+            <p class="hint alts" id="fHint">${esc(SWIPE_FLIGHTS)}</p>
+          </div>` : ''}
         </div>
 
         <div class="sect">

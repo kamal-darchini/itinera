@@ -20,6 +20,7 @@ import { normalizeFlight, normalizeStay, partySize } from './normalize.js';
 import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { blockingCheck, countDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
+import { effectiveConfig } from './prefs.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
 
@@ -181,6 +182,7 @@ export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
  *           maxWindows, skipRelaxations? }
  */
 export function runMultiCuration(input) {
+  input = { ...input, config: effectiveConfig(input.config, input.brief) }; // Loop 10 (R65)
   const { brief, config, places } = input;
   const mode = brief.between[0].mode;
   const legs = input.legs.map((l) => evaluateLeg(input, l));
@@ -237,6 +239,7 @@ export function runMultiCuration(input) {
     blocking: null,
     relaxations: [],
     dead_end: null,
+    effective_config: config, // Loop 10 (R65, R68)
   };
 
   // R51: no plan → name the first part with no good option, in trip order.

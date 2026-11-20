@@ -19,6 +19,7 @@
 import { runCuration, configWithRelaxations } from '../src/curation/engine.js';
 import { searchNote } from '../src/curation/present.js';
 import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { effectiveConfig } from '../src/curation/prefs.js';
 import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight, stayWindow } from '../src/curation/normalize.js';
 import type { Settings } from './settings.ts';
@@ -103,6 +104,18 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall } as any,
   };
+
+  // Loop 10 (R68): the trip's own limits and the thresholds this run uses, for later evaluation (RL log, #54).
+  const eff = effectiveConfig(config, brief);
+  await log({ step: 'prefs', status: 'done', ms: 0, details: {
+    reader: brief.reader || null, prefs: brief.prefs || {}, config_version: config.version,
+    effective: {
+      F1_max_stops: eff.flight_checks.F1_max_stops, F2_max_journey_ratio: eff.flight_checks.F2_max_journey_ratio,
+      F3_max_layover_min: eff.flight_checks.F3_max_layover_min, F4_earliest_departure: eff.flight_checks.F4_earliest_departure,
+      S1_max_minutes_to_anchor: eff.stay_checks.S1_max_minutes_to_anchor, S2_min_score_out_of_10: eff.stay_checks.S2_min_score_out_of_10,
+      walkable_max_walk_min: eff.toggles.walkable_max_walk_min,
+    },
+  } });
 
   if (isMultiCity(brief)) return runMultiSearch(brief, config, deps, ctx, runId, started, log, emit);
 

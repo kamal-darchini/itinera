@@ -26,8 +26,9 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
+import { effectiveConfig, loosens } from './prefs.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
@@ -126,7 +127,7 @@ function dropLabel(id, offers, config, brief, kind) {
   if (id === 'F3') {
     const n = new Map();
     for (const o of offers) n.set(o.f3_cause, (n.get(o.f3_cause) || 0) + 1);
-    return `Flights: risky connection: ${F3_CAUSE_ORDER.filter((c) => n.has(c)).map((c) => `${n.get(c)} ${F3_CAUSE_NAMES[c]}`).join(', ')}`;
+    return `Flights: risky connection: ${F3_CAUSE_ORDER.filter((c) => n.has(c)).map((c) => `${n.get(c)} ${c === 'too_long' && config.flight_checks.F3_max_layover_min !== 300 ? `over ${config.flight_checks.F3_max_layover_min / 60} h` : F3_CAUSE_NAMES[c]}`).join(', ')}`;
   }
   if (id.startsWith('T_unstated:')) {
     const sources = [...new Set(offers.map((o) => o.source))];
@@ -191,7 +192,34 @@ export function relaxStep(r, brief, config, suspended) {
     const value = { min_stars: t.min_stars - 1 };
     return { brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } }, config, label: r.label.replace('{stars}', String(value.min_stars)), apply: { set_toggle: r.lower_toggle, value }, touches: r.lower_toggle };
   }
-  if (r.set) return { brief, config: withConfig(config, r.set), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  if (r.set) {
+    // R65: offered only when it loosens the run's own value (a trip that already allows 8 h never sees "up to 6 h").
+    if (!Object.entries(r.set).some(([path, v]) => loosens(config, path, v))) return null;
+    const looser = Object.fromEntries(Object.entries(r.set).filter(([path, v]) => loosens(config, path, v)));
+    return { brief, config: withConfig(config, looser), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  }
+  if (r.widen_walk) {
+    // R61: "Allow up to a 30 min walk from Chiado": the trip's walk limit up to
+    // its fallback ceiling (2 ×, at most 45). Nothing to offer when a set-aside
+    // soft Walkable already allows that much.
+    const t = brief.toggles.walkable;
+    if (!t || !t.on || t.transit_ok) return null;
+    const own = walkLimit(brief, config);
+    const to = walkCeiling(own, config);
+    if (to <= walkLimit(brief, config, suspended)) return null;
+    const value = { max_walk_min: to };
+    return { brief: { ...brief, toggles: { ...brief.toggles, walkable: { ...t, ...value } } }, config, label: r.label.replace('{walk}', String(to)), apply: { set_toggle: 'walkable', value }, touches: 'walkable', prefer: r.prefer || 0 };
+  }
+  if (r.set_toggle_value) {
+    // R61: "Allow up to a 30 min walk", "Allow stays up to 30 min by transit".
+    // Walkable stays on, so the page still shows the walk. A set-aside soft
+    // Walkable still checks the fallback walk, so these rows apply to it too.
+    const { toggle: name, value } = r.set_toggle_value;
+    const t = brief.toggles[name];
+    if (!t || !t.on) return null;
+    if (Object.entries(value).every(([k, v]) => t[k] === v)) return null;
+    return { brief: { ...brief, toggles: { ...brief.toggles, [name]: { ...t, ...value } } }, config, label: r.label, apply: { set_toggle: name, value }, touches: name, prefer: r.prefer || 0 };
+  }
   if (r.allow_unstated) {
     // R25 / §9 Q9: "Include stays that don't say if they have <wish>": not stated passes, "no" still fails.
     const name = r.toggle;
@@ -251,14 +279,15 @@ export function findRelaxations(input, blocking, suspended = new Set()) {
   const anchor = (label) => label.replace('{anchor}', brief.anchor.value);
   const steps = expandPerWish(config.relaxations, brief, suspended).filter((r) => !blocking || r.applies_to === blocking.kind);
   const run = (b, c) => runCuration({ ...input, brief: b, config: c, liveCheck: null, skipRelaxations: true });
-  const rank = (a, b) => b.plans - a.plans || a.from - b.from;
+  // `prefer` (config): the change closest to what was asked comes first (R61: a longer walk before transit).
+  const rank = (a, b) => (b.prefer || 0) - (a.prefer || 0) || b.plans - a.plans || a.from - b.from;
 
   const singles = [];
   for (const r of steps) {
     const st = relaxStep(r, brief, config, suspended);
     if (!st) continue;
     const res = run(st.brief, st.config);
-    if (res.plans.length > 0) singles.push({ id: r.id, label: anchor(st.label), plans: res.plans.length, from: res.plans[0].total, apply: st.apply });
+    if (res.plans.length > 0) singles.push({ id: r.id, label: anchor(st.label), plans: res.plans.length, from: res.plans[0].total, apply: st.apply, ...(st.prefer ? { prefer: st.prefer } : {}) });
   }
   if (singles.length) return singles.sort(rank).slice(0, 3);
 
@@ -293,6 +322,8 @@ export function deadEnd(offers, kind, config, brief) {
  *                           | { status: 'failed', source } }
  */
 export function runCuration(input) {
+  // Loop 10 (R65): the trip's own limits over the config defaults, once per run.
+  input = { ...input, config: effectiveConfig(input.config, input.brief) };
   const notes = [];
   let rawFlights = input.flights;
   // Soft wishes set aside for this run (R22). Kept across the live-check re-pick.
@@ -361,7 +392,7 @@ export function runCuration(input) {
     : n === 'no_overnight' ? { code: 'overnight_fallback' }
     : n === 'hotel_class' ? { code: 'class_fallback', min_stars: hc.min_stars }
     : { code: 'soft_aside', toggle: n, kind: FLIGHT_TOGGLES.includes(n) ? 'flight' : 'stay',
-      walk_min: input.config.toggles.walkable_max_walk_min, max_min: input.config.stay_checks.S1_max_minutes_to_anchor }));
+      walk_min: walkLimit(input.brief, input.config), max_min: walkCeiling(walkLimit(input.brief, input.config), input.config) }));
   notes.unshift(...asideNotes);
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   const { plans, fewer, qualified, over_budget } = state.picked;
@@ -401,6 +432,8 @@ export function runCuration(input) {
     blocking: null,
     relaxations: [],
     dead_end: null,
+    // Loop 10 (R65, R68): the thresholds this run used.
+    effective_config: input.config,
     // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
     unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
     // Stays that passed S4 only because hotels/aparthotels count as private (decision #39).

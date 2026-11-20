@@ -2,6 +2,7 @@
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
 import { finishBrief, CABINS, defaultHotelClass, isMultiCity } from '../src/intake/parse.js';
+import { sanitizePrefs } from '../src/curation/prefs.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds', 'must_haves'];
@@ -40,6 +41,11 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
     // R22: soft or hard, if said; anything else is refused.
     if (g.strength !== undefined && g.strength !== 'soft' && g.strength !== 'hard') fail(`bad toggle ${k}`);
   }
+  // R61: the trip's walk limit and the words behind it; types and ranges only.
+  const wk = b.toggles.walkable;
+  if (wk.max_walk_min !== undefined && !(Number.isInteger(wk.max_walk_min) && wk.max_walk_min >= 5 && wk.max_walk_min <= 45)) fail('bad toggle walkable');
+  if (wk.transit_ok !== undefined && typeof wk.transit_ok !== 'boolean') fail('bad toggle walkable');
+  if (wk.said !== undefined && (typeof wk.said !== 'string' || wk.said.length > 40)) fail('bad toggle walkable');
   for (const k of ['depart_after', 'arrive_before']) if (!/^\d{2}:\d{2}$/.test(b.toggles[k].value)) fail(`bad ${k}`);
   if (!Array.isArray(b.toggles.must_haves.items) || b.toggles.must_haves.items.some((i: any) => !MUST.has(i))) fail('bad must-haves');
   // Loop 4 (R25): soft items must be among the items; "not stated is fine" only for known wishes.
@@ -50,7 +56,10 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
     if (u !== undefined && (!Array.isArray(u) || u.some((i: any) => !(MUST.has(i) || i === 'separate_beds')))) fail(`bad toggle ${k}`);
   }
   const city = places.cities[b.destination.value];
-  b.anchor = { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
+  // Loop 10 (R63–R66): the trip's own limits, types and bounds only; an area is looked up again.
+  b.prefs = sanitizePrefs(b.prefs, places, b.destination.value);
+  b.reader = b.reader === 'claude' ? 'claude' : 'keywords';
+  b.anchor = b.prefs.area ? { value: b.prefs.area.name, mark: 'inferred', said: null } : { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';

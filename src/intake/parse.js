@@ -759,6 +759,12 @@ export function parseTrip(text, places, today, opts = {}) {
       brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
     }
     if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  }
+  // R61 bug fix: "a walkable hotel near the city center" used to lose the
+  // wish, because a "near …" phrase skipped the walkable words below. Same
+  // words and marks as before (decisions #57, #58: the Claude intake interprets).
+  if (brief.toggles.walkable.on) {
+    // already read from "walkable to …"
   } else if (saidSoftly(lower, /\bwalkable\b|\bwalking distance\b/)) {
     brief.toggles.walkable = softToggle(); // "walkable would be nice"
   } else if (/\b(?:very|really|super|must be|should be|has to be|needs to be|be)\s+walkable\b/.test(lower)) {

@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-20.2",
+  "version": "2026-11-20.3",
   "_note": "PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.",
 
   "flight_checks": {
@@ -39,7 +39,10 @@
   },
 
   "toggles": {
-    "walkable_max_walk_min": 15
+    "_walkable_note": "R61 + decision #57: walking minutes only, and these are defaults. The trip's own limit (toggles.walkable.max_walk_min, from the Claude reading prefs.walk_max_min) wins when said. The fallback ceiling (soft set-aside and the one-tap row) is walkable_fallback_ratio x the trip's limit, at most walkable_fallback_max_min (15 -> 30).",
+    "walkable_max_walk_min": 15,
+    "walkable_fallback_ratio": 2,
+    "walkable_fallback_max_min": 45
   },
 
   "plans": {
@@ -71,7 +74,8 @@
     { "id": "f2_200", "applies_to": "flight", "set": { "flight_checks.F2_max_journey_ratio": 2.0 }, "label": "Allow journeys up to 2× the fastest" },
     { "id": "f3_360", "applies_to": "flight", "set": { "flight_checks.F3_max_layover_min": 360 }, "label": "Allow connections up to 6 h" },
     { "id": "f4_off", "applies_to": "flight", "set": { "flight_checks.F4_earliest_departure": "00:00", "flight_checks.F4_earliest_arrival": "00:00" }, "label": "Allow flights at any hour" },
-    { "id": "walkable_off", "applies_to": "stay", "turn_off_toggle": "walkable", "label": "Stay up to 30 min from {anchor}" },
+    { "id": "walk_wider", "applies_to": "stay", "widen_walk": true, "prefer": 1, "label": "Allow up to a {walk} min walk from {anchor}" },
+    { "id": "walkable_off", "applies_to": "stay", "set_toggle_value": { "toggle": "walkable", "value": { "transit_ok": true } }, "label": "Allow stays up to 30 min by transit from {anchor}" },
     { "id": "free_cancel_off", "applies_to": "stay", "turn_off_toggle": "free_cancellation_only", "label": "Allow non-refundable stays" },
     { "id": "separate_beds_off", "applies_to": "stay", "turn_off_toggle": "separate_beds", "label": "Any bed setup" },
     { "id": "unstated", "applies_to": "stay", "per_wish": "unstated", "label": "Include stays that don't say if they have {wish}" },

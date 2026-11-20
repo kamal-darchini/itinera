@@ -18,7 +18,7 @@ import {
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
-const COUNT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+const MC_COUNT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 /** The trip's parts in order: names, modes and the plan's flight per leg (null for a hop with no flight). */
 export function multiParts(plan, brief, places) {
@@ -34,8 +34,8 @@ export function multiParts(plan, brief, places) {
   return { cities, mode, legs, flights: legs.filter((l) => !l.none) };
 }
 
-const stopsWord = (f) => (f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`);
-const NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched' };
+const mcStopsWord = (f) => (f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`);
+const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched' };
 
 /** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
 export function multiWhy(plan, brief, places, airports) {
@@ -54,7 +54,7 @@ export function multiWhy(plan, brief, places, airports) {
 }
 
 /** "Flight prices: seen 5 h ago" when every flight has the same price type (the oldest age), else one line per flight (B3 rule). */
-function priceLines(offers, names, kind, ctx) {
+function mcPriceLines(offers, names, kind, ctx) {
   const labels = offers.map((o) => priceLabel(o, ctx.now, ctx.config));
   const sameType = labels.every((l) => l.type === labels[0].type);
   const oldest = offers.reduce((a, b) => (Date.parse(b.retrieved_at) < Date.parse(a.retrieved_at) ? b : a));
@@ -64,7 +64,7 @@ function priceLines(offers, names, kind, ctx) {
 }
 
 /** Sample mode: "As if: flights seen 3 h ago, stays seen 2 h ago". */
-function asIf(offers, kind, ctx) {
+function mcAsIf(offers, kind, ctx) {
   const labels = offers.map((o) => priceLabel(o, ctx.now, ctx.config));
   const oldest = offers.reduce((a, b) => (Date.parse(b.retrieved_at) < Date.parse(a.retrieved_at) ? b : a));
   if (labels.every((l) => l.type === labels[0].type)) return priceLabel(oldest, ctx.now, ctx.config).short.replace(new RegExp(`^${kind}`), `${kind}s`);
@@ -97,7 +97,7 @@ export function multiWarnings(plan, brief, places) {
 }
 
 /** Good stays in a city for the plan stay's own window, for PM-9 (R43) per city. */
-function goodStaysLike(result, cityIndex, stay) {
+function mcGoodStaysLike(result, cityIndex, stay) {
   const c = result && result.cities && result.cities[cityIndex];
   if (!c) return [];
   return (c.stays || []).filter((o) => (o.failures || []).length === 0 && o.check_in_date === stay.check_in_date && o.check_out_date === stay.check_out_date);
@@ -124,12 +124,12 @@ export function multiComparisonTable(plans, ctx) {
   ];
   base.legs.forEach((l, i) => {
     if (l.none) {
-      rows.push({ id: 'between', label: l.label, cells: cell(() => ({ main: 'Not in this plan', sub: NO_HOP[base.mode] || '', muted: true })) });
+      rows.push({ id: 'between', label: l.label, cells: cell(() => ({ main: 'Not in this plan', sub: MC_NO_HOP[base.mode] || '', muted: true })) });
       return;
     }
     rows.push({ id: `flight:${i}`, label: l.label, cells: cell((p) => {
       const f = P(p).legs[i].flight;
-      return { main: `${f.airline}, ${stopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
+      return { main: `${f.airline}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
     }) });
   });
   rows.push({ id: 'bags', label: 'Bags', cells: cell((p) => {
@@ -144,17 +144,17 @@ export function multiComparisonTable(plans, ctx) {
   rows.push({ id: 'reviews', label: 'Reviews', cells: perCity((s) => ({ text: `${s.review.score10.toFixed(1)} (${s.review.count.toLocaleString('en-US')})` })) });
   rows.push({ id: 'cancel', label: 'Free cancellation', cells: perCity((s, i) => {
     if (s.cancellation.free) return { colon: true, text: known(s.cancellation.deadline) ? `Yes, until ${fmtDateRange(s.cancellation.deadline, s.cancellation.deadline).split(' – ')[0]}` : 'Yes' };
-    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => goodStaysLike(ctx.result, i, s));
+    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
     return { colon: true, text: 'No', sub: refundableText(refund) };
   }) });
   rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = multiWarnings(p, brief, places); return { main: w.length ? w.join(' · ') : 'None', muted: w.length === 0 }; }) });
   rows.push({ id: 'prices', label: 'Prices checked', cells: cell((p) => {
     const parts = P(p);
     const fl = parts.flights.map((l) => l.flight);
-    if (ctx.sample) return { main: 'Sample data', sub: `As if: ${asIf(fl, 'flight', ctx)}, ${asIf(p.stays, 'stay', ctx)}` };
+    if (ctx.sample) return { main: 'Sample data', sub: `As if: ${mcAsIf(fl, 'flight', ctx)}, ${mcAsIf(p.stays, 'stay', ctx)}` };
     return { lines: [
-      ...priceLines(fl, parts.flights.map((l) => l.label), 'flight', ctx).map((text) => ({ text })),
-      ...priceLines(p.stays, parts.cities.map((c) => `${c.name} stay`), 'stay', ctx).map((text) => ({ text, muted: true })),
+      ...mcPriceLines(fl, parts.flights.map((l) => l.label), 'flight', ctx).map((text) => ({ text })),
+      ...mcPriceLines(p.stays, parts.cities.map((c) => `${c.name} stay`), 'stay', ctx).map((text) => ({ text, muted: true })),
     ] };
   }) });
   return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: '' })), rows };
@@ -162,7 +162,7 @@ export function multiComparisonTable(plans, ctx) {
 
 /** R56: "Each plan is three flights and two stays. Lowest price first." */
 export function multiPlansSub(plan) {
-  return `Each plan is ${COUNT[plan.flights.length]} flights and two stays. Lowest price first.`;
+  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. Lowest price first.`;
 }
 
 /** R56: notes in order: the one-way pricing note (once), the no-transport note, then the rest. */
@@ -221,7 +221,7 @@ export function multiStayRows(plan, brief, places, ctx) {
   const { cities } = multiParts(plan, brief, places);
   return plan.stays.map((s, i) => {
     const fresh = freshness(s, ctx, false);
-    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => goodStaysLike(ctx.result, i, s));
+    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
     const mins = known(s.minutes_to_anchor) ? stayDistanceText(s, cities[i].anchor) : 'Unknown';
     return {
       id: s.id, city: cities[i].name,
@@ -331,7 +331,7 @@ export function multiBookPanel(plan, brief, places, ctx) {
       no_link: link ? '' : NO_LINK_TEST_TEXT,
     });
   });
-  const word = (k) => COUNT[k] || String(k);
+  const word = (k) => MC_COUNT[k] || String(k);
   return {
     lead: `You book ${word(parts)} parts on their own sites: the ${word(flights.length)} flights first, then the two stays. Itinera doesn't take payment or hold a price.`,
     rows,

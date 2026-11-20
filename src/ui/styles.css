@@ -432,4 +432,41 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mmeta span{display:block}
   .mmeta span.sep{display:none}
   .book.multi.open{max-height:min(1100px,85vh)}
+/* R62 (decision #56): the Plan page flight as a timeline, one table per direction,
+   then the fare facts once, then the other plans' flights with Choose. */
+.tbl.tl{margin-top:8px}
+.tbl.tl + .tbl.tl{margin-top:28px}
+.tbl.tl caption{text-align:left;caption-side:top;padding:0 0 10px}
+.tbl.tl caption .strong{display:block;font-size:15px}
+.tbl.tl caption small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
+.tbl.tl th[scope="row"]{font-weight:500;font-size:14px;text-align:left;padding:14px 16px 14px 0;border-bottom:1px solid var(--mist);vertical-align:top;white-space:nowrap;width:84px}
+.tbl.tl td{padding:14px 16px 14px 0}
+.tbl.tl td.when{white-space:nowrap;width:150px}
+.tbl.tl td.ap{width:200px}
+.tbl.tl tr.layover th,.tbl.tl tr.layover td,.tbl.tl tr.stop th,.tbl.tl tr.stop td{background:var(--tint);color:var(--ash);font-size:13px;padding-top:10px;padding-bottom:10px}
+.tbl.tl tr.layover th,.tbl.tl tr.stop th{padding-left:10px}
+.tbl.tl tr.layover td.det{color:var(--ink)}
+.ffacts{display:flex;flex-wrap:wrap;gap:12px 40px;margin:22px 0 0;padding:16px 0 0;border-top:1px solid var(--mist);font-size:14px}
+.ffacts dt{font-size:12px;color:var(--ash)}
+.ffacts dd{margin:2px 0 0;line-height:1.45}
+.ffacts dd small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
+.ffacts .ext{display:inline-block;margin-top:4px}
+.fother{margin-top:32px}
+.fother h5{font-size:16px;font-weight:500;margin:0 0 10px}
+@media (max-width:640px){
+  .tbl.tl thead{display:none}
+  .tbl.tl,.tbl.tl tbody{display:block;width:auto}
+  .tbl.tl caption{display:block}
+  .tbl.tl tr{display:grid;grid-template-columns:76px 1fr;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--mist)}
+  .tbl.tl tr.layover,.tbl.tl tr.stop{background:var(--tint);padding:10px 8px}
+  .tbl.tl th[scope="row"],.tbl.tl td{display:block;width:auto;border:0;padding:0;background:none}
+  .tbl.tl tr.layover th,.tbl.tl tr.layover td,.tbl.tl tr.stop th,.tbl.tl tr.stop td{background:none;padding:0}
+  .tbl.tl th[scope="row"]{grid-row:1 / span 3}
+  .tbl.tl td{grid-column:2;white-space:normal}
+  .tbl.tl td.when{white-space:normal;font-weight:500}
+  .tbl.tl td:empty{display:none}
+  .ffacts{flex-direction:column;gap:12px}
+}
+@media (max-width:980px),(pointer:coarse){
+  .ffacts .ext{display:inline-flex;align-items:center;min-height:44px}
 }

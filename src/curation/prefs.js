@@ -1,0 +1,228 @@
+// ============================================================================
+// TRIP PREFERENCES (Loop 10, spec R63–R68, decisions #57/#58)
+//
+// The Claude intake reads the traveler's own limits ("very walkable", "long
+// layovers are fine if it's cheaper", "great reviews only") into `prefs`, each
+// with the words it came from. Here:
+//   - PREF_SPEC: each pref's bounds, its config default and the threshold it sets;
+//   - checkPrefs(): bounds and quotes; an out-of-bounds value falls back to the
+//     default with a note; a value with no quote is ignored (not said);
+//   - effectiveConfig(): config defaults overlaid with the trip's prefs, once per
+//     run; relaxations then loosen these values, never tighten them;
+//   - prefChips() / prefLines(): words for the page and How we picked.
+// Facts stay hard: prices, bag estimates, labels, freshness, caps and the F3
+// minimum connection are never prefs (R64).
+// brief.prefs = { <key>: { value, said, source: 'claude' | 'keywords' | 'set' } }
+// ============================================================================
+
+/** Each pref: the reading's value and quote fields, bounds, its config path(s) and default. */
+export const PREF_SPEC = {
+  // R61 walkable: Engineer C builds the walk check; the pref is read and bounded here.
+  walk_max_min: { said: 'walk_said', min: 5, max: 45, int: true, path: null, def: (c) => c.toggles.walkable_max_walk_min, usual: (d) => `${d} min walk` },
+  stay_max_min: { said: 'stay_said', min: 10, max: 60, int: true, path: 'stay_checks.S1_max_minutes_to_anchor', def: (c) => c.stay_checks.S1_max_minutes_to_anchor, usual: (d) => `${d} min to where you'll spend your time` },
+  max_stops: { said: 'stops_said', min: 0, max: 2, int: true, path: 'flight_checks.F1_max_stops', def: (c) => c.flight_checks.F1_max_stops, usual: (d) => `limit of ${d} stop${d === 1 ? '' : 's'}` },
+  journey_ratio: { said: 'journey_said', min: 1.2, max: 2.5, int: false, path: 'flight_checks.F2_max_journey_ratio', def: (c) => c.flight_checks.F2_max_journey_ratio, usual: (d) => `limit of ${d} × the fastest journey` },
+  max_layover_min: { said: 'layover_said', min: 120, max: 600, int: true, path: 'flight_checks.F3_max_layover_min', def: (c) => c.flight_checks.F3_max_layover_min, usual: (d) => `connections of up to ${hours(d)}` },
+  min_review: { said: 'review_said', min: 6.0, max: 9.5, int: false, path: 'stay_checks.S2_min_score_out_of_10', def: (c) => c.stay_checks.S2_min_score_out_of_10, usual: (d) => `reviews of ${d.toFixed(1)} or more` },
+  any_hour: { said: 'times_said', bool: true },
+  checked_bag: { said: 'bags_said', choice: ['yes', 'no'] },
+  area: { said: 'area_said', area: true },
+};
+export const PREF_KEYS = Object.keys(PREF_SPEC);
+
+function hours(min) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** The named areas of a city (places.json `areas`), the anchor first. */
+export function cityAreas(places, cityKey) {
+  const c = places.cities[cityKey];
+  if (!c) return [];
+  const own = c.anchor && Number.isFinite(c.anchor_lat) ? [{ key: c.anchor.toLowerCase(), name: c.anchor, lat: c.anchor_lat, lng: c.anchor_lng }] : [];
+  const more = Object.entries(c.areas || {}).map(([key, a]) => ({ key, name: a.name, lat: a.lat, lng: a.lng }));
+  return [...own, ...more.filter((a) => !own.some((o) => o.key === a.key))];
+}
+
+/**
+ * Where distances are measured to (R65, row 3): the area the traveler named,
+ * else the city's anchor. Coordinates always come from places.json, never the model.
+ */
+export function anchorPoint(places, brief, cityKey = brief.destination.value) {
+  const c = places.cities[cityKey];
+  const a = brief.prefs && brief.prefs.area && cityKey === brief.destination.value ? findArea(places, cityKey, brief.prefs.area.value) : null;
+  return a ? { name: a.name, lat: a.lat, lng: a.lng } : c ? { name: c.anchor || c.name, lat: c.anchor_lat, lng: c.anchor_lng } : null;
+}
+
+/** Same estimate as lib/geo.ts: straight line × 1.3, walking 4.8 km/h; transit 8 min + 18 km/h. */
+export function minutesFrom(lat, lng, to) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(to.lat - lat) / 2) ** 2 + Math.cos(rad(lat)) * Math.cos(rad(to.lat)) * Math.sin(rad(to.lng - lng) / 2) ** 2;
+  const km = 2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3;
+  return { walk_min: Math.round((km / 4.8) * 60), transit_min: Math.round(8 + (km / 18) * 60) };
+}
+
+/** An area the reading named, matched to the city's list by key or name (case and accents ignored), or null. */
+export function findArea(places, cityKey, words) {
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  return cityAreas(places, cityKey).find((a) => norm(a.key) === norm(words) || norm(a.name) === norm(words)) || null;
+}
+
+/**
+ * Bounds and quotes for the prefs of one reading (R63, R64). `raw` uses null for
+ * "not said" (after fromWire). Returns { prefs, notes }: a value with no quote is
+ * ignored; out of bounds → dropped (so the default applies) with a note.
+ */
+export function checkPrefs(raw, { config, places, cityKey, anchorName, source = 'claude' }) {
+  const prefs = {};
+  const notes = [];
+  if (!raw || typeof raw !== 'object') return { prefs, notes };
+  const quote = (k) => (typeof raw[k] === 'string' ? raw[k].trim().slice(0, 40) : '');
+  for (const [key, s] of Object.entries(PREF_SPEC)) {
+    if (key === 'walk_max_min') continue; // R61 (Engineer C) reads the walk onto the Walkable toggle
+    const v = raw[key];
+    const said = quote(s.said);
+    if (v === null || v === undefined || v === false || v === '' || !said) continue; // not said (R63)
+    if (s.bool) { if (v === true) prefs[key] = { value: true, said, source }; continue; }
+    if (s.choice) { if (s.choice.includes(v)) prefs[key] = { value: v, said, source }; continue; }
+    if (s.area) {
+      const a = findArea(places, cityKey, v);
+      // Coordinates from places.json, so distances never rest on the model (R63).
+      if (a) prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said, source };
+      else notes.push(`We measure distances to ${anchorName}, not "${String(v).slice(0, 40)}", for now.`);
+      continue;
+    }
+    const ok = typeof v === 'number' && Number.isFinite(v) && v >= s.min && v <= s.max && (!s.int || Number.isInteger(v));
+    if (ok) prefs[key] = { value: v, said, source };
+    else notes.push(`We used our usual ${s.usual(s.def(config))}.`);
+  }
+  return { prefs, notes };
+}
+
+/**
+ * brief.prefs sent back by the browser (untrusted): keep only known keys with a
+ * value of the right type and in bounds, a known source and a short quote. An
+ * area is looked up again in places.json, so its coordinates are ours.
+ */
+export function sanitizePrefs(input, places, cityKey) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const [key, s] of Object.entries(PREF_SPEC)) {
+    const p = input[key];
+    if (!p || typeof p !== 'object' || !['claude', 'keywords', 'set'].includes(p.source)) continue;
+    const said = typeof p.said === 'string' ? p.said.slice(0, 40) : '';
+    if (s.bool) { if (p.value === true) out[key] = { value: true, said, source: p.source }; continue; }
+    if (s.choice) { if (s.choice.includes(p.value)) out[key] = { value: p.value, said, source: p.source }; continue; }
+    if (s.area) {
+      const a = findArea(places, cityKey, p.value);
+      if (a) out.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said, source: p.source };
+      continue;
+    }
+    if (typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= s.min && p.value <= s.max && (!s.int || Number.isInteger(p.value))) out[key] = { value: p.value, said, source: p.source };
+  }
+  return out;
+}
+
+/** The F3 minimum is a safety floor (R64, row 11): asking for less gets this note, nothing else. */
+export const MIN_CONNECTION_NOTE = 'We keep at least 60 min for connections (90 min if you change terminals or go through immigration).';
+
+/**
+ * Config defaults overlaid with the trip's prefs (R65), applied once per run:
+ * the result is marked `_effective`, so relaxations (which copy it) loosen these
+ * values and a re-run doesn't overlay them again.
+ */
+export function effectiveConfig(config, brief) {
+  if (!config || config._effective) return config;
+  const prefs = (brief && brief.prefs) || {};
+  const out = JSON.parse(JSON.stringify(config));
+  out._effective = true;
+  // Our usual values, kept for "differs from the default" and "Our usual (15 min)" (R66).
+  out._usual = Object.fromEntries(Object.entries(PREF_SPEC).filter(([, s]) => s.def).map(([k, s]) => [k, s.def(config)]));
+  const set = (path, value) => {
+    const keys = path.split('.');
+    let o = out;
+    for (const k of keys.slice(0, -1)) o = o[k];
+    o[keys[keys.length - 1]] = value;
+  };
+  for (const [key, s] of Object.entries(PREF_SPEC)) {
+    if (!s.path || !prefs[key]) continue;
+    set(s.path, prefs[key].value);
+  }
+  if (prefs.any_hour && prefs.any_hour.value === true) {
+    set('flight_checks.F4_earliest_departure', '00:00');
+    set('flight_checks.F4_earliest_arrival', '00:00');
+  }
+  return out;
+}
+
+/** For relaxations (R65): does setting `path` to `value` loosen the run's current value? */
+const LOOSER_WHEN_LOWER = new Set(['stay_checks.S2_min_score_out_of_10', 'flight_checks.F4_earliest_departure', 'flight_checks.F4_earliest_arrival']);
+export function loosens(config, path, value) {
+  const keys = path.split('.');
+  let cur = config;
+  for (const k of keys) cur = cur == null ? cur : cur[k];
+  if (cur === undefined || cur === null) return true;
+  return LOOSER_WHEN_LOWER.has(path) ? value < cur : value > cur;
+}
+
+/** Why a value is what it is, for chips and How we picked (R66). */
+export function reasonText(p) {
+  if (!p) return '(our usual)';
+  if (p.source === 'set') return '(you set it)';
+  if (p.source === 'keywords') return '(read by keywords)';
+  return `(you said "${p.said}")`;
+}
+
+/**
+ * The interpreted prefs as chips (R66), a view model for the page: only prefs
+ * that were said or set; outlined (`inferred`) unless set on the page.
+ * Copy is the PM's draft; the Designer finalizes it.
+ */
+export function prefChips(brief) {
+  const p = (brief && brief.prefs) || {};
+  const chips = [];
+  const add = (id, text, pref) => chips.push({ id: `pref:${id}`, text: `${text} ${reasonText(pref)}`, mark: pref.source === 'set' ? 'set' : 'inferred', key: id });
+  const anchor = brief.anchor && brief.anchor.value;
+  // R61: the walk limit lives on the Walkable toggle (max_walk_min, said).
+  const w = brief.toggles && brief.toggles.walkable;
+  if (w && w.on && w.max_walk_min && w.said) add('walk_max_min', `Walk to ${anchor} · up to ${w.max_walk_min} min`, { said: w.said, source: w.mark === 'set' ? 'set' : brief.reader === 'keywords' ? 'keywords' : 'claude' });
+  if (p.area) add('area', `Near ${p.area.name}`, p.area);
+  if (p.stay_max_min) add('stay_max_min', `Within ${p.stay_max_min.value} min of ${anchor}`, p.stay_max_min);
+  if (p.journey_ratio) add('journey_ratio', `Journeys up to ${p.journey_ratio.value}× the fastest`, p.journey_ratio);
+  if (p.max_layover_min) add('max_layover_min', `Connections up to ${hours(p.max_layover_min.value)}`, p.max_layover_min);
+  if (p.max_stops) add('max_stops', p.max_stops.value === 0 ? 'Nonstop only' : `Up to ${p.max_stops.value} stop${p.max_stops.value === 1 ? '' : 's'}`, p.max_stops);
+  if (p.any_hour) add('any_hour', 'Flights at any hour', p.any_hour);
+  if (p.min_review) add('min_review', `Reviews ${p.min_review.value.toFixed(1)} or more`, p.min_review);
+  if (p.checked_bag) add('checked_bag', p.checked_bag.value === 'no' ? 'Carry-on only' : 'A checked bag each', p.checked_bag);
+  const hc = brief.toggles && brief.toggles.hotel_class;
+  if (hc && hc.on && hc.said) chips.push({ id: 'pref:hotel_class', text: `Hotel class ${hc.min_stars}★ or more ${brief.reader === 'keywords' ? '(read by keywords)' : hc.mark === 'set' ? '(you set it)' : `(you said "${hc.said}")`}`, mark: hc.mark === 'set' ? 'set' : 'inferred', key: 'hotel_class' });
+  return chips;
+}
+
+/** Menu choices for a pref chip (R66): 3–4 nearby values plus our usual one. */
+export function prefMenu(key, brief, config) {
+  const s = PREF_SPEC[key];
+  if (!s || s.bool || s.choice || s.area) return [];
+  const usual = s.def(config);
+  const near = {
+    walk_max_min: [5, 10, 15, 20, 30], stay_max_min: [10, 20, 30, 45], max_stops: [0, 1, 2],
+    journey_ratio: [1.25, 1.5, 2], max_layover_min: [180, 300, 480], min_review: [7.5, 8, 8.5, 9],
+  }[key];
+  const cur = brief.prefs && brief.prefs[key] ? brief.prefs[key].value : usual;
+  return [...near.filter((v) => v !== usual).map((v) => ({ value: v, current: v === cur })), { value: null, usual: true, current: !(brief.prefs && brief.prefs[key]), label: `Our usual (${usual})` }];
+}
+
+/** How we picked (R66): each effective value that differs from the default, with its reason. */
+export function prefLines(brief, config) {
+  const p = (brief && brief.prefs) || {};
+  const lines = [];
+  for (const chip of prefChips(brief)) {
+    const k = chip.key;
+    const s = PREF_SPEC[k];
+    const usual = config && config._usual ? config._usual[k] : config && s && s.def ? s.def(config) : undefined;
+    if (s && s.def && p[k] && p[k].value === usual) continue; // same as our usual
+    lines.push(chip.text);
+  }
+  return lines;
+}

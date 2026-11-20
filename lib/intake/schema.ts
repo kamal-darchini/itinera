@@ -35,21 +35,6 @@ export const LOOP4_RULES = [
   '- "two rooms" / "separate rooms": an unchecked_wishes item when the party fits one room.',
 ];
 
-// ---- R61 / Loop 10 R63: prefs, the traveler's own numbers (decisions #57, #58) ----
-// Plain-typed and required (no unions): -1 / "" = not said. Code checks only
-// types and bounds; the meaning lives in these descriptions and the prompt.
-const PREFS_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['walk_max_min', 'walk_said'],
-  properties: {
-    walk_max_min: { type: 'integer', description: 'Minutes on foot from the stay the traveler would accept; -1 if not said.' },
-    walk_said: { type: 'string', description: 'The traveler\'s words about walking, as written; "" if not said.' },
-  },
-};
-export const PREFS_RULES = [
-  '- prefs.walk_max_min: how many minutes on foot from the stay the traveler would accept to where they want to be: "very walkable" ≈ 10, "walkable" or "within walking distance" ≈ 15, "happy to walk 20 min" = 20; between 5 and 45; -1 if they say nothing about walking. prefs.walk_said = their words about walking as written ("very walkable"), or "".',
-  '- anchor.walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.said.',
-];
-
 // ---- Loop 7a: multi-city (decision #52) -----------------------------------------
 const multiCitySchema = (cities: string[]) => ({
   type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
@@ -69,6 +54,34 @@ const multiCitySchema = (cities: string[]) => ({
 export const MULTI_CITY_RULES = [
   '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city from the list below, in visiting order, the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list. A destination not in the list still goes in other_places.',
   '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess. between_said = those words as written, or null.',
+];
+
+// ---- Loop 10 (R63, decisions #57/#58): the traveler's own limits ---------------
+// Plain types only: -1 / "" / false = not said. Each value comes with the words it came from.
+const n = (d: string) => ({ type: 'integer', description: d });
+const q = { type: 'string' }; // the traveler's words (≤ 40 chars) or ""
+const PREFS_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['walk_max_min', 'walk_said', 'stay_max_min', 'stay_said', 'area', 'area_said', 'max_stops', 'stops_said', 'journey_ratio', 'journey_said',
+    'max_layover_min', 'layover_said', 'any_hour', 'times_said', 'min_review', 'review_said', 'checked_bag', 'bags_said', 'short_connections_said'],
+  properties: {
+    // R61 (Engineer C): the walk limit; the walk check lives in checks.js (walkLimit).
+    walk_max_min: n('Minutes on foot from the stay the traveler would accept; -1 if not said.'), walk_said: q,
+    stay_max_min: n('max min stay→center'), stay_said: q,
+    area: { type: 'string', description: 'a listed area to stay near' }, area_said: q,
+    max_stops: n('max stops'), stops_said: q,
+    journey_ratio: { type: 'number', description: 'max journey × fastest' }, journey_said: q,
+    max_layover_min: n('max connection min'), layover_said: q,
+    any_hour: { type: 'boolean', description: 'any hour ok' }, times_said: q,
+    min_review: { type: 'number', description: 'min review /10' }, review_said: q,
+    checked_bag: { type: 'string', enum: ['', 'yes', 'no'], description: 'no = carry-on only' }, bags_said: q,
+    short_connections_said: q,
+  },
+};
+export const PREFS_RULES = [
+  '- prefs.walk_max_min: how many minutes on foot from the stay the traveler would accept to where they want to be: "very walkable" ≈ 10, "walkable" or "within walking distance" ≈ 15, "happy to walk 20 min" = 20; between 5 and 45; -1 if they say nothing about walking. prefs.walk_said = their words about walking as written ("very walkable"), or "".',
+  '- anchor.walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.said.',
+  '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps. Each pref needs its *_said quote, else -1/""/false. short_connections_said: connections under 60 min asked.',
 ];
 
 export function readingSchema(places: any) {
@@ -127,14 +140,14 @@ export function readingSchema(places: any) {
       loop4: LOOP4_SCHEMA,
       // Loop 7a (decision #52): cities in visiting order, and how to travel between them.
       multi_city: multiCitySchema(cities),
-      // R61 now, Loop 10 (R63) extends it: the traveler's own numbers.
+      // Loop 10 (R63): the traveler's own limits, with their words.
       prefs: PREFS_SCHEMA,
     },
   };
 }
 
 export function systemPrompt(places: any, today: string): string {
-  const cities = Object.entries(places.cities).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}`).join('\n');
+  const cities = Object.entries(places.cities).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}${c.areas ? `; areas: ${Object.values(c.areas).map((a: any) => a.name).join(', ')}` : ''}`).join('\n');
   return [
     'You read a traveler\'s trip description into a structured brief for Itinera, a travel planner. Today is ' + today + '.',
     'Rules:',

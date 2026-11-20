@@ -43,8 +43,8 @@ test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay windo
   assert.doesNotThrow(() => JSON.stringify(result));
   const run = await store.getRun('run-1');
   assert.equal(run!.status, 'done');
-  assert.deepEqual(run!.steps.map((s) => s.step), ['flights', 'live_check', 'stays', 'plans']);
-  assert.match(run!.steps[1].note!, /2 of 3 fares confirmed live; 1 prices changed/);
+  assert.deepEqual(run!.steps.map((s) => s.step), ['prefs', 'flights', 'live_check', 'stays', 'plans']); // Loop 10 (R68): prefs first
+  assert.match(run!.steps.find((s) => s.step === 'live_check')!.note!, /2 of 3 fares confirmed live; 1 prices changed/);
 });
 
 test('Kill switch off: the same search runs on sample data with zero network calls', async () => {

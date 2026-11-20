@@ -17,6 +17,7 @@
 
 import { addDays } from '../curation/time.js';
 import { briefWindow } from '../curation/normalize.js';
+import { minutesFrom } from '../curation/prefs.js';
 
 /** Minutes east of UTC for a zone at a UTC instant, e.g. Lisbon in October → 60. */
 function offsetMinutesAt(utcMs, tz) {
@@ -125,7 +126,8 @@ export function datedStay(fx, brief, sources, now, win) {
     area: fx.area,
     lat: fx.lat,
     lng: fx.lng,
-    to_anchor: fx.to_anchor,
+    // Loop 10: with an area the traveler named, measure to it (estimate from the map, like LiteAPI).
+    to_anchor: brief.prefs && brief.prefs.area && Number.isFinite(brief.prefs.area.lat) && Number.isFinite(fx.lat) ? minutesFrom(fx.lat, fx.lng, brief.prefs.area) : fx.to_anchor,
     terrain_note: fx.terrain_note,
     airport_transfer_min: fx.airport_transfer_min,
     review: fx.review,

@@ -33,6 +33,7 @@ test('Claude: a window reading gives the same window as the keyword reader; "" =
   assert.deepEqual([r.brief.dates.nights, r.brief.dates.nights_mark], [7, 'read']);
   const none = await claude('lisbon from seattle', { start: '', end: '', nights: -1, window_start: '', window_end: '', window_quote: '' });
   assert.deepEqual([none.brief.dates.window, none.brief.dates.nights_mark], [undefined, 'default']);
+  // Loop 10 (R64, AC134): an impossible window → the keyword reading of the dates, with a note (the rest of the reading is kept).
   const bad = await claude(text, { start: '', end: '', nights: 7, window_start: '2027-03-10', window_end: '2027-02-20', window_quote: 'x' });
-  assert.equal(bad.source, 'keywords');
+  assert.deepEqual([bad.source, bad.brief.dates.window, bad.brief.notes.includes('We used our usual reading of your dates.')], ['claude', parseTrip(text, data.places, TODAY).dates.window, true]);
 });

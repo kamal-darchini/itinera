@@ -20,6 +20,8 @@
 //     `unlinked_test_mode` so its row says "No booking link (test mode)".
 
 import { fetchJson, HttpError } from '../http.ts';
+// @ts-ignore: plain JS module
+import { anchorPoint } from '../../src/curation/prefs.js';
 import { minutesToAnchor } from '../geo.ts';
 import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
@@ -288,7 +290,9 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
   sample: false,
   async search(brief: Brief, win: StayWindow, ctx: SourceContext) {
     const city = ctx.data.places.cities[brief.destination.value];
-    const anchor = { lat: city.anchor_lat, lng: city.anchor_lng };
+    // Loop 10 (R65): the area the traveler named, else the city's anchor (coordinates from places.json).
+    const point = anchorPoint(ctx.data.places, brief);
+    const anchor = point ? { lat: point.lat, lng: point.lng } : { lat: city.anchor_lat, lng: city.anchor_lng };
     if (!Number.isFinite(anchor.lat)) throw new Error(`LiteAPI: no anchor coordinates for ${city.name}`);
     const headers = { 'X-API-Key': apiKey, Accept: 'application/json', 'Content-Type': 'application/json' };
 

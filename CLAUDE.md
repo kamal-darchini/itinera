@@ -22,6 +22,7 @@ Kamal chose the lean setup to save tokens: "let's go with the leaner setup."
 - **The PL is also the PM** (#61): it decides what each iteration covers (Kamal's comments first, then the workplan priorities, then the backlog), writes the acceptance criteria and owns `backlog.md`. A PM agent is used only for a big new feature area.
 - Each iteration: build → test → deploy privately → live check → record it in `docs/iteration-updates.md` and `docs/loop-log.md`.
 - **Every 3 iterations:** deploy, demo T1–T3 in the browser with screenshots, and hand Kamal the live app to try (#48, #50). Between demos, contact him only for a decision.
+- **Use paid APIs sparingly (#64):** test with fixtures and stubs. A live check is at most 2 searches per deploy (1 trip reading, 1 search; a 2nd only to confirm a fix). No repeated or exploratory live searches. Prefer a no-traffic canary plus one `/api/trips` call over full searches. Report the spend when you report a deploy.
 - **Live checks always:** intake source = claude, plus a full click-through (Home → edit → Find plans → Plans → Plan) before calling a deploy good.
 - **Gates unchanged:** anything public, new cost or accounts, cap changes and new scope go to Kamal.
 - Commit only named paths (`git commit -- <paths>`). At the start of a session, read `docs/workplan.md` (top block) to see where things stand.

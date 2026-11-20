@@ -70,10 +70,11 @@ export function readingSchema(places: any) {
         items: { type: 'object', additionalProperties: false, required: ['name', 'role'], properties: { name: { type: 'string' }, role: { type: 'string', enum: ['origin', 'destination'] } } },
       },
       dates: {
-        type: 'object', additionalProperties: false, required: ['start', 'end', 'nights', 'window_month', 'window_part'],
+        type: 'object', additionalProperties: false, required: ['start', 'end', 'nights', 'window_start', 'window_end', 'window_quote'],
         properties: {
           start: str, end: str, nights: int,
-          window_month: int, window_part: orNone(['early', 'mid', 'late']),
+          // dates-fix §1: a rough window as real dates; "" = none (plain strings: no unions).
+          window_start: str, window_end: str, window_quote: str,
         },
       },
       travelers: {
@@ -119,7 +120,7 @@ export function systemPrompt(places: any, today: string): string {
     '- origin.city / destination.city must be one of the city keys below, or null. A place the text names that is not in the list goes in other_places with its role, never silently dropped. Every destination beyond the first also goes in other_places (or destination plus other_places).',
     '- Names may be typed in lower case ("lisbon and rome", "seattle to rome"): a place is still a place. Put every second or unknown place in other_places, in Title Case ("Rome").',
     '- "Portland" alone is ambiguous: destination.ambiguous = "portland", city = null.',
-    '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or a month window (window_month 1–12, window_part early/mid/late or null) plus nights if given; "a week" = 7 nights.',
+    '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or else a rough window as real dates: window_start and window_end (YYYY-MM-DD) and window_quote (the phrase as typed, without "in" or "sometime in"). early = days 1–10, mid = 10–20, late = 20 to the month\'s end, a bare month = the whole month; two parts joined by or / to / through / and ("late February or early March") make one window from the first\'s start to the second\'s end; the year is the next one whose window ends after today. "" for each when not said. nights if given ("a week" = 7), else -1.',
     '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to anchor.walkable.',
     '- anchor.said: the neighborhood or landmark they want to be near, as written; walkable "read"/"inferred" if they want to walk there.',
     '- travelers: "for two" / "for 2" … "for six" (not "for 2 nights") = that many adults, mark "read", unless children are named.',

@@ -9,7 +9,7 @@
 // recorded. The keyword parser also drives the live chips while typing, so
 // typing never costs anything.
 
-import { parseTrip, finishBrief, CABINS, defaultHotelClass } from '../../src/intake/parse.js';
+import { parseTrip, finishBrief, CABINS, defaultHotelClass, readWindow, windowLabel } from '../../src/intake/parse.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
@@ -35,8 +35,7 @@ export function fromWire(r: any): any {
   const at = (o: any, k: string) => { if (o && k in o) o[k] = none(o[k]); };
   at(x.origin, 'city');
   at(x.destination, 'city'); at(x.destination, 'ambiguous');
-  for (const k of ['start', 'end', 'nights', 'window_month', 'window_part']) at(x.dates, k);
-  if (x.dates && x.dates.window_month === 0) x.dates.window_month = null;
+  for (const k of ['start', 'end', 'nights', 'window_start', 'window_end', 'window_quote']) at(x.dates, k);
   at(x.travelers, 'adults');
   if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
   at(x, 'budget_usd'); at(x, 'cabin');
@@ -99,14 +98,21 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   if (d.start && d.end) {
     if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) throw new Error('bad dates');
     const nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
-    b.dates = { start: d.start, end: d.end, nights, mark: 'read' };
+    b.dates = { start: d.start, end: d.end, nights, mark: 'read', nights_mark: 'read' };
   } else {
     if (d.nights !== null && !isInt(d.nights, 1, 60)) throw new Error('bad nights');
     b.dates = { start: null, end: null, nights: d.nights ?? null, mark: 'default' };
-    if (d.window_month !== null) {
+    b.dates.nights_mark = d.nights === null ? 'default' : 'read';
+    // dates-fix §1: a rough window as real dates ("" from the model = none, already null here).
+    if (d.window_start !== undefined && d.window_start !== null) {
+      if (!ISO.test(d.window_start) || !ISO.test(d.window_end || '') || d.window_end < d.window_start || d.window_end <= today) throw new Error('bad date window');
+      const quote = typeof d.window_quote === 'string' ? d.window_quote.trim().slice(0, 80) : '';
+      b.dates.window = { start: d.window_start, end: d.window_end, label: windowLabel(d.window_start, d.window_end), quote };
+    } else if (d.window_month !== undefined && d.window_month !== null) {
+      // Older recordings: a month and part. Same window rules as the keyword reader.
       if (!isInt(d.window_month, 1, 12)) throw new Error('bad month');
-      const part = d.window_part || null;
-      b.dates.window = { month: d.window_month - 1, part, label: `${part ? part + ' ' : ''}${MONTHS[d.window_month - 1]}` };
+      const words = `${d.window_part ? `${d.window_part} ` : 'in '}${MONTHS[d.window_month - 1]}`;
+      b.dates.window = readWindow(words, today);
     }
   }
 

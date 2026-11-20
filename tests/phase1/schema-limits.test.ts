@@ -39,14 +39,14 @@ test('P0: the intake schema stays within Anthropic structured-output limits (≤
 test('P0: "not said" sentinels ("none", "", -1) come back as null, so the reading checks one shape', () => {
   const wire = {
     origin: { city: 'seattle', mark: 'read' }, destination: { city: 'lisbon', ambiguous: 'none', mark: 'read' },
-    dates: { start: '', end: '', nights: 7, window_month: 10, window_part: 'none' },
+    dates: { start: '', end: '', nights: 7, window_start: '2027-10-01', window_end: '2027-10-10', window_quote: '' },
     travelers: { adults: -1, children_ages: [9, -1], mark: 'default' }, budget_usd: -1, cabin: 'none',
     anchor: { said: '', walkable: 'off' }, hotel_class: { min_stars: -1, budget: false, mark: 'default', soft: false, said: '' },
     loop4: { depart_after: { time: '', strength: 'off' }, arrive_before: { time: '18:00', strength: 'read' }, budget_kind: 'none', budget_said: '', soft_must_haves: [] },
     multi_city: { cities: [{ city: 'lisbon', nights: -1 }], between_mode: 'none', between_said: '' },
   };
   const r = fromWire(wire);
-  assert.deepEqual([r.destination.ambiguous, r.dates.start, r.dates.window_part, r.travelers.adults, r.travelers.children_ages, r.budget_usd, r.cabin, r.anchor.said, r.hotel_class.min_stars, r.hotel_class.said],
+  assert.deepEqual([r.destination.ambiguous, r.dates.start, r.dates.window_quote, r.travelers.adults, r.travelers.children_ages, r.budget_usd, r.cabin, r.anchor.said, r.hotel_class.min_stars, r.hotel_class.said],
     [null, null, null, null, [9, null], null, null, null, null, null]);
   assert.deepEqual([r.loop4.depart_after.time, r.loop4.arrive_before.time, r.loop4.budget_said, r.multi_city.cities[0].nights, r.multi_city.between_said], [null, '18:00', null, null, null]);
   assert.equal(wire.cabin, 'none', 'the input is not changed');

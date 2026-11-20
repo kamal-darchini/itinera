@@ -38,11 +38,13 @@ const LIST_TO_FIELDS: Record<string, [string, string, (v: string) => any]> = {
   stops: ['max_stops', 'stops_said', num], journey: ['journey_ratio', 'journey_said', num], layover: ['max_layover_min', 'layover_said', num],
   any_hour: ['any_hour', 'times_said', (v) => v === 'true'], reviews: ['min_review', 'review_said', num],
   checked_bag: ['checked_bag', 'bags_said', (v) => v || null], short_connections: ['short_connections', 'short_connections_said', () => null],
+  upgrade: ['upgrade_interest', 'upgrade_said', (v) => v === 'true'],
 };
 export function prefsFromList(list: any[]): any {
   const out: any = {};
   for (const [, [field, said]] of Object.entries(LIST_TO_FIELDS)) { out[field] = null; out[said] = null; }
   out.any_hour = false;
+  out.upgrade_interest = false;
   for (const item of list) {
     const m = item && LIST_TO_FIELDS[item.name];
     if (!m) continue;

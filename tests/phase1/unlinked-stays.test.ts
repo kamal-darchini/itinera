@@ -40,6 +40,7 @@ test('Switch on: the same stays are kept; rows and the Book table say "No bookin
   assert.deepEqual(result.plans.map((p: any) => [p.label, p.stay.name, p.total]), [
     ['Lowest price', 'Hotel Chiado Test', 3008],
     ['Fastest', 'Hotel Chiado Test', 3090],
+    ['Free cancellation', 'Rossio Aparthotel', 3060], // decision #65
   ]);
   assert.equal(result.unlinked_test_mode, true);
   const ctx = { brief, config: data.config, airports: data.airports, now: NOW, sample: false, staysFor: result.staysFor };

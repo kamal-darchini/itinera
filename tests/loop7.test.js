@@ -107,7 +107,7 @@ test('AC97: one plan, the lowest total over every valid combination (brute force
   assert.deepEqual([p.flights.map((f) => f.id), p.stays.map((s) => s.id)], [['B', 'M0', 'H0'], ['L2', 'P1']]); // L2 only with flight B
   assert.ok(p.flights.every((f) => f.failures.length === 0) && p.stays.every((s) => s.failures.length === 0));
   assert.ok(!p.flights.some((f) => f.id === 'D'), 'a first flight leaving Lisbon < 1 night is never used');
-  assert.equal(fewerLine(r, config, b), "Fastest, Best located and More comfort aren't built for two-city trips yet.");
+  assert.equal(fewerLine({ ...r, plans: [p] }, config, b), 'Only 1 plan: no other flight or stay set differs from Lowest price.'); // decision #65
   assert.equal(noteText(r.notes.find((n) => n.code === 'multi_one_way'), b), "Priced as 3 one-way flights. One ticket for the whole trip can cost less; we didn't search for one.");
   assert.match(countsLine(r), /^Flights that passed: 4 of 4 to Lisbon, 3 of 3 to Porto, 3 of 3 home\. Stays: /);
   // Ground: 2 one-way flights and the "on your own" note, with the change day.

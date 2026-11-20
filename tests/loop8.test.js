@@ -91,8 +91,8 @@ test('AC106: one row per part in trip order with route/date sub-lines; a hop wit
 
 test('AC107: (a) the 13 row ids, two-line city cells, the one-way note once; (b) self: "between" row, 2-flight note, no-transport note, "two flights"', () => {
   const a = run('flight');
-  assert.equal(a.result.plans.length, 1);
-  const t = multiComparisonTable(a.result.plans, a.ctx);
+  assert.ok(a.result.plans.length >= 1); // decision #65: alternatives too
+  const t = multiComparisonTable(a.result.plans.slice(0, 1), a.ctx);
   assert.deepEqual(t.rows.map((r) => r.id), ['total', 'why', 'flight:0', 'flight:1', 'flight:2', 'bags', 'stay:0', 'stay:1', 'class', 'reviews', 'cancel', 'warnings', 'prices']);
   assert.deepEqual(t.rows.slice(2, 5).map((r) => r.label), ['Flight to Lisbon', 'Flight to Porto', 'Flight home']);
   assert.deepEqual(t.rows.slice(6, 8).map((r) => r.label), ['Stay in Lisbon', 'Stay in Porto']);

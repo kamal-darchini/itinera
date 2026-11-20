@@ -29,6 +29,7 @@ import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './norma
 import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
+import { buildCandidates, plansWithAlternatives, isNearMiss } from './options.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
@@ -61,18 +62,41 @@ function evaluate(input, rawFlights, suspended) {
       const list = raws.map((r) => normalizeStay(r, brief, w));
       const stayCtx = { config, brief, now, suspended };
       for (const st of list) st.failures = stayFailures(st, stayCtx);
-      byWindow.set(w.key, { stays: list, good: list.filter((st) => st.failures.length === 0) });
+      byWindow.set(w.key, { stays: list, good: list.filter((st) => st.failures.length === 0), near: list.filter((st) => isNearMiss(st, brief)) });
     }
     return byWindow.get(w.key);
   };
   const goodStaysFor = (f) => staysIn(f.stay_window).good;
 
   const picked = pickPlans(goodFlights, goodStaysFor, brief, config);
+
+  // Decision #65: every candidate alternative (preferences, not gates), and a
+  // better-cabin pool when the extra search was made. Lowest price stays from
+  // offers that passed every check; the rest fill the list up to 3.
+  let upgrade = null;
+  if (input.upgradeFlights && input.upgradeFlights.length) {
+    const ids = new Set(flights.map((f) => f.id));
+    const ups = input.upgradeFlights.map((r) => normalizeFlight(ids.has(r.id) ? { ...r, id: `up:${r.id}` } : r, brief, config, airports));
+    const uctx = { config, brief, now, fastest, suspended };
+    for (const f of ups) { f.failures = flightFailures(f, uctx); f.fastest_journey_min = fastest; f.stay_window = stayWindow(f, brief); f.cabin = input.upgradeCabin; }
+    upgrade = { cabin: input.upgradeCabin, flights: ups, good: ups.filter((f) => f.failures.length === 0), near: ups.filter((f) => isNearMiss(f, brief)) };
+  }
+  let candidates = [];
+  if (picked.plans.length) {
+    const cheapest = picked.plans[0];
+    candidates = buildCandidates({
+      cheapest, brief, config, upgrade,
+      flights: { good: goodFlights, near: flights.filter((f) => isNearMiss(f, brief)) },
+      stays: (f) => staysIn(f.stay_window),
+    });
+    picked.plans = plansWithAlternatives(cheapest, candidates, brief, []);
+    if (picked.plans.length >= 3) picked.fewer = [];
+  }
   // "How we picked" and the no-plan view count stays in one window: the one
   // the plans use, else the most common one among the flights, else the trip dates.
   const main = picked.plans.length ? picked.plans[0].flight.stay_window : commonWindow(goodFlights.length ? goodFlights : flights) || briefWindow(brief);
   const { stays, good: goodStays } = staysIn(main);
-  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, suspended };
+  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, suspended, candidates, upgrade };
 }
 
 /** The stay window most flights share (earliest wins ties); null with no flights. */
@@ -429,6 +453,10 @@ export function runCuration(input) {
     stays: state.stays,
     // flight → good stays priced for that flight's stay window (for swaps).
     staysFor: state.goodStaysFor,
+    // Decision #65: every candidate alternative (the layout call may choose 2 of them).
+    options: state.candidates,
+    upgrade: state.upgrade ? { cabin: state.upgrade.cabin, looked: state.upgrade.flights.length, passed: state.upgrade.good.length } : null,
+    upgrade_flights: state.upgrade ? state.upgrade.flights : [],
     blocking: null,
     relaxations: [],
     dead_end: null,

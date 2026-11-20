@@ -11,6 +11,7 @@ import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
 import { prefLines } from './prefs.js';
+import { CABIN_NAMES } from './options.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -151,6 +152,9 @@ export function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
+  // Decision #65: what an alternative misses comes first (the layout call's checked line, else ours).
+  if (plan.caveat_line) w.push(plan.caveat_line);
+  else w.push(...(plan.caveats || []));
   // R25: a wish the source doesn't state, let in by the traveler or the fallback.
   for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
   // PM-10: children searched and priced as adults (Ignav's child search is thin).
@@ -186,21 +190,28 @@ export function planWarnings(plan, opts = {}) {
   return w;
 }
 
+/** "+$82" or "−$30": the difference from Lowest price (decision #65: a near miss can cost less). */
+const signedDelta = (d) => `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`;
+
 /** "Why this one" (spec §4): one fact plus a price. */
 export function whyText(plan, brief, airports) {
   // R30: the saving is out plus back, which travelers read as one way unless told.
-  if (plan.key === 'fastest') return `+${fmtMoney(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
-  if (plan.key === 'best_located') return `+${fmtMoney(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
+  if (plan.key === 'fastest') return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
+  if (plan.key === 'best_located') return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
   if (plan.key === 'more_comfort') {
     // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
     const c = plan.comfort;
     const sameClass = shortClass(c.stars) === shortClass(c.base_stars);
     if (sameClass) {
       const both = known(c.stars) ? `both ${c.stars}★` : 'class not listed for either';
-      return `+${fmtMoney(plan.delta)}: ${score10(c.score)} vs ${score10(c.base_score)}, ${both}`;
+      return `${signedDelta(plan.delta)}: ${score10(c.score)} vs ${score10(c.base_score)}, ${both}`;
     }
-    return `+${fmtMoney(plan.delta)}: ${shortClass(c.stars)}, ${score10(c.score)} vs ${shortClass(c.base_stars)}, ${score10(c.base_score)}`;
+    return `${signedDelta(plan.delta)}: ${shortClass(c.stars)}, ${score10(c.score)} vs ${shortClass(c.base_stars)}, ${score10(c.base_score)}`;
   }
+  // Decision #65: the other alternatives.
+  if (plan.key === 'upgrade') return `${signedDelta(plan.delta)}: ${CABIN_NAMES[plan.cabin] || 'a better cabin'} both ways`;
+  if (plan.key === 'nonstop') return `${signedDelta(plan.delta)}: nonstop both ways`;
+  if (plan.key === 'free_cancel') return `${signedDelta(plan.delta)}: free cancellation on the stay`;
   const gives = [];
   const out = plan.flight.directions[0];
   if (out.stops > 0) {
@@ -778,7 +789,7 @@ function fewerPhrase(f, config, brief) {
 export function fewerLine(result, config, brief) {
   config = result.effective_config || config; // Loop 10 (R65): the run's own thresholds
   // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
-  if (result.multi) return result.plans.length ? "Fastest, Best located and More comfort aren't built for two-city trips yet." : '';
+  if (result.multi) return result.plans.length && result.plans.length < 3 ? `Only ${result.plans.length} plan${result.plans.length === 1 ? '' : 's'}: no other flight or stay set differs from Lowest price.` : '';
   const n = result.plans.length;
   if (n === 0 || n >= 3) return '';
   const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;

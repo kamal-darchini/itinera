@@ -202,7 +202,9 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   const req = JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body);
   const input = JSON.parse(req.messages[0].content);
   assert.deepEqual(Object.keys(input), ['trip', 'plans', 'multi']);
-  assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', '$3,008'], ['fastest', '$3,090']], 'totals are pre-formatted so the model copies them');
+  // Decision #65: Lowest price plus every candidate alternative, with its caveats, for the model to choose 2.
+  assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', '$3,008'], ['fastest', '$3,090'], ['free_cancel', '$3,060']], 'totals are pre-formatted so the model copies them');
+  assert.ok(input.plans.every((p: any) => Array.isArray(p.caveats)));
   assert.deepEqual(Object.keys(input.plans[0].flight), ['airline', 'stops', 'out', 'back', 'longest_layover', 'overnight']);
   assert.doesNotMatch(req.messages[0].content, /price_total|booking|https?:/);
   assert.equal(req.max_tokens, 1500);

@@ -31,6 +31,7 @@ import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout } from './layout.ts';
+import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
 
 export type SearchEvent =
@@ -66,6 +67,11 @@ export function serializeResult(result: any) {
   if (result.multi) return result; // Loop 7: a 2-city result has no functions to drop
   const staysByWindow: Record<string, any[]> = {};
   for (const f of result.flights) {
+    const k = f.stay_window.key;
+    if (!(k in staysByWindow)) staysByWindow[k] = result.staysFor(f);
+  }
+  // Decision #65: better-cabin flights land on searched windows only, but say so per flight.
+  for (const f of result.upgrade_flights || []) {
     const k = f.stay_window.key;
     if (!(k in staysByWindow)) staysByWindow[k] = result.staysFor(f);
   }
@@ -129,6 +135,23 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
   if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit);
 
   const work = async () => {
+    // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
+    // better cabin, only when the intake reading says the traveler would pay for
+    // it. Runs alongside the main search; a failure only loses that option.
+    const upCabin = sources.upgrade ? upgradeCabin(brief) : null;
+    const upgradeSearch = upCabin ? (async () => {
+      const t0 = now();
+      try {
+        const raws = await sources.upgrade!.search({ ...brief, cabin: { value: upCabin, mark: 'read' } }, ctx);
+        console.log(`[run ${runId}] upgrade search (${upCabin}): ${raws.length} fares`);
+        await log({ step: 'upgrade_flights', status: 'done', ms: now() - t0, source: sources.upgrade!.name, looked: raws.length, calls: 1, details: { cabin: upCabin } });
+        return raws;
+      } catch (e: any) {
+        await log({ step: 'upgrade_flights', status: 'failed', ms: now() - t0, source: sources.upgrade!.name, note: e instanceof BudgetRefused ? `paused: ${e.reason}` : String(e.message || e).slice(0, 120), details: { cabin: upCabin } });
+        return [];
+      }
+    })() : Promise.resolve([] as any[]);
+
     // 1. Flights.
     emit({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
     let t = now();
@@ -206,10 +229,12 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     if (!sources.sample && stayCount === 0) emit({ type: 'step', step: 'stays', status: 'done', looked: 0, note: roomsNote || `${sources.stays.name} returned no stays (${noteWin}).` });
 
     // 4. Curation: checks and plans (code, no LLM).
+    const upgradeFlights = await upgradeSearch;
     t = now();
     const result = runCuration({
       brief, config, airports: data.airports, now: started,
       flights: rawFlights,
+      upgradeFlights, upgradeCabin: upCabin,
       stays: [],
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
@@ -240,7 +265,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     if ((settings.aiLayout || opts.layout === 'ai') && settings.searchEnabled && !sources.sample && result.plans.length) {
       const l = await composeLayout(result, brief, { settings, budget: meter.budget, fetch: deps.fetch, now });
       layoutLog = l.log;
-      if (l.layout) result.layout = l.layout;
+      if (l.layout) { result.layout = l.layout; applyLayoutChoice(result, l.layout, brief); }
       console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
     }
     await store.finishRun(runId, {

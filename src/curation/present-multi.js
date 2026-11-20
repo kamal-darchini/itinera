@@ -39,6 +39,8 @@ const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched'
 
 /** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
 export function multiWhy(plan, brief, places, airports) {
+  // Decision #65: an alternative says what it gives for the difference ("+$640: Lisbon 5★, 9.2/10").
+  if (plan.key !== 'cheapest' && plan.gain) return `${plan.delta < 0 ? '−' : '+'}${fmtMoney(Math.abs(plan.delta))}: ${plan.gain}`;
   const { legs, cities } = multiParts(plan, brief, places);
   const gives = [];
   for (const l of legs.filter((x) => x.flight)) {
@@ -74,7 +76,8 @@ function mcAsIf(offers, kind, ctx) {
 /** Good to know for a 2-city plan: each part-specific item led by its part (B3 row 12). */
 export function multiWarnings(plan, brief, places) {
   const { legs, cities } = multiParts(plan, brief, places);
-  const items = [];
+  // Decision #65: what an alternative misses comes first.
+  const items = plan.caveat_line ? [plan.caveat_line] : [...(plan.caveats || [])];
   for (const l of legs.filter((x) => x.flight)) {
     const f = l.flight;
     const w = [];

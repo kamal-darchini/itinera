@@ -19,6 +19,7 @@ import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
 import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
 import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
+import { OPTION_KEYS } from '../src/curation/options.js';
 
 export const LAYOUT_TIMEOUT_MS = 10000; // live: Haiku took >4 s (rev 00027); a search already takes ~20 s
 export const LAYOUT_MAX_TOKENS = 1500; // live: 600 cut the reply (rev 00028)
@@ -29,17 +30,20 @@ const list = (ids: string[], description: string) => ({ type: 'array', descripti
 export function layoutSchema() {
   return {
     type: 'object', additionalProperties: false,
-    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'why_lines'],
+    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines'],
     properties: {
       plans_page: list(LAYOUT_LIBRARY.plans_page, 'Sections of the Plans page, most useful to this traveler first. lead = one line on the best fit for them; compare_table = the side-by-side table; notes = notes about the search; how_we_picked = how the plans were chosen.'),
       compare_rows: list(LAYOUT_LIBRARY.compare_rows, 'Rows of the comparison table, in the order this traveler should read them, leading with what they care about most (a stay-led trip: stay, class, reviews; a trip where the flights matter: flight, bags; a budget trip: total, bags). Rows left out move under "More details". total and prices are always shown.'),
       plan_page: list(LAYOUT_LIBRARY.plan_page, 'Sections of one plan\'s page, most useful first: why (why this plan), journey (day by day), flight_timeline (the flights and connections), stays, breakdown (price breakdown), book.'),
       emphasis: list(LAYOUT_LIBRARY.emphasis, 'Up to 3 things to highlight because this traveler asked about them (walk = walking distance to where they want to be, layover = connection times, class = hotel class, cancel = free cancellation). Empty if nothing stands out.'),
+      // Decision #65: Lowest price is always shown; the model picks the other 2 from the options in the summary.
+      alternatives: list(OPTION_KEYS, 'The 2 plans besides cheapest most useful to this traveler, best first, from the plan keys in the summary (e.g. luxury and walkable → more_comfort, best_located; worried about connections → nonstop, fastest; asked for comfort → upgrade). A plan with caveats is fine when it is still the more useful one.'),
       why_lines: {
         type: 'array', description: 'One short line per plan (under 120 characters) saying why it suits this traveler, in their own terms. Use only facts and numbers from the plan summary; never invent a number.',
-        items: { type: 'object', additionalProperties: false, required: ['plan', 'line'], properties: {
+        items: { type: 'object', additionalProperties: false, required: ['plan', 'line', 'caveat'], properties: {
           plan: { type: 'string', description: 'The plan key from the summary.' },
           line: { type: 'string' },
+          caveat: { type: 'string', description: 'For a plan with caveats: one short plain line (under 100 characters) saying what it misses, from its caveats only. "" when it has none.' },
         } },
       },
     },
@@ -69,7 +73,9 @@ export function layoutInput(result: any, brief: any) {
     prefs: brief?.prefs || {},
     wishes: brief?.wishes || [],
   };
-  const plans = (result.plans || []).map((p: any) => {
+  // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
+  const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options] : (result.plans || []);
+  const plans = all.map((p: any) => {
     const f = p.flight;
     const s = p.stay;
     const layovers = (f.directions || []).flatMap((d: any) => (d.layovers || []).map((l: any) => l.minutes)).filter((m: any) => typeof m === 'number');
@@ -90,6 +96,8 @@ export function layoutInput(result: any, brief: any) {
         nights: typeof s.nights === 'number' ? `${s.nights} nights` : null,
         free_cancellation: Boolean(s.cancellation && s.cancellation.free),
       },
+      ...(f.cabin ? { cabin: f.cabin } : {}),
+      caveats: p.caveats || [],
     };
   });
   return { trip, plans, multi: Boolean(result.multi) };

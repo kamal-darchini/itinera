@@ -1120,7 +1120,8 @@ export function relaxedNote(ids, brief) {
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 
-export function titleFor(count) {
-  // Designer loop-1 §3.4 titles.
+export function titleFor(count, closest = false) {
+  // Designer loop-1 §3.4 titles; closest plans (none passes every check) get an honest title.
+  if (closest && count) return count === 1 ? 'The closest option.' : `The ${['', 'one', 'two', 'three'][count]} closest options.`;
   return ['No plan passes every check.', 'One plan passed every check.', 'Two ways to go.', 'Three ways to go.'][count];
 }

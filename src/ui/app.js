@@ -1565,7 +1565,7 @@ function renderPlans() {
     how_we_picked: howHtml(r),
   };
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
+    <h2 tabindex="-1">${esc(titleFor(n, S.result.plans.some((p) => p.closest)))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
     ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
@@ -1644,7 +1644,7 @@ function wireUndo() {
     S.now = prev.now;
     S.swaps = {};
     renderPlans();
-    announce(S.result.plans.length ? titleFor(S.result.plans.length) : `${titleFor(0)} ${blockingSentence(S.result.blocking)}`);
+    announce(S.result.plans.length ? titleFor(S.result.plans.length, S.result.plans.some((p) => p.closest)) : `${titleFor(0)} ${blockingSentence(S.result.blocking)}`);
   });
 }
 

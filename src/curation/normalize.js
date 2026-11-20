@@ -119,9 +119,11 @@ function normalizeDirection(dir, airports) {
 export function computeBags(raw, directions, brief, config) {
   const est = config.bag_estimates;
   const travelers = partySize(brief);
+  const asked = brief.toggles.checked_bags || { on: false, mark: 'default' };
+  // D-5: a traveler who turned the checked-bag switch off by hand gets no assumed bag.
+  const optedOut = !asked.on && asked.mark === 'set';
   const needChecked =
-    tripNights(brief) >= config.flight_checks.F5_checked_bag_from_nights ||
-    Boolean(brief.toggles.checked_bags && brief.toggles.checked_bags.on);
+    (!optedOut && tripNights(brief) >= config.flight_checks.F5_checked_bag_from_nights) || Boolean(asked.on);
   const carrierFees = est.carrier_fees[directions[0].carrier] || null;
   const fees = raw.bags || {};
 

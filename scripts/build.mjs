@@ -30,6 +30,7 @@ const MODULES = [
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',
+  'src/ui/dates.js',
   'src/ui/app.js',
 ];
 

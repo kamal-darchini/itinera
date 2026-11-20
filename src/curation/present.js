@@ -187,11 +187,16 @@ export function refundableAtSameHotel(plan, staysFor) {
   return { extra: Math.round(best.total) - Math.round(s.total), deadline: known(best.cancellation.deadline) ? best.cancellation.deadline : null };
 }
 
-/** R43 cell text: "No · refundable at this hotel for +$50", sub "Free until Feb 18". */
+/** R43 sub line (L7-D1): "+$50 for a refundable rate here, free to cancel until Feb 18". */
+export function refundableText(refund) {
+  if (!refund) return '';
+  return `+${fmtMoney(refund.extra)} for a refundable rate here${refund.deadline ? `, free to cancel until ${fmtShortDate(refund.deadline)}` : ''}`;
+}
+
+/** R43 cell: main "No" with the same-hotel refundable fact as its sub (L7-D1). */
 export function cancelCell(stay, refund) {
   if (stay.cancellation.free) return { main: known(stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(stay.cancellation.deadline)}` : 'Yes' };
-  if (!refund) return { main: 'No' };
-  return { main: `No · refundable at this hotel for +${fmtMoney(refund.extra)}`, sub: refund.deadline ? `Free until ${fmtShortDate(refund.deadline)}` : '' };
+  return refund ? { main: 'No', sub: refundableText(refund) } : { main: 'No' };
 }
 
 /**
@@ -439,8 +444,9 @@ export function bookPanel(plan, ctx) {
   const flightHint = !fl ? '' : fl.is_search
     ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
     : 'Opens this flight';
-  const rooms = known(s.room.rooms) && s.room.rooms > 1 ? `. Pick ${s.room.rooms} rooms there` : ''; // R26: the link carries the party, not the rooms
-  const stayHint = !st ? '' : `${st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay'}${rooms}`;
+  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  // R40 / L7-D3: the link carries the party, not the room count; its own sub line.
+  const roomsHint = st && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '';
   const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
   return {
     lead: BOOK_LEAD,
@@ -456,7 +462,7 @@ export function bookPanel(plan, ctx) {
         // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
         what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
         saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
-        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+        link: st, hint: stayHint, hint2: roomsHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
       },
     ],
     note: BOOK_PANEL_NOTE,

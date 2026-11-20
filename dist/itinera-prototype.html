@@ -395,6 +395,39 @@ button{cursor:pointer;background:none;border:0;padding:0}
 }
 /* P0 (rev 00019): the lead line when Find plans needs one more answer first. */
 .q .onemore{font-size:14px;color:var(--terra);font-weight:500;margin:0 0 6px}
+/* Dates fix (decision #55): the date panel, as a chip popover and inline in the dates question. */
+.pop.dp-pop{width:min(640px,100%);padding:16px 18px}
+.datepanel.dp-inline{margin-top:12px;max-width:640px}
+.dp-head{font-size:14px;color:var(--ash);margin-bottom:8px}
+.dp-weeks{display:flex;flex-direction:column;border-top:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.dp-week{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;text-align:left;font-size:15px}
+.dp-week small{font-size:13px;color:var(--ash)}
+.dp-week:hover,.dp-week[aria-current="true"]{background:var(--bg)}
+.dp-exact{min-height:44px;padding:0 12px;color:var(--terra);font-size:14px}
+.dp-top{display:flex;justify-content:space-between;align-items:center}
+.dp-nav{width:44px;height:44px;border-radius:50%;font-size:20px}
+.dp-nav:disabled{color:var(--mist);cursor:default}
+.dp-shade{font-size:12px;color:var(--ash);margin-bottom:6px}
+.dp-months{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.dp-title{font-size:14px;font-weight:600;text-align:center;margin-bottom:4px}
+.dp-month table{border-collapse:collapse;width:100%;table-layout:fixed}
+.dp-month th{font-size:12px;color:var(--ash);font-weight:400;padding:4px 0}
+.dp-month td{padding:0;text-align:center}
+.dp-day{width:44px;height:44px;max-width:100%;border-radius:50%;font-size:14px;font-variant-numeric:tabular-nums;position:relative}
+.dp-day:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--mist)}
+.dp-day:disabled{color:var(--ash);opacity:.5;cursor:default}
+.dp-day.win{background:var(--tint);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px}
+.dp-day.band{background:var(--bg);border-radius:0}
+.dp-day.start,.dp-day.end{background:var(--ink);color:var(--sheet);text-decoration:none}
+.dp-day.prop{box-shadow:none;border:2px dashed var(--ink)}
+.dp-status{font-size:14px;margin-top:10px;min-height:22px}
+.dp-acts{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:10px}
+.dp-text{min-height:44px;font-size:14px}
+@media (max-width:700px){
+  .pop.dp-pop{left:0 !important;width:100%}
+  .dp-months{grid-template-columns:1fr}
+  .dp-months .dp-month:nth-child(2){display:none}
+}
 
 </style>
 </head>
@@ -1725,11 +1758,16 @@ function refundableAtSameHotel(plan, staysFor) {
   return { extra: Math.round(best.total) - Math.round(s.total), deadline: known(best.cancellation.deadline) ? best.cancellation.deadline : null };
 }
 
-/** R43 cell text: "No · refundable at this hotel for +$50", sub "Free until Feb 18". */
+/** R43 sub line (L7-D1): "+$50 for a refundable rate here, free to cancel until Feb 18". */
+function refundableText(refund) {
+  if (!refund) return '';
+  return `+${fmtMoney(refund.extra)} for a refundable rate here${refund.deadline ? `, free to cancel until ${fmtShortDate(refund.deadline)}` : ''}`;
+}
+
+/** R43 cell: main "No" with the same-hotel refundable fact as its sub (L7-D1). */
 function cancelCell(stay, refund) {
   if (stay.cancellation.free) return { main: known(stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(stay.cancellation.deadline)}` : 'Yes' };
-  if (!refund) return { main: 'No' };
-  return { main: `No · refundable at this hotel for +${fmtMoney(refund.extra)}`, sub: refund.deadline ? `Free until ${fmtShortDate(refund.deadline)}` : '' };
+  return refund ? { main: 'No', sub: refundableText(refund) } : { main: 'No' };
 }
 
 /**
@@ -1977,8 +2015,9 @@ function bookPanel(plan, ctx) {
   const flightHint = !fl ? '' : fl.is_search
     ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
     : 'Opens this flight';
-  const rooms = known(s.room.rooms) && s.room.rooms > 1 ? `. Pick ${s.room.rooms} rooms there` : ''; // R26: the link carries the party, not the rooms
-  const stayHint = !st ? '' : `${st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay'}${rooms}`;
+  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  // R40 / L7-D3: the link carries the party, not the room count; its own sub line.
+  const roomsHint = st && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '';
   const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
   return {
     lead: BOOK_LEAD,
@@ -1994,7 +2033,7 @@ function bookPanel(plan, ctx) {
         // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
         what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
         saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
-        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+        link: st, hint: stayHint, hint2: roomsHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
       },
     ],
     note: BOOK_PANEL_NOTE,
@@ -3764,7 +3803,8 @@ function setBriefField(brief, field, value, places) {
     const d = places.cities[value];
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   } else if (field === 'dates') {
-    b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set' };
+    // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
+    b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
   } else if (field === 'travelers') {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
@@ -4022,6 +4062,176 @@ function localBackend(data) {
       return { result, sample: true, now };
     },
   };
+}
+
+// ---- src/ui/dates.js -------------------------------------------------------
+// The date panel (P0, decision #55, docs/design/dates-fix.md): plain logic only,
+// so it can be unit-tested. The page (app.js) draws it and wires the keys.
+//
+//   Weeks mode:    stays of the traveler's length that fit the window they wrote.
+//   Calendar mode: one hand-built range calendar; start, then end, nights live.
+//
+// The window comes from the intake as real dates: dates.window = { start, end,
+// label, quote }, filled by the Claude reader (keywords as the fallback). The
+// UI never interprets the traveler's words (decisions #57, #58): a window
+// without real dates is treated as no window (Calendar mode).
+
+
+const DP_MAX_NIGHTS = 21;
+const DP_DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DP_DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DP_MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DP_MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const dpIso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const dpLastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const dpDate = (iso) => new Date(iso + 'T00:00:00Z');
+
+/** "Sat Feb 20". */
+function dpShort(iso) {
+  const d = dpDate(iso);
+  return `${DP_DAY_SHORT[d.getUTCDay()]} ${DP_MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** "Saturday, February 20, 2027". */
+function dpLong(iso) {
+  const d = dpDate(iso);
+  return `${DP_DAY_LONG[d.getUTCDay()]}, ${DP_MONTH_LONG[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
+/** The stated window as the brief gives it ({ start, end, label, quote }), or null. */
+function dateWindow(dates) {
+  const w = dates && dates.window;
+  if (!w || !w.start || !w.end) return null;
+  return { start: w.start, end: w.end, label: w.label || '', quote: w.quote || w.label || '' };
+}
+
+/** Stay length for the panel: what the traveler said, else 7 (and say it's our guess). */
+function panelNights(dates) {
+  const n = dates && Number.isInteger(dates.nights) ? dates.nights : null;
+  const guess = n === null || dates.nights_mark === 'default';
+  return { nights: n || 7, guess };
+}
+
+/**
+ * Design §2: week options inside the window. Start on or after window.start,
+ * end on or before window.end; a short window lets the last start be
+ * window.start + 4. Up to 4 evenly spaced starts; past starts dropped.
+ */
+function weekOptions(dates, today) {
+  const w = dateWindow(dates, today);
+  if (!w) return [];
+  const { nights } = panelNights(dates);
+  let last = addDays(w.end, -nights);
+  if (nightsBetween(w.start, last) < 4) last = addDays(w.start, 4);
+  const span = nightsBetween(w.start, last);
+  const count = Math.min(4, Math.floor(span / 3) + 1);
+  const starts = [...new Set(Array.from({ length: count }, (_, i) => addDays(w.start, count === 1 ? 0 : Math.round((i * span) / (count - 1)))))];
+  const tomorrow = addDays(today, 1);
+  return starts.filter((s) => s >= tomorrow).map((start) => {
+    const end = addDays(start, nights);
+    return { start, end, label: fmtDateRange(start, end), sub: `${DP_DAY_SHORT[dpDate(start).getUTCDay()]} to ${DP_DAY_SHORT[dpDate(end).getUTCDay()]} · ${nights} nights` };
+  });
+}
+
+/** Weeks mode header: From “late february or early march” · 7 nights (our guess). */
+function weeksHeader(dates, today) {
+  const w = dateWindow(dates, today);
+  const { nights, guess } = panelNights(dates);
+  return w ? `From “${w.quote}” · ${nights} nights${guess ? ' (our guess)' : ''}` : '';
+}
+
+// ---- Calendar ----------------------------------------------------------------------
+
+/**
+ * Design §3.3: a tap on day `date`. sel = { start, end, proposed, error }.
+ * First tap (or a tap on/before the start) sets the start and proposes the end
+ * at start + nights; a later tap sets the end, up to 21 nights.
+ */
+function calendarTap(sel, date, nights) {
+  if (!sel.start || date <= sel.start) {
+    const proposed = nights && nights <= DP_MAX_NIGHTS ? addDays(date, nights) : null;
+    return { start: date, end: null, proposed, error: null };
+  }
+  if (nightsBetween(sel.start, date) > DP_MAX_NIGHTS) return { ...sel, error: 'cap' };
+  return { start: sel.start, end: date, proposed: null, error: null };
+}
+
+/** The end that "Use these dates" would set: the picked end, else the proposed one. */
+const calendarEnd = (sel) => sel.end || sel.proposed || null;
+
+/** Status line under the calendar (design §3.2). `hover`: a day being hovered or focused. */
+function calendarStatus(sel, hover) {
+  if (!sel.start) return 'Tap the day you leave.';
+  if (sel.error === 'cap') return `Up to ${DP_MAX_NIGHTS} nights for now.`;
+  const range = (end) => `${dpShort(sel.start)} – ${dpShort(end)} · ${nightsBetween(sel.start, end)} nights`;
+  if (sel.end) return range(sel.end);
+  if (hover && hover > sel.start && nightsBetween(sel.start, hover) <= DP_MAX_NIGHTS) return range(hover);
+  if (sel.proposed) return `${range(sel.proposed)}. Tap another day to change the return.`;
+  return `${dpShort(sel.start)} → tap the day you come back.`;
+}
+
+/** "2027-02" ± n months. */
+function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** The first month shown: the picked start's, else the window's, else this month. Never before this month. */
+function firstMonth(sel, win, today) {
+  const m = (sel.start || (win && win.start) || today).slice(0, 7);
+  return m < today.slice(0, 7) ? today.slice(0, 7) : m;
+}
+
+/**
+ * One month as weeks of cells (Sunday first). Each cell: { date, day,
+ * disabled (today or past), inWindow, start, end, proposed, band, aria }.
+ */
+function monthGrid(ym, sel, win, today, hover) {
+  const [y, m] = ym.split('-').map(Number);
+  const first = dpIso(y, m - 1, 1);
+  const lead = dpDate(first).getUTCDay();
+  const days = dpLastDay(y, m - 1);
+  const to = sel.end || (hover && sel.start && hover > sel.start && nightsBetween(sel.start, hover) <= DP_MAX_NIGHTS ? hover : null) || sel.proposed;
+  const cells = Array(lead).fill(null);
+  for (let d = 1; d <= days; d++) {
+    const date = dpIso(y, m - 1, d);
+    const c = {
+      date, day: d,
+      disabled: date <= today,
+      inWindow: Boolean(win && date >= win.start && date <= win.end),
+      start: date === sel.start,
+      end: date === sel.end,
+      proposed: !sel.end && date === sel.proposed,
+      band: Boolean(sel.start && to && date > sel.start && date < to),
+    };
+    c.aria = dpLong(date) + (c.start ? ', start' : '') + (c.end ? ', end' : '') + (c.inWindow ? ', in your window' : '') + (c.disabled ? ', unavailable' : '');
+    cells.push(c);
+  }
+  while (cells.length % 7) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return { ym, title: `${DP_MONTH_LONG[m - 1]} ${y}`, weeks };
+}
+
+/** Keyboard move on the grid (design §3.4): returns the new focused day. */
+function moveDay(date, key) {
+  const dow = dpDate(date).getUTCDay();
+  switch (key) {
+    case 'ArrowLeft': return addDays(date, -1);
+    case 'ArrowRight': return addDays(date, 1);
+    case 'ArrowUp': return addDays(date, -7);
+    case 'ArrowDown': return addDays(date, 7);
+    case 'Home': return addDays(date, -dow);
+    case 'End': return addDays(date, 6 - dow);
+    case 'PageUp': case 'PageDown': {
+      const ym = shiftMonth(date.slice(0, 7), key === 'PageUp' ? -1 : 1);
+      const [y, m] = ym.split('-').map(Number);
+      return dpIso(y, m - 1, Math.min(Number(date.slice(8)), dpLastDay(y, m - 1)));
+    }
+    default: return null;
+  }
 }
 
 // ---- src/ui/app.js ---------------------------------------------------------
@@ -4295,7 +4505,169 @@ function chipMenu(id, b) {
   return items;
 }
 
+// ---- The date panel (P0, decision #55, docs/design/dates-fix.md) ---------------------
+//
+// One component in two places: the dates chip menu (a popover) and the dates
+// question (inline). Weeks mode from the traveler's window, Calendar mode with
+// one range calendar. No native date inputs. The logic is in src/ui/dates.js.
+
+/**
+ * Draw a date panel into `box` and wire it. opts = { inline, last, onPick(start, end), onClose() }.
+ * The brief isn't touched until a week or "Use these dates" is picked.
+ */
+function mountDatePanel(box, opts) {
+  const today = todayLocal();
+  const b = S.brief;
+  const win = dateWindow(b.dates, today);
+  const { nights, guess } = panelNights(b.dates); // a guessed length (7) proposes no end (AC116)
+  const st = {
+    mode: win ? 'weeks' : 'cal',
+    sel: { start: b.dates.start || null, end: b.dates.end || null, proposed: null, error: null },
+    hover: null,
+    focus: null,
+    view: null,
+  };
+  st.view = firstMonth(st.sel, win, today);
+  const arrow = opts.inline && opts.last ? ' →' : '';
+
+  const weeksHtml = () => {
+    const weeks = weekOptions(b.dates, today);
+    return `<p class="dp-head">${esc(weeksHeader(b.dates, today))}</p>
+      <div class="dp-weeks" role="menu" aria-label="Weeks">${weeks.map((w, i) => `<button type="button" role="menuitem" class="dp-week" data-week="${i}"${b.dates.start === w.start && b.dates.end === w.end ? ' aria-current="true"' : ''}><span class="num">${esc(w.label)}${arrow}</span><small>${esc(w.sub)}</small></button>`).join('')}</div>
+      <button type="button" class="dp-exact" data-mode="cal">Pick exact dates</button>`;
+  };
+  const dayHtml = (c) => {
+    if (!c) return '<td role="gridcell"></td>';
+    const cls = ['dp-day', c.inWindow ? 'win' : '', c.start ? 'start' : '', c.end ? 'end' : '', c.proposed ? 'prop' : '', c.band ? 'band' : ''].filter(Boolean).join(' ');
+    const tab = c.date === st.focus ? '0' : '-1';
+    return `<td role="gridcell"><button type="button" class="${cls}" data-day="${c.date}" tabindex="${tab}" aria-label="${esc(c.aria)}"${c.disabled ? ' disabled aria-disabled="true"' : ''}${c.start || c.end ? ' aria-pressed="true"' : ''}>${c.day}</button></td>`;
+  };
+  const monthHtml = (ym) => {
+    const g = monthGrid(ym, st.sel, win, today, st.hover);
+    return `<div class="dp-month"><p class="dp-title">${esc(g.title)}</p>
+      <table role="grid" aria-label="${esc(g.title)}"><thead><tr>${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => `<th scope="col" abbr="${d}">${d}</th>`).join('')}</tr></thead>
+      <tbody>${g.weeks.map((w) => `<tr>${w.map(dayHtml).join('')}</tr>`).join('')}</tbody></table></div>`;
+  };
+  const calHtml = () => {
+    const canUse = Boolean(st.sel.start && calendarEnd(st.sel));
+    const atMin = st.view <= today.slice(0, 7);
+    return `<div class="dp-top"><p class="dp-head">Pick your dates</p><span><button type="button" class="dp-nav" data-nav="-1" aria-label="Previous month"${atMin ? ' disabled' : ''}>‹</button><button type="button" class="dp-nav" data-nav="1" aria-label="Next month">›</button></span></div>
+      ${win ? `<p class="dp-shade">Shaded: ${esc(win.quote)}</p>` : ''}
+      <div class="dp-months">${monthHtml(st.view)}${monthHtml(shiftMonth(st.view, 1))}</div>
+      <p class="dp-status" aria-live="polite">${esc(calendarStatus(st.sel, st.hover))}</p>
+      <div class="dp-acts"><button type="button" class="btn sm" data-use="1"${canUse ? '' : ' disabled'}>${opts.inline && opts.last ? 'Find plans →' : 'Use these dates'}</button>
+        <button type="button" class="ul dp-text" data-clear="1">Clear</button>${win ? '<button type="button" class="ul dp-text" data-mode="weeks">Back to weeks</button>' : ''}</div>`;
+  };
+  const focusFirst = () => {
+    if (st.mode === 'weeks') {
+      (box.querySelector('.dp-week[aria-current="true"]') || box.querySelector('.dp-week') || box.querySelector('.dp-exact')).focus();
+      return;
+    }
+    const day = box.querySelector(`[data-day="${st.focus}"]:not([disabled])`) || box.querySelector('[data-day]:not([disabled])');
+    if (day) day.focus();
+  };
+  const render = (refocus) => {
+    if (st.mode === 'cal' && !st.focus) {
+      const tomorrow = addDays(today, 1);
+      st.focus = st.sel.start || (win && win.start > today ? win.start : tomorrow);
+      if (st.focus.slice(0, 7) !== st.view && st.focus.slice(0, 7) !== shiftMonth(st.view, 1)) st.view = firstMonth({ start: st.focus }, null, today);
+    }
+    box.innerHTML = st.mode === 'weeks' ? weeksHtml() : calHtml();
+    box.dataset.mode = st.mode;
+    if (refocus) focusFirst();
+  };
+  const tapDay = (date) => {
+    st.sel = calendarTap(st.sel, date, guess ? null : nights);
+    st.focus = date;
+    st.hover = null;
+    render(true);
+  };
+
+  box.onclick = (e) => {
+    e.stopPropagation();
+    const t = e.target.closest('button');
+    if (!t || t.disabled) return;
+    if (t.dataset.week !== undefined) { const w = weekOptions(b.dates, today)[Number(t.dataset.week)]; opts.onPick(w.start, w.end); return; }
+    if (t.dataset.mode) { st.mode = t.dataset.mode; st.focus = null; render(true); return; }
+    if (t.dataset.nav) {
+      const next = shiftMonth(st.view, Number(t.dataset.nav));
+      if (next >= today.slice(0, 7)) { st.view = next; render(false); box.querySelector(`[data-nav="${t.dataset.nav}"]`).focus(); }
+      return;
+    }
+    if (t.dataset.day) { tapDay(t.dataset.day); return; }
+    if (t.dataset.clear) { st.sel = { start: null, end: null, proposed: null, error: null }; render(false); box.querySelector('[data-clear]').focus(); return; }
+    if (t.dataset.use) { opts.onPick(st.sel.start, calendarEnd(st.sel)); }
+  };
+  // Live nights while a start is picked: hovering or focusing a later day previews the band.
+  const preview = (e) => {
+    const d = e.target.closest && e.target.closest('[data-day]');
+    const date = d && !d.disabled ? d.dataset.day : null;
+    if (!st.sel.start || st.sel.end || date === st.hover) return;
+    st.hover = date;
+    const status = box.querySelector('.dp-status');
+    if (status) status.textContent = calendarStatus(st.sel, st.hover);
+    for (const el of box.querySelectorAll('[data-day]')) {
+      const x = el.dataset.day;
+      const to = st.hover && st.hover > st.sel.start ? st.hover : st.sel.proposed;
+      el.classList.toggle('band', Boolean(to && x > st.sel.start && x < to));
+    }
+  };
+  box.onmouseover = preview;
+  box.onfocusin = preview;
+  box.onkeydown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); opts.onClose && opts.onClose(); return; }
+    if (st.mode === 'weeks' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      const items = [...box.querySelectorAll('.dp-week, .dp-exact')];
+      const i = items.indexOf(document.activeElement);
+      if (i > -1) { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+      return;
+    }
+    const d = e.target.closest && e.target.closest('[data-day]');
+    if (!d) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!d.disabled) tapDay(d.dataset.day); return; }
+    const next = moveDay(d.dataset.day, e.key);
+    if (!next) return;
+    e.preventDefault();
+    if (next.slice(0, 7) < today.slice(0, 7)) return;
+    st.focus = next < addDays(today, 1) ? addDays(today, 1) : next;
+    const shown = [st.view, shiftMonth(st.view, 1)];
+    const wide = box.offsetWidth >= 600;
+    if (!(wide ? shown : [st.view]).includes(st.focus.slice(0, 7))) st.view = st.focus.slice(0, 7) < st.view ? st.focus.slice(0, 7) : (wide ? shiftMonth(st.focus.slice(0, 7), -1) : st.focus.slice(0, 7));
+    if (st.view < today.slice(0, 7)) st.view = today.slice(0, 7);
+    render(true);
+  };
+  render(Boolean(opts.focus));
+}
+
+/** The dates chip opens the date panel as a popover (replaces the chip menu's date inputs). */
+function openDatePanel(btn) {
+  const pop = document.getElementById('pop');
+  pop.innerHTML = '<div class="datepanel" id="dpPop"></div>';
+  pop.classList.add('open', 'dp-pop');
+  const box = btn.closest('.sheetbox').getBoundingClientRect();
+  const r = btn.getBoundingClientRect();
+  pop.style.left = `${Math.max(0, Math.min(r.left - box.left, box.width - Math.min(640, box.width)))}px`;
+  pop.style.top = `${r.bottom - box.top + 8}px`;
+  btn.setAttribute('aria-expanded', 'true');
+  const close = (refocus) => {
+    pop.classList.remove('open', 'dp-pop');
+    pop.innerHTML = '';
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', off);
+    if (refocus) btn.focus();
+  };
+  const off = (e) => { if (!pop.contains(e.target)) close(false); };
+  setTimeout(() => document.addEventListener('click', off), 0);
+  pop.onclick = null;
+  mountDatePanel(document.getElementById('dpPop'), {
+    focus: true,
+    onPick: (start, end) => { close(false); S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places); renderTrip('dates'); },
+    onClose: () => close(true),
+  });
+}
+
 function openChipMenu(btn) {
+  if (btn.dataset.chip === 'dates') { openDatePanel(btn); return; }
   const pop = document.getElementById('pop');
   const items = chipMenu(btn.dataset.chip, S.brief);
   pop.innerHTML = items.map((it, i) => {
@@ -4472,13 +4844,15 @@ function questionHtml(q, i, last) {
   const arrow = last ? ' →' : '';
   const lead = !last ? '' : `<p class="small ash qlead">${esc(q.id === 'dates' && q.kind === 'choice' ? "Pick a week and we'll start the search." : START_LINES[q.kind] || '')}</p>`;
   const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}${arrow}</button>`).join('');
+  if (q.id === 'dates' && q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
   if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
     return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
   }
   if (q.kind === 'dates') {
-    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">${last ? 'Find plans →' : 'Use these dates'}</button></div></div>`;
+    // Dates fix (decision #55): no window → the calendar, inline; no native date inputs.
+    return `<div class="q"><p>When are you going?</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
   }
   if (q.kind === 'ages') {
     const inputs = Array.from({ length: q.count }, (_, k) => `<label class="small ash">Child ${k + 1} <input type="number" min="0" max="17" data-age="${k}" style="width:70px"></label>`).join('');
@@ -4574,8 +4948,22 @@ function renderTrip(refocusChip) {
   });
   if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
 
+  // The dates question: the date panel, inline (decision #55).
+  const dpInline = document.getElementById('dpInline');
+  if (dpInline) {
+    mountDatePanel(dpInline, {
+      inline: true,
+      last: dpInline.dataset.last === '1',
+      onPick: (start, end) => {
+        S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places);
+        if (b.questions.length === 1 && tripStatus(S.brief).ok) { findPlans(); return; }
+        renderTrip('dates');
+      },
+    });
+  }
+
   // Answers to questions.
-  app().querySelectorAll('[data-q]').forEach((el) => el.addEventListener('click', () => {
+  app().querySelectorAll('[data-q]:not(.datepanel)').forEach((el) => el.addEventListener('click', () => {
     const q = b.questions[Number(el.dataset.q)];
     const places = DATA.places;
     if (el.dataset.opt !== undefined) {
@@ -4744,12 +5132,9 @@ function keepAnswered(b, old, places) {
   let changed = false;
   const fresh = (id) => ids.has(id) && !oldIds.has(id);
   if (fresh('dates') && old.dates.start) {
-    // A window in another month is a real change; the same month (or no date words) is the old answer.
-    const w = b.dates.window;
-    const oldMonth = Number(old.dates.start.slice(5, 7)) - 1;
-    // Window as real dates (dates-fix §1): the old start inside it, or in its first month, is the old answer.
-    const inWindow = w && old.dates.start >= w.start && old.dates.start <= w.end;
-    if (!w || inWindow || Number(w.start.slice(5, 7)) - 1 === oldMonth) { next.dates = old.dates; changed = true; }
+    // A window that doesn't hold the old dates is a real change; the same window (or no date words) is the old answer.
+    const w = dateWindow(b.dates, b.today || old.dates.start);
+    if (!w || (old.dates.start >= addDays(w.start, -3) && old.dates.start <= w.end)) { next.dates = old.dates; changed = true; }
   }
   if (fresh('travelers') && old.travelers.adults) { next.travelers = old.travelers; changed = true; }
   // Children's ages answered before, for the same number of children.
@@ -5255,7 +5640,7 @@ function renderPlan(key) {
         <p class="lead">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>

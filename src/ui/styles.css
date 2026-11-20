@@ -385,3 +385,36 @@ button{cursor:pointer;background:none;border:0;padding:0}
 }
 /* P0 (rev 00019): the lead line when Find plans needs one more answer first. */
 .q .onemore{font-size:14px;color:var(--terra);font-weight:500;margin:0 0 6px}
+/* Dates fix (decision #55): the date panel, as a chip popover and inline in the dates question. */
+.pop.dp-pop{width:min(640px,100%);padding:16px 18px}
+.datepanel.dp-inline{margin-top:12px;max-width:640px}
+.dp-head{font-size:14px;color:var(--ash);margin-bottom:8px}
+.dp-weeks{display:flex;flex-direction:column;border-top:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.dp-week{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;text-align:left;font-size:15px}
+.dp-week small{font-size:13px;color:var(--ash)}
+.dp-week:hover,.dp-week[aria-current="true"]{background:var(--bg)}
+.dp-exact{min-height:44px;padding:0 12px;color:var(--terra);font-size:14px}
+.dp-top{display:flex;justify-content:space-between;align-items:center}
+.dp-nav{width:44px;height:44px;border-radius:50%;font-size:20px}
+.dp-nav:disabled{color:var(--mist);cursor:default}
+.dp-shade{font-size:12px;color:var(--ash);margin-bottom:6px}
+.dp-months{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.dp-title{font-size:14px;font-weight:600;text-align:center;margin-bottom:4px}
+.dp-month table{border-collapse:collapse;width:100%;table-layout:fixed}
+.dp-month th{font-size:12px;color:var(--ash);font-weight:400;padding:4px 0}
+.dp-month td{padding:0;text-align:center}
+.dp-day{width:44px;height:44px;max-width:100%;border-radius:50%;font-size:14px;font-variant-numeric:tabular-nums;position:relative}
+.dp-day:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--mist)}
+.dp-day:disabled{color:var(--ash);opacity:.5;cursor:default}
+.dp-day.win{background:var(--tint);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px}
+.dp-day.band{background:var(--bg);border-radius:0}
+.dp-day.start,.dp-day.end{background:var(--ink);color:var(--sheet);text-decoration:none}
+.dp-day.prop{box-shadow:none;border:2px dashed var(--ink)}
+.dp-status{font-size:14px;margin-top:10px;min-height:22px}
+.dp-acts{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:10px}
+.dp-text{min-height:44px;font-size:14px}
+@media (max-width:700px){
+  .pop.dp-pop{left:0 !important;width:100%}
+  .dp-months{grid-template-columns:1fr}
+  .dp-months .dp-month:nth-child(2){display:none}
+}

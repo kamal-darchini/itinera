@@ -149,3 +149,20 @@ test('AC34: Ignav itineraries in another cabin than asked are dropped', async ()
   const { ctx } = await ctxFor();
   assert.equal((await ignavFlights('test-ig').search(brief, ctx)).length, 0); // recorded fares are economy
 });
+
+test('R62 follow-up: an Ignav leg whose segments carry different marketing codes is not labelled with the leg carrier', async () => {
+  const { mapIgnavItinerary } = await import('../../lib/providers/ignav.ts');
+  const brief = await lisbonBrief();
+  const s = (code: string, no: string, from: string, to: string, dep: string, arr: string) => ({
+    marketing_carrier_code: code, flight_number: no, departure_airport: from, arrival_airport: to,
+    departure_time_utc: dep, departure_timezone: 'UTC', arrival_time_utc: arr, arrival_timezone: 'UTC',
+  });
+  const it = {
+    ignav_id: 'x', price: { amount: 1000, currency: 'USD' }, has_mixed_carriers: true,
+    outbound: { carrier: 'Air France', segments: [s('AF', '9', 'SEA', 'JFK', '2027-10-04T14:00:00Z', '2027-10-04T19:00:00Z'), s('DL', '740', 'JFK', 'LIS', '2027-10-04T22:00:00Z', '2027-10-05T05:00:00Z')] },
+    inbound: { carrier: 'Air France', segments: [s('AF', '10', 'LIS', 'SEA', '2027-10-11T10:00:00Z', '2027-10-11T21:00:00Z')] },
+  };
+  const raw: any = mapIgnavItinerary(it, brief, '2027-01-01T00:00:00Z');
+  assert.deepEqual(raw.directions[0].segments.map((x: any) => x.airline), ['AF', 'DL']);
+  assert.deepEqual(raw.directions[1].segments.map((x: any) => x.airline), ['Air France']);
+});

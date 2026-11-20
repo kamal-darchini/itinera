@@ -288,15 +288,18 @@ export function comparisonTable(plans, ctx) {
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
-      if (same(p, 'flight')) return { main: 'Same flight', sub: `${p.flight.airline}, ${stops}`, same: true };
-      return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
+      // The offer's own airline(s), from every segment: "mixed airlines" when they differ (R62 follow-up).
+      const airline = offerAirline(p.flight);
+      if (same(p, 'flight')) return { main: 'Same flight', sub: `${airline}, ${stops}`, same: true };
+      return { main: `${airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
       main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
     }))) },
     { id: 'stay', label: 'Stay', cells: cell((p) => (same(p, 'stay')
       ? { main: 'Same stay', sub: p.stay.name, same: true }
-      : { main: p.stay.name, sub: stayDistanceText(p.stay, anchorName(brief)) })) },
+      // R61: with Walkable on, lead with the walk, as the Plan page Stay row does ("about 9 min walk to Chiado"; R33 keeps "about").
+      : { main: p.stay.name, sub: p.stay.walk_shown ? `about ${p.stay.walk_min} min walk to ${anchorName(brief)}` : stayDistanceText(p.stay, anchorName(brief)) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },

@@ -144,3 +144,45 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   // The Book panel names the airline the same way (mixed when out and back differ).
   assert.match(bookPanel(plan, c).rows[0].what.main, /^\S.* · UA 1288, UA 64$/);
 });
+
+// ---- R62 follow-up (PL review of rev 00023) ---------------------------------------
+
+test('Follow-up 1: the Plans comparison Flight cell names the offer\'s own airline(s), "mixed airlines" when mixed', async () => {
+  const { comparisonTable } = await import('../src/curation/present.js');
+  const { curate, rawStay, nonstop } = await import('./helpers.js');
+  const af = { carrier: 'AF', airline: 'Air France', flight_no: 'AF 1' };
+  const dl = { carrier: 'DL', airline: 'Delta', flight_no: 'DL 2' };
+  const b = makeBrief();
+  const mixed = rawFlight('mx', [
+    { segments: [seg('SEA', '2027-03-12T10:00', '-08:00', 'BOS', '2027-03-12T18:30', '-05:00', af)] },
+    { segments: [seg('BOS', '2027-03-16T10:00', '-04:00', 'SEA', '2027-03-16T13:30', '-07:00', dl)] },
+  ]);
+  const r = curate(b, [mixed], [rawStay('s1')]);
+  const cell = comparisonTable(r.plans, { ...ctx, brief: b }).rows.find((x) => x.id === 'flight').cells[0];
+  assert.equal(cell.main, 'mixed airlines, nonstop');
+  const one = curate(b, [nonstop('one')], [rawStay('s1')]);
+  assert.equal(comparisonTable(one.plans, { ...ctx, brief: b }).rows.find((x) => x.id === 'flight').cells[0].main, 'Test Air, nonstop');
+});
+
+test('Follow-up 2: with Walkable on, the comparison Stay cell leads with the walk ("9 min walk to Chiado")', async () => {
+  const { comparisonTable } = await import('../src/curation/present.js');
+  const { curate, rawStay, nonstop } = await import('./helpers.js');
+  const stay = rawStay('eden', { name: 'VIP Executive Eden Aparthotel', to_anchor: { walk_min: 9, transit_min: 7 } });
+  const walk = makeBrief({ toggles: { walkable: { on: true, mark: 'read' } } });
+  const r = curate(walk, [nonstop('f1')], [stay]);
+  const cell = comparisonTable(r.plans, { ...ctx, brief: walk }).rows.find((x) => x.id === 'stay').cells[0];
+  assert.deepEqual([cell.main, cell.sub], ['VIP Executive Eden Aparthotel', 'about 9 min walk to Chiado']);
+  // Walkable off: the quicker of walk and transit, as before.
+  const off = makeBrief();
+  const r2 = curate(off, [nonstop('f1')], [stay]);
+  assert.equal(comparisonTable(r2.plans, { ...ctx, brief: off }).rows.find((x) => x.id === 'stay').cells[0].sub, 'about 7 min by transit to Chiado');
+});
+
+test('Follow-up 3: the landing row uses our transfer estimate, or says the time isn\'t known without assuming a taxi', async () => {
+  const { journeyRows } = await import('../src/curation/journey.js');
+  const { curate, rawStay, nonstop } = await import('./helpers.js');
+  const b = makeBrief();
+  const land = (over) => journeyRows(curate(b, [nonstop('f1')], [rawStay('s1', { name: 'Casa X', ...over })]).plans[0], b, config, airports).find((x) => x.text.startsWith('Land in')).text;
+  assert.match(land({ airport_transfer_min: 25 }), /^Land in Boston\. Taxi to Casa X, about 25 min \(estimate\)\./);
+  assert.match(land({ airport_transfer_min: null }), /^Land in Boston\. Taxi or train to Casa X \(time not known\)\./);
+});

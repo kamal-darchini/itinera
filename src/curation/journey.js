@@ -54,7 +54,10 @@ export function journeyRows(plan, brief, config, airports) {
     rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text });
   });
 
-  const transfer = known(stay.airport_transfer_min) ? `about ${stay.airport_transfer_min} min (estimate)` : 'time not known';
+  // Our transfer estimate when the source gives one; otherwise say we don't know, and don't assume a taxi (rev 00023 review).
+  const toStay = known(stay.airport_transfer_min)
+    ? `Taxi to ${stay.name}, about ${stay.airport_transfer_min} min (estimate).`
+    : `Taxi or train to ${stay.name} (time not known).`;
   // The stay starts the day the flight lands (spec §4 Stay dates), so the
   // landing row is where the itinerary states the nights (AC32).
   const nights = `${stay.nights} night${stay.nights === 1 ? '' : 's'}`;
@@ -63,7 +66,7 @@ export function journeyRows(plan, brief, config, airports) {
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),
-    text: `Land in ${cityOf(out.to, airports)}. Taxi to ${stay.name}, ${transfer}.${checkIn}`,
+    text: `Land in ${cityOf(out.to, airports)}. ${toStay}${checkIn}`,
   });
 
   if (back) {

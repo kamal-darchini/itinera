@@ -85,12 +85,18 @@ export function ignavOneWayRequest(brief: Brief, leg: FlightLeg, places: any) {
 
 /** One Ignav leg → our direction (segments with local time + offset). */
 function mapLeg(leg: any) {
+  // Ignav names one carrier per leg and gives each segment only its marketing
+  // code (no operating carrier). When the segments carry different codes, the
+  // leg name can't be true of all of them ("Air France" for AF + DL), so each
+  // segment keeps its own code and the page says "mixed airlines".
+  const codes = new Set(leg.segments.map((s: any) => s.marketing_carrier_code));
+  const oneCarrier = codes.size === 1;
   const segments = leg.segments.map((s: any) => {
     const dep = utcToLocal(Date.parse(s.departure_time_utc), s.departure_timezone);
     const arr = utcToLocal(Date.parse(s.arrival_time_utc), s.arrival_timezone);
     return {
       carrier: s.marketing_carrier_code,
-      airline: leg.carrier || s.marketing_carrier_code,
+      airline: (oneCarrier && leg.carrier) || s.marketing_carrier_code,
       flight_no: `${s.marketing_carrier_code} ${s.flight_number}`,
       from: s.departure_airport,
       to: s.arrival_airport,

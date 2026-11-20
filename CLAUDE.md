@@ -15,6 +15,9 @@ Kamal's words: "make a system that improves the system continuously and just rep
 - At the start of a session, read `docs/loop-log.md` to see which iteration is next.
 - After every iteration, add a plain-language entry to `docs/iteration-updates.md` (newest first): goal, what changed, results, status.
 
+## Default way of working: up to 2 engineers in parallel (decision #46)
+Kamal's words: "always use more than 1 (up to 2) software engineer agents, if you want to." Plan two iterations at a time when the work splits cleanly. Engineer A builds on `main`; Engineer B builds in a git worktree (Agent `isolation: "worktree"`). The PL merges B into `main`, runs all tests and the build, then deploys and live-tests. Details: `agents/ORCHESTRATION.md` § Parallel engineers.
+
 ## Running on Kamal's Mac
 - Google Cloud project `itinera-514907`, region `us-west1`, Cloud Run service `itinera` (private).
 - Deploy: `I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh` (Kamal has approved deploys and live testing, decisions #38).

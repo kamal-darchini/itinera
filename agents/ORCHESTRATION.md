@@ -24,6 +24,13 @@ Itinera (working name) is a public travel concierge built by a team of AI agents
 8. **Director gate #2** — Kamal approves the release. Only Kamal makes anything public.
 9. **Retro** — PL writes 5 lines in `docs/retros.md`: what shipped, what broke in the handoffs, one change to how the team works.
 
+## Parallel engineers (decision #46)
+The PL may run **up to 2 Software Engineer agents at once**, each on its own iteration or on a separate set of items:
+- **Engineer A** works on `main`. **Engineer B** works in its own git worktree on a branch, so they never edit the same checkout.
+- The PL splits the work so the two touch different files where possible, and tells each one what the other is changing.
+- **Merge:** when both are done, the PL merges B's branch into `main` (fixing small conflicts itself, or sending bigger ones back to the engineer who made them). It then runs all tests both ways and `npx next build` before any deploy.
+- Use 2 only when there are two independent pieces of work. One engineer is fine for a single small build.
+
 ## Handoff format (every agent, every time)
 
 Each agent ends its turn with a block like this so the next agent (and Kamal) can pick it up cold:

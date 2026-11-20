@@ -442,43 +442,86 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mmeta span{display:block}
   .mmeta span.sep{display:none}
   .book.multi.open{max-height:min(1100px,85vh)}
-/* R62 (decision #56): the Plan page flight as a timeline, one table per direction,
-   then the fare facts once, then the other plans' flights with Choose. */
-.tbl.tl{margin-top:8px}
-.tbl.tl + .tbl.tl{margin-top:28px}
-.tbl.tl caption{text-align:left;caption-side:top;padding:0 0 10px}
-.tbl.tl caption .strong{display:block;font-size:15px}
-.tbl.tl caption small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
-.tbl.tl th[scope="row"]{font-weight:500;font-size:14px;text-align:left;padding:14px 16px 14px 0;border-bottom:1px solid var(--mist);vertical-align:top;white-space:nowrap;width:84px}
-.tbl.tl td{padding:14px 16px 14px 0}
-.tbl.tl td.when{white-space:nowrap;width:150px}
-.tbl.tl td.ap{width:200px}
-.tbl.tl tr.layover th,.tbl.tl tr.layover td,.tbl.tl tr.stop th,.tbl.tl tr.stop td{background:var(--tint);color:var(--ash);font-size:13px;padding-top:10px;padding-bottom:10px}
-.tbl.tl tr.layover th,.tbl.tl tr.stop th{padding-left:10px}
-.tbl.tl tr.layover td.det{color:var(--ink)}
+}
+/* R62 + decision #65 (round 5): the Plan page flight as one horizontal line per
+   direction (airports are nodes, flights are arrows, layovers are gaps), then the
+   fare facts once, then the other plans' flights with Choose. Fits one screen at
+   1280 px; under 640 px each line becomes a compact vertical list. */
+.tl{margin-top:8px}
+.tld + .tld{margin-top:22px}
+.tlcap{margin:0 0 10px;font-size:15px}
+.tlcap .strong{font-weight:500}
+.tlcap small{color:var(--ash);font-size:12px;margin-left:10px}
+.tline{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;row-gap:12px;min-width:0}
+.tline li{min-width:0}
+.tn{flex:0 0 auto;padding:8px 12px;border-radius:12px;background:var(--tint);box-shadow:inset 0 0 0 1px var(--mist);line-height:1.35}
+.tn .tnh{display:block;font-size:15px;white-space:nowrap}
+.tn .strong{font-weight:500}
+.tn small{display:block;color:var(--ash);font-size:12px;white-space:nowrap}
+.tn small.tdep{color:var(--ink)}
+.ts{flex:1 1 90px;max-width:220px;padding:0 10px;text-align:center;font-size:12px;line-height:1.35}
+.ts .tf{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ts .td{display:block;color:var(--ash)}
+.ts .td small{display:block;white-space:normal}
+.tar{display:block;position:relative;height:0;border-top:2px solid var(--ash);margin:5px 6px 5px 0}
+.tar::after{content:"";position:absolute;right:-7px;top:-6px;border-style:solid;border-width:5px 0 5px 7px;border-color:transparent transparent transparent var(--ash)}
+.tg{flex:0 1 auto;max-width:180px;margin:0 10px;padding:6px 10px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--mist);font-size:12px;color:var(--ash);text-align:center;line-height:1.35}
+.tg small{display:block;font-size:12px}
+.tg.warn small{color:var(--terra)}
 .ffacts{display:flex;flex-wrap:wrap;gap:12px 40px;margin:22px 0 0;padding:16px 0 0;border-top:1px solid var(--mist);font-size:14px}
+.tld .ffacts{margin-top:12px;padding-top:12px}
 .ffacts dt{font-size:12px;color:var(--ash)}
 .ffacts dd{margin:2px 0 0;line-height:1.45}
+.ffacts dd .strong{font-weight:500}
 .ffacts dd small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
 .ffacts .ext{display:inline-block;margin-top:4px}
 .fother{margin-top:32px}
 .fother h5{font-size:16px;font-weight:500;margin:0 0 10px}
+/* Decision #65: the stay as a two-column fact sheet (label | value), grouped; the
+   other plans' stays as short rows with the full sheet on tap. No wide table. */
+.sfacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px 40px;font-size:14px}
+.sg h5{font-size:12px;font-weight:500;color:var(--ash);letter-spacing:.04em;text-transform:uppercase;margin:0 0 6px}
+.sg dl{margin:0}
+.sg dl > div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;padding:7px 0;border-top:1px solid var(--mist)}
+.sg dt{color:var(--ash);font-size:13px}
+.sg dd{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.sg dd small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
+.sg dd .ext + small,.sg dd .stag{display:inline-block}
+.mstay + .mstay{margin-top:26px;padding-top:20px;border-top:1px solid var(--mist)}
+.salts{display:none;margin-top:28px}
+.salts.showalts{display:block}
+.salts h5{font-size:16px;font-weight:500;margin:0 0 6px}
+.srows{list-style:none;margin:0;padding:0}
+.salt{border-top:1px solid var(--mist);padding:12px 0}
+.srow{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) auto;gap:6px 18px;align-items:start;font-size:14px}
+.srow small{display:block;color:var(--ash);font-size:12px;margin-top:2px}
+.srow .strong{font-weight:500}
+.srow .tagc{display:block;font-size:11px;color:var(--terra);font-weight:500;margin-bottom:2px}
+.srow .sp{text-align:right}
+.srow .sp .choose{display:block;margin-left:auto}
+.sdet{margin-top:6px;font-size:13px}
+.sdet summary{cursor:pointer;color:var(--ash);width:max-content}
+.sdet .sfacts{margin-top:12px}
 @media (max-width:640px){
-  .tbl.tl thead{display:none}
-  .tbl.tl,.tbl.tl tbody{display:block;width:auto}
-  .tbl.tl caption{display:block}
-  .tbl.tl tr{display:grid;grid-template-columns:76px 1fr;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--mist)}
-  .tbl.tl tr.layover,.tbl.tl tr.stop{background:var(--tint);padding:10px 8px}
-  .tbl.tl th[scope="row"],.tbl.tl td{display:block;width:auto;border:0;padding:0;background:none}
-  .tbl.tl tr.layover th,.tbl.tl tr.layover td,.tbl.tl tr.stop th,.tbl.tl tr.stop td{background:none;padding:0}
-  .tbl.tl th[scope="row"]{grid-row:1 / span 3}
-  .tbl.tl td{grid-column:2;white-space:normal}
-  .tbl.tl td.when{white-space:normal;font-weight:500}
-  .tbl.tl td:empty{display:none}
+  .tline{display:block}
+  .tn{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:8px 10px}
+  .tn small{white-space:normal}
+  .ts,.tg{max-width:none;margin:0 0 0 18px;padding:8px 0 8px 14px;text-align:left;border-left:2px solid var(--ash);border-radius:0;box-shadow:none}
+  .tg{border-left-style:dashed}
+  .ts .tf{display:inline;white-space:normal}
+  .ts .td{display:inline;margin-left:8px}
+  .ts .td small{margin-left:0}
+  .tar{display:none}
   .ffacts{flex-direction:column;gap:12px}
+  .sg dl > div{grid-template-columns:104px minmax(0,1fr)}
+  .srow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .srow .sn{grid-column:1 / -1}
+  .srow .sp{grid-column:1 / -1;text-align:left;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+  .srow .sp .choose{margin:0 0 0 auto}
 }
 @media (max-width:980px),(pointer:coarse){
-  .ffacts .ext{display:inline-flex;align-items:center;min-height:44px}
+  .ffacts .ext,.sg .ext{display:inline-flex;align-items:center;min-height:44px}
+  .sdet summary{min-height:44px;display:flex;align-items:center}
 }
 
 </style>
@@ -2409,9 +2452,47 @@ function flightTimeline(offer, ctx) {
       caption: `${label(i)} · ${cityText(d.from, airports)} → ${cityText(d.to, airports)} · ${fmtDuration(d.journey_min)}, ${stopsWord(d.stops)}`,
       airline: directionAirline(d),
       rows,
+      line: timelineLine(d, offer, ctx),
     };
   });
   return { directions };
+}
+
+/**
+ * Decision #65 (round 5): one direction as a horizontal line. Airports are
+ * nodes, flights are segments (flight number and flight time), layovers are
+ * gaps (wait and any warning). Every node carries its own day.
+ * Item = { kind: 'node', code, city, time, day, terminal, dep? } (dep: the
+ *        next departure from the same airport after a layover)
+ *      | { kind: 'seg', flight, dur, note }
+ *      | { kind: 'gap', dur, airport, notes: [] }.
+ */
+function timelineLine(d, offer, ctx) {
+  const { airports } = ctx;
+  const node = (code, local, term) => ({ kind: 'node', code, city: cityText(code, airports), time: fmtTime(local), day: fmtDay(localDate(local)), terminal: known(term) ? `Terminal ${term}` : '' });
+  const items = [];
+  d.segments.forEach((s, j) => {
+    if (j > 0) {
+      const prev = d.segments[j - 1];
+      const l = d.layovers[j - 1] || { minutes: minutesBetween(prev.arr, prev.arr_tz, s.dep, s.dep_tz), airport: prev.to };
+      items.push({ kind: 'gap', dur: fmtDuration(l.minutes), airport: cityText(l.airport, airports), notes: layoverNotes(l, prev, s, ctx) });
+      // An airport change gets its own departure node; otherwise the arrival node is also the departure node.
+      if (prev.to !== s.from) items.push(node(s.from, s.dep, s.dep_terminal));
+      else items[items.length - 2].dep = { time: fmtTime(s.dep), day: fmtDay(localDate(s.dep)), terminal: known(s.dep_terminal) ? `Terminal ${s.dep_terminal}` : '' };
+    } else {
+      items.push(node(s.from, s.dep, s.dep_terminal));
+    }
+    const unknownLegs = d.connections_known === false;
+    items.push({
+      kind: 'seg',
+      flight: flightName(s),
+      // A cached fare has one synthetic segment for the whole direction: no flight time we could vouch for.
+      dur: unknownLegs ? '' : fmtDuration(s.duration_min),
+      note: unknownLegs && d.stops > 0 ? `${stopsWord(d.stops)}; ${offer.source || 'the source'} doesn't list the connection` : '',
+    });
+    items.push(node(s.to, s.arr, s.arr_terminal));
+  });
+  return items;
 }
 
 /**
@@ -2475,6 +2556,34 @@ function stayTable(plan, plans, ctx) {
   current.cancellation_sub = cancelCell(plan.stay, refundableAtSameHotel(plan, ctx.staysFor)).sub || '';
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
+}
+
+/**
+ * Decision #65 (round 5): one stay as a two-column fact sheet (label | value),
+ * grouped Hotel · Location · Room · Cancellation · Price, so the Plan page needs
+ * no wide table. Same facts and honesty labels as the old 9-column row.
+ * `anchorLabel` heads the minutes ("To Chiado", or "To your place" for 2 cities);
+ * `priceLabel` heads the total ("6 nights, incl. taxes").
+ * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
+ */
+function stayFacts(row, anchorLabel, priceLabel) {
+  return [
+    { group: 'Hotel', items: [
+      { label: 'Stay', main: row.stay.main, sub: row.stay.sub },
+      { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
+      { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
+    ] },
+    { group: 'Location', items: [
+      { label: 'Area', main: row.area, sub: '' },
+      { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
+    ] },
+    { group: 'Room', items: [{ label: 'Room and beds', main: row.room.main, sub: row.room.sub }] },
+    { group: 'Cancellation', items: [{ label: 'Cancellation', main: row.cancellation, sub: row.cancellation_sub || '' }] },
+    { group: 'Price', items: [
+      { label: priceLabel, main: row.total.main, sub: row.total.sub },
+      { label: 'Price checked', source: row.source },
+    ] },
+  ];
 }
 
 // ---- Breakdown and Book ----------------------------------------------------
@@ -3192,6 +3301,10 @@ function multiFlightGroups(plan, brief, places, ctx) {
       bags: isZeroBagEstimate(f) ? { main: ZERO_BAGS_TEXT, sub: '' } : f.bags.status === 'estimated' ? { main: `${fmtMoney(f.bags.total)} estimated`, sub: 'Fare excl. bags' } : { main: fmtMoney(f.bags.total), sub: 'From the airline' },
       source: { main: fresh.main, sub: fresh.sub, link: viewLink(f), sample: fresh.sample },
       fare: { main: fmtMoney(f.total), sub: fmtMoney(f.fare_total) === fmtMoney(f.total) ? '' : `Fare ${fmtMoney(f.fare_total)}` },
+      // Decision #65: the leg as a horizontal timeline, like the 1-city Plan page.
+      caption: `${l.short} · ${fmtDay(localDate(d.dep))} · ${fmtDuration(d.journey_min)}, ${d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`}`,
+      leg_airline: directionAirline(d),
+      line: timelineLine(d, f, ctx),
     };
   });
 }
@@ -7213,16 +7326,24 @@ function flightBodyHtml(body, isCurrent, n) {
 const SWIPE_FLIGHTS = 'Swipe the table to compare flights →';
 
 /**
- * R62: the plan's flight as a timeline, one table per direction. Columns:
- * Step · Day and time (local) · Airport · Details. On phones each row stacks
- * (step and time on one line, then airport and details), so nothing scrolls sideways.
+ * Decision #65 (round 5): one direction is one horizontal line. Airports are
+ * nodes, flights are arrows with the flight number and flight time, layovers are
+ * gaps with the wait and any warning. Under 640 px the line turns into a compact
+ * vertical list (one line per node), so nothing scrolls sideways.
  */
+function lineHtml(items, label) {
+  const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
+  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `${esc(x.dur)} flight` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
+  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
+  return `<ol class="tline" aria-label="${esc(label)}">${items.map((x) => (x.kind === 'node' ? node(x) : x.kind === 'seg' ? seg(x) : gap(x))).join('')}</ol>`;
+}
+
+/** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
 function timelineHtml(tl) {
-  return tl.directions.map((d) => `<table class="tbl tl">
-    <caption><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></caption>
-    <thead><tr><th scope="col">Step</th><th scope="col">Day and time</th><th scope="col">Airport</th><th scope="col">Details</th></tr></thead>
-    <tbody>${d.rows.map((r) => `<tr class="${r.kind}"><th scope="row">${esc(r.step)}</th><td class="num when">${esc(r.when)}</td><td class="ap">${esc(r.airport)}${sub(r.terminal)}</td><td class="det">${esc(r.details)}</td></tr>`).join('')}</tbody>
-  </table>`).join('');
+  return `<div class="tl">${tl.directions.map((d) => `<div class="tld">
+    <p class="tlcap"><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></p>
+    ${lineHtml(d.line, d.caption)}
+  </div>`).join('')}</div>`;
 }
 
 /** R62: fare for the party, bags, the price-checked label and "View on … ↗", once under the timeline (one ticket). */
@@ -7234,14 +7355,27 @@ function flightFactsHtml(body, n) {
   </dl>`;
 }
 
-function stayRowHtml(row, isCurrent) {
-  return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
-    <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
-    <td${row.class_cell.sub ? '' : ' class="ash"'}>${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
-    <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}${sub(row.cancellation_sub)}</td><td>${sourceCell(row.source)}</td>
-    <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
-  </tr></tbody>`;
+/**
+ * Decision #65 (round 5): a stay as a two-column fact sheet (label | value),
+ * grouped Hotel · Location · Room · Cancellation · Price. No wide table.
+ */
+function stayFactsHtml(groups) {
+  const item = (x) => `<div><dt>${esc(x.label)}</dt><dd${x.label === 'Hotel class' && !x.sub ? ' class="ash"' : ''}>${x.source ? sourceCell(x.source) : `${esc(x.main)}${sub(x.sub)}`}</dd></div>`;
+  return `<div class="sfacts">${groups.map((g) => `<section class="sg"><h5>${esc(g.group)}</h5><dl>${g.items.map(item).join('')}</dl></section>`).join('')}</div>`;
+}
+
+/** #65: another plan's stay as one short row (name, class, walk, reviews, price, Choose); the full sheet on tap. */
+function stayAltHtml(row, anchorLabel, priceLabel) {
+  return `<li class="salt">
+    <div class="srow">
+      <span class="sn"><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span></span>
+      <span class="sc${row.class_cell.sub ? '' : ' ash'}">${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</span>
+      <span class="sw num">${esc(row.to_anchor.main)}<small>${esc(anchorLabel.replace(/^To /, 'to '))} · our estimate</small></span>
+      <span class="sv num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</span>
+      <span class="sp num"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.delta)}</small><button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button></span>
+    </div>
+    <details class="sdet"><summary class="ul">Details</summary>${stayFactsHtml(stayFacts(row, anchorLabel, priceLabel))}</details>
+  </li>`;
 }
 
 /**
@@ -7263,15 +7397,17 @@ function renderMultiPlan(key) {
   const flights = multiFlightGroups(plan, b, places, c);
   const stays = multiStayRows(plan, b, places, c);
   const book = multiBookPanel(plan, b, places, c);
-  const flightGroup = (g) => `<tbody class="cur"><tr><td><span class="strong">${esc(g.airline)}</span><small class="nw">${esc(g.numbers)}</small></td>
-    <td class="num nw">${esc(g.depart.main)}${sub(g.depart.sub)}</td><td class="num nw">${esc(g.arrive.main)}${sub(g.arrive.sub)}</td>
-    <td>${esc(g.stops.main)}${sub(g.stops.sub)}</td><td class="num nw">${esc(g.journey)}</td><td>${esc(g.bags.main)}${sub(g.bags.sub)}</td>
-    <td>${sourceCell(g.source)}</td><td class="r num price"><span class="strong">${esc(g.fare.main)}</span><small>${esc(g.fare.sub)}</small></td></tr></tbody>`;
-  const stayRow = (x) => `<tbody class="cur"><tr><td><span class="strong">${esc(x.stay.main)}</span>${sub(x.stay.sub)}</td>
-    <td${x.class_cell.sub ? '' : ' class="ash"'}>${esc(x.class_cell.main)}${sub(x.class_cell.sub)}</td><td>${esc(x.area)}</td><td class="num nw">${esc(x.to_anchor.main)}${sub(x.to_anchor.sub)}</td>
-    <td class="num">${esc(x.reviews.main)}${sub(x.reviews.sub)}</td><td>${esc(x.room.main)}${sub(x.room.sub)}</td>
-    <td>${esc(x.cancellation)}${sub(x.cancellation_sub)}</td><td>${sourceCell(x.source)}</td>
-    <td class="r num price"><span class="strong">${esc(x.total.main)}</span><small>${esc(x.total.sub)}</small></td></tr></tbody>`;
+  // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
+  const flightGroup = (g) => `<div class="tld">
+    <p class="tlcap"><span class="strong">${esc(g.caption)}</span><small>${esc(g.leg_airline)}</small></p>
+    ${lineHtml(g.line, g.caption)}
+    <dl class="ffacts">
+      <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
+      <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
+      <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
+    </dl>
+  </div>`;
+  const stayBlock = (x) => `<div class="mstay">${stayFactsHtml(stayFacts(x, 'To your place', 'Total, incl. taxes'))}</div>`;
   app().innerHTML = `
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
@@ -7295,23 +7431,12 @@ function renderMultiPlan(key) {
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
           <div class="fsum">${multiFlightSummary(plan, b, places, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
-          <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
-            <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan, in trip order</caption>
-              <thead><tr><th scope="col">Flight</th><th scope="col">Depart</th><th scope="col">Arrive</th><th scope="col">Stops</th><th scope="col">Journey</th><th scope="col">Bags</th><th scope="col">Price checked</th><th scope="col" class="r">Fare for ${n}</th></tr></thead>
-              ${flights.map(flightGroup).join('')}
-            </table>
-          </div>
+          <div class="tl">${flights.map(flightGroup).join('')}</div>
         </div>
 
         <div class="sect">
           <div class="sect-h"><h4>Stays</h4></div>
-          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
-            <table class="tbl" id="hT"><caption class="sr">Stays in this plan, one per city</caption>
-              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To your place</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Price checked</th><th scope="col" class="r">Total, incl. taxes</th></tr></thead>
-              ${stays.map(stayRow).join('')}
-            </table>
-          </div>
-          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
+          ${stays.map(stayBlock).join('')}
         </div>
 
         <details class="brk"><summary class="ul">Price breakdown</summary>
@@ -7404,13 +7529,10 @@ function renderPlan(key) {
         </div>`,
     stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
-          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
-            <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr>${st.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
-              ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
-            </table>
-          </div>
-          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
+          ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
+          ${st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
+            <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
+          </div>` : ''}
         </div>`,
     breakdown: `<details class="brk"><summary class="ul">Price breakdown</summary>
           <table class="tbl stack"><caption class="sr">Price breakdown</caption>

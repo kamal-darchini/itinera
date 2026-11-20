@@ -22,7 +22,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
-  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -1423,16 +1423,24 @@ function flightBodyHtml(body, isCurrent, n) {
 const SWIPE_FLIGHTS = 'Swipe the table to compare flights →';
 
 /**
- * R62: the plan's flight as a timeline, one table per direction. Columns:
- * Step · Day and time (local) · Airport · Details. On phones each row stacks
- * (step and time on one line, then airport and details), so nothing scrolls sideways.
+ * Decision #65 (round 5): one direction is one horizontal line. Airports are
+ * nodes, flights are arrows with the flight number and flight time, layovers are
+ * gaps with the wait and any warning. Under 640 px the line turns into a compact
+ * vertical list (one line per node), so nothing scrolls sideways.
  */
+function lineHtml(items, label) {
+  const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
+  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `${esc(x.dur)} flight` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
+  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
+  return `<ol class="tline" aria-label="${esc(label)}">${items.map((x) => (x.kind === 'node' ? node(x) : x.kind === 'seg' ? seg(x) : gap(x))).join('')}</ol>`;
+}
+
+/** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
 function timelineHtml(tl) {
-  return tl.directions.map((d) => `<table class="tbl tl">
-    <caption><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></caption>
-    <thead><tr><th scope="col">Step</th><th scope="col">Day and time</th><th scope="col">Airport</th><th scope="col">Details</th></tr></thead>
-    <tbody>${d.rows.map((r) => `<tr class="${r.kind}"><th scope="row">${esc(r.step)}</th><td class="num when">${esc(r.when)}</td><td class="ap">${esc(r.airport)}${sub(r.terminal)}</td><td class="det">${esc(r.details)}</td></tr>`).join('')}</tbody>
-  </table>`).join('');
+  return `<div class="tl">${tl.directions.map((d) => `<div class="tld">
+    <p class="tlcap"><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></p>
+    ${lineHtml(d.line, d.caption)}
+  </div>`).join('')}</div>`;
 }
 
 /** R62: fare for the party, bags, the price-checked label and "View on … ↗", once under the timeline (one ticket). */
@@ -1444,14 +1452,27 @@ function flightFactsHtml(body, n) {
   </dl>`;
 }
 
-function stayRowHtml(row, isCurrent) {
-  return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
-    <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
-    <td${row.class_cell.sub ? '' : ' class="ash"'}>${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
-    <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}${sub(row.cancellation_sub)}</td><td>${sourceCell(row.source)}</td>
-    <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
-  </tr></tbody>`;
+/**
+ * Decision #65 (round 5): a stay as a two-column fact sheet (label | value),
+ * grouped Hotel · Location · Room · Cancellation · Price. No wide table.
+ */
+function stayFactsHtml(groups) {
+  const item = (x) => `<div><dt>${esc(x.label)}</dt><dd${x.label === 'Hotel class' && !x.sub ? ' class="ash"' : ''}>${x.source ? sourceCell(x.source) : `${esc(x.main)}${sub(x.sub)}`}</dd></div>`;
+  return `<div class="sfacts">${groups.map((g) => `<section class="sg"><h5>${esc(g.group)}</h5><dl>${g.items.map(item).join('')}</dl></section>`).join('')}</div>`;
+}
+
+/** #65: another plan's stay as one short row (name, class, walk, reviews, price, Choose); the full sheet on tap. */
+function stayAltHtml(row, anchorLabel, priceLabel) {
+  return `<li class="salt">
+    <div class="srow">
+      <span class="sn"><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span></span>
+      <span class="sc${row.class_cell.sub ? '' : ' ash'}">${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</span>
+      <span class="sw num">${esc(row.to_anchor.main)}<small>${esc(anchorLabel.replace(/^To /, 'to '))} · our estimate</small></span>
+      <span class="sv num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</span>
+      <span class="sp num"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.delta)}</small><button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button></span>
+    </div>
+    <details class="sdet"><summary class="ul">Details</summary>${stayFactsHtml(stayFacts(row, anchorLabel, priceLabel))}</details>
+  </li>`;
 }
 
 /**
@@ -1473,15 +1494,17 @@ function renderMultiPlan(key) {
   const flights = multiFlightGroups(plan, b, places, c);
   const stays = multiStayRows(plan, b, places, c);
   const book = multiBookPanel(plan, b, places, c);
-  const flightGroup = (g) => `<tbody class="cur"><tr><td><span class="strong">${esc(g.airline)}</span><small class="nw">${esc(g.numbers)}</small></td>
-    <td class="num nw">${esc(g.depart.main)}${sub(g.depart.sub)}</td><td class="num nw">${esc(g.arrive.main)}${sub(g.arrive.sub)}</td>
-    <td>${esc(g.stops.main)}${sub(g.stops.sub)}</td><td class="num nw">${esc(g.journey)}</td><td>${esc(g.bags.main)}${sub(g.bags.sub)}</td>
-    <td>${sourceCell(g.source)}</td><td class="r num price"><span class="strong">${esc(g.fare.main)}</span><small>${esc(g.fare.sub)}</small></td></tr></tbody>`;
-  const stayRow = (x) => `<tbody class="cur"><tr><td><span class="strong">${esc(x.stay.main)}</span>${sub(x.stay.sub)}</td>
-    <td${x.class_cell.sub ? '' : ' class="ash"'}>${esc(x.class_cell.main)}${sub(x.class_cell.sub)}</td><td>${esc(x.area)}</td><td class="num nw">${esc(x.to_anchor.main)}${sub(x.to_anchor.sub)}</td>
-    <td class="num">${esc(x.reviews.main)}${sub(x.reviews.sub)}</td><td>${esc(x.room.main)}${sub(x.room.sub)}</td>
-    <td>${esc(x.cancellation)}${sub(x.cancellation_sub)}</td><td>${sourceCell(x.source)}</td>
-    <td class="r num price"><span class="strong">${esc(x.total.main)}</span><small>${esc(x.total.sub)}</small></td></tr></tbody>`;
+  // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
+  const flightGroup = (g) => `<div class="tld">
+    <p class="tlcap"><span class="strong">${esc(g.caption)}</span><small>${esc(g.leg_airline)}</small></p>
+    ${lineHtml(g.line, g.caption)}
+    <dl class="ffacts">
+      <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
+      <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
+      <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
+    </dl>
+  </div>`;
+  const stayBlock = (x) => `<div class="mstay">${stayFactsHtml(stayFacts(x, 'To your place', 'Total, incl. taxes'))}</div>`;
   app().innerHTML = `
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
@@ -1505,23 +1528,12 @@ function renderMultiPlan(key) {
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
           <div class="fsum">${multiFlightSummary(plan, b, places, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
-          <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
-            <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan, in trip order</caption>
-              <thead><tr><th scope="col">Flight</th><th scope="col">Depart</th><th scope="col">Arrive</th><th scope="col">Stops</th><th scope="col">Journey</th><th scope="col">Bags</th><th scope="col">Price checked</th><th scope="col" class="r">Fare for ${n}</th></tr></thead>
-              ${flights.map(flightGroup).join('')}
-            </table>
-          </div>
+          <div class="tl">${flights.map(flightGroup).join('')}</div>
         </div>
 
         <div class="sect">
           <div class="sect-h"><h4>Stays</h4></div>
-          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
-            <table class="tbl" id="hT"><caption class="sr">Stays in this plan, one per city</caption>
-              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To your place</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Price checked</th><th scope="col" class="r">Total, incl. taxes</th></tr></thead>
-              ${stays.map(stayRow).join('')}
-            </table>
-          </div>
-          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
+          ${stays.map(stayBlock).join('')}
         </div>
 
         <details class="brk"><summary class="ul">Price breakdown</summary>
@@ -1614,13 +1626,10 @@ function renderPlan(key) {
         </div>`,
     stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
-          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
-            <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr>${st.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
-              ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
-            </table>
-          </div>
-          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
+          ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
+          ${st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
+            <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
+          </div>` : ''}
         </div>`,
     breakdown: `<details class="brk"><summary class="ul">Price breakdown</summary>
           <table class="tbl stack"><caption class="sr">Price breakdown</caption>

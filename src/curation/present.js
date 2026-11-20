@@ -475,9 +475,47 @@ export function flightTimeline(offer, ctx) {
       caption: `${label(i)} · ${cityText(d.from, airports)} → ${cityText(d.to, airports)} · ${fmtDuration(d.journey_min)}, ${stopsWord(d.stops)}`,
       airline: directionAirline(d),
       rows,
+      line: timelineLine(d, offer, ctx),
     };
   });
   return { directions };
+}
+
+/**
+ * Decision #65 (round 5): one direction as a horizontal line. Airports are
+ * nodes, flights are segments (flight number and flight time), layovers are
+ * gaps (wait and any warning). Every node carries its own day.
+ * Item = { kind: 'node', code, city, time, day, terminal, dep? } (dep: the
+ *        next departure from the same airport after a layover)
+ *      | { kind: 'seg', flight, dur, note }
+ *      | { kind: 'gap', dur, airport, notes: [] }.
+ */
+export function timelineLine(d, offer, ctx) {
+  const { airports } = ctx;
+  const node = (code, local, term) => ({ kind: 'node', code, city: cityText(code, airports), time: fmtTime(local), day: fmtDay(localDate(local)), terminal: known(term) ? `Terminal ${term}` : '' });
+  const items = [];
+  d.segments.forEach((s, j) => {
+    if (j > 0) {
+      const prev = d.segments[j - 1];
+      const l = d.layovers[j - 1] || { minutes: minutesBetween(prev.arr, prev.arr_tz, s.dep, s.dep_tz), airport: prev.to };
+      items.push({ kind: 'gap', dur: fmtDuration(l.minutes), airport: cityText(l.airport, airports), notes: layoverNotes(l, prev, s, ctx) });
+      // An airport change gets its own departure node; otherwise the arrival node is also the departure node.
+      if (prev.to !== s.from) items.push(node(s.from, s.dep, s.dep_terminal));
+      else items[items.length - 2].dep = { time: fmtTime(s.dep), day: fmtDay(localDate(s.dep)), terminal: known(s.dep_terminal) ? `Terminal ${s.dep_terminal}` : '' };
+    } else {
+      items.push(node(s.from, s.dep, s.dep_terminal));
+    }
+    const unknownLegs = d.connections_known === false;
+    items.push({
+      kind: 'seg',
+      flight: flightName(s),
+      // A cached fare has one synthetic segment for the whole direction: no flight time we could vouch for.
+      dur: unknownLegs ? '' : fmtDuration(s.duration_min),
+      note: unknownLegs && d.stops > 0 ? `${stopsWord(d.stops)}; ${offer.source || 'the source'} doesn't list the connection` : '',
+    });
+    items.push(node(s.to, s.arr, s.arr_terminal));
+  });
+  return items;
 }
 
 /**
@@ -541,6 +579,34 @@ export function stayTable(plan, plans, ctx) {
   current.cancellation_sub = cancelCell(plan.stay, refundableAtSameHotel(plan, ctx.staysFor)).sub || '';
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
+}
+
+/**
+ * Decision #65 (round 5): one stay as a two-column fact sheet (label | value),
+ * grouped Hotel · Location · Room · Cancellation · Price, so the Plan page needs
+ * no wide table. Same facts and honesty labels as the old 9-column row.
+ * `anchorLabel` heads the minutes ("To Chiado", or "To your place" for 2 cities);
+ * `priceLabel` heads the total ("6 nights, incl. taxes").
+ * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
+ */
+export function stayFacts(row, anchorLabel, priceLabel) {
+  return [
+    { group: 'Hotel', items: [
+      { label: 'Stay', main: row.stay.main, sub: row.stay.sub },
+      { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
+      { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
+    ] },
+    { group: 'Location', items: [
+      { label: 'Area', main: row.area, sub: '' },
+      { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
+    ] },
+    { group: 'Room', items: [{ label: 'Room and beds', main: row.room.main, sub: row.room.sub }] },
+    { group: 'Cancellation', items: [{ label: 'Cancellation', main: row.cancellation, sub: row.cancellation_sub || '' }] },
+    { group: 'Price', items: [
+      { label: priceLabel, main: row.total.main, sub: row.total.sub },
+      { label: 'Price checked', source: row.source },
+    ] },
+  ];
 }
 
 // ---- Breakdown and Book ----------------------------------------------------

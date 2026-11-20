@@ -355,3 +355,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
    and the table fades at its right edge while there is more to scroll. */
 .hint.above{text-align:right;margin:14px 0 -6px}
 .scroller.lpin.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+/* Loop 5 (R30, L4-D2): what an alternative changes, under its name; shared parts read "Same…" in ash. */
+.cmp thead th.pc small.differs{display:block;font-size:12px;color:var(--ash);font-weight:400;margin-top:2px;white-space:normal;max-width:16em}
+.cmp td.same{color:var(--ash)}
+/* Loop 5 (R32): the price key line under the comparison. */
+.fine.pricekey{margin-top:14px}
+/* Loop 5 (R31, L4-D4): the flights we did find, on the no-plan page. */
+.nearfl{margin-top:40px;max-width:720px}
+.nearfl h3{font-size:20px;font-weight:400;letter-spacing:-.02em}
+.nearfl > p.ash{font-size:14px;margin-top:6px}
+.nearfl .tbl{margin-top:16px}

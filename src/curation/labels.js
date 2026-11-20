@@ -15,7 +15,11 @@ export function ageMin(offer, now) {
  * Returns { type, full, main, sub, compact, may_have_changed }.
  *   full     the exact spec §4 wording
  *   main/sub the same, split over two lines for tables
- *   compact  the short form for the comparison table ("Flight seen 3 h ago")
+ *   compact  the short form for the comparison table, one form for every type
+ *            (Loop 5, R32): "Flight: seen 3 h ago", "Flight: checked live 12 min
+ *            ago" (+ " · may have changed"), "Flight: our estimate"
+ *   short    the same in lower case without the colon, for "As if: …" in sample
+ *            mode: "flight seen 3 h ago", "flight checked live 12 min ago"
  */
 export function priceLabel(offer, now, config) {
   const kind = offer.kind === 'flight' ? 'Flight' : 'Stay';
@@ -27,13 +31,15 @@ export function priceLabel(offer, now, config) {
 
   if (offer.price_type === 'live_quote') {
     const stale = age > staleAfter;
-    const main = `Live check on ${offer.source}, ${ageText} ago`;
+    const main = `Checked live on ${offer.source}, ${ageText} ago`;
+    const changed = stale ? ' · may have changed' : '';
     return {
       type: 'live_quote',
-      full: stale ? `${main} · may have changed` : main,
+      full: `${main}${changed}`,
       main,
       sub: stale ? 'May have changed' : '',
-      compact: `${kind}: live check, ${ageText} ago`,
+      compact: `${kind}: checked live ${ageText} ago${changed}`,
+      short: `${kind.toLowerCase()} checked live ${ageText} ago${changed}`,
       may_have_changed: stale,
     };
   }
@@ -43,7 +49,8 @@ export function priceLabel(offer, now, config) {
       full: `Seen on ${offer.source} ${ageText} ago — not a quote, may have changed`,
       main: `Seen on ${offer.source} ${ageText} ago`,
       sub: 'Not a quote, may have changed',
-      compact: `${kind} seen ${ageText} ago`,
+      compact: `${kind}: seen ${ageText} ago`,
+      short: `${kind.toLowerCase()} seen ${ageText} ago`,
       may_have_changed: true,
     };
   }
@@ -52,9 +59,23 @@ export function priceLabel(offer, now, config) {
     full: 'Itinera estimate — not a live price',
     main: 'Itinera estimate — not a live price',
     sub: '',
-    compact: `${kind}: Itinera estimate`,
+    compact: `${kind}: our estimate`,
+    short: `${kind.toLowerCase()}: our estimate`,
     may_have_changed: true,
   };
+}
+
+/**
+ * Loop 5 (R32): the key line under the comparison. Only the sentences for the
+ * price types on the page, then the reminder. Empty when only estimates show.
+ */
+export function priceKeyLine(types) {
+  const has = new Set(types);
+  const parts = [];
+  if (has.has('cached')) parts.push('Seen: a price saved from the site, not a quote; it may have changed.');
+  if (has.has('live_quote')) parts.push('Checked live: we asked the site during this search.');
+  if (!parts.length) return '';
+  return `${parts.join(' ')} Confirm the final price on the site.`;
 }
 
 /** The Phase 0 label that replaces freshness on every price (design §4.6). */

@@ -273,6 +273,7 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     // Itinera never estimates a class.
     stars: Number.isFinite(raw.stars) && raw.stars > 0 ? raw.stars : MISSING,
     area: orMissing(raw.area),
+    address: orMissing(raw.address), // roadmap #5: the street address, when the source gives one
     lat: orMissing(raw.lat),
     lng: orMissing(raw.lng),
     walk_min: walk === null ? MISSING : walk,

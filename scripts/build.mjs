@@ -37,6 +37,7 @@ const MODULES = [
   'src/ui/backend-local.js',
   'src/ui/dates.js',
   'src/ui/share.js',
+  'src/ui/takeaway.js',
   'src/ui/app.js',
 ];
 

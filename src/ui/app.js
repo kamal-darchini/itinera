@@ -38,6 +38,7 @@ import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections } from '../curation/layout.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, copyText, copyFeedback, tripUnavailable } from './share.js';
+import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -1437,7 +1438,9 @@ function tripBarHtml() {
 }
 
 function planHeadActs(key) {
-  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button><a class="small ash ul backlink" href="${plansHash(S.runId)}">Back to plans</a></span>`;
+  // Roadmap #5: two quiet hand-offs, made in the browser (src/ui/takeaway.js).
+  const take = `<button class="ul ash takelink" type="button" data-ics="${esc(key)}">Add to calendar</button><span class="copyrow"><button class="ul ash takelink" type="button" data-send="${esc(key)}">Send to my partner</button><span class="copied" role="status" aria-live="polite"></span></span>`;
+  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}${take}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button><a class="small ash ul backlink" href="${plansHash(S.runId)}">Back to plans</a></span>`;
 }
 
 function planStaleHtml() {
@@ -1461,8 +1464,27 @@ function wireShare() {
       return;
     }
     if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch({ fresh: true }); return; }
+    const take = t && t.closest('[data-ics],[data-send]');
+    if (take) { await takeAway(take); return; }
     if (t && t.closest('[data-print]')) window.print(); // Polish 4 (P4-11): the print styles keep the plan, drop the chrome
   });
+}
+
+/** Roadmap #5: "Add to calendar" saves an .ics; "Send to my partner" shares or copies the summary. */
+async function takeAway(btn) {
+  const key = btn.dataset.ics || btn.dataset.send;
+  const plan = S.result && currentPlan(key);
+  if (!plan) return;
+  const url = S.runId ? shareUrl(location.href, planHash(S.runId, key)) : '';
+  if (btn.dataset.ics) { downloadIcs(planIcs(plan, S.brief, DATA, { now: Date.now(), url }), icsFileName(plan, S.brief, DATA.places)); return; }
+  const text = planSummaryText(plan, S.brief, DATA, { url, checkedAt: S.checkedAt, now: Date.now() });
+  const out = btn.parentElement.querySelector('.copied');
+  const said = sendFeedback(await sendSummary(text, 'Our trip plan'));
+  if (!out || !said) return;
+  out.textContent = said;
+  out.classList.add('on');
+  clearTimeout(out.hideTimer);
+  out.hideTimer = setTimeout(() => out.classList.remove('on'), 2400);
 }
 
 /** A stored run, as the backend's loadRun gave it, becomes the page state. No search. */

@@ -141,8 +141,10 @@ def run(width):
         page.get_by_role("link", name="See this plan →").first.click()
         page.wait_for_selector("#tot")
         check(f"{tag} plan total $2,492", page.locator("#tot").inner_text() == "$2,492")
-        meta = page.locator(".pbody .meta").inner_text()
-        check(f"{tag} AC32: header says 6 nights, Oct 5 – 11", meta == "2 adults · 6 nights in Graça, Oct 5 – 11", meta)
+        # Polish 4 (P4-2): the header line is now the trip strip (When / Who / Stay / Getting there).
+        meta = page.locator(".pbody .tripstrip").inner_text()
+        check(f"{tag} AC32: trip strip says 2 adults and 6 nights at the stay",
+              "2 adults" in meta and "6 nights at the stay" in meta and "Getting there" in meta, meta)
         check(f"{tag} AC32: stay column head says 6 nights", "6 nights, incl. taxes" in page.locator("#hT thead").inner_text())
         check(f"{tag} AC32: journey says 'Check-in from 2:00 pm · 6 nights.'", "Check-in from 2:00 pm · 6 nights." in page.locator("table.itin").inner_text())
         if width <= 640:

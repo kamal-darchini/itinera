@@ -1,0 +1,56 @@
+// Share link (docs/build-notes/share-link.md): every finished search keeps the
+// result the traveler saw, so #/trip/<run_id> reopens the Plans page from the
+// store. Reopening is a read: no new search, no provider or Anthropic call.
+//
+// Privacy: the service is private (Cloud Run IAM), so GET /api/runs/:id/trip has
+// the same access as GET /api/runs/:id. If the service ever goes public (gate #2),
+// see the build notes: the run id would become a bearer secret, and this read
+// should stop returning the brief's raw text.
+
+import type { Store, ResultSnapshot } from './store/types.ts';
+
+/** Firestore caps a document at 1 MiB; leave room for the other fields. */
+export const MAX_SNAPSHOT_BYTES = 900_000;
+
+/**
+ * Keep the result of a finished run. Never throws: a run whose result can't be
+ * kept still worked, its link just says it can't be reopened.
+ */
+export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[] }): Promise<boolean> {
+  try {
+    const json = JSON.stringify(result);
+    const bytes = Buffer.byteLength(json, 'utf8');
+    if (bytes > MAX_SNAPSHOT_BYTES) {
+      console.warn(`[run ${runId}] result not kept for the share link: ${bytes} bytes`);
+      return false;
+    }
+    const snap: ResultSnapshot = { run_id: runId, checked_at: new Date(o.checkedAt).toISOString(), sample: o.sample, relaxations: o.relaxations || [], json };
+    await store.saveResult(snap);
+    return true;
+  } catch (e: any) {
+    console.warn(`[run ${runId}] result not kept for the share link: ${e?.message || e}`);
+    return false;
+  }
+}
+
+/**
+ * GET /api/runs/:id/trip as a plain function.
+ *   200 { id, status:'done', checked_at, sample, relaxations, text, brief, result }
+ *   404 { reason:'missing' }            no such run
+ *   409 { reason:'unfinished'|'failed'|'not_kept', status }   a run with nothing to reopen
+ */
+export async function readTrip(store: Store, id: string): Promise<{ status: number; body: any }> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { status: 404, body: { reason: 'missing', message: 'No such trip.' } };
+  const run = await store.getRun(id);
+  if (!run) return { status: 404, body: { reason: 'missing', message: 'No such trip.' } };
+  if (run.status === 'running') return { status: 409, body: { reason: 'unfinished', status: run.status } };
+  if (run.status !== 'done') return { status: 409, body: { reason: 'failed', status: run.status } };
+  const snap = await store.getResult(id);
+  if (!snap) return { status: 409, body: { reason: 'not_kept', status: run.status } };
+  let result: unknown;
+  try { result = JSON.parse(snap.json); } catch { return { status: 409, body: { reason: 'not_kept', status: run.status } }; }
+  return {
+    status: 200,
+    body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result },
+  };
+}

@@ -36,6 +36,7 @@ const MODULES = [
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',
   'src/ui/dates.js',
+  'src/ui/share.js',
   'src/ui/app.js',
 ];
 

@@ -780,3 +780,76 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fail-cap .fi,.fail-paused .fi{box-shadow:inset 0 0 0 2.5px var(--ink),inset 0 0 0 4px var(--sheet)}
 .fail-cap .fi::after,.fail-paused .fi::after{left:13.25px;top:8px;width:1.5px;height:6.75px}
 .fail-cap .fi::before,.fail-paused .fi::before{left:13.25px;top:13.25px;width:5px;height:1.5px}
+/* Share link: a quiet "Copy link" (secondary, never a button shape), the stale-price
+   line on a reopened trip with its one primary action, and the calm "can't open" block. */
+.tripbar{margin-top:var(--s-3)}
+.tripbar.stale{max-width:880px;margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3) var(--s-5)}
+.tripbar.stale .small{margin:0}
+.tacts{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-3) var(--s-5)}
+.copyrow{display:inline-flex;align-items:center;gap:var(--s-3);min-height:44px}
+.copylink{font-size:var(--fs-meta);color:var(--ash)}
+.copylink:hover{color:var(--ink)}
+.copied{font-size:var(--fs-meta);color:var(--ash);opacity:0;transition:opacity var(--dur-hover) var(--ease);white-space:nowrap}
+.copied.on{opacity:1}
+.copied:empty{display:none}
+.phacts{display:flex;align-items:center;gap:var(--s-5)}
+.pstale{margin-top:var(--s-3)}
+.pstale .ul{margin-left:var(--s-2)}
+.failbox.calm{grid-template-columns:minmax(0,1fr)}
+.failbox.calm > *{grid-column:1}
+.tripgone .fmsg{color:var(--ink)}
+.tripopen .skel{margin-top:var(--s-6)}
+@media (max-width:640px){.tripbar.stale{padding:var(--s-4)}.phacts{gap:var(--s-4)}}
+@media (prefers-reduced-motion:reduce){.copied{transition:none}}
+
+/* ==== Polish 4 (docs/design/polish-4.md) ==== */
+/* P4-2 · The trip at a glance under each Plan title. */
+.tripstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s-5);margin-top:var(--s-5);padding:var(--s-4) 0;border-top:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.tripstrip dt{font-size:var(--fs-micro);color:var(--ash)}
+.tripstrip dd{margin:var(--s-1) 0 0;font-size:var(--fs-body);font-variant-numeric:tabular-nums}
+.tripstrip dd small{display:block;font-size:var(--fs-meta);color:var(--ash)}
+.tripstrip + .r13{margin-top:var(--s-4)}
+@media (max-width:640px){.tripstrip{grid-template-columns:1fr 1fr;row-gap:var(--s-4)}}
+/* P4-6 · Phone edges line up with the header and the rail (16 px). */
+@media (max-width:640px){.stage{padding:var(--s-5) var(--s-4) var(--s-7)}}
+/* P4-7 · The desktop rail reads as a quiet summary list; phones keep the pill row. */
+@media (min-width:981px){
+  .rail .words{font-size:var(--fs-body);line-height:var(--lh-body);font-weight:400;color:var(--ash)}
+  .rail .heard{display:block}
+  .rail .heard .chip,.rail .heard .chip.said,.rail .heard .chip.guess,.rail .heard .chip.def,[data-theme="dark"] .rail .heard .chip.guess{display:flex;justify-content:flex-start;align-items:baseline;gap:var(--s-2);width:100%;
+    background:none;box-shadow:none;border-radius:0;padding:var(--s-2) 0;border-bottom:1px solid var(--mist);text-align:left;font-size:var(--fs-ui);color:var(--ink)}
+  .rail .heard .chip.def{color:var(--ash)}
+  .rail .heard .chip.guess::after{color:var(--ash);font-size:var(--fs-micro);flex:none;margin-left:auto}
+  .rail .heard .chip:hover{background:var(--tint)}
+}
+/* P4-8 · Closest flights use the full width; no cell breaks inside. */
+.nearfl{max-width:none}
+.nearfl td[data-l="Misses"],.nearfl td.r{white-space:nowrap}
+/* P4-9 · The Book drawer opens on a title; links sit left; steps are a numbered ring. */
+.book .bookh{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin-top:var(--s-2)}
+.book th.r,.book td.r{text-align:left}
+.bstep{display:inline-flex;align-items:center;gap:var(--s-2);white-space:nowrap}
+.bstep .ring{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink);font:500 12px/1 var(--f);font-variant-numeric:tabular-nums;margin-right:var(--s-1)}
+@media (max-width:640px){.book .stack td{padding:var(--s-1) 0}}
+/* P4-10 · Six ash glyphs, Journey rows and Book steps only. */
+.ico{width:16px;height:16px;flex:none;color:var(--ash);vertical-align:-3px;margin-right:var(--s-2)}
+.itin td.head .ico{margin-right:10px}
+/* P4-11 · Print or save a plan: the plan, the journey, both booking steps; no chrome. */
+.ph{flex-wrap:wrap;gap:var(--s-2) var(--s-5)}
+.phacts{flex-wrap:wrap;justify-content:flex-end}
+.printlink{font-size:var(--fs-meta);color:var(--ash)}
+.printlink:hover{color:var(--ink)}
+@media (max-width:640px){.printlink{display:none}}
+@media print{
+  :root,:root[data-theme="dark"],[data-theme="dark"]{--bg:white;--sheet:white;--sheet-2:white;--ink:black;--ash:dimgray;--mist:lightgray;--line-strong:silver}
+  body{background:white;color:black}
+  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.printlink,.copyrow,.pstale .ul,.foot{display:none!important}
+  .planview{display:block}
+  .pbar{position:static;border-top:1px solid black}
+  .book,.book.open,.book.multi.open{position:static;max-height:none!important;overflow:visible;display:block;box-shadow:none;border:0}
+  .panel{box-shadow:none;border-radius:0}
+  details.brk{display:block}
+  section,.sect,.tline,tr,.tripstrip{break-inside:avoid}
+  .panel a.ext{white-space:normal}
+  .panel a.ext::after{content:" " attr(href);font-size:10px;color:dimgray;word-break:break-all}
+}

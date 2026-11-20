@@ -15,6 +15,10 @@ export function localBackend(data, opts = {}) {
   let failOnce = opts.fail || '';
   // Polish 3: "?latelayout=1" sends a stay-led layout 1.5 s after the plans, like the live AI layout event.
   const lateLayout = Boolean(opts.lateLayout);
+  // Share link: searches kept in this tab, by run id (keepRun below).
+  const runs = new Map();
+  const newRunId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
   const later = (result, o) => {
     if (!lateLayout || !o.onLayout) return;
     const layout = { plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'], compare_rows: ['stay', 'class', 'reviews', 'total', 'flight', 'bags', 'prices'],
@@ -79,9 +83,50 @@ export function localBackend(data, opts = {}) {
       }
       await pause(wait);
       later(result, opts);
-      return { result, sample: true, now };
+      return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+    },
+
+    /** Share link: reopen a search from this tab (no new search). Same answer shape as the remote backend. */
+    async loadRun(id) {
+      const run = runs.get(id) || readKept(id);
+      if (!run) return { ok: false, reason: 'missing' };
+      return { ok: true, run: { ...run, result: withStays(JSON.parse(run.json)) } };
     },
   };
+
+  /**
+   * The prototype has no server, so a finished search is kept in this tab
+   * (memory, plus sessionStorage when the browser allows it, so a reload works).
+   * Stored as JSON, like the server's run_results, so the reopen path is the same.
+   */
+  function keepRun(brief, opts, result, now) {
+    const id = newRunId();
+    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)) };
+    runs.set(id, run);
+    try { sessionStorage.setItem(`itinera-run-${id}`, JSON.stringify(run)); } catch { /* storage off: memory only */ }
+    return id;
+  }
+
+  function readKept(id) {
+    try { const s = sessionStorage.getItem(`itinera-run-${id}`); return s ? JSON.parse(s) : null; } catch { return null; }
+  }
+
+  /** lib/orchestrator.ts serializeResult, in the page: stays per window instead of a function. */
+  function asJson(result) {
+    if (result.multi || !result.staysFor) return result;
+    const byWin = {};
+    for (const f of [...result.flights, ...(result.upgrade_flights || [])]) {
+      const k = f.stay_window.key;
+      if (!(k in byWin)) byWin[k] = result.staysFor(f);
+    }
+    const { staysFor, ...rest } = result;
+    return { ...rest, stays_by_window: byWin };
+  }
+
+  function withStays(result) {
+    if (result.stays_by_window) result.staysFor = (f) => result.stays_by_window[f.stay_window.key] || [];
+    return result;
+  }
 
   /** Loop 8 (R55): the 2-city sample search, replayed part by part like the live one (orchestrator part events). */
   async function searchMulti(brief, opts, onProgress) {
@@ -102,6 +147,6 @@ export function localBackend(data, opts = {}) {
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
     later(result, opts);
-    return { result, sample: true, now };
+    return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
   }
 }

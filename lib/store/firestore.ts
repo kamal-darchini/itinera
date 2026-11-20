@@ -4,12 +4,13 @@
 //   counters/{key}            { value }            e.g. counters/searches_2026-11-16
 //   runs/{runId}              run record without steps
 //   runs/{runId}/steps/{n}    one document per step (the trace)
+//   run_results/{runId}       the result the traveler saw, as one JSON string (share link)
 //
 // Counters use a transaction, so a cap can't be overshot by two requests at
 // once. Firestore free tier: 50k reads / 20k writes a day; one search writes
 // about 8 documents.
 
-import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord } from './types.ts';
+import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot } from './types.ts';
 
 /** The small slice of the Firestore client this store uses (lets tests pass a fake). */
 export type FirestoreLike = {
@@ -80,6 +81,16 @@ export class FirestoreStore implements Store {
   async getIntake(id: string): Promise<IntakeRecord | null> {
     const snap = await this.db.doc(`intakes/${id}`).get();
     return snap.exists ? (snap.data() as IntakeRecord) : null;
+  }
+
+  // Share link: one document per finished run; lib/trip.ts keeps it under the 1 MiB limit.
+  async saveResult(snap: ResultSnapshot): Promise<void> {
+    await this.db.doc(`run_results/${snap.run_id}`).set(clean(snap));
+  }
+
+  async getResult(runId: string): Promise<ResultSnapshot | null> {
+    const snap = await this.db.doc(`run_results/${runId}`).get();
+    return snap.exists ? (snap.data() as ResultSnapshot) : null;
   }
 }
 

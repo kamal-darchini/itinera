@@ -31,6 +31,7 @@ import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout } from './layout.ts';
+import { saveSnapshot } from './trip.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
 
@@ -288,8 +289,11 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     // Polish 3: the plans go out first, in the default layout; the AI layout follows.
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
-    const resultMs = now() - started;
+    const checkedAt = now();
+    const resultMs = checkedAt - started;
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
+    // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
+    await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations });
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
@@ -311,7 +315,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
 // between the cities); LiteAPI ≤ 2 windows per city × (hotel list + rates
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
-async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai' } = {}): Promise<void> {
+async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {}): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -412,9 +416,12 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
-    const resultMs = now() - started;
+    const checkedAt = now();
+    const resultMs = checkedAt - started;
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
+    // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
+    await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations });
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),

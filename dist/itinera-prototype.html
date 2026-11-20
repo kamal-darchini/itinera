@@ -790,6 +790,27 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fail-cap .fi,.fail-paused .fi{box-shadow:inset 0 0 0 2.5px var(--ink),inset 0 0 0 4px var(--sheet)}
 .fail-cap .fi::after,.fail-paused .fi::after{left:13.25px;top:8px;width:1.5px;height:6.75px}
 .fail-cap .fi::before,.fail-paused .fi::before{left:13.25px;top:13.25px;width:5px;height:1.5px}
+/* Share link: a quiet "Copy link" (secondary, never a button shape), the stale-price
+   line on a reopened trip with its one primary action, and the calm "can't open" block. */
+.tripbar{margin-top:var(--s-3)}
+.tripbar.stale{max-width:880px;margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3) var(--s-5)}
+.tripbar.stale .small{margin:0}
+.tacts{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-3) var(--s-5)}
+.copyrow{display:inline-flex;align-items:center;gap:var(--s-3);min-height:44px}
+.copylink{font-size:var(--fs-meta);color:var(--ash)}
+.copylink:hover{color:var(--ink)}
+.copied{font-size:var(--fs-meta);color:var(--ash);opacity:0;transition:opacity var(--dur-hover) var(--ease);white-space:nowrap}
+.copied.on{opacity:1}
+.copied:empty{display:none}
+.phacts{display:flex;align-items:center;gap:var(--s-5)}
+.pstale{margin-top:var(--s-3)}
+.pstale .ul{margin-left:var(--s-2)}
+.failbox.calm{grid-template-columns:minmax(0,1fr)}
+.failbox.calm > *{grid-column:1}
+.tripgone .fmsg{color:var(--ink)}
+.tripopen .skel{margin-top:var(--s-6)}
+@media (max-width:640px){.tripbar.stale{padding:var(--s-4)}.phacts{gap:var(--s-4)}}
+@media (prefers-reduced-motion:reduce){.copied{transition:none}}
 
 </style>
 </head>
@@ -6440,6 +6461,10 @@ function localBackend(data, opts = {}) {
   let failOnce = opts.fail || '';
   // Polish 3: "?latelayout=1" sends a stay-led layout 1.5 s after the plans, like the live AI layout event.
   const lateLayout = Boolean(opts.lateLayout);
+  // Share link: searches kept in this tab, by run id (keepRun below).
+  const runs = new Map();
+  const newRunId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
   const later = (result, o) => {
     if (!lateLayout || !o.onLayout) return;
     const layout = { plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'], compare_rows: ['stay', 'class', 'reviews', 'total', 'flight', 'bags', 'prices'],
@@ -6504,9 +6529,50 @@ function localBackend(data, opts = {}) {
       }
       await pause(wait);
       later(result, opts);
-      return { result, sample: true, now };
+      return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+    },
+
+    /** Share link: reopen a search from this tab (no new search). Same answer shape as the remote backend. */
+    async loadRun(id) {
+      const run = runs.get(id) || readKept(id);
+      if (!run) return { ok: false, reason: 'missing' };
+      return { ok: true, run: { ...run, result: withStays(JSON.parse(run.json)) } };
     },
   };
+
+  /**
+   * The prototype has no server, so a finished search is kept in this tab
+   * (memory, plus sessionStorage when the browser allows it, so a reload works).
+   * Stored as JSON, like the server's run_results, so the reopen path is the same.
+   */
+  function keepRun(brief, opts, result, now) {
+    const id = newRunId();
+    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)) };
+    runs.set(id, run);
+    try { sessionStorage.setItem(`itinera-run-${id}`, JSON.stringify(run)); } catch { /* storage off: memory only */ }
+    return id;
+  }
+
+  function readKept(id) {
+    try { const s = sessionStorage.getItem(`itinera-run-${id}`); return s ? JSON.parse(s) : null; } catch { return null; }
+  }
+
+  /** lib/orchestrator.ts serializeResult, in the page: stays per window instead of a function. */
+  function asJson(result) {
+    if (result.multi || !result.staysFor) return result;
+    const byWin = {};
+    for (const f of [...result.flights, ...(result.upgrade_flights || [])]) {
+      const k = f.stay_window.key;
+      if (!(k in byWin)) byWin[k] = result.staysFor(f);
+    }
+    const { staysFor, ...rest } = result;
+    return { ...rest, stays_by_window: byWin };
+  }
+
+  function withStays(result) {
+    if (result.stays_by_window) result.staysFor = (f) => result.stays_by_window[f.stay_window.key] || [];
+    return result;
+  }
 
   /** Loop 8 (R55): the 2-city sample search, replayed part by part like the live one (orchestrator part events). */
   async function searchMulti(brief, opts, onProgress) {
@@ -6527,7 +6593,7 @@ function localBackend(data, opts = {}) {
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
     later(result, opts);
-    return { result, sample: true, now };
+    return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
   }
 }
 
@@ -6701,6 +6767,110 @@ function moveDay(date, key) {
   }
 }
 
+// ---- src/ui/share.js -------------------------------------------------------
+// Share link (docs/build-notes/share-link.md): the pure parts of "save and share
+// a plan", kept out of app.js so they can be tested in Node.
+//   #/trip/<run_id>              the Plans page of a finished search
+//   #/trip/<run_id>/plan/<key>   one plan of it
+// Reopening reads the stored run: no new search, no paid call.
+
+const RUN_ID = '[0-9a-f-]{36}';
+const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?$`);
+
+/**
+ * The screen a hash names. { name, runId, key }; name is one of
+ * home | trip | search | plans | plan | how | about | trip_missing.
+ * '#/trip' (no id) stays "Check your trip"; a '#/trip/<not an id>' is a missing trip.
+ */
+function parseRoute(hash) {
+  const h = hash || '#/';
+  const m = TRIP_RE.exec(h);
+  if (m) return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null };
+  if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
+  if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
+  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about' };
+  return { name: plain[h] || 'home', runId: null, key: null };
+}
+
+/** The Plans hash: the stable link when the run has an id, else the in-page route. */
+function plansHash(runId) {
+  return runId ? `#/trip/${runId}` : '#/plans';
+}
+
+function planHash(runId, key) {
+  return runId ? `#/trip/${runId}/plan/${key}` : `#/plan/${key}`;
+}
+
+/** The full link to copy: this page (query kept) with the trip's hash. */
+function shareUrl(href, hash) {
+  return `${String(href).split('#')[0]}${hash}`;
+}
+
+/**
+ * "Prices checked Nov 20, 3:12 pm, may have changed." in the viewer's time zone
+ * (opts.timeZone for tests). The year shows only when it isn't this year.
+ */
+function pricesCheckedLine(checkedAt, nowMs, opts = {}) {
+  const t = Date.parse(checkedAt);
+  if (!Number.isFinite(t)) return '';
+  const tz = opts.timeZone ? { timeZone: opts.timeZone } : {};
+  const year = (ms) => new Intl.DateTimeFormat('en-US', { year: 'numeric', ...tz }).format(ms);
+  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(year(t) !== year(nowMs) ? { year: 'numeric' } : {}), ...tz }).format(t);
+  const parts = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, ...tz }).formatToParts(t);
+  const get = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+  const time = `${get('hour')}:${get('minute')} ${get('dayPeriod').toLowerCase()}`;
+  return `Prices checked ${day}, ${time}, may have changed.`;
+}
+
+/**
+ * Copy text to the clipboard. env = { clipboard, document } (the browser's by default).
+ * Tries the async Clipboard API, then a hidden textarea + execCommand (older Safari,
+ * file:// pages). Resolves true or false; never throws.
+ */
+async function copyText(text, env = {}) {
+  const clip = 'clipboard' in env ? env.clipboard : (typeof navigator !== 'undefined' ? navigator.clipboard : null);
+  const doc = 'document' in env ? env.document : (typeof document !== 'undefined' ? document : null);
+  if (clip && typeof clip.writeText === 'function') {
+    try { await clip.writeText(text); return true; } catch { /* fall through */ }
+  }
+  if (!doc) return false;
+  try {
+    const ta = doc.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    doc.body.appendChild(ta);
+    ta.select();
+    const ok = doc.execCommand('copy');
+    doc.body.removeChild(ta);
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
+/** What the quiet confirmation says after a copy. */
+function copyFeedback(ok) {
+  return ok ? 'Link copied' : "Couldn't copy. The link is in the address bar.";
+}
+
+/** The calm message for a link with nothing to reopen. reason: missing | unfinished | failed | not_kept | offline. */
+function tripUnavailable(reason) {
+  switch (reason) {
+    case 'unfinished':
+      return { title: 'This trip is still being planned.', message: "Its search hasn't finished yet. Open the link again in a minute, or plan a new trip." };
+    case 'failed':
+      return { title: "This trip's search didn't finish.", message: "There are no plans to show for it. Plan a new trip and we'll search again." };
+    case 'not_kept':
+      return { title: "This trip can't be reopened.", message: "Its plans weren't kept. Plan a new trip and we'll search again." };
+    case 'offline':
+      return { title: "We couldn't open this trip.", message: 'Check your connection, then open the link again.' };
+    default:
+      return { title: "We can't find this trip.", message: 'The link may be incomplete, or the trip was planned on another version of Itinera.' };
+  }
+}
+
 // ---- src/ui/app.js ---------------------------------------------------------
 // Itinera: the page (v3 Studio). Used by both the Phase 0 prototype and the
 // Phase 1 app.
@@ -6715,6 +6885,8 @@ function moveDay(date, key) {
 //
 // Screens (one hash route each, so Back works): Home #/ → Check your trip #/trip →
 // Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
+// Share link (src/ui/share.js): a finished search lives at #/trip/<run_id> (and
+// #/trip/<run_id>/plan/<key>), which reopens it from the store with no new search.
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
@@ -6740,6 +6912,10 @@ const S = {
   undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
   now: 0,
+  runId: null, // share link: the run behind S.result (#/trip/<runId>), when the backend gave one
+  checkedAt: '', // when its prices were checked (ISO)
+  reopened: false, // S.result came from the store, not a search in this tab
+  tripToken: 0, // bumped per reopen, so a slow load can't replace a newer screen
   swaps: {}, // plan key → plan after "Change flight / stay"
   bookOpen: false,
   timers: [],
@@ -7762,6 +7938,8 @@ function startSearch() {
   S.searchFail = null;
   S.swaps = {};
   S.bookOpen = false;
+  S.runId = null;
+  S.reopened = false;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
   BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout }, (ev) => {
@@ -7780,9 +7958,11 @@ function startSearch() {
     S.result = res.result;
     S.sample = res.sample;
     S.now = res.now;
+    S.runId = res.runId || null;
+    S.checkedAt = new Date(res.now || Date.now()).toISOString();
     S.plansTouched = false;
     S.searchState = 'idle';
-    if (location.hash === '#/search') location.hash = '#/plans'; else renderPlans();
+    if (location.hash === '#/search') location.hash = plansHash(S.runId); else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
     S.searchState = 'error';
@@ -7800,7 +7980,7 @@ function startSearch() {
  */
 function applyLateLayout(ev) {
   if (!ev || !ev.result || !S.result) return;
-  if (S.plansTouched || location.hash !== '#/plans' || Object.keys(S.swaps).length) return;
+  if (S.plansTouched || !onPlansRoute() || Object.keys(S.swaps).length) return;
   const swap = () => {
     const hadFocus = document.activeElement && document.activeElement.matches('.stage h2');
     S.result = ev.result;
@@ -7813,7 +7993,7 @@ function applyLateLayout(ev) {
   if (reduce || !stage) { swap(); return; }
   stage.classList.add('fade-out');
   setTimeout(() => {
-    if (S.plansTouched || location.hash !== '#/plans') { stage.classList.remove('fade-out'); return; }
+    if (S.plansTouched || !onPlansRoute()) { stage.classList.remove('fade-out'); return; }
     swap();
     const next = app().querySelector('.stage');
     if (!next) return;
@@ -7822,9 +8002,11 @@ function applyLateLayout(ev) {
   }, 90);
 }
 
+const onPlansRoute = () => parseRoute(location.hash).name === 'plans';
+
 /** Polish 3: any scroll, tap or key on Plans means the traveler is reading it. */
 function watchPlansReading() {
-  const touch = () => { if (location.hash === '#/plans' && S.result) S.plansTouched = true; };
+  const touch = () => { if (onPlansRoute() && S.result) S.plansTouched = true; };
   window.addEventListener('pointerdown', touch, true);
   window.addEventListener('keydown', touch, true);
   window.addEventListener('wheel', touch, { passive: true });
@@ -7919,7 +8101,7 @@ function plansSkeleton() {
 function renderSearch() {
   clearTimers();
   if (!S.brief || (S.searchState === 'idle' && !S.result)) { location.hash = S.brief ? '#/trip' : '#/'; return; }
-  if (S.searchState === 'idle' && S.result) { location.hash = '#/plans'; return; }
+  if (S.searchState === 'idle' && S.result) { location.hash = plansHash(S.runId); return; }
   const b = S.brief;
   const multi = isMultiCity(b);
   if (S.searchState === 'blocked' || S.searchState === 'error') {
@@ -8005,6 +8187,98 @@ function moreRowsHtml(headRow, bodyRows) {
     </details>`;
 }
 
+// ---- Share link -----------------------------------------------------------------------
+// A quiet "Copy link" on Plans and Plan; on a reopened trip, when its prices were
+// checked and a primary "Check prices again" (one new search, same brief).
+
+function copyLinkHtml(hash) {
+  return `<span class="copyrow"><button class="ul ash copylink" type="button" data-copy="${esc(hash)}">Copy link</button><span class="copied" role="status" aria-live="polite"></span></span>`;
+}
+
+function tripBarHtml() {
+  if (!S.runId) return '';
+  const copy = copyLinkHtml(plansHash(S.runId));
+  if (!S.reopened) return `<p class="tripbar">${copy}</p>`;
+  return `<div class="tripbar stale">
+      <p class="small info"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p>
+      <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
+    </div>`;
+}
+
+function planHeadActs(key) {
+  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}<a class="small ash ul" href="${plansHash(S.runId)}">Back to plans</a></span>`;
+}
+
+function planStaleHtml() {
+  if (!S.reopened) return '';
+  return `<p class="small info pstale"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
+}
+
+/** One listener for every screen: Copy link and Check prices again. */
+function wireShare() {
+  document.addEventListener('click', async (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    const copy = t && t.closest('[data-copy]');
+    if (copy) {
+      const ok = await copyText(shareUrl(location.href, copy.dataset.copy));
+      const out = copy.parentElement.querySelector('.copied');
+      if (!out) return;
+      out.textContent = copyFeedback(ok);
+      out.classList.add('on');
+      clearTimeout(out.hideTimer);
+      out.hideTimer = setTimeout(() => out.classList.remove('on'), 2400);
+      return;
+    }
+    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch(); }
+  });
+}
+
+/** A stored run, as the backend's loadRun gave it, becomes the page state. No search. */
+function useStoredRun(run) {
+  S.text = run.text || '';
+  S.readText = S.text;
+  S.brief = run.brief;
+  S.relaxed = (run.relaxations || []).slice();
+  S.config = configWithRelaxations(DATA.config, S.relaxed);
+  S.result = run.result;
+  S.sample = run.sample;
+  S.now = Date.now(); // price ages are told from now, honestly
+  S.runId = run.id;
+  S.checkedAt = run.checked_at;
+  S.reopened = true;
+  S.plansTouched = true; // a reopened page never re-arranges itself
+  S.searchState = 'idle';
+  S.swaps = {};
+  S.undo = [];
+  S.bookOpen = false;
+}
+
+function openTrip(runId, hash) {
+  const token = ++S.tripToken;
+  clearTimers();
+  app().innerHTML = `<div class="static tripopen"><h2 tabindex="-1">Opening your trip…</h2>${plansSkeleton()}</div>`;
+  const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
+  load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+    if (token !== S.tripToken || location.hash !== hash) return;
+    if (!res.ok) { renderTripUnavailable(res.reason); return; }
+    useStoredRun(res.run);
+    route();
+  });
+}
+
+function renderTripUnavailable(reason) {
+  clearTimers();
+  const m = tripUnavailable(reason);
+  app().innerHTML = `<div class="static tripgone">
+    <section class="failbox calm" aria-labelledby="goneH">
+      <h2 id="goneH" tabindex="-1">${esc(m.title)}</h2>
+      <p class="fmsg">${esc(m.message)}</p>
+      <p class="acts"><a class="btn" href="#/">Plan a new trip →</a></p>
+    </section>
+  </div>`;
+  document.getElementById('goneH').focus({ preventScroll: true });
+}
+
 function renderPlans() {
   clearTimers();
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
@@ -8012,7 +8286,7 @@ function renderPlans() {
   const b = S.brief;
   // D-09: "Showing plans with 1 stop allowed · Undo".
   const relaxedLine = S.relaxed.length
-    ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>${esc(relaxedNote(S.relaxed, b))} · <button class="ul" type="button" id="undo">Undo</button></p>` : '';
+    ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>${esc(relaxedNote(S.relaxed, b))}${S.undo.length ? ' · <button class="ul" type="button" id="undo">Undo</button>' : ''}</p>` : '';
   if (r.plans.length === 0) {
     const rows = relaxationRows(r.relaxations);
     // R22: a set-aside soft wish still gets its note; R23: never a silent dead end.
@@ -8020,7 +8294,7 @@ function renderPlans() {
     const dead = deadEndLine(r);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedLine}
+      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${tripBarHtml()}${relaxedLine}
       <div class="notes" style="margin-top:12px">${asideNotes.map((n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`).join('')}</div>
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
@@ -8069,7 +8343,7 @@ function renderPlans() {
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead>${headRow}</thead>
         <tbody>${table.rows.map(rowHtml).join('')}</tbody>
-        <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
+        <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="${planHash(S.runId, p.key)}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
     </div>${moreHtml}
     <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
@@ -8078,6 +8352,7 @@ function renderPlans() {
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
+    ${tripBarHtml()}
     ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
   </div></div>`;
   updateSwipeHint();
@@ -8272,7 +8547,7 @@ function renderMultiPlan(key) {
   clearTimers();
   const r = S.result;
   const plan = r.plans.find((p) => p.key === key);
-  if (!plan) { location.hash = '#/plans'; return; }
+  if (!plan) { location.hash = plansHash(S.runId); return; }
   const b = S.brief;
   const places = DATA.places;
   const c = { ...ctx(), places, result: r };
@@ -8302,11 +8577,11 @@ function renderMultiPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
         <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
-        <span class="r13">${esc(R13_LABEL)}</span>
+        <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
@@ -8376,7 +8651,7 @@ function wireBook() {
 function renderPlan(key) {
   if (S.result && S.result.multi) { renderMultiPlan(key); return; } // Loop 8 (R57)
   clearTimers();
-  if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? '#/plans' : '#/'; return; }
+  if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? plansHash(S.runId) : '#/'; return; }
   const b = S.brief;
   const plans = S.result.plans;
   const plan = currentPlan(key);
@@ -8441,11 +8716,11 @@ function renderPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
         <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
-        <span class="r13">${esc(R13_LABEL)}</span>
+        <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
@@ -8539,12 +8814,16 @@ function route() {
   const h = location.hash || '#/';
   document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
-  if (h.startsWith('#/plan/')) renderPlan(h.slice(7));
-  else if (h === '#/plans') renderPlans();
-  else if (h === '#/search') renderSearch();
-  else if (h === '#/trip') renderTrip();
-  else if (h === '#/how') renderHow();
-  else if (h === '#/about') renderAbout();
+  const r = parseRoute(h);
+  // Share link: a trip that isn't the one on the page is read from the store first.
+  if (r.runId && !(S.runId === r.runId && S.result)) { openTrip(r.runId, h); window.scrollTo(0, 0); return; }
+  if (r.name === 'plan') renderPlan(r.key);
+  else if (r.name === 'plans') renderPlans();
+  else if (r.name === 'trip_missing') renderTripUnavailable('missing');
+  else if (r.name === 'search') renderSearch();
+  else if (r.name === 'trip') renderTrip();
+  else if (r.name === 'how') renderHow();
+  else if (r.name === 'about') renderAbout();
   else renderHome();
   window.scrollTo(0, 0);
   if (h !== '#/' && h !== '') focusTitle();
@@ -8564,7 +8843,8 @@ function initTheme() {
  *   read(text, today) → Promise<{ brief, note }>,
  *   canSearch(brief) → { ok, why, note },
  *   search(brief, { config, relaxations }, onProgress) →
- *     Promise<{ result, sample, now } | { blocked: true, message }>   (result.staysFor attached)
+ *     Promise<{ result, sample, now, runId } | { blocked: true, message }>   (result.staysFor attached)
+ *   loadRun(id) → Promise<{ ok: true, run } | { ok: false, reason }>   share link: reopen, no search
  * }
  */
 function startApp(env) {
@@ -8576,6 +8856,7 @@ function startApp(env) {
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
   watchPlansReading();
+  wireShare();
   route();
 }
 

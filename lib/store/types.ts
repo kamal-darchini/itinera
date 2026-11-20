@@ -52,6 +52,13 @@ export type RunRecord = {
   result_ms?: number;
 };
 
+/**
+ * Share link: the result the traveler saw, as JSON, so #/trip/<run_id> can reopen
+ * the Plans page with no new search. Kept apart from the run record (Firestore
+ * caps a document at 1 MiB, and the trace reads stay small).
+ */
+export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string };
+
 export type CounterResult = { ok: boolean; value: number };
 
 export interface Store {
@@ -73,4 +80,8 @@ export interface Store {
   /** L7-T2: one intake reading, so a run can say who read the trip and what it cost. */
   recordIntake(rec: IntakeRecord): Promise<void>;
   getIntake(id: string): Promise<IntakeRecord | null>;
+
+  /** Share link: the stored result of a finished run (lib/trip.ts). */
+  saveResult(snap: ResultSnapshot): Promise<void>;
+  getResult(runId: string): Promise<ResultSnapshot | null>;
 }

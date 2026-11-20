@@ -80,11 +80,23 @@ export function remoteBackend({ sample, data }) {
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
             if (opts.onLayout) readLayout(reader, decoder, buf, opts.onLayout);
-            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now };
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null };
           }
         }
         if (done) throw new Error('The search ended without a result.');
       }
+    },
+
+    /**
+     * Share link: reopen a finished search from the store (GET /api/runs/:id/trip).
+     * A read only, no search and no paid call. → { ok:true, run } | { ok:false, reason }.
+     */
+    async loadRun(id) {
+      let res;
+      try { res = await fetch(`/api/runs/${encodeURIComponent(id)}/trip`, { cache: 'no-store' }); } catch { return { ok: false, reason: 'offline' }; }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.result) return { ok: false, reason: body.reason || (res.status >= 500 ? 'offline' : 'missing') };
+      return { ok: true, run: { ...body, result: withStaysFor(body.result) } };
     },
   };
 }

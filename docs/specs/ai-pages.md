@@ -40,3 +40,19 @@ The input to the call is the brief (with its prefs and quotes) plus a compact su
 - **AP5:** the schema-size guard for the layout call passes; one Haiku call per search, counted by the cost guard.
 - **AP6:** at 400 px and 1280 px: no sideways scroll, 44 px taps, no console errors (T1, T2, T3).
 - **AP7 (PL, live):** with `?layout=ai` on the deployed build, T1 ("luxury, very walkable") leads with the stay and walk; T3 (family, connections) leads with the flight timeline. Kamal judges whether it reads better.
+
+## Phase 2: the AI picks the questions (Check your trip)
+**Goal:** ask only what matters for this trip, in the traveler's terms, and show Claude's reading of their limits as chips they can change.
+- **No extra call.** The intake reading (one Haiku call) also returns `questions`: up to 3 items, each `{id, ask}`. `id` comes from a fixed list of question types we can act on: `dates`, `travelers`, `children_ages`, `nights_split`, `between`, `budget`, `walk`, `connections`, `cabin`, `hotel_class`. `ask` is the wording, in the traveler's terms (≤ 90 chars, no numbers that aren't in their words or the brief). The answers are still our fixed answer sets for that id, so the code can apply them.
+- **Merge rule:** required questions from the code (missing dates, origin or destination, unsupported) always stay and come first. The model's questions fill the remaining slots, up to 3 in total. An unknown id or a duplicate is dropped. If the reading came from the keyword fallback, today's questions are used, unchanged.
+- **Skip rule (unchanged):** with no questions and no guesses, the search starts straight away.
+- **Pref chips (Loop 10 R66, finish):** draw the chips already built in `present.js`/`prefs.js` (e.g. "Connections up to 3 h (you said "short connections")"), with their menus via `setBriefField('pref:…')`. Prefs set on the page survive the re-read (`reapplySet`, AC139).
+- **Schema:** stays within the size guard (≤ 12 unions, ≤ 24 optional, and under rev 00023's grammar numbers). The questions list is a plain array of `{id (enum of 10), ask (string)}`.
+
+**Acceptance**
+- **AQ1:** for a family trip with no ages, the model's question asks for the children's ages in plain words, and the answer applies.
+- **AQ2:** for "luxury, walkable" with known dates, nothing is asked: no questions, so the search starts straight away.
+- **AQ3:** required questions always win, and unknown or duplicate ids are dropped. With the keyword fallback, the questions are exactly as before.
+- **AQ4:** the schema-limits test passes, and the live reading is source=claude (PL check).
+- **AQ5:** the pref chips render with the traveler's quote, and a menu pick sets "(you set it)" and survives the re-read.
+- **AQ6:** at 400 and 1280 px: no sideways scroll, 44 px taps, no console errors.

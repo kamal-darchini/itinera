@@ -25,6 +25,34 @@ const mark = (m: string) => (m === 'read' || m === 'inferred' ? m : 'inferred');
 const toggle = (t: string) => (t === 'soft' ? { on: true, mark: 'read', strength: 'soft' }
   : t === 'read' || t === 'inferred' ? { on: true, mark: t } : { on: false, mark: 'default' });
 
+/**
+ * PM-4: the places we can't plan for, from the model's `other_places` plus any
+ * the keyword parser found that the model left out ("lisbon and rome" in lower
+ * case, or a second city we do know). The keyword reading is a floor: a place
+ * the traveler typed is never dropped because the model missed it. Names in
+ * all lower case are shown in Title Case ("rome" → "Rome").
+ */
+export function mergePlaces(base: any, r: any, places: any): Array<{ name: string; role: 'origin' | 'destination' }> {
+  const title = (s: string) => (s === s.toLowerCase() ? s.replace(/(^|[\s-])(\p{L})/gu, (_m, sep, ch) => sep + ch.toUpperCase()) : s);
+  const cityName = (k: string | null) => (k && places.cities[k] ? places.cities[k].name : null);
+  const used = new Set([cityName(r.origin?.city), cityName(r.destination?.city)].filter(Boolean).map((n) => (n as string).toLowerCase()));
+  const out: Array<{ name: string; role: 'origin' | 'destination' }> = [];
+  const add = (name: unknown, role: unknown) => {
+    if (typeof name !== 'string' || !name.trim()) return;
+    const n = title(name.trim().slice(0, 60));
+    if (used.has(n.toLowerCase()) || out.some((p) => p.name.toLowerCase() === n.toLowerCase())) return;
+    out.push({ name: n, role: role === 'origin' ? 'origin' : 'destination' });
+  };
+  for (const p of Array.isArray(r.other_places) ? r.other_places : []) if (p) add(p.name, p.role);
+  for (const p of base.unknown_places || []) add(p.name, p.role);
+  // Known cities the keyword parser read as extra destinations (keys like "porto").
+  for (const k of base.extra_destinations || []) if (places.cities[k]) add(places.cities[k].name, 'destination');
+  // The keyword parser's own destination, if the model put a different city there.
+  const kwDest = cityName(base.destination?.value);
+  if (kwDest && r.destination?.city && kwDest.toLowerCase() !== cityName(r.destination.city)!.toLowerCase()) add(kwDest, 'destination');
+  return out;
+}
+
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
 export function applyReading(base: any, r: any, places: any, today: string): any {
   const cities = places.cities;
@@ -114,7 +142,7 @@ export function applyReading(base: any, r: any, places: any, today: string): any
   b.toggles.must_haves = must.length ? { on: true, mark: 'read', items: must } : { on: false, mark: 'default', items: [] };
 
   // Places we can't search: never dropped silently (PM-1), same copy as the keyword parser.
-  const others = Array.isArray(r.other_places) ? r.other_places.filter((p: any) => p && typeof p.name === 'string') : [];
+  const others = mergePlaces(base, r, places);
   b.unknown_places = others;
   b.extra_destinations = [];
   const extraDest = others.filter((p: any) => p.role === 'destination').map((p: any) => p.name);

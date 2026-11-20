@@ -14,7 +14,7 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
@@ -454,7 +454,14 @@ function redEyeNote(b) {
     : "You've set No overnight flights, so we'll keep it even if no flight passes."}</p>`;
 }
 
-const SWITCHES = [['nonstop_only', 'Nonstop only'], ['no_overnight', 'No overnight flights'], ['walkable', null], ['free_cancellation_only', 'Free cancellation only'], ['checked_bags', 'Checked bags']];
+const SWITCHES = [['nonstop_only', 'Nonstop only'], ['no_overnight', 'No overnight flights'], ['walkable', null], ['free_cancellation_only', 'Free cancellation only'], ['checked_bags', 'Checked bag for each traveler']];
+
+/** A More options switch's real state. Checked bags may be on because we assume them (D-5). */
+function switchState(b, k) {
+  if (k === 'checked_bags') return checkedBagsSwitch(b);
+  const on = b.toggles[k].on;
+  return { on, state: on ? 'On' : 'Off' };
+}
 
 function renderTrip(refocusChip) {
   clearTimers();
@@ -479,9 +486,9 @@ function renderTrip(refocusChip) {
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
       ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
-        const t = b.toggles[k];
+        const t = switchState(b, k);
         const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
-        return `<div class="switch"><span>${esc(name)}</span><span class="st">${t.on ? 'On' : 'Off'}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
+        return `<div class="switch"><span>${esc(name)}</span><span class="st">${esc(t.state)}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
       }).join('')}
         <div class="switch"><label for="classSel">Hotel class</label><select id="classSel" data-class="1">${classOptions(b)}</select></div>
       </div></div>
@@ -560,7 +567,7 @@ function renderTrip(refocusChip) {
   });
   app().querySelectorAll('[data-switch]').forEach((sw) => sw.addEventListener('click', () => {
     const k = sw.dataset.switch;
-    S.brief = setBriefField(S.brief, `toggle:${k}`, { on: !S.brief.toggles[k].on, strength: 'hard' }, DATA.places);
+    S.brief = setBriefField(S.brief, `toggle:${k}`, { on: !switchState(S.brief, k).on, strength: 'hard' }, DATA.places);
     renderTrip();
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
@@ -815,6 +822,7 @@ function renderPlans() {
     <h2 tabindex="-1">${esc(titleFor(n))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay. Lowest price first.</p>
     ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
+    <p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
@@ -826,7 +834,6 @@ function renderPlans() {
         </tbody>
       </table>
     </div>
-    <p class="hint" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
     ${howHtml(r)}
   </div></div>`;
@@ -848,6 +855,18 @@ function updateSwipeHint() {
   if (!box || !hint) return;
   const plans = S.result ? S.result.plans.length : 0;
   hint.style.display = plans > 1 && box.scrollWidth > box.clientWidth + 1 ? 'block' : 'none';
+  updateScrollFade(box);
+  if (!box.dataset.fade) { box.dataset.fade = '1'; box.addEventListener('scroll', () => updateScrollFade(box), { passive: true }); }
+}
+
+/** D-4: a box can still scroll right (more plan columns to see). */
+export function canScrollMore(box) {
+  return box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
+}
+
+/** D-4: right-edge fade on the plan comparison while it can still scroll. */
+function updateScrollFade(box) {
+  box.classList.toggle('more', canScrollMore(box));
 }
 
 /** Undo the last "Try this": restore the brief and rules from before it and show that result again. */
@@ -919,7 +938,7 @@ function flightBodyHtml(body, isCurrent, n) {
 function stayRowHtml(row, isCurrent) {
   return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
-    <td>${esc(row.class)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
+    <td${row.class_cell.sub ? '' : ' class="ash"'}>${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
     <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>

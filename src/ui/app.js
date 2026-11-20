@@ -332,7 +332,7 @@ function renderHome() {
     <p class="lede">Describe your trip. We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
-      <textarea id="t1" maxlength="1000" placeholder="From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…">${esc(S.text)}</textarea>
+      <textarea id="t1" maxlength="1000" placeholder="${esc(DEMO)}">${esc(S.text)}</textarea>
       <p class="counter" id="count" hidden></p>
       <div class="heard" id="heard1" aria-live="polite"></div>
       <div class="sheetfoot"><span class="small ash">Free · no account · you book directly with the airline and hotel</span><button class="btn" type="submit" id="planIt">Plan it →</button></div>
@@ -373,24 +373,26 @@ function renderHome() {
     t.focus();
   }));
 
-  // The demo sentence types itself once, only on an empty sheet, never with reduced motion.
+  // L6-1 (R35): the demo sentence is an animated placeholder only, never the
+  // box's value, so it is never read, never glued onto the traveler's words and
+  // never sent. The first focus, click, tap or key in the box stops it and
+  // leaves an empty box with the full sample as a static placeholder.
+  // Once per visit; reduced motion gets the static placeholder straight away.
   let demoTimer = null;
-  const stopDemo = () => { if (demoTimer) { clearInterval(demoTimer); demoTimer = null; heard.setAttribute('aria-live', 'polite'); } };
-  // If the traveler starts writing mid-demo, clear the half-typed sample so
-  // their words don't get glued onto it.
-  t.addEventListener('focus', () => {
-    const wasTyping = Boolean(demoTimer);
-    stopDemo();
-    if (wasTyping && DEMO.startsWith(t.value)) { t.value = ''; read(); }
-  });
+  const stopDemo = () => {
+    if (!demoTimer) return;
+    clearInterval(demoTimer);
+    demoTimer = null;
+    t.placeholder = DEMO;
+  };
+  for (const ev of ['focus', 'pointerdown', 'keydown']) t.addEventListener(ev, stopDemo);
   if (!demoDone && !t.value && !reducedMotion()) {
     demoDone = true;
     let i = 0;
-    heard.setAttribute('aria-live', 'off'); // keep the live region silent during the demo
+    t.placeholder = '';
     demoTimer = setInterval(() => {
-      if (document.activeElement === t || t.value !== DEMO.slice(0, i)) { stopDemo(); return; }
-      t.value = DEMO.slice(0, ++i);
-      read();
+      if (document.activeElement === t || t.value) { stopDemo(); return; }
+      t.placeholder = DEMO.slice(0, ++i);
       if (i >= DEMO.length) stopDemo();
     }, 38);
   }

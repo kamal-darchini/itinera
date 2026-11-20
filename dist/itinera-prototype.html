@@ -909,6 +909,8 @@ function normalizeStay(raw, brief, win = briefWindow(brief)) {
     minutes_to_anchor: minutes,
     anchor_mode: mode,
     terrain_note: orMissing(raw.terrain_note),
+    // R43 (PM-9): the source's own hotel id, so offers at the same hotel can be matched.
+    hotel_id: orMissing(raw.hotel_id),
     airport_transfer_min: orMissing(raw.airport_transfer_min),
     review: { score: orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
     room: {
@@ -1700,6 +1702,29 @@ function comparisonKeyLine(plans, ctx) {
 }
 
 /**
+ * R43 (PM-9): a refundable offer at the same hotel as a non-refundable plan stay:
+ * same source and hotel_id, the same stay window (the plan flight's good stays,
+ * so it passed every check still on) and the same number of rooms, costing more.
+ * Returns { extra, deadline } or null. Changes no plan, total or ranking.
+ */
+function refundableAtSameHotel(plan, staysFor) {
+  const s = plan.stay;
+  if (s.cancellation.free || !known(s.hotel_id) || typeof staysFor !== 'function') return null;
+  const same = (staysFor(plan.flight) || []).filter((o) => o.id !== s.id && o.source === s.source && o.hotel_id === s.hotel_id
+    && o.room.rooms === s.room.rooms && o.cancellation.free && Math.round(o.total) > Math.round(s.total));
+  if (!same.length) return null;
+  const best = same.reduce((a, b) => (b.total < a.total ? b : a));
+  return { extra: Math.round(best.total) - Math.round(s.total), deadline: known(best.cancellation.deadline) ? best.cancellation.deadline : null };
+}
+
+/** R43 cell text: "No · refundable at this hotel for +$50", sub "Free until Feb 18". */
+function cancelCell(stay, refund) {
+  if (stay.cancellation.free) return { main: known(stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(stay.cancellation.deadline)}` : 'Yes' };
+  if (!refund) return { main: 'No' };
+  return { main: `No · refundable at this hotel for +${fmtMoney(refund.extra)}`, sub: refund.deadline ? `Free until ${fmtShortDate(refund.deadline)}` : '' };
+}
+
+/**
  * R30 (L4-D2): what an alternative changes against Lowest price (plans[0]),
  * as its column header sub-line. Empty for Lowest price itself.
  */
@@ -1761,7 +1786,7 @@ function comparisonTable(plans, ctx) {
       : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
-    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' }))) },
+    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
@@ -1865,6 +1890,8 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 
 function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
+  // R43: the same-hotel refundable fact, as a sub line under the cancellation.
+  current.cancellation_sub = cancelCell(plan.stay, refundableAtSameHotel(plan, ctx.staysFor)).sub || '';
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
@@ -1942,7 +1969,8 @@ function bookPanel(plan, ctx) {
   const flightHint = !fl ? '' : fl.is_search
     ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
     : 'Opens this flight';
-  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  const rooms = known(s.room.rooms) && s.room.rooms > 1 ? `. Pick ${s.room.rooms} rooms there` : ''; // R26: the link carries the party, not the rooms
+  const stayHint = !st ? '' : `${st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay'}${rooms}`;
   const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
   return {
     lead: BOOK_LEAD,
@@ -1950,7 +1978,7 @@ function bookPanel(plan, ctx) {
       {
         step: '1 · Flight',
         what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
-        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
         link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
       },
       {
@@ -4782,7 +4810,7 @@ function stayRowHtml(row, isCurrent) {
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
     <td${row.class_cell.sub ? '' : ' class="ash"'}>${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
+    <td>${esc(row.cancellation)}${sub(row.cancellation_sub)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
   </tr></tbody>`;
 }

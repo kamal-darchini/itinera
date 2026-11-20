@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { flightTimeline, flightTable, directionAirline, offerAirline, staySubline, bookPanel } from '../src/curation/present.js';
+import { flightTimeline, flightTable, stayTable, stayFacts, directionAirline, offerAirline, staySubline, bookPanel } from '../src/curation/present.js';
 import { normalizeFlight } from '../src/curation/normalize.js';
 import { swapPart, swapOptions } from '../src/curation/pick.js';
 import { config, airports, NOW, makeBrief, seg, rawFlight, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
@@ -123,26 +123,78 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   assert.ok(ft.current.fare.main && ft.current.bags.main && ft.current.source.main);
   // Page order: summary (R42) → timeline → facts → "Flights from your other plans" with Choose.
   const flightSect = app.slice(app.indexOf('<h4>Flight</h4>'), app.indexOf('<h4>Stay</h4>'));
-  const order = ['class="fsum"', 'timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightBodyHtml(o, false, n)'];
+  const order = ['class="fsum"', 'timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
   const at = order.map((x) => flightSect.indexOf(x));
   assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((x, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((x, y) => x - y), at);
   assert.match(app, /<dt>Fare for \$\{esc\(String\(n\)\)\}<\/dt>/);
   assert.match(app, /<dt>Bags<\/dt>/);
   assert.match(app, /<dt>Price checked<\/dt><dd>\$\{sourceCell\(body\.source\)\}<\/dd>/);
-  assert.match(app, /<th scope="col">Step<\/th><th scope="col">Day and time<\/th><th scope="col">Airport<\/th><th scope="col">Details<\/th>/);
+  // Decision #65: one horizontal line per direction (an ordered list of nodes, arrows and gaps), not a table.
+  assert.match(app, /\$\{lineHtml\(d\.line, d\.caption\)\}/);
+  assert.doesNotMatch(app, /<table class="tbl tl">/);
   // Choose: the other plans' flights still offer it, and choosing one redraws the timeline with the new flight.
   const opts = swapOptions(plan, result.plans, 'flight', result.staysFor);
   assert.ok(opts.length > 0 && ft.others.length === opts.length);
   assert.ok(ft.others.every((o) => o.fare.choosable));
+  // #65: short rows (airline and stops · times · journey · fare · Choose); Details opens the flight's own line. No swipe table.
+  assert.ok(ft.others.every((o) => o.timeline.directions.length === o.directions.length && o.directions.every((d) => /^(nonstop|\d stops? via .+)$/.test(d.via))));
+  assert.match(app, /<details class="sdet"><summary class="ul">Details<\/summary>\$\{timelineHtml\(body\.timeline\)\}\$\{flightFactsHtml\(body, n\)\}<\/details>/);
+  assert.doesNotMatch(app, /aria-label="Flights from your other plans, scrollable"/);
   const next = swapPart(plan, 'flight', opts[0].offer, c.brief, result.plans[0].total, result.staysFor);
   assert.notDeepEqual(flightTable(next, result.plans, c).timeline, ft.timeline);
   assert.notEqual(next.total, plan.total);
-  // Phones: rows stack (no sideways swipe) and the "View on" link is a 44 px tap.
-  assert.match(css, /\.tbl\.tl tr\{display:grid;grid-template-columns:76px 1fr/);
-  assert.match(css, /\.ffacts \.ext\{display:inline-flex;align-items:center;min-height:44px\}/);
+  // Phones: the line becomes a vertical list (no sideways swipe) and the "View on" link is a 44 px tap.
+  assert.match(css, /@media \(max-width:640px\)\{\n  \.tline\{display:block\}/);
+  assert.match(css, /\.ffacts \.ext,\.sg \.ext\{display:inline-flex;align-items:center;min-height:44px\}/);
   // The Book panel names the airline the same way (mixed when out and back differ).
   assert.match(bookPanel(plan, c).rows[0].what.main, /^\S.* · UA 1288, UA 64$/);
+});
+
+// ---- Decision #65 (Kamal round 5): horizontal flight line, stay fact sheet ----------------
+
+test('#65: AC127 as one horizontal line: SEA → UA 1288 → EWR (layover, departs 7:30 pm) → UA 64 → LIS, each node with its day', () => {
+  const [out, back] = flightTimeline(norm(ac127Raw()), ctx).directions;
+  const shape = out.line.map((x) => (x.kind === 'node' ? `${x.code} ${x.time} ${x.day}` : x.kind === 'seg' ? `${x.flight}, ${x.dur}` : `layover ${x.dur}`));
+  assert.deepEqual(shape, [
+    'SEA 7:05 am Wed Feb 24', 'United UA 1288, 5 h 10 m', 'EWR 3:15 pm Wed Feb 24', 'layover 4 h 15 m', 'United UA 64, 7 h 45 m', 'LIS 8:15 am Thu Feb 25',
+  ]);
+  assert.deepEqual(out.line[2].dep, { time: '7:30 pm', day: 'Wed Feb 24', terminal: '' });
+  assert.equal(out.line[2].city, 'Newark');
+  assert.deepEqual(back.line.map((x) => x.kind), ['node', 'seg', 'node']);
+});
+
+test('#65: the line keeps the warnings: an airport change gets its own node; the cached fare says what it doesn\'t list', () => {
+  const f = norm(rawFlight('x', [{ segments: [
+    seg('SEA', '2027-02-24T07:05', '-08:00', 'JFK', '2027-02-24T15:15', '-05:00', ua(1288)),
+    seg('EWR', '2027-02-24T19:30', '-05:00', 'LIS', '2027-02-25T08:15', '+00:00', ua(64))] }]));
+  const line = flightTimeline(f, ctx).directions[0].line;
+  assert.deepEqual(line.map((x) => x.code || x.kind), ['SEA', 'seg', 'JFK', 'gap', 'EWR', 'seg', 'LIS']);
+  assert.deepEqual(line[3].notes, ['change airports: JFK → EWR']);
+  const cached = norm(rawFlight('tp', [{ stops: 1, connections_known: false, segments: [seg('SEA', '2027-02-24T07:05', '-08:00', 'LIS', '2027-02-25T08:15', '+00:00', { carrier: 'TP', airline: 'TP', flight_no: 'TP 1' })] }]));
+  const s1 = flightTimeline(cached, ctx).directions[0].line[1];
+  assert.deepEqual([s1.flight, s1.dur], ['TP 1', '']);
+  assert.match(s1.note, /^1 stop; FareSite doesn't list the connection$/);
+});
+
+test('#65: the stay is a grouped fact sheet with every fact and honesty label of the old 9-column row', () => {
+  const { result, ctx: c } = runSample(LISBON_TEXT, LISBON_DATES);
+  const st = stayTable(result.plans[0], result.plans, c);
+  const groups = stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]);
+  assert.deepEqual(groups.map((g) => g.group), ['Hotel', 'Location', 'Room', 'Cancellation', 'Price']);
+  const labels = groups.flatMap((g) => g.items.map((x) => x.label));
+  // Same facts as the old column heads, in the fact sheet's order.
+  assert.deepEqual([...labels].sort(), [...st.headers].sort());
+  const flat = JSON.stringify(groups);
+  for (const v of [st.current.to_anchor.sub, st.current.class_cell.sub, st.current.source.main, st.current.source.sub, st.current.total.sub].filter(Boolean)) assert.ok(flat.includes(JSON.stringify(v).slice(1, -1)), v);
+  assert.match(st.current.to_anchor.sub, /our estimate/);
+  // The page: fact sheet for the plan's stay, short rows with Choose and Details for the others; no stay table.
+  assert.match(app, /\$\{stayFactsHtml\(stayFacts\(st\.current, st\.headers\[3\], st\.headers\[st\.headers\.length - 1\]\)\)\}/);
+  assert.match(app, /data-choose="stay:\$\{esc\(row\.id\)\}">Choose<\/button>/);
+  assert.match(app, /<details class="sdet"><summary class="ul">Details<\/summary>/);
+  assert.doesNotMatch(app, /aria-label="Stays, scrollable"/);
+  assert.match(css, /\.sg dl > div\{display:grid;grid-template-columns:120px minmax\(0,1fr\)/);
+  assert.match(css, /\.sdet summary\{min-height:44px/);
 });
 
 // ---- R62 follow-up (PL review of rev 00023) ---------------------------------------

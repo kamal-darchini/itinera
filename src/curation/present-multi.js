@@ -14,7 +14,7 @@ import { partySize } from './normalize.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
-  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline,
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
@@ -198,6 +198,10 @@ export function multiFlightGroups(plan, brief, places, ctx) {
       bags: isZeroBagEstimate(f) ? { main: ZERO_BAGS_TEXT, sub: '' } : f.bags.status === 'estimated' ? { main: `${fmtMoney(f.bags.total)} estimated`, sub: 'Fare excl. bags' } : { main: fmtMoney(f.bags.total), sub: 'From the airline' },
       source: { main: fresh.main, sub: fresh.sub, link: viewLink(f), sample: fresh.sample },
       fare: { main: fmtMoney(f.total), sub: fmtMoney(f.fare_total) === fmtMoney(f.total) ? '' : `Fare ${fmtMoney(f.fare_total)}` },
+      // Decision #65: the leg as a horizontal timeline, like the 1-city Plan page.
+      caption: `${l.short} · ${fmtDay(localDate(d.dep))} · ${fmtDuration(d.journey_min)}, ${d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`}`,
+      leg_airline: directionAirline(d),
+      line: timelineLine(d, f, ctx),
     };
   });
 }

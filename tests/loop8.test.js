@@ -146,7 +146,15 @@ test('AC109: (a) header, change day with the Porto flight, 3 flight groups, a st
   const stays = multiStayRows(a.plan, a.b, places, a.ctx);
   assert.deepEqual(stays.map((s) => s.stay.main.split(' · ')[0]), ['Lisbon', 'Porto']);
   assert.match(stays[0].to_anchor.sub, /^to Chiado · our estimate/);
-  assert.match(app, /<th scope="col">To your place<\/th>/);
+  assert.match(app, /stayFacts\(x, 'To your place', 'Total, incl\. taxes'\)/);
+  // Decision #65: each leg is a horizontal line, led by its part, with the leg's airports as nodes.
+  assert.deepEqual(groups.map((g) => g.caption.split(' · ')[0]), ['To Lisbon', 'To Porto', 'Home']);
+  for (const g of groups) {
+    const nodes = g.line.filter((x) => x.kind === 'node');
+    assert.equal(nodes[0].code, g.depart.sub.split(' · ')[0]);
+    assert.equal(nodes[nodes.length - 1].code, g.arrive.sub.split(' · ')[0]);
+  }
+  assert.match(app, /lineHtml\(g\.line, g\.caption\)/);
   assert.deepEqual(multiBreakdown(a.plan, a.b, places).map((r) => r.item).slice(0, 4), ['Flight to Lisbon', 'Flight to Porto', 'Flight home', 'Bags (all flights)']);
 
   const b = run('self');

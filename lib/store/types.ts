@@ -46,6 +46,8 @@ export type RunRecord = {
   thresholds?: unknown;
   summary?: unknown;
   intake?: IntakeRecord | null;
+  /** Decision #59: the AI layout plan for this run, when one was asked for (lib/layout.ts). */
+  layout?: { source: 'ai' | 'default'; plan: unknown; ms: number; usd: number; reason?: string; dropped?: string[] };
 };
 
 export type CounterResult = { ok: boolean; value: number };

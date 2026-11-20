@@ -34,7 +34,9 @@ export function remoteBackend({ sample, data }) {
     },
 
     async search(brief, opts, onProgress) {
-      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [] });
+      // Decision #59: `?layout=ai` on the page asks for the AI layout even with the switch off (the PL's live checks).
+      const ai = typeof location !== 'undefined' && new URLSearchParams(location.search).get('layout') === 'ai';
+      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}) });
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';

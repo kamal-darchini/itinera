@@ -1,0 +1,210 @@
+// AI-composed pages, phase 1 (decision #59, docs/specs/ai-pages.md, AP1–AP5).
+// Every Haiku reply here is a stub: no paid calls.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runSearch } from '../../lib/orchestrator.ts';
+import type { SearchEvent } from '../../lib/orchestrator.ts';
+import { chooseSources } from '../../lib/providers/index.ts';
+import { readSettings } from '../../lib/settings.ts';
+import { composeLayout, buildLayoutRequest, layoutInput, layoutSchema, LAYOUT_TIMEOUT_MS } from '../../lib/layout.ts';
+import { checkLayout, layoutRows, layoutSections, numbersIn } from '../../src/curation/layout.js';
+import { data, NOW, liveSettings, budgetFor, fakeFetch, providerRoutes, lisbonBrief, never } from './helpers.ts';
+
+const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
+const isLayoutCall = (u: string, init: any) => u === ANTHROPIC && String(init?.body || '').includes('compare_rows');
+const haikuReply = (plan: any) => ({ body: { content: [{ type: 'text', text: JSON.stringify(plan) }], usage: { input_tokens: 1200, output_tokens: 150 }, stop_reason: 'end_turn' } });
+
+// T1-style reply: "luxury, very walkable" → lead with the stay and the walk.
+const STAY_LED = {
+  plans_page: ['lead', 'compare_table', 'notes', 'how_we_picked'],
+  compare_rows: ['stay', 'class', 'reviews', 'total', 'flight', 'prices'],
+  plan_page: ['why', 'stays', 'journey', 'flight_timeline', 'breakdown', 'book'],
+  emphasis: ['walk', 'class'],
+  why_lines: [{ plan: 'cheapest', line: 'The lowest total, $3,008, with a stay near the center' }, { plan: 'fastest', line: 'Shorter flights for $3,090' }],
+};
+
+async function search(settings: any, layoutRoute: any, extra: any = {}) {
+  const { budget, store } = budgetFor(settings);
+  const routes = [layoutRoute, ...providerRoutes().filter((r) => !r.match(ANTHROPIC, {}))].filter(Boolean);
+  const f = fakeFetch(routes);
+  const events: SearchEvent[] = [];
+  let n = 0;
+  await runSearch(await lisbonBrief(), { layout: extra.layout }, {
+    settings, budget, store, sources: chooseSources(settings, { ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/h/{hotelId}' }), fetch: f.fn as any, data,
+    now: () => NOW + (n++), newId: () => 'run-1',
+  }, (e) => events.push(e));
+  const result = (events.find((e) => e.type === 'result') as any)?.result;
+  return { calls: f.calls, store, budget, result, run: await store.getRun('run-1') };
+}
+
+const ROWS = ['total', 'why', 'flight', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices']
+  .map((id) => ({ id, label: id, cells: [{ main: `${id} A` }, { main: `${id} B` }] }));
+
+// ---- AP1 -------------------------------------------------------------------------
+test('AP1: switch off → no Haiku layout call, no layout on the result or in the run log; the renderer returns today\'s order', async () => {
+  const { calls, result, run } = await search(liveSettings(), null);
+  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 0);
+  assert.equal('layout' in result, false);
+  assert.equal(run!.layout, undefined);
+  assert.equal(readSettings({}).aiLayout, false);
+  assert.equal(readSettings({ ITINERA_AI_LAYOUT: 'yes' }).aiLayout, false, 'only exactly "true" turns it on');
+  const same = layoutRows(ROWS, null);
+  assert.equal(same.rows, ROWS, 'the very same rows, untouched');
+  assert.deepEqual(same.more, []);
+  assert.deepEqual(layoutSections(null, 'plans_page'), ['notes', 'compare_table', 'how_we_picked']);
+  assert.deepEqual(layoutSections(null, 'plan_page'), ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book']);
+});
+
+test('AP1: the request override `layout: "ai"` is ignored while paid calls are off (zero network calls)', async () => {
+  const s = readSettings({ ITINERA_AI_LAYOUT: 'true', ANTHROPIC_API_KEY: 'k', TRAVELPAYOUTS_TOKEN: 'k', IGNAV_API_KEY: 'k', LITEAPI_KEY: 'k' });
+  const { calls, result, run } = await search(s, never, { layout: 'ai' });
+  assert.equal(calls.length, 0);
+  assert.equal('layout' in result, false);
+  assert.equal(run!.layout, undefined);
+});
+
+// ---- AP2 -------------------------------------------------------------------------
+test('AP2: switch on → one Haiku call; the checked plan is on the result and in the run log (source ai, plan, ms, usd)', async () => {
+  const { calls, result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
+  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.deepEqual(result.layout.compare_rows, ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
+  assert.deepEqual(result.layout.emphasis, ['walk', 'class']);
+  assert.deepEqual(result.layout.why_lines, { cheapest: 'The lowest total, $3,008, with a stay near the center', fastest: 'Shorter flights for $3,090' });
+  assert.equal(run!.layout!.source, 'ai');
+  assert.deepEqual(run!.layout!.plan, result.layout);
+  assert.ok(run!.layout!.usd > 0 && run!.layout!.ms >= 0);
+});
+
+test('AP2: the request override `layout: "ai"` asks for it with the switch off (paid calls on)', async () => {
+  const { calls, result } = await search(liveSettings(), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) }, { layout: 'ai' });
+  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(result.layout.plans_page[0], 'lead');
+});
+
+test('AP2: rows render in the plan\'s order, unlisted rows under "More details"; Total and Prices checked always present; emphasis and why lines applied', () => {
+  const { layout } = checkLayout(STAY_LED, { plans: [{ key: 'cheapest', total: 3008 }, { key: 'fastest', total: 3090 }] });
+  const out = layoutRows(ROWS, layout, ['cheapest', 'fastest']);
+  assert.deepEqual(out.rows.map((r: any) => r.id), ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
+  assert.deepEqual(out.more.map((r: any) => r.id), ['why', 'bags', 'cancel', 'warnings']);
+  assert.deepEqual(out.rows.filter((r: any) => r.emph).map((r: any) => r.id), ['stay', 'class'], 'walk highlights the Stay row');
+  assert.deepEqual(out.more[0].cells.map((c: any) => c.main), ['The lowest total, $3,008, with a stay near the center', 'Shorter flights for $3,090']);
+  // A plan that lists only the flight still gets Total (first) and Prices checked (last).
+  const thin = layoutRows(ROWS, checkLayout({ ...STAY_LED, compare_rows: ['flight'] }, { plans: [] }).layout);
+  assert.deepEqual(thin.rows.map((r: any) => r.id), ['total', 'flight', 'prices']);
+  // 2-city rows: "flight" covers flight:0 / flight:1, "stay" covers stay:0 / stay:1.
+  const multi = ['total', 'flight:0', 'flight:1', 'stay:0', 'stay:1', 'prices'].map((id) => ({ id, label: id, cells: [] }));
+  assert.deepEqual(layoutRows(multi, checkLayout({ ...STAY_LED, compare_rows: ['stay', 'flight'] }, { plans: [] }).layout).rows.map((r: any) => r.id),
+    ['total', 'stay:0', 'stay:1', 'flight:0', 'flight:1', 'prices']);
+  // Sections: the plan's order, Plan page parts never hidden.
+  assert.deepEqual(layoutSections(layout, 'plans_page'), ['lead', 'compare_table', 'notes', 'how_we_picked']);
+  assert.deepEqual(layoutSections({ plan_page: ['flight_timeline'] }, 'plan_page'), ['flight_timeline', 'breakdown', 'book', 'why', 'journey', 'stays']);
+});
+
+// ---- AP3 -------------------------------------------------------------------------
+test('AP3: required blocks come back, unknown ids are ignored, a why line with a made-up number is dropped', () => {
+  const summary = { plans: [{ key: 'cheapest', total: 3008, flight: { stops: 1, out: '12 h 30 m' }, stay: { walk_min: 9, stars: 4, reviews: { score10: 8.7, count: 1204 } } }, { key: 'fastest', total: 3090 }] };
+  const { layout, dropped } = checkLayout({
+    plans_page: ['cards', 'lead', 'hero_banner', 'lead'],
+    compare_rows: ['class', 'stay', 'secret_row'],
+    plan_page: ['stays', 'why'],
+    emphasis: ['walk', 'class', 'layover', 'total', 'zzz'],
+    why_lines: [
+      { plan: 'cheapest', line: 'A 4-star stay, about 9 min walk, rated 8.7 by 1,204 guests, 1 stop, 12 h 30 m out' },
+      { plan: 'fastest', line: 'Saves $200 on the flight' }, // $200 is not in the summary
+      { plan: 'ghost', line: 'Not a plan' },
+    ],
+  }, summary);
+  assert.deepEqual(layout.plans_page, ['lead', 'notes', 'compare_table', 'how_we_picked'], 'cards waits for phase 2; required sections back in their default places');
+  assert.deepEqual(layout.compare_rows, ['total', 'class', 'stay', 'prices']);
+  assert.deepEqual(layout.plan_page, ['stays', 'why', 'breakdown', 'book']);
+  assert.deepEqual(layout.emphasis, ['walk', 'class', 'layover'], 'at most 3');
+  assert.deepEqual(Object.keys(layout.why_lines), ['cheapest']);
+  for (const d of ['plans_page:cards', 'plans_page:hero_banner', 'compare_rows:secret_row', 'emphasis:zzz', 'why_lines:fastest', 'why_lines:ghost']) assert.ok(dropped.includes(d), d);
+  assert.deepEqual(numbersIn('$3,008 total, 8.7/10, 12 h'), [3008, 8.7, 10, 12]);
+  assert.equal(checkLayout('nope', summary).layout, null);
+  assert.equal(checkLayout([], summary).layout, null);
+});
+
+// ---- AP4 -------------------------------------------------------------------------
+test('AP4: an error from the API → no layout (today\'s page); the run log says source "default" with the reason', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const { result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => ({ status: 500, body: { type: 'error', error: { type: 'api_error', message: 'x' } } }) });
+    assert.equal('layout' in result, false);
+    assert.deepEqual([run!.layout!.source, run!.layout!.plan, run!.layout!.reason], ['default', null, 'http_500']);
+  } finally { console.warn = warn; }
+  // Bad JSON and a cut-off reply fall back too.
+  const bad = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => ({ body: { content: [{ type: 'text', text: '{oops' }], usage: { input_tokens: 10, output_tokens: 5 } } }) });
+  assert.deepEqual(['layout' in bad.result, bad.run!.layout!.source, bad.run!.layout!.reason], [false, 'default', 'invalid_json']);
+  const cut = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => ({ body: { content: [{ type: 'text', text: '{}' }], stop_reason: 'max_tokens', usage: { input_tokens: 10, output_tokens: 600 } } }) });
+  assert.deepEqual([cut.run!.layout!.source, cut.run!.layout!.reason], ['default', 'incomplete_output']);
+});
+
+test('AP4: a reply slower than the timeout → source "default", reason "timeout", and the reservation is released (the call is not billed)', async () => {
+  assert.equal(LAYOUT_TIMEOUT_MS, 4000);
+  const settings = liveSettings();
+  const { budget } = budgetFor(settings);
+  const slow = fakeFetch([{ match: () => true, respond: (_u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) }]);
+  const result = { plans: [{ key: 'cheapest', label: 'Lowest price', total: 100, flight: { directions: [], stops_max: 0, airline: 'X' }, stay: { name: 'S', review: null, cancellation: { free: false } } }] };
+  const out = await composeLayout(result, { text: 'x' }, { settings, budget, fetch: slow.fn as any, timeoutMs: 30 });
+  assert.equal(out.layout, null);
+  assert.deepEqual([out.log.source, out.log.reason, out.log.usd], ['default', 'timeout', 0]);
+  assert.equal((await budget.usage()).llm_usd_today, 0);
+});
+
+// ---- AP5 -------------------------------------------------------------------------
+function limits(schema: any) {
+  let unions = 0;
+  let props = 0;
+  let optional = 0;
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (Array.isArray(n.anyOf) || Array.isArray(n.oneOf) || Array.isArray(n.type)) unions += 1;
+    if (n.properties) {
+      props += Object.keys(n.properties).length;
+      const req = new Set(n.required || []);
+      optional += Object.keys(n.properties).filter((k) => !req.has(k)).length;
+      if (n.additionalProperties !== false) unions += 100; // every object must be closed
+    }
+    for (const v of Object.values(n)) walk(v);
+  };
+  walk(schema);
+  return { unions, props, optional, len: JSON.stringify(schema).length };
+}
+
+test('AP5: the layout schema we send stays small (≤ 8 unions, ≤ 15 properties, none optional, every object closed)', () => {
+  const sent = buildLayoutRequest({ trip: {}, plans: [] }, liveSettings()).output_config.format.schema;
+  assert.deepEqual(sent, layoutSchema());
+  const l = limits(sent);
+  assert.ok(l.unions <= 8, `${l.unions} unions`);
+  assert.ok(l.props <= 15, `${l.props} properties`);
+  assert.equal(l.optional, 0);
+  assert.ok(l.len < 5538, `serialized ${l.len} chars (rev 00023 intake schema, the last one accepted, was 5,538)`);
+});
+
+test('AP5: one Haiku call per search, counted by the cost guard (daily spend and the run\'s own cost)', async () => {
+  const { calls, budget, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
+  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  const u = await budget.usage();
+  assert.ok(u.llm_usd_today > 0 && u.llm_usd_today < 0.003, `$${u.llm_usd_today}`);
+  assert.equal((run as any).cost.calls.anthropic, 1);
+  assert.equal(u.searches_today, 1);
+  // Over the daily Anthropic cap: no call, default layout.
+  const capped = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true', ITINERA_LLM_USD_PER_DAY: '0' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
+  assert.equal(capped.calls.filter((c) => c.url === ANTHROPIC).length, 0);
+  assert.equal(capped.run!.layout!.source, 'default');
+});
+
+test('AP5: the model sees the brief and a compact plan summary, never raw provider data or prices beyond the totals', async () => {
+  const { calls } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
+  const req = JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body);
+  const input = JSON.parse(req.messages[0].content);
+  assert.deepEqual(Object.keys(input), ['trip', 'plans']);
+  assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', 3008], ['fastest', 3090]]);
+  assert.deepEqual(Object.keys(input.plans[0].flight), ['airline', 'stops', 'out', 'back', 'longest_layover_min', 'overnight']);
+  assert.doesNotMatch(req.messages[0].content, /price_total|booking|https?:/);
+  assert.equal(req.max_tokens, 600);
+  assert.equal(typeof layoutInput, 'function');
+});

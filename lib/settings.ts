@@ -40,6 +40,8 @@ export type Settings = {
    * site yet). Their rows say "No booking link (test mode)". Off unless exactly "true".
    */
   allowUnlinkedStays: boolean;
+  /** Decision #59: one Haiku call per search composes the page (docs/specs/ai-pages.md). Off unless exactly "true". */
+  aiLayout: boolean;
   multiCity: boolean; // Loop 7 (R49): 2-city trips; off until the Loop 8 UI ships
   /**
    * L7-T2: the token for POST /api/runs/:id/rating (a secret, like the keys).
@@ -101,6 +103,7 @@ export function readSettings(env: Env = process.env): Settings {
     gcpProject: env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || null,
     flightSearchSource: env.ITINERA_FLIGHT_SOURCE === 'ignav' ? 'ignav' : 'travelpayouts',
     allowUnlinkedStays: env.ITINERA_ALLOW_UNLINKED_STAYS === 'true',
+    aiLayout: env.ITINERA_AI_LAYOUT === 'true',
     multiCity: env.ITINERA_MULTI_CITY === 'true',
     adminToken: key(env, 'ITINERA_ADMIN_TOKEN'),
   };

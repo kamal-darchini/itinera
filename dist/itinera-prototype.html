@@ -3354,6 +3354,158 @@ function multiSearchTitle(brief, places) {
   return `Finding plans for your ${a} and ${b} ${n === 7 ? 'week' : `${n}-night trip`}.`;
 }
 
+// ---- src/curation/layout.js ------------------------------------------------
+// AI-composed pages, phase 1 (decision #59, docs/specs/ai-pages.md).
+//
+// One Claude Haiku call (lib/layout.ts) returns a short layout plan: which of
+// our tested blocks to show, in what order, what to highlight, and one short
+// "why" line per plan. This module is the plain-code half, shared by the
+// server (validation) and the page (ordering):
+//   - checkLayout()  drops unknown ids, adds required blocks back in their
+//                    default places, drops any why line with a number that is
+//                    not in the plan summary (we never show AI-made numbers);
+//   - layoutRows()   orders the compare-table rows; unlisted rows go under
+//                    "More details";
+//   - layoutSections() orders the page sections.
+// With no layout the pages are exactly as before (AP1).
+
+/** The block library. Phase 1 renders every id here except `cards` and `found_flights` (see LAYOUT_DROPPED). */
+const LAYOUT_LIBRARY = {
+  plans_page: ['lead', 'compare_table', 'cards', 'notes', 'found_flights', 'how_we_picked'],
+  // Row ids of comparisonTable and multiComparisonTable ("flight" covers "flight:0", "flight:1"…).
+  compare_rows: ['total', 'why', 'flight', 'between', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices'],
+  plan_page: ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book'],
+  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel'],
+};
+
+// Phase 1: `cards` waits for phase 2; `found_flights` only exists on the
+// no-plan page, which keeps its fixed layout.
+const LAYOUT_DROPPED = { plans_page: ['cards', 'found_flights'] };
+
+// Today's order of each list, and the items that are always shown.
+const DEFAULTS = {
+  plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'],
+  compare_rows: LAYOUT_LIBRARY.compare_rows,
+  plan_page: LAYOUT_LIBRARY.plan_page,
+};
+const REQUIRED = {
+  // compare_table carries Total and Prices checked; the honesty note sits under it; notes carry warnings.
+  plans_page: ['notes', 'compare_table', 'how_we_picked'],
+  compare_rows: ['total', 'prices'],
+  // The Plan page never hides a part of the trip: other unlisted sections follow the listed ones.
+  plan_page: ['breakdown', 'book'],
+};
+// Emphasis id → the compare row it highlights.
+const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight' };
+
+const WHY_MAX_CHARS = 140;
+
+/**
+ * Put each missing required id back in its default place: just before the
+ * first listed item that comes after it in the default order, else at the end
+ * (so Total goes first and Prices checked last).
+ */
+function withRequired(list, defaults, required) {
+  const out = [...list];
+  for (const id of required) {
+    if (out.includes(id)) continue;
+    const at = out.findIndex((d) => defaults.indexOf(d) > defaults.indexOf(id));
+    out.splice(at < 0 ? out.length : at, 0, id);
+  }
+  return out;
+}
+
+function cleanList(raw, name, dropped) {
+  const lib = LAYOUT_LIBRARY[name];
+  const skip = LAYOUT_DROPPED[name] || [];
+  const out = [];
+  for (const id of Array.isArray(raw) ? raw : []) {
+    if (typeof id !== 'string' || !lib.includes(id) || skip.includes(id)) { dropped.push(`${name}:${String(id).slice(0, 30)}`); continue; }
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
+function numbersIn(text) {
+  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+}
+
+/** Every number in the plan summary, from number values and from numbers inside its strings. */
+function summaryNumbers(summary) {
+  const nums = new Set();
+  const walk = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v)) nums.add(v);
+    else if (typeof v === 'string') numbersIn(v).forEach((n) => nums.add(n));
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(summary);
+  return nums;
+}
+
+/**
+ * Check a layout plan from the model against the library and the plan summary.
+ * summary = { plans: [{ key, ... }] } (the same summary the model was given).
+ * Returns { layout, dropped }; layout is null when the input is not an object.
+ */
+function checkLayout(raw, summary) {
+  const dropped = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { layout: null, dropped: ['not_an_object'] };
+  const keys = new Set(((summary && summary.plans) || []).map((p) => p.key));
+  const allowed = summaryNumbers(summary);
+  const why = {};
+  for (const w of Array.isArray(raw.why_lines) ? raw.why_lines : []) {
+    const key = w && w.plan;
+    const line = w && typeof w.line === 'string' ? w.line.trim().replace(/\s+/g, ' ') : '';
+    if (!keys.has(key) || !line || key in why) { dropped.push(`why_lines:${String(key).slice(0, 30)}`); continue; }
+    if (line.length > WHY_MAX_CHARS || numbersIn(line).some((n) => !allowed.has(n))) { dropped.push(`why_lines:${key}`); continue; }
+    why[key] = line;
+  }
+  const lists = {};
+  for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
+    lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
+  }
+  return {
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why },
+    dropped,
+  };
+}
+
+const baseId = (id) => String(id).split(':')[0];
+
+/**
+ * Order compare-table rows by the layout. Returns { rows, more }: `rows` in the
+ * plan's order (Total and Prices checked always among them), `more` the rows it
+ * didn't list, in their usual order, for "More details". Emphasized rows get
+ * `emph: true`; the Why row uses the checked why lines where there is one.
+ * With no layout: { rows, more: [] }, unchanged.
+ */
+function layoutRows(rows, layout, planKeys = []) {
+  if (!layout) return { rows, more: [] };
+  const order = withRequired((layout.compare_rows || []).filter((id) => LAYOUT_LIBRARY.compare_rows.includes(id)), DEFAULTS.compare_rows, REQUIRED.compare_rows);
+  const emph = new Set((layout.emphasis || []).map((e) => EMPHASIS_ROW[e] || e));
+  const why = layout.why_lines || {};
+  const dress = (row) => {
+    let out = emph.has(baseId(row.id)) ? { ...row, emph: true } : row;
+    if (row.id === 'why' && planKeys.some((k) => why[k])) {
+      out = { ...out, cells: row.cells.map((c, i) => (why[planKeys[i]] ? { ...c, main: why[planKeys[i]] } : c)) };
+    }
+    return out;
+  };
+  const listed = order.flatMap((id) => rows.filter((r) => baseId(r.id) === id));
+  const more = rows.filter((r) => !order.includes(baseId(r.id)));
+  return { rows: listed.map(dress), more: more.map(dress) };
+}
+
+/** The section order for 'plans_page' or 'plan_page'; with no layout, today's order. */
+function layoutSections(layout, page) {
+  if (!layout || !Array.isArray(layout[page])) return page === 'plans_page' ? DEFAULTS.plans_page.filter((id) => id !== 'lead') : DEFAULTS[page];
+  const listed = layout[page].filter((id) => LAYOUT_LIBRARY[page].includes(id) && !(LAYOUT_DROPPED[page] || []).includes(id));
+  const order = withRequired(listed, DEFAULTS[page], REQUIRED[page]);
+  // Plan page: unlisted sections keep their usual place after the listed ones.
+  return page === 'plan_page' ? [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))] : order;
+}
+
 // ---- src/curation/engine.js ------------------------------------------------
 // ============================================================================
 // THE CURATION ENGINE — the one place where a search becomes ≤ 3 plans.
@@ -6696,6 +6848,18 @@ function howHtml(r) {
   </details>`;
 }
 
+/** Decision #59: the compare rows an AI layout plan didn't list, folded under the table. */
+function moreRowsHtml(headRow, bodyRows) {
+  return `<details class="how more" style="margin-top:14px"><summary class="ul">More details</summary>
+      <div class="scroller lpin" tabindex="0" aria-label="More details, scrollable">
+        <table class="tbl cmp" style="margin-top:12px"><caption class="sr">More details, one column per plan</caption>
+          <thead>${headRow}</thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+    </details>`;
+}
+
 function renderPlans() {
   clearTimers();
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
@@ -6725,7 +6889,13 @@ function renderPlans() {
     return;
   }
   const c = ctx();
-  const table = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
+  const cmp = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
+  // Decision #59 (AP2): an AI layout plan orders the sections and rows; the rows it
+  // doesn't list go in a fold under the table. With no layout, the page is as before (AP1).
+  const L = r.layout || null;
+  const keys = r.plans.map((p) => p.key);
+  const laid = layoutRows(cmp.rows, L, keys);
+  const table = { ...cmp, rows: laid.rows };
   // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
   // block (R20), notes, the table, the totals note, How we picked.
   const notes = (r.multi ? multiNotesOrder(r.notes) : r.notes).filter((n) => n.code !== 'over_budget');
@@ -6739,23 +6909,30 @@ function renderPlans() {
   const keyLine = r.multi // R32
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
     : comparisonKeyLine(r.plans, c);
-  const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
   const n = r.plans.length;
-  app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
-    ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
-    <p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
+  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
+  const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
+  const lead = L ? L.why_lines[keys[0]] || whyText(r.plans[0], b, DATA.airports) : '';
+  const sections = {
+    lead: `<div class="whyfew"><p class="lead">${esc(r.plans[0].label)}: ${esc(lead)}</p></div>`,
+    notes: `${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>`,
+    compare_table: `<p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
-        <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr></thead>
+        <thead>${headRow}</thead>
         <tbody>${table.rows.map(rowHtml).join('')}</tbody>
         <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
-    </div>
+    </div>${moreHtml}
     ${keyLine ? `<p class="fine pricekey">${esc(keyLine)}</p>` : ''}
-    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
-    ${howHtml(r)}
+    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
+    how_we_picked: howHtml(r),
+  };
+  app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
+    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
+    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
+    ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
   </div></div>`;
   updateSwipeHint();
   const see = document.getElementById('seeChecks');
@@ -7038,26 +7215,18 @@ function renderPlan(key) {
   const changeNote = changedParts && plan.delta !== 0
     ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
-  app().innerHTML = `
-  <div class="planview">
-    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
-    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
-      <div class="pbody">
-        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
-        <span class="r13">${esc(R13_LABEL)}</span>
-        ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
-
-        <div class="sect">
+  const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
+  const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
+  const planParts = {
+    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${esc(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}`,
+    journey: `<div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
             <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
           </table>
-        </div>
-
-        <div class="sect">
+        </div>`,
+    flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
@@ -7073,9 +7242,8 @@ function renderPlan(key) {
             </div>
             <p class="hint alts" id="fHint">${esc(SWIPE_FLIGHTS)}</p>
           </div>` : ''}
-        </div>
-
-        <div class="sect">
+        </div>`,
+    stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
@@ -7084,13 +7252,23 @@ function renderPlan(key) {
             </table>
           </div>
           <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
-        </div>
-
-        <details class="brk"><summary class="ul">Price breakdown</summary>
+        </div>`,
+    breakdown: `<details class="brk"><summary class="ul">Price breakdown</summary>
           <table class="tbl stack"><caption class="sr">Price breakdown</caption>
             <tbody>${breakdownRows(plan).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
           </table>
-        </details>
+        </details>`,
+  };
+  app().innerHTML = `
+  <div class="planview">
+    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
+    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="pbody">
+        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
+        <span class="r13">${esc(R13_LABEL)}</span>
+        ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">

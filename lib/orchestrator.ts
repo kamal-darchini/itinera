@@ -30,6 +30,7 @@ import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
+import { composeLayout } from './layout.ts';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
 
 export type SearchEvent =
@@ -72,7 +73,7 @@ export function serializeResult(result: any) {
   return { ...rest, stays_by_window: staysByWindow };
 }
 
-export async function runSearch(brief: any, opts: { relaxations?: string[]; intakeId?: string }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
+export async function runSearch(brief: any, opts: { relaxations?: string[]; intakeId?: string; layout?: 'ai' }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
   const now = deps.now || Date.now;
   const runId = (deps.newId || (() => crypto.randomUUID()))();
   const started = now();
@@ -232,10 +233,21 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
 
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
+    // Decision #59 (docs/specs/ai-pages.md): one Haiku call composes the page, behind
+    // ITINERA_AI_LAYOUT or the request's layout: 'ai' (honoured only with paid calls on).
+    // Nothing is attached or logged when it isn't asked for, so the page stays as it is (AP1).
+    let layoutLog: any = null;
+    if ((settings.aiLayout || opts.layout === 'ai') && settings.searchEnabled && !sources.sample && result.plans.length) {
+      const l = await composeLayout(result, brief, { settings, budget: meter.budget, fetch: deps.fetch, now });
+      layoutLog = l.log;
+      if (l.layout) result.layout = l.layout;
+      console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
+    }
     await store.finishRun(runId, {
       status: 'done', ms: now() - started,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
       summary: runSummary(result, brief),
+      ...(layoutLog ? { layout: layoutLog } : {}),
     });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {

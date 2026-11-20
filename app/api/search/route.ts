@@ -1,4 +1,4 @@
-// POST /api/search { brief, relaxations } → newline-delimited JSON events:
+// POST /api/search { brief, relaxations, layout? } → newline-delimited JSON events:
 //   {type:"step",...} as the search runs, then one {type:"result"|"blocked"|"error"}.
 // The brief comes from the browser, so it is validated before anything runs.
 
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (e: unknown) => controller.enqueue(encoder.encode(JSON.stringify(e) + '\n'));
       try {
-        await runSearch(brief, { relaxations, intakeId: body?.intake_id }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now() } : e));
+        await runSearch(brief, { relaxations, intakeId: body?.intake_id, ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now() } : e));
       } catch (e: any) {
         send({ type: 'error', run_id: null, message: 'The search failed unexpectedly.' });
         console.error('search failed', e?.message);

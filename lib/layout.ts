@@ -1,0 +1,143 @@
+// AI-composed pages, phase 1 (decision #59, docs/specs/ai-pages.md).
+//
+// After the plans are built, one Claude Haiku call returns a layout plan:
+// which tested blocks to show and in what order, what to highlight, and one
+// short line per plan in the traveler's terms. The meaning lives in the
+// schema's field descriptions and the short system prompt (#58), not in code.
+//
+// Same pattern as the intake (lib/intake/haiku.ts): every call goes through
+// the cost guard (reserve the worst case, settle to the real usage). No retry:
+// the whole call has 4 s. Any failure → no layout, and the page keeps its
+// fixed layout. src/curation/layout.js checks the reply.
+
+import type { Settings } from './settings.ts';
+import type { Budget } from './cost.ts';
+import { llmUsd } from './cost.ts';
+import type { FetchLike } from './http.ts';
+import { HttpError, fetchJson } from './http.ts';
+import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
+import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
+import { fmtDuration } from '../src/curation/time.js';
+import { offerAirline } from '../src/curation/present.js';
+
+export const LAYOUT_TIMEOUT_MS = 4000;
+export const LAYOUT_MAX_TOKENS = 600;
+
+const list = (ids: string[], description: string) => ({ type: 'array', description, items: { type: 'string', enum: ids } });
+
+/** The template the model fills. No unions, every field required (schema-size guard: tests/phase1/ai-pages.test.ts). */
+export function layoutSchema() {
+  return {
+    type: 'object', additionalProperties: false,
+    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'why_lines'],
+    properties: {
+      plans_page: list(LAYOUT_LIBRARY.plans_page, 'Sections of the Plans page, most useful to this traveler first. lead = one line on the best fit for them; compare_table = the side-by-side table; notes = notes about the search; how_we_picked = how the plans were chosen.'),
+      compare_rows: list(LAYOUT_LIBRARY.compare_rows, 'Rows of the comparison table, in the order this traveler should read them, leading with what they care about most (a stay-led trip: stay, class, reviews; a trip where the flights matter: flight, bags; a budget trip: total, bags). Rows left out move under "More details". total and prices are always shown.'),
+      plan_page: list(LAYOUT_LIBRARY.plan_page, 'Sections of one plan\'s page, most useful first: why (why this plan), journey (day by day), flight_timeline (the flights and connections), stays, breakdown (price breakdown), book.'),
+      emphasis: list(LAYOUT_LIBRARY.emphasis, 'Up to 3 things to highlight because this traveler asked about them (walk = walking distance to where they want to be, layover = connection times, class = hotel class, cancel = free cancellation). Empty if nothing stands out.'),
+      why_lines: {
+        type: 'array', description: 'One short line per plan (under 120 characters) saying why it suits this traveler, in their own terms. Use only facts and numbers from the plan summary; never invent a number.',
+        items: { type: 'object', additionalProperties: false, required: ['plan', 'line'], properties: {
+          plan: { type: 'string', description: 'The plan key from the summary.' },
+          line: { type: 'string' },
+        } },
+      },
+    },
+  };
+}
+
+export function layoutSystemPrompt() {
+  return [
+    'You arrange the results page of a trip planner for one traveler. You choose and order existing blocks; you never write prices or facts that are not in the plan summary.',
+    'Read what the traveler said and lead with what they care about most. Examples: "luxury, walkable" → lead with the stay (stay, class, reviews) and emphasize walk; a family, or worries about connections → lead with the flight timeline and the flight row, emphasize layover; a tight budget → lead with total and bags.',
+    'Keep the full order when nothing stands out. Write each why line in the traveler\'s words, plainly, with no exclamation marks.',
+  ].join('\n');
+}
+
+/** A compact summary of the brief and the plans: the model's whole input. No raw provider data; no prices beyond the totals. */
+export function layoutInput(result: any, brief: any) {
+  const toggles = Object.entries(brief?.toggles || {}).filter(([, t]: any) => t && t.on).map(([k]) => k);
+  const trip = {
+    words: String(brief?.text || '').slice(0, 600),
+    travelers: { adults: brief?.travelers?.adults ?? null, children: (brief?.travelers?.children || []).length },
+    switched_on: toggles,
+    near: brief?.anchor?.value || null,
+    prefs: brief?.prefs || {},
+    wishes: brief?.wishes || [],
+  };
+  const plans = (result.plans || []).map((p: any) => {
+    const f = p.flight;
+    const s = p.stay;
+    const layovers = (f.directions || []).flatMap((d: any) => (d.layovers || []).map((l: any) => l.minutes)).filter((m: any) => typeof m === 'number');
+    return {
+      key: p.key, label: p.label, total: p.total,
+      flight: {
+        airline: offerAirline(f), stops: f.stops_max,
+        out: f.directions?.[0] ? fmtDuration(f.directions[0].journey_min) : null,
+        back: f.directions?.[1] ? fmtDuration(f.directions[1].journey_min) : null,
+        longest_layover_min: layovers.length ? Math.max(...layovers) : null,
+        overnight: (f.directions || []).some((d: any) => d.overnight),
+      },
+      stay: {
+        name: s.name, stars: typeof s.stars === 'number' ? s.stars : null,
+        walk_min: s.walk_shown ? s.walk_min : null,
+        minutes_to_area: typeof s.minutes_to_anchor === 'number' ? s.minutes_to_anchor : null,
+        reviews: s.review ? { score10: s.review.score10, count: s.review.count } : null,
+        free_cancellation: Boolean(s.cancellation && s.cancellation.free),
+      },
+    };
+  });
+  return { trip, plans };
+}
+
+export function buildLayoutRequest(input: any, s: Settings) {
+  return {
+    model: s.llm.model,
+    max_tokens: LAYOUT_MAX_TOKENS,
+    system: layoutSystemPrompt(),
+    messages: [{ role: 'user', content: JSON.stringify(input) }],
+    output_config: { format: { type: 'json_schema', schema: layoutSchema() } },
+  };
+}
+
+export type LayoutLog = { source: 'ai' | 'default'; plan: any; ms: number; usd: number; reason?: string; dropped?: string[] };
+
+/**
+ * One Haiku call → a checked layout plan, or null. Never throws.
+ * `log` is what the run log records (L7-T2): {source, plan, ms, usd}.
+ */
+export async function composeLayout(result: any, brief: any, deps: { settings: Settings; budget: Budget; fetch: FetchLike; now?: () => number; timeoutMs?: number }): Promise<{ layout: any | null; log: LayoutLog }> {
+  const now = deps.now || Date.now;
+  const started = now();
+  const s = deps.settings;
+  let usd = 0;
+  const fail = (reason: string): { layout: null; log: LayoutLog } => ({ layout: null, log: { source: 'default', plan: null, ms: now() - started, usd, reason } });
+  if (!s.searchEnabled || !s.keys.anthropic) return fail('paid_calls_off');
+  if (!(result.plans || []).length) return fail('no_plans');
+  const input = layoutInput(result, brief);
+  const req = buildLayoutRequest(input, s);
+  const estIn = Math.ceil(JSON.stringify(req).length / 3); // ~3 characters per token
+  const res = await deps.budget.reserveLlm(llmUsd({ input_tokens: estIn, output_tokens: LAYOUT_MAX_TOKENS }, s));
+  if (!res.ok) return fail(res.reason || 'budget');
+  let body: any;
+  try {
+    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+      method: 'POST',
+      headers: { 'x-api-key': s.keys.anthropic, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
+      body: JSON.stringify(req),
+    }, deps.timeoutMs ?? LAYOUT_TIMEOUT_MS);
+  } catch (e: any) {
+    await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
+    if (e instanceof HttpError) console.warn(`[layout] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+    return fail(e instanceof HttpError ? (e.status === 0 ? 'timeout' : e.status === 429 ? 'rate_limited' : `http_${e.status}`) : 'error');
+  }
+  usd = body.usage ? llmUsd(body.usage, s) : llmUsd({ input_tokens: estIn, output_tokens: LAYOUT_MAX_TOKENS }, s);
+  await deps.budget.settleLlm(res.reserved!, usd);
+  const text = (body.content || []).find((b: any) => b.type === 'text');
+  if (body.stop_reason === 'max_tokens' || !text) return fail('incomplete_output');
+  let raw;
+  try { raw = JSON.parse(text.text); } catch { return fail('invalid_json'); }
+  const { layout, dropped } = checkLayout(raw, input);
+  if (!layout) return fail('invalid_layout');
+  return { layout, log: { source: 'ai', plan: layout, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, ...(dropped.length ? { dropped } : {}) } };
+}

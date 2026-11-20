@@ -1,0 +1,150 @@
+// AI-composed pages, phase 1 (decision #59, docs/specs/ai-pages.md).
+//
+// One Claude Haiku call (lib/layout.ts) returns a short layout plan: which of
+// our tested blocks to show, in what order, what to highlight, and one short
+// "why" line per plan. This module is the plain-code half, shared by the
+// server (validation) and the page (ordering):
+//   - checkLayout()  drops unknown ids, adds required blocks back in their
+//                    default places, drops any why line with a number that is
+//                    not in the plan summary (we never show AI-made numbers);
+//   - layoutRows()   orders the compare-table rows; unlisted rows go under
+//                    "More details";
+//   - layoutSections() orders the page sections.
+// With no layout the pages are exactly as before (AP1).
+
+/** The block library. Phase 1 renders every id here except `cards` and `found_flights` (see LAYOUT_DROPPED). */
+export const LAYOUT_LIBRARY = {
+  plans_page: ['lead', 'compare_table', 'cards', 'notes', 'found_flights', 'how_we_picked'],
+  // Row ids of comparisonTable and multiComparisonTable ("flight" covers "flight:0", "flight:1"…).
+  compare_rows: ['total', 'why', 'flight', 'between', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices'],
+  plan_page: ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book'],
+  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel'],
+};
+
+// Phase 1: `cards` waits for phase 2; `found_flights` only exists on the
+// no-plan page, which keeps its fixed layout.
+const LAYOUT_DROPPED = { plans_page: ['cards', 'found_flights'] };
+
+// Today's order of each list, and the items that are always shown.
+const DEFAULTS = {
+  plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'],
+  compare_rows: LAYOUT_LIBRARY.compare_rows,
+  plan_page: LAYOUT_LIBRARY.plan_page,
+};
+const REQUIRED = {
+  // compare_table carries Total and Prices checked; the honesty note sits under it; notes carry warnings.
+  plans_page: ['notes', 'compare_table', 'how_we_picked'],
+  compare_rows: ['total', 'prices'],
+  // The Plan page never hides a part of the trip: other unlisted sections follow the listed ones.
+  plan_page: ['breakdown', 'book'],
+};
+// Emphasis id → the compare row it highlights.
+const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight' };
+
+const WHY_MAX_CHARS = 140;
+
+/**
+ * Put each missing required id back in its default place: just before the
+ * first listed item that comes after it in the default order, else at the end
+ * (so Total goes first and Prices checked last).
+ */
+function withRequired(list, defaults, required) {
+  const out = [...list];
+  for (const id of required) {
+    if (out.includes(id)) continue;
+    const at = out.findIndex((d) => defaults.indexOf(d) > defaults.indexOf(id));
+    out.splice(at < 0 ? out.length : at, 0, id);
+  }
+  return out;
+}
+
+function cleanList(raw, name, dropped) {
+  const lib = LAYOUT_LIBRARY[name];
+  const skip = LAYOUT_DROPPED[name] || [];
+  const out = [];
+  for (const id of Array.isArray(raw) ? raw : []) {
+    if (typeof id !== 'string' || !lib.includes(id) || skip.includes(id)) { dropped.push(`${name}:${String(id).slice(0, 30)}`); continue; }
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
+export function numbersIn(text) {
+  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+}
+
+/** Every number in the plan summary, from number values and from numbers inside its strings. */
+function summaryNumbers(summary) {
+  const nums = new Set();
+  const walk = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v)) nums.add(v);
+    else if (typeof v === 'string') numbersIn(v).forEach((n) => nums.add(n));
+    else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+  };
+  walk(summary);
+  return nums;
+}
+
+/**
+ * Check a layout plan from the model against the library and the plan summary.
+ * summary = { plans: [{ key, ... }] } (the same summary the model was given).
+ * Returns { layout, dropped }; layout is null when the input is not an object.
+ */
+export function checkLayout(raw, summary) {
+  const dropped = [];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { layout: null, dropped: ['not_an_object'] };
+  const keys = new Set(((summary && summary.plans) || []).map((p) => p.key));
+  const allowed = summaryNumbers(summary);
+  const why = {};
+  for (const w of Array.isArray(raw.why_lines) ? raw.why_lines : []) {
+    const key = w && w.plan;
+    const line = w && typeof w.line === 'string' ? w.line.trim().replace(/\s+/g, ' ') : '';
+    if (!keys.has(key) || !line || key in why) { dropped.push(`why_lines:${String(key).slice(0, 30)}`); continue; }
+    if (line.length > WHY_MAX_CHARS || numbersIn(line).some((n) => !allowed.has(n))) { dropped.push(`why_lines:${key}`); continue; }
+    why[key] = line;
+  }
+  const lists = {};
+  for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
+    lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
+  }
+  return {
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why },
+    dropped,
+  };
+}
+
+const baseId = (id) => String(id).split(':')[0];
+
+/**
+ * Order compare-table rows by the layout. Returns { rows, more }: `rows` in the
+ * plan's order (Total and Prices checked always among them), `more` the rows it
+ * didn't list, in their usual order, for "More details". Emphasized rows get
+ * `emph: true`; the Why row uses the checked why lines where there is one.
+ * With no layout: { rows, more: [] }, unchanged.
+ */
+export function layoutRows(rows, layout, planKeys = []) {
+  if (!layout) return { rows, more: [] };
+  const order = withRequired((layout.compare_rows || []).filter((id) => LAYOUT_LIBRARY.compare_rows.includes(id)), DEFAULTS.compare_rows, REQUIRED.compare_rows);
+  const emph = new Set((layout.emphasis || []).map((e) => EMPHASIS_ROW[e] || e));
+  const why = layout.why_lines || {};
+  const dress = (row) => {
+    let out = emph.has(baseId(row.id)) ? { ...row, emph: true } : row;
+    if (row.id === 'why' && planKeys.some((k) => why[k])) {
+      out = { ...out, cells: row.cells.map((c, i) => (why[planKeys[i]] ? { ...c, main: why[planKeys[i]] } : c)) };
+    }
+    return out;
+  };
+  const listed = order.flatMap((id) => rows.filter((r) => baseId(r.id) === id));
+  const more = rows.filter((r) => !order.includes(baseId(r.id)));
+  return { rows: listed.map(dress), more: more.map(dress) };
+}
+
+/** The section order for 'plans_page' or 'plan_page'; with no layout, today's order. */
+export function layoutSections(layout, page) {
+  if (!layout || !Array.isArray(layout[page])) return page === 'plans_page' ? DEFAULTS.plans_page.filter((id) => id !== 'lead') : DEFAULTS[page];
+  const listed = layout[page].filter((id) => LAYOUT_LIBRARY[page].includes(id) && !(LAYOUT_DROPPED[page] || []).includes(id));
+  const order = withRequired(listed, DEFAULTS[page], REQUIRED[page]);
+  // Plan page: unlisted sections keep their usual place after the listed ones.
+  return page === 'plan_page' ? [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))] : order;
+}

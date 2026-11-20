@@ -31,6 +31,7 @@ import {
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
+import { layoutRows, layoutSections } from '../curation/layout.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -1196,6 +1197,18 @@ function howHtml(r) {
   </details>`;
 }
 
+/** Decision #59: the compare rows an AI layout plan didn't list, folded under the table. */
+function moreRowsHtml(headRow, bodyRows) {
+  return `<details class="how more" style="margin-top:14px"><summary class="ul">More details</summary>
+      <div class="scroller lpin" tabindex="0" aria-label="More details, scrollable">
+        <table class="tbl cmp" style="margin-top:12px"><caption class="sr">More details, one column per plan</caption>
+          <thead>${headRow}</thead>
+          <tbody>${bodyRows}</tbody>
+        </table>
+      </div>
+    </details>`;
+}
+
 function renderPlans() {
   clearTimers();
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
@@ -1225,7 +1238,13 @@ function renderPlans() {
     return;
   }
   const c = ctx();
-  const table = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
+  const cmp = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
+  // Decision #59 (AP2): an AI layout plan orders the sections and rows; the rows it
+  // doesn't list go in a fold under the table. With no layout, the page is as before (AP1).
+  const L = r.layout || null;
+  const keys = r.plans.map((p) => p.key);
+  const laid = layoutRows(cmp.rows, L, keys);
+  const table = { ...cmp, rows: laid.rows };
   // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
   // block (R20), notes, the table, the totals note, How we picked.
   const notes = (r.multi ? multiNotesOrder(r.notes) : r.notes).filter((n) => n.code !== 'over_budget');
@@ -1239,23 +1258,30 @@ function renderPlans() {
   const keyLine = r.multi // R32
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
     : comparisonKeyLine(r.plans, c);
-  const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
   const n = r.plans.length;
-  app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
-    ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
-    <p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
+  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
+  const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
+  const lead = L ? L.why_lines[keys[0]] || whyText(r.plans[0], b, DATA.airports) : '';
+  const sections = {
+    lead: `<div class="whyfew"><p class="lead">${esc(r.plans[0].label)}: ${esc(lead)}</p></div>`,
+    notes: `${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>`,
+    compare_table: `<p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
-        <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr></thead>
+        <thead>${headRow}</thead>
         <tbody>${table.rows.map(rowHtml).join('')}</tbody>
         <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
-    </div>
+    </div>${moreHtml}
     ${keyLine ? `<p class="fine pricekey">${esc(keyLine)}</p>` : ''}
-    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
-    ${howHtml(r)}
+    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
+    how_we_picked: howHtml(r),
+  };
+  app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
+    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
+    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
+    ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
   </div></div>`;
   updateSwipeHint();
   const see = document.getElementById('seeChecks');
@@ -1538,26 +1564,18 @@ function renderPlan(key) {
   const changeNote = changedParts && plan.delta !== 0
     ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
-  app().innerHTML = `
-  <div class="planview">
-    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
-    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
-      <div class="pbody">
-        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
-        <span class="r13">${esc(R13_LABEL)}</span>
-        ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
-
-        <div class="sect">
+  const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
+  const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
+  const planParts = {
+    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${esc(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}`,
+    journey: `<div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
             <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
           </table>
-        </div>
-
-        <div class="sect">
+        </div>`,
+    flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
@@ -1573,9 +1591,8 @@ function renderPlan(key) {
             </div>
             <p class="hint alts" id="fHint">${esc(SWIPE_FLIGHTS)}</p>
           </div>` : ''}
-        </div>
-
-        <div class="sect">
+        </div>`,
+    stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
@@ -1584,13 +1601,23 @@ function renderPlan(key) {
             </table>
           </div>
           <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
-        </div>
-
-        <details class="brk"><summary class="ul">Price breakdown</summary>
+        </div>`,
+    breakdown: `<details class="brk"><summary class="ul">Price breakdown</summary>
           <table class="tbl stack"><caption class="sr">Price breakdown</caption>
             <tbody>${breakdownRows(plan).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
           </table>
-        </details>
+        </details>`,
+  };
+  app().innerHTML = `
+  <div class="planview">
+    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
+    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="pbody">
+        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
+        <span class="r13">${esc(R13_LABEL)}</span>
+        ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">

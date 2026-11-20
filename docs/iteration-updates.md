@@ -2,6 +2,16 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Polish 2 and 3 (2026-11-20, live rev 00043)
+- **Polish 2:** design tokens everywhere, depth in dark mode, and 8 detail fixes (unbroken times, 2-city hotel sheets under their city, one "Our estimate", merged warnings, visible switches).
+- **Polish 3:**
+  - plans arrive first (about 3 s live), and the AI layout follows without blocking;
+  - a crafted Searching screen with a skeleton;
+  - designed failure blocks with **Try again**;
+  - the AI layout for 2-city trips.
+  - Live fix: layout max_tokens 3000 and a 15 s limit.
+- **Next:** save and share a plan link (no API cost) and polish audit round 2.
+
 ## Rounds 5–6 and Polish 1 (2026-11-20, live rev 00040)
 - **Always 3 options** (single and 2-city), with plain caveats when an option misses something. Claude picks the 2 alternatives that suit the trip.
 - **Plan page:** the hotel is a compact fact sheet, each flight direction is one horizontal line, other options are short rows, and nothing scrolls sideways.

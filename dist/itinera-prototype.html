@@ -864,6 +864,28 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .panel a.ext::after{content:" " attr(href);font-size:10px;color:dimgray;word-break:break-all}
 }
 
+/* ===== Polish 4 leftovers (P4-12, P4-13). Tokens only. ===== */
+/* P4-12: the lede owns the space above the sheet (32 px with the grid gap), so the starters clear the fold at 1280×900. */
+.home .lede{margin-bottom:var(--s-2)}
+.home .sheetbox{margin-top:0}
+/* P4-13: the departure under a layover node is secondary to the arrival time. */
+.tn small.tdep{color:var(--ash)}
+/* P4-13: Stop sits on the time-hint line instead of floating under the steps. */
+.srhint .stop{font:inherit;color:var(--ash)}
+/* P4-13: the plan sheet keeps its edge-to-edge look; its lines stop at 1136 px. */
+.panel>.ph,.panel>.pbody{width:100%;max-width:1136px}
+
+/* ===== Polish 5: closest options read calmly (1- and 2-city). Tokens only. ===== */
+/* "Good to know": what a plan misses on its own line, in ink; the usual items follow in ash. */
+.cmp td.cavs .cav{display:block}
+.cmp td.cavs .cav + .cav{margin-top:var(--s-2)}
+.cmp td.cavs .cavrest{display:block;margin-top:var(--s-2);color:var(--ash)}
+/* "Also close" columns are secondary: ash heads; "Closest" keeps terra. */
+.cmp thead th.pc.second{color:var(--ash);font-weight:400}
+/* Plan page: the caveats once, under the why line, on a hairline (no terra, no box). */
+.pcav{margin-top:var(--s-4);padding-left:var(--s-4);border-left:2px solid var(--mist);max-width:44em}
+.pcav p + p{margin-top:var(--s-1)}
+
 </style>
 </head>
 <body>
@@ -2364,7 +2386,8 @@ const NEAR_MISS_CHECKS = ['F1', 'F2', 'F4', 'S1', 'S2', ...Object.keys(TOGGLE_OF
 
 /** F3 counts as a preference only for mixed airlines with no stated ticketing (never too short, airport change, separate tickets). */
 const softCheck = (id, offer) => NEAR_MISS_CHECKS.includes(id) || (id === 'F3' && offer.f3_mixed_only === true);
-const MIXED_AIRLINES_CAVEAT = 'Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking.';
+// Polish 5: calm, not alarming; the same facts (may be separate tickets, a missed connection isn't covered).
+const MIXED_AIRLINES_CAVEAT = 'Mixed airlines, possibly on separate tickets. If one flight runs late, the next may not wait, so confirm with the airline before booking.';
 
 /** An offer that misses exactly one preference check (a toggle said firmly, strength 'hard', never counts). */
 function isNearMiss(offer, brief) {
@@ -2599,6 +2622,8 @@ const withinRatio = (f, r) => f.directions.every((d, i) => !Number.isFinite((f.f
 const maxJourneyRatio = (config) => Math.max(config.flight_checks.F2_max_journey_ratio,
   ...(config.relaxations || []).map((r) => (r.set && r.set['flight_checks.F2_max_journey_ratio']) || 0));
 const softness = (o) => (o.failures || []).length;
+/** A flight closest mode may show (passing flights count too); shared with the 2-city build (multi.js). */
+const closestFlightOk = (f, config) => CLOSEST_FLIGHT(f, maxJourneyRatio(config));
 
 const CLOSEST_HEADER = 'No plan passes every check. These come closest; each says what it misses.';
 
@@ -2830,6 +2855,31 @@ function planWarnings(plan, opts = {}) {
 /** "+$82" or "−$30": the difference from Lowest price (decision #65: a near miss can cost less). */
 const signedDelta = (d) => `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`;
 
+/**
+ * Decision #65: the why line of a closest plan (1- and 2-city). The first plan
+ * misses the fewest checks, not always the lowest total, so it never says "Lowest".
+ */
+/** Join "Good to know" items; a sentence's own full stop is dropped before the separator. */
+const joinItems = (items, sep) => items.map((x, i) => (i < items.length - 1 ? x.replace(/\.$/, '') : x)).join(sep);
+
+/**
+ * Polish 5: a plan's caveats lead "Good to know" on their own line (cav), the
+ * rest follows (rest). A closest-mode column whose caveats match the first
+ * column's says "Same" instead of repeating them (R30, cavSame).
+ */
+function caveatSplit(plan, items, first, i) {
+  const n = plan.caveat_line ? 1 : (plan.caveats || []).length;
+  if (!n) return {};
+  const same = i > 0 && plan.closest && first && JSON.stringify(first.caveats || []) === JSON.stringify(plan.caveats || []) && !plan.caveat_line && !first.caveat_line;
+  return { cav: items.slice(0, n), rest: items.slice(n), cavSame: Boolean(same), base: first ? first.label : '' };
+}
+
+function closestWhy(plan) {
+  const n = plan.caveats.length;
+  if (plan.key === 'cheapest') return `Comes closest: it misses ${n} check${n === 1 ? '' : 's'}.`;
+  return `${signedDelta(plan.delta)}: also close, ${n} caveat${n === 1 ? '' : 's'}`;
+}
+
 /** "Why this one" (spec §4): one fact plus a price. */
 function whyText(plan, brief, airports) {
   // R30: the saving is out plus back, which travelers read as one way unless told.
@@ -2849,8 +2899,7 @@ function whyText(plan, brief, airports) {
   if (plan.key === 'upgrade') return `${signedDelta(plan.delta)}: ${CABIN_NAMES[plan.cabin] || 'a better cabin'} both ways`;
   if (plan.key === 'nonstop') return `${signedDelta(plan.delta)}: nonstop both ways`;
   if (plan.key === 'free_cancel') return `${signedDelta(plan.delta)}: free cancellation on the stay`;
-  if (plan.closest && plan.key === 'cheapest') return `Lowest total of the closest plans; it misses ${plan.caveats.length} check${plan.caveats.length === 1 ? '' : 's'}.`;
-  if (plan.closest) return `${signedDelta(plan.delta)}: also close, ${plan.caveats.length} caveat${plan.caveats.length === 1 ? '' : 's'}`;
+  if (plan.closest) return closestWhy(plan);
   if (plan.runner_up) return `${signedDelta(plan.delta)}: the next lowest total, ${plan.flight.id === plan.base_flight_id ? 'another stay' : plan.stay.id === plan.base_stay_id ? 'another flight' : 'another flight and stay'}`;
   const gives = [];
   const out = plan.flight.directions[0];
@@ -2972,7 +3021,7 @@ function comparisonTable(plans, ctx) {
       // The offer's own airline(s), from every segment: "mixed airlines" when they differ (R62 follow-up).
       const airline = offerAirline(p.flight);
       if (same(p, 'flight')) return { main: 'Same flight', sub: `${airline}, ${stops}`, same: true };
-      return { main: `${airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
+      return { main: `${airline.charAt(0).toUpperCase()}${airline.slice(1)}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
       main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
@@ -2984,7 +3033,7 @@ function comparisonTable(plans, ctx) {
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
-    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? joinItems(w, ', ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
       if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
@@ -3517,6 +3566,7 @@ function fewerPhrase(f, config, brief) {
  */
 function fewerLine(result, config, brief) {
   config = result.effective_config || config; // Loop 10 (R65): the run's own thresholds
+  if (result.closest) return CLOSEST_HEADER; // decision #65: nothing passes every check (1- and 2-city)
   // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
   if (result.multi) return result.plans.length && result.plans.length < 3 ? `Only ${result.plans.length} plan${result.plans.length === 1 ? '' : 's'}: no other flight or stay set differs from Lowest price.` : '';
   if (result.closest) return CLOSEST_HEADER; // decision #65: nothing passes every check
@@ -3900,6 +3950,7 @@ const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched'
 
 /** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
 function multiWhy(plan, brief, places, airports) {
+  if (plan.closest) return closestWhy(plan); // decision #65: nothing passes every check
   // Decision #65: an alternative says what it gives for the difference ("+$640: Lisbon 5★, 9.2/10").
   if (plan.key !== 'cheapest' && plan.gain) return `${plan.delta < 0 ? '−' : '+'}${fmtMoney(Math.abs(plan.delta))}: ${plan.gain}`;
   const { legs, cities } = multiParts(plan, brief, places);
@@ -3998,7 +4049,8 @@ function multiComparisonTable(plans, ctx) {
     }
     rows.push({ id: `flight:${i}`, label: l.label, cells: cell((p) => {
       const f = P(p).legs[i].flight;
-      return { main: `${f.airline}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
+      const air = directionAirline(f.directions[0]); // Polish 5: "Mixed airlines" when the segments differ, as 1-city
+      return { main: `${air.charAt(0).toUpperCase()}${air.slice(1)}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
     }) });
   });
   rows.push({ id: 'bags', label: 'Bags', cells: cell((p) => {
@@ -4022,7 +4074,7 @@ function multiComparisonTable(plans, ctx) {
     const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
     return { colon: true, text: 'No', sub: refundableText(refund) };
   }) });
-  rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = multiWarnings(p, brief, places); return { main: w.length ? w.join(' · ') : 'None', muted: w.length === 0 }; }) });
+  rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = multiWarnings(p, brief, places); return { main: w.length ? joinItems(w, ' · ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) });
   rows.push({ id: 'prices', label: 'Prices checked', cells: cell((p) => {
     const parts = P(p);
     const fl = parts.flights.map((l) => l.flight);
@@ -4048,7 +4100,8 @@ function multiDiffers(p, base) {
 
 /** R56: "Each plan is three flights and two stays. Lowest price first." */
 function multiPlansSub(plan) {
-  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. Lowest price first.`;
+  // Decision #65: closest plans are ordered by what they miss, then price.
+  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. ${plan.closest ? 'Closest first.' : 'Lowest price first.'}`;
 }
 
 /** R56: notes in order: the one-way pricing note (once), the no-transport note, then the rest. */
@@ -5203,6 +5256,80 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
   return out.slice(0, 2);
 }
 
+// ---- Decision #65: nothing passes every check (2 cities) -----------------------
+// The same narrow rules as one city (options.js buildClosest): a flight may miss
+// only a long journey (F2, up to the widest "Allow journeys" row), night hours
+// (F4) or mixed airlines with no stated ticketing; every stay must pass. Built
+// from the per-part offers already found (no new calls). Each caveat names its
+// part ("Flight home: mixed airlines, ...").
+
+const CLOSE_PER_LEG = 5; // per flight leg: the fewest failures, then the cheapest
+const CLOSE_STAYS = 2; // per city window: the cheapest stays that pass
+const failCount = (xs) => xs.reduce((n, x) => n + (x.failures || []).length, 0);
+const byTotal = (a, b) => a.total - b.total;
+
+/** "Mixed airlines, possibly ..." -> "Flight home: mixed airlines, possibly ...". */
+const partCaveat = (part, line) => `${part}: ${line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
+
+/** Each flight leg's flights closest mode may show (passing ones too), the fewest failures first. */
+function closestPerLeg(legs, config) {
+  return legs.map((l) => l.flights.filter((f) => closestFlightOk(f, config))
+    .sort((a, b) => (a.failures || []).length - (b.failures || []).length || byTotal(a, b)).slice(0, CLOSE_PER_LEG));
+}
+
+/** Up to 3 closest 2-city plans, or [] when a part has no usable offer (the R51 dead end stays). */
+function multiClosest(legs, cities, dates, mode, brief, config, places) {
+  const name = (k) => places.cities[k].name;
+  const legLabel = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${name(l.to)}`);
+  const usable = closestPerLeg(legs, config);
+  if (usable.some((u) => !u.length)) return [];
+  const [city1, city2] = cities;
+  const between = mode === 'flight';
+  const mids = between ? usable[1] : [null];
+  const staysFor = (city, w) => (w.nights < 1 ? [] : [...city.goodFor(w)].sort(byTotal).slice(0, CLOSE_STAYS));
+  const combos = [];
+  for (const o of usable[0]) {
+    const s1 = staysFor(city1, legWindow(landing(o), dates.change));
+    for (const m of mids) {
+      const s2 = staysFor(city2, legWindow(m ? landing(m) : dates.change, dates.end));
+      for (const h of usable[usable.length - 1]) {
+        const flights = [o, m, h].filter(Boolean);
+        for (const a of s1) for (const c of s2) {
+          combos.push({ flights, stays: [a, c], fails: failCount(flights), total: flights.reduce((n, f) => n + f.total, 0) + a.total + c.total });
+        }
+      }
+    }
+  }
+  combos.sort((a, b) => a.fails - b.fails || a.total - b.total);
+  const fsig = (x) => x.flights.map((f) => f.id).join(',');
+  const sig = (x) => `${fsig(x)}|${x.stays.map((s) => s.id).join(',')}`;
+  const budget = (brief.budget && brief.budget.amount) || null;
+  const plans = [];
+  // Other flights first (the flights are what failed), then other stays.
+  for (const pass of [true, false]) {
+    for (const c of combos) {
+      if (plans.length >= 3) break;
+      if (plans.some((p) => sig(p) === sig(c)) || (pass && plans.some((p) => fsig(p) === fsig(c)))) continue;
+      const misses = [];
+      const caveats = [];
+      c.flights.forEach((f, i) => {
+        for (const id of f.failures || []) { misses.push(id); caveats.push(partCaveat(legLabel(legs[i]), missCaveat(id, f, brief, config))); }
+      });
+      if (budget && c.total > budget) caveats.push(`${fmtMoney(c.total - budget)} over your budget`);
+      const first = plans.length === 0;
+      plans.push({
+        key: first ? 'cheapest' : `close_${plans.length + 1}`,
+        label: first ? 'Closest' : 'Also close', // never "Lowest price" here: a later option can cost less
+        multi: true, closest: true, runner_up: !first,
+        flights: c.flights, stays: c.stays, total: c.total, per_person: Math.round(c.total / partySize(brief)),
+        caveats: [...new Set(caveats)], misses, meets: false,
+      });
+    }
+  }
+  for (const p of plans) p.delta = p.total - plans[0].total;
+  return plans;
+}
+
 /** Stay windows each city needs, from its inbound flights' landing days (≤ maxWindows, most common first). */
 function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
   if (fixedIn) return [legWindow(fixedIn, checkOut)];
@@ -5233,8 +5360,10 @@ function runMultiCuration(input) {
   const between = mode === 'flight' ? legs[1] : null;
   const maxW = input.maxWindows || 2;
   const [c1, c2] = brief.cities.map((c) => c.value);
-  const city1 = evaluateCity(input, c1, cityWindows(out.good, input.dates.change, maxW));
-  const city2 = evaluateCity(input, c2, between ? cityWindows(between.good, input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
+  // Decision #65: a leg with no passing flight takes its stay windows from the flights closest mode may show.
+  const inbound = (l) => (l.good.length || input.skipRelaxations ? l.good : l.flights.filter((f) => closestFlightOk(f, config)));
+  const city1 = evaluateCity(input, c1, cityWindows(inbound(out), input.dates.change, maxW));
+  const city2 = evaluateCity(input, c2, between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
   const pick = lowestPrice(legs, [city1, city2], input.dates, mode);
 
   const name = (k) => places.cities[k].name;
@@ -5253,6 +5382,13 @@ function runMultiCuration(input) {
     notes.push({ code: 'multi_one_way', count: pick.flights.length });
     plans.push(...multiAlternatives(pick, legs, [city1, city2], input.dates, mode, brief, config, places));
   }
+  // Decision #65: nothing passes every check -> up to 3 closest plans (not inside relaxation trials:
+  // they count plans that pass). The blocking part and the "Try this" rows are still computed below.
+  let closest = false;
+  if (!pick && !input.skipRelaxations) {
+    const near = multiClosest(legs, [city1, city2], input.dates, mode, brief, config, places);
+    if (near.length) { plans.push(...near); closest = true; notes.push({ code: 'multi_one_way', count: near[0].flights.length }); }
+  }
 
   const parts = [
     ...legs.map((l) => ({ type: 'leg', key: l.key, from: l.from, to: l.to, toName: name(l.to), date: l.date, looked: l.flights.length, passed: l.good.length })),
@@ -5263,8 +5399,9 @@ function runMultiCuration(input) {
     config_version: config.version,
     plans,
     notes,
+    closest,
     // R20 for 2 cities: decision #65 builds up to 2 alternatives; fewer only when no other set differs.
-    fewer: plans.length && plans.length < 3 ? [{ code: 'multi_later' }] : [],
+    fewer: plans.length && plans.length < 3 && !closest ? [{ code: 'multi_later' }] : [],
     qualified: [],
     over_budget: brief.budget && brief.budget.amount && pick && pick.total > brief.budget.amount ? pick.total - brief.budget.amount : 0,
     parts,
@@ -5286,8 +5423,8 @@ function runMultiCuration(input) {
     effective_config: config, // Loop 10 (R65, R68)
   };
 
-  // R51: no plan → name the first part with no good option, in trip order.
-  if (!plans.length) {
+  // R51: no plan (or only closest plans) → name the first part with no good option, in trip order.
+  if (!plans.length || closest) {
     const order = [
       { kind: 'flight', part: out, label: { from: name(out.from), to: name(out.to) } },
       { kind: 'stay', part: city1, label: { city: name(c1) } },
@@ -5303,7 +5440,7 @@ function runMultiCuration(input) {
       result.blocking = { ...(check || { kind: first.kind, check: null, name: '', label: '' }), kind: first.kind, part: first.label };
       if (!input.skipRelaxations) {
         result.relaxations = findMultiRelaxations(input, result.blocking, first.part.suspended);
-        if (!result.relaxations.length) result.dead_end = { ...deadEnd(offers, first.kind, config, b), part: first.label };
+        if (!result.relaxations.length && !closest) result.dead_end = { ...deadEnd(offers, first.kind, config, b), part: first.label };
       }
     }
   }
@@ -7582,7 +7719,7 @@ function renderHome() {
   app().innerHTML = `
   <div class="home">
     <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
-    <p class="lede">Describe your trip. We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
+    <p class="lede">We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
       <textarea id="t1" maxlength="1000" placeholder="${esc(DEMO)}">${esc(S.text)}</textarea>
@@ -8293,9 +8430,8 @@ function renderSearch() {
     ${railHtml()}
     <div class="stage">
       <h2 tabindex="-1">${esc(multi ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
-      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'}</p>
+      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'} · <button class="ul ash stop" type="button" id="stop">Stop</button></p>
       <ol class="steps" id="progBody" aria-live="polite" aria-label="Search progress"></ol>
-      <p class="small stoprow"><button class="ul ash" type="button" id="stop">Stop</button></p>
       ${plansSkeleton()}
     </div>
   </div>`;
@@ -8314,11 +8450,20 @@ function ctx() {
   return { brief: S.brief, config: S.config, baseConfig: DATA.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
-function cmpCell(row, c) {
+/** Polish 5: "Good to know" with caveats: the caveat on its own calm line, then the rest; a repeat says "Same". */
+function cavCell(c) {
+  const cav = c.cavSame
+    ? `<span class="cav ash">Same caveat<span class="sr"> as ${esc(c.base)}</span></span>`
+    : c.cav.map((x) => `<span class="cav">${esc(x)}</span>`).join('');
+  return `<td class="cavs">${cav}${c.rest.length ? `<span class="cavrest">${esc(c.rest.join(' · '))}</span>` : ''}</td>`;
+}
+
+function cmpCell(row, c, baseLabel = 'Lowest price') {
   // Loop 8 (R56): two-line cells, each line led by its city (or one line per flight / stay price).
   if (c.lines) return `<td>${c.lines.map((l) => `<span class="mline${l.muted ? ' ash' : ''}">${l.lead ? `<span class="ash">${esc(l.lead)}${l.colon ? ':' : ''}</span> ` : ''}${esc(l.text)}${l.sub ? `<small>${esc(l.sub)}</small>` : ''}</span>`).join('')}</td>`;
   // R30: a part shared with Lowest price reads "Same…" in ash; screen readers hear "Same as Lowest price".
-  if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as Lowest price</span>${sub(c.sub)}</td>`;
+  if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as ${esc(baseLabel)}</span>${sub(c.sub)}</td>`;
+  if (row.id === 'warnings' && c.cav) return cavCell(c);
   if (row.id === 'total') {
     return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
   }
@@ -8354,6 +8499,13 @@ function moreRowsHtml(headRow, bodyRows) {
 
 // ---- Polish 4: trip strip, glyphs, Book steps ------------------------------------------
 
+/** Polish 5: what a plan misses, said once under its why line, calmly (ash lead, a hairline, no terra). */
+function planCaveatsHtml(plan) {
+  const items = plan.caveat_line ? [plan.caveat_line] : plan.caveats || [];
+  if (!items.length) return '';
+  return `<div class="pcav" role="note"><p class="small ash">Good to know</p>${items.map((x) => `<p class="small">${esc(x)}</p>`).join('')}</div>`;
+}
+
 /** P4-2: "Seattle → Lisbon · Oct 1 – 8 · 2 adults. Each plan is one flight and one stay, lowest price first." */
 function plansContext(r) {
   const b = S.brief;
@@ -8363,7 +8515,7 @@ function plansContext(r) {
     return `${t}${who ? ` · ${who}` : ''}. ${multiPlansSub(r.plans[0])}`;
   }
   const ctxLine = [`${cityName(b.origin.value)} → ${cityName(b.destination.value)}`, fmtDateRange(b.dates.start, b.dates.end), who].filter(Boolean).join(' · ');
-  return `${ctxLine}. Each plan is one flight and one stay, lowest price first.`;
+  return `${ctxLine}. Each plan is one flight and one stay, ${r.closest ? 'closest first' : 'lowest price first'}.`;
 }
 
 /** P4-2: When / Who / Stay / Getting there, from the same helpers the comparison uses (no new data). */
@@ -8561,9 +8713,9 @@ function renderPlans() {
   const keyLine = r.multi // R32
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
     : comparisonKeyLine(r.plans, c);
-  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
   const n = r.plans.length;
-  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
+  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}${r.closest && col.key !== 'cheapest' ? ' second' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
   const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
   // Polish 3: 2-city plans get the layout too, so the lead falls back to the 2-city why line.
   const lead = L ? L.why_lines[keys[0]] || (r.multi ? multiWhy(r.plans[0], b, DATA.places, DATA.airports) : whyText(r.plans[0], b, DATA.airports)) : '';
@@ -8733,7 +8885,7 @@ function lineHtml(items, label) {
 /** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
 function timelineHtml(tl) {
   return `<div class="tl">${tl.directions.map((d) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></p>
+    <p class="tlcap"><span class="strong">${esc(d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}</p>
     ${lineHtml(d.line, d.caption)}
   </div>`).join('')}</div>`;
 }
@@ -8791,7 +8943,7 @@ function renderMultiPlan(key) {
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
   const flightGroup = (g) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(g.caption)}</span><small>${esc(g.leg_airline)}</small></p>
+    <p class="tlcap"><span class="strong">${esc(g.caption)}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
     <dl class="ffacts">
       <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
@@ -8809,12 +8961,12 @@ function renderMultiPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
+      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
         ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
-        <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>
+        <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         <div class="sect">
@@ -8909,12 +9061,12 @@ function renderPlan(key) {
   const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
   const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
   const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
   const planParts = {
-    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`,
+    why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     journey: `<div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>

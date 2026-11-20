@@ -216,7 +216,7 @@ test('Follow-up 1: the Plans comparison Flight cell names the offer\'s own airli
   ]);
   const r = curate(b, [mixed], [rawStay('s1')]);
   const cell = comparisonTable(r.plans, { ...ctx, brief: b }).rows.find((x) => x.id === 'flight').cells[0];
-  assert.equal(cell.main, 'mixed airlines, nonstop');
+  assert.equal(cell.main, 'Mixed airlines, nonstop'); // Polish 5: capitalized at the start of the cell
   const one = curate(b, [nonstop('one')], [rawStay('s1')]);
   assert.equal(comparisonTable(one.plans, { ...ctx, brief: b }).rows.find((x) => x.id === 'flight').cells[0].main, 'Test Air, nonstop');
 });

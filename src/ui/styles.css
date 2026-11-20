@@ -853,3 +853,25 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .panel a.ext{white-space:normal}
   .panel a.ext::after{content:" " attr(href);font-size:10px;color:dimgray;word-break:break-all}
 }
+
+/* ===== Polish 4 leftovers (P4-12, P4-13). Tokens only. ===== */
+/* P4-12: the lede owns the space above the sheet (32 px with the grid gap), so the starters clear the fold at 1280×900. */
+.home .lede{margin-bottom:var(--s-2)}
+.home .sheetbox{margin-top:0}
+/* P4-13: the departure under a layover node is secondary to the arrival time. */
+.tn small.tdep{color:var(--ash)}
+/* P4-13: Stop sits on the time-hint line instead of floating under the steps. */
+.srhint .stop{font:inherit;color:var(--ash)}
+/* P4-13: the plan sheet keeps its edge-to-edge look; its lines stop at 1136 px. */
+.panel>.ph,.panel>.pbody{width:100%;max-width:1136px}
+
+/* ===== Polish 5: closest options read calmly (1- and 2-city). Tokens only. ===== */
+/* "Good to know": what a plan misses on its own line, in ink; the usual items follow in ash. */
+.cmp td.cavs .cav{display:block}
+.cmp td.cavs .cav + .cav{margin-top:var(--s-2)}
+.cmp td.cavs .cavrest{display:block;margin-top:var(--s-2);color:var(--ash)}
+/* "Also close" columns are secondary: ash heads; "Closest" keeps terra. */
+.cmp thead th.pc.second{color:var(--ash);font-weight:400}
+/* Plan page: the caveats once, under the why line, on a hairline (no terra, no box). */
+.pcav{margin-top:var(--s-4);padding-left:var(--s-4);border-left:2px solid var(--mist);max-width:44em}
+.pcav p + p{margin-top:var(--s-1)}

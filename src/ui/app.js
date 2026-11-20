@@ -565,7 +565,7 @@ function renderHome() {
   app().innerHTML = `
   <div class="home">
     <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
-    <p class="lede">Describe your trip. We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
+    <p class="lede">We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
       <textarea id="t1" maxlength="1000" placeholder="${esc(DEMO)}">${esc(S.text)}</textarea>
@@ -1276,9 +1276,8 @@ function renderSearch() {
     ${railHtml()}
     <div class="stage">
       <h2 tabindex="-1">${esc(multi ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
-      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'}</p>
+      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'} · <button class="ul ash stop" type="button" id="stop">Stop</button></p>
       <ol class="steps" id="progBody" aria-live="polite" aria-label="Search progress"></ol>
-      <p class="small stoprow"><button class="ul ash" type="button" id="stop">Stop</button></p>
       ${plansSkeleton()}
     </div>
   </div>`;
@@ -1297,11 +1296,20 @@ function ctx() {
   return { brief: S.brief, config: S.config, baseConfig: DATA.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
-function cmpCell(row, c) {
+/** Polish 5: "Good to know" with caveats: the caveat on its own calm line, then the rest; a repeat says "Same". */
+function cavCell(c) {
+  const cav = c.cavSame
+    ? `<span class="cav ash">Same caveat<span class="sr"> as ${esc(c.base)}</span></span>`
+    : c.cav.map((x) => `<span class="cav">${esc(x)}</span>`).join('');
+  return `<td class="cavs">${cav}${c.rest.length ? `<span class="cavrest">${esc(c.rest.join(' · '))}</span>` : ''}</td>`;
+}
+
+function cmpCell(row, c, baseLabel = 'Lowest price') {
   // Loop 8 (R56): two-line cells, each line led by its city (or one line per flight / stay price).
   if (c.lines) return `<td>${c.lines.map((l) => `<span class="mline${l.muted ? ' ash' : ''}">${l.lead ? `<span class="ash">${esc(l.lead)}${l.colon ? ':' : ''}</span> ` : ''}${esc(l.text)}${l.sub ? `<small>${esc(l.sub)}</small>` : ''}</span>`).join('')}</td>`;
   // R30: a part shared with Lowest price reads "Same…" in ash; screen readers hear "Same as Lowest price".
-  if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as Lowest price</span>${sub(c.sub)}</td>`;
+  if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as ${esc(baseLabel)}</span>${sub(c.sub)}</td>`;
+  if (row.id === 'warnings' && c.cav) return cavCell(c);
   if (row.id === 'total') {
     return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
   }
@@ -1337,6 +1345,13 @@ function moreRowsHtml(headRow, bodyRows) {
 
 // ---- Polish 4: trip strip, glyphs, Book steps ------------------------------------------
 
+/** Polish 5: what a plan misses, said once under its why line, calmly (ash lead, a hairline, no terra). */
+function planCaveatsHtml(plan) {
+  const items = plan.caveat_line ? [plan.caveat_line] : plan.caveats || [];
+  if (!items.length) return '';
+  return `<div class="pcav" role="note"><p class="small ash">Good to know</p>${items.map((x) => `<p class="small">${esc(x)}</p>`).join('')}</div>`;
+}
+
 /** P4-2: "Seattle → Lisbon · Oct 1 – 8 · 2 adults. Each plan is one flight and one stay, lowest price first." */
 function plansContext(r) {
   const b = S.brief;
@@ -1346,7 +1361,7 @@ function plansContext(r) {
     return `${t}${who ? ` · ${who}` : ''}. ${multiPlansSub(r.plans[0])}`;
   }
   const ctxLine = [`${cityName(b.origin.value)} → ${cityName(b.destination.value)}`, fmtDateRange(b.dates.start, b.dates.end), who].filter(Boolean).join(' · ');
-  return `${ctxLine}. Each plan is one flight and one stay, lowest price first.`;
+  return `${ctxLine}. Each plan is one flight and one stay, ${r.closest ? 'closest first' : 'lowest price first'}.`;
 }
 
 /** P4-2: When / Who / Stay / Getting there, from the same helpers the comparison uses (no new data). */
@@ -1544,9 +1559,9 @@ function renderPlans() {
   const keyLine = r.multi // R32
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
     : comparisonKeyLine(r.plans, c);
-  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
   const n = r.plans.length;
-  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
+  const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}${r.closest && col.key !== 'cheapest' ? ' second' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
   const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
   // Polish 3: 2-city plans get the layout too, so the lead falls back to the 2-city why line.
   const lead = L ? L.why_lines[keys[0]] || (r.multi ? multiWhy(r.plans[0], b, DATA.places, DATA.airports) : whyText(r.plans[0], b, DATA.airports)) : '';
@@ -1716,7 +1731,7 @@ function lineHtml(items, label) {
 /** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
 function timelineHtml(tl) {
   return `<div class="tl">${tl.directions.map((d) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(d.caption)}</span><small>${esc(d.airline)}</small></p>
+    <p class="tlcap"><span class="strong">${esc(d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}</p>
     ${lineHtml(d.line, d.caption)}
   </div>`).join('')}</div>`;
 }
@@ -1774,7 +1789,7 @@ function renderMultiPlan(key) {
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
   const flightGroup = (g) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(g.caption)}</span><small>${esc(g.leg_airline)}</small></p>
+    <p class="tlcap"><span class="strong">${esc(g.caption)}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
     <dl class="ffacts">
       <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
@@ -1792,12 +1807,12 @@ function renderMultiPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
+      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
         ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
-        <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>
+        <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         <div class="sect">
@@ -1892,12 +1907,12 @@ function renderPlan(key) {
   const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
   const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
   const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
   const planParts = {
-    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`,
+    why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     journey: `<div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>

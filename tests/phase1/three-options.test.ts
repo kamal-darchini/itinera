@@ -191,7 +191,7 @@ test('#65: Kamal\'s 2-city text shape → Lowest price, More comfort (per city) 
 
 // ---- Nothing passes every check (rev 00044: SEA → LIS, 11 flights, all failed F3) --------------
 
-const MIXED = 'Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking.';
+const MIXED = 'Mixed airlines, possibly on separate tickets. If one flight runs late, the next may not wait, so confirm with the airline before booking.';
 /** SEA → ORD → BOS; `journey` door to door (min), leaving at `startH`; a nonstop home. */
 function via(id: string, fare: number, { journey = 600, layover = 90, ticketing = 'single' as string | null, startH = 6 } = {}) {
   const at = (min: number) => { const t = startH * 60 + min; return `2027-03-12T${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -218,7 +218,7 @@ test('#65 rev 00044: 11 flights that all fail (5 mixed airlines, 3 too short, 3 
   assert.equal(fewerLine(r, config, b), 'No plan passes every check. These come closest; each says what it misses.');
   // The mixed-airline caveat leads the Lowest price "Good to know" cell.
   const t = comparisonTable(r.plans, { brief: b, airports, config, now: NOW, sample: true, staysFor: r.staysFor });
-  assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[0].main, /^Mixed airlines: may be separate tickets/);
+  assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[0].main, /^Mixed airlines, possibly on separate tickets/);
   // Fewest failures first: a flight missing two checks comes after every flight missing one.
   const r2: any = curate(b, [...REV44().filter((f: any) => !f.id.startsWith('mix-') || f.id === 'mix-1'), via('mix-long-night', 200, { ticketing: null, journey: 1000, startH: 5 })], [stay('s1', 120, 4)]);
   assert.deepEqual(r2.plans.map((p: any) => p.flight.id), ['mix-1', 'long-1', 'long-2']);

@@ -1777,6 +1777,20 @@ function breakdownRows(plan) {
   ];
 }
 
+/**
+ * Loop 6b: one stay window (check-in date) didn't load, so the plans come
+ * from the others: "Stays for Feb 21 – 27 didn't load from LiteAPI; plans use
+ * the other check-in date."
+ */
+function stayWindowFailedText(note) {
+  const ranges = note.windows.map((w) => fmtDateRange(w.check_in, w.check_out));
+  const list = ranges.length <= 1 ? ranges.join('') : `${ranges.slice(0, -1).join(', ')} and ${ranges[ranges.length - 1]}`;
+  return `Stays for ${list} didn't load from ${note.source}; plans use the other check-in date${note.others === 1 ? '' : 's'}.`;
+}
+
+/** L4-D13: a Searching step that finished with nothing passing. */
+const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would work.";
+
 /** PM-10 copy (Engineer draft; Designer to review). */
 const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
@@ -1810,6 +1824,8 @@ function noteText(note, brief) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'soft_aside': return softAsideText(note, brief);
+    case 'stay_shorter': return `You land on ${fmtDay(note.land)}, so the stay is ${note.nights} night${note.nights === 1 ? '' : 's'} (${fmtDateRange(note.land, note.out)}).`;
+    case 'stay_window_failed': return stayWindowFailedText(note);
     case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
@@ -2457,6 +2473,12 @@ function runCuration(input) {
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
+  // L4-D6: the stay starts on the landing day (AC32), so it can be shorter than
+  // the trip the traveler typed. Say why, after the other notes.
+  const first = plans[0];
+  if (first && input.brief.dates.nights && first.stay.nights < input.brief.dates.nights) {
+    notes.push({ code: 'stay_shorter', land: first.stay.check_in_date, out: first.stay.check_out_date, nights: first.stay.nights });
+  }
 
   const { config, brief } = input;
   const result = {
@@ -4174,11 +4196,17 @@ function progressRows() {
     const e = p[r.key];
     const state = !e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done';
     return {
-      ...r, state, note: e && e.note,
+      ...r, state, note: stepNote(e, state),
       looked: r.looked !== undefined ? r.looked : e && e.looked !== undefined ? e.looked : state === 'done' ? '—' : '',
       passed: r.passed !== undefined ? r.passed : e && e.passed !== undefined ? e.passed : '',
     };
   });
+}
+
+/** A Searching row's note: the step's own, else L4-D13's line when it finished with nothing passing. */
+function stepNote(e, state) {
+  if (e && e.note) return e.note;
+  return state === 'done' && e && e.passed === 0 ? ZERO_PASSED_TEXT : '';
 }
 
 function drawProgress() {

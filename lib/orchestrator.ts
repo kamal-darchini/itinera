@@ -176,6 +176,13 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // Loop 6b: a stay window that failed (or timed out twice) while others
+    // loaded is named on the page, with its dates and source.
+    const failedWins = windows.filter((_, i) => settled[i].status === 'rejected');
+    if (failedWins.length && result.plans.length) {
+      (result.notes as any[]).push({ code: 'stay_window_failed', source: sources.stays.name, others: windows.length - failedWins.length,
+        windows: failedWins.map((w) => ({ check_in: w.check_in, check_out: w.check_out })) });
+    }
     // R22: say on the Flights / Stays row when a soft wish was set aside ("No nonstop flights; looking at 1 stop.").
     const fNote = searchNote(result, 'flight');
     const sNote = searchNote(result, 'stay');

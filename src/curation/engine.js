@@ -363,6 +363,12 @@ export function runCuration(input) {
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
+  // L4-D6: the stay starts on the landing day (AC32), so it can be shorter than
+  // the trip the traveler typed. Say why, after the other notes.
+  const first = plans[0];
+  if (first && input.brief.dates.nights && first.stay.nights < input.brief.dates.nights) {
+    notes.push({ code: 'stay_shorter', land: first.stay.check_in_date, out: first.stay.check_out_date, nights: first.stay.nights });
+  }
 
   const { config, brief } = input;
   const result = {

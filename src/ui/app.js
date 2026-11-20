@@ -19,7 +19,7 @@ import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
-  fewerLine, countsLine, uncheckedNotes, deadEndLine,
+  fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -715,11 +715,17 @@ function progressRows() {
     const e = p[r.key];
     const state = !e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done';
     return {
-      ...r, state, note: e && e.note,
+      ...r, state, note: stepNote(e, state),
       looked: r.looked !== undefined ? r.looked : e && e.looked !== undefined ? e.looked : state === 'done' ? '—' : '',
       passed: r.passed !== undefined ? r.passed : e && e.passed !== undefined ? e.passed : '',
     };
   });
+}
+
+/** A Searching row's note: the step's own, else L4-D13's line when it finished with nothing passing. */
+export function stepNote(e, state) {
+  if (e && e.note) return e.note;
+  return state === 'done' && e && e.passed === 0 ? ZERO_PASSED_TEXT : '';
 }
 
 function drawProgress() {

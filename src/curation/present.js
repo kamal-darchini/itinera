@@ -291,6 +291,20 @@ export function breakdownRows(plan) {
   ];
 }
 
+/**
+ * Loop 6b: one stay window (check-in date) didn't load, so the plans come
+ * from the others: "Stays for Feb 21 – 27 didn't load from LiteAPI; plans use
+ * the other check-in date."
+ */
+export function stayWindowFailedText(note) {
+  const ranges = note.windows.map((w) => fmtDateRange(w.check_in, w.check_out));
+  const list = ranges.length <= 1 ? ranges.join('') : `${ranges.slice(0, -1).join(', ')} and ${ranges[ranges.length - 1]}`;
+  return `Stays for ${list} didn't load from ${note.source}; plans use the other check-in date${note.others === 1 ? '' : 's'}.`;
+}
+
+/** L4-D13: a Searching step that finished with nothing passing. */
+export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would work.";
+
 /** PM-10 copy (Engineer draft; Designer to review). */
 export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
@@ -324,6 +338,8 @@ export function noteText(note, brief) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'soft_aside': return softAsideText(note, brief);
+    case 'stay_shorter': return `You land on ${fmtDay(note.land)}, so the stay is ${note.nights} night${note.nights === 1 ? '' : 's'} (${fmtDateRange(note.land, note.out)}).`;
+    case 'stay_window_failed': return stayWindowFailedText(note);
     case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;

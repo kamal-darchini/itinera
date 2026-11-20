@@ -25,5 +25,5 @@ Kamal's words: "make a system that improves the system continuously and just rep
 ## Rules
 - Never print, log or commit API keys; keys live in Secret Manager.
 - Stay within the caps in code (100 searches/day, Anthropic $2/day and $50/month). Anything that raises cost or creates new cloud resources needs Kamal's OK.
-- Commit with clear messages; Kamal decides when to push unless he says otherwise.
+- Commit with clear messages. The PL may push to `origin main` once an iteration's tests pass and the deploy checks out (decision #44); never force-push.
 - Report outcomes, not steps: what works now, what it cost, what's next.

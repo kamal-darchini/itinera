@@ -38,11 +38,11 @@ test('D1–D2: "late february or early march", a week → the header quotes the 
   assert.equal(b.questions.find((q) => q.id === 'dates').text, 'Which week in late February or early March?');
 });
 
-test('D3: "a week in late February" → 2 weeks, Feb 20 – 27 and Feb 24 – Mar 3; a window missing its dates falls back gracefully', () => {
+test('D3: "a week in late February" → 2 weeks, Feb 20 – 27 and Feb 24 – Mar 3; a window without real dates means Calendar mode', () => {
   const late = dates({ window: { start: '2027-02-20', end: '2027-02-28', label: 'late February', quote: 'late February' } });
   assert.deepEqual(weekOptions(late, TODAY).map((w) => w.label), ['Feb 20 – 27', 'Feb 24 – Mar 3']);
-  // An older brief ({ month, part, label }) still works; no window → no weeks, Calendar mode.
-  assert.deepEqual(weekOptions(dates({ window: { month: 1, part: 'late', label: 'late February' } }), TODAY).map((w) => w.label), ['Feb 20 – 27', 'Feb 24 – Mar 3']);
+  // The UI never works out a window from words (decision #58): one without real dates is no window → Calendar mode.
+  assert.equal(dateWindow(dates({ window: { month: 1, part: 'late', label: 'late February' } }), TODAY), null);
   assert.equal(dateWindow(dates({ window: null }), TODAY), null);
   assert.deepEqual(weekOptions(dates({ window: null }), TODAY), []);
   // Past start days are dropped.
@@ -116,4 +116,28 @@ test('D5, D10, D15: one panel in the chip menu and inline in the question; no <i
   // A week or "Use these dates" sets the dates (mark 'set') and, as the last answer, starts the search.
   assert.match(app, /onPick: \(start, end\) => \{\s*S\.brief = setBriefField\(S\.brief, 'dates', \{ start, end \}, DATA\.places\);\s*if \(b\.questions\.length === 1 && tripStatus\(S\.brief\)\.ok\) \{ findPlans\(\); return; \}/);
   assert.match(app, /opts\.inline && opts\.last \? 'Find plans →' : 'Use these dates'/);
+});
+
+// ---- PM's ACs (spec §2.11 R60, AC112–AC123) not covered above ------------------------------
+
+test('AC115: a picked week is set, the window is kept, the question is gone, and that week is current when the panel reopens', async () => {
+  const { setBriefField } = await import('../src/intake/parse.js');
+  const b = parseTrip('From Seattle, a week in Lisbon sometime in late february or early march with my wife. 2 adults.', places, TODAY);
+  const week = weekOptions(b.dates, TODAY)[2];
+  const after = setBriefField(b, 'dates', { start: week.start, end: week.end }, places);
+  assert.deepEqual([after.dates.start, after.dates.end, after.dates.nights, after.dates.mark], ['2027-02-27', '2027-03-06', 7, 'set']);
+  assert.deepEqual(after.dates.window, WINDOW);
+  assert.equal(after.questions.some((q) => q.id === 'dates'), false);
+  assert.deepEqual(weekOptions(after.dates, TODAY).map((w) => w.label), ['Feb 20 – 27', 'Feb 24 – Mar 3', 'Feb 27 – Mar 6', 'Mar 3 – 10']);
+  assert.match(app, /b\.dates\.start === w\.start && b\.dates\.end === w\.end \? ' aria-current="true"' : ''/);
+});
+
+test('AC116: nights unknown → no proposed end: "Sat Feb 20 → tap the day you come back.", then "… · 5 nights"', () => {
+  const { nights, guess } = panelNights({ start: null, end: null, nights: null, mark: 'default', window: null });
+  assert.deepEqual([nights, guess], [7, true]);
+  let sel = calendarTap({ start: null }, '2027-02-20', guess ? null : nights);
+  assert.equal(calendarStatus(sel), 'Sat Feb 20 → tap the day you come back.');
+  sel = calendarTap(sel, '2027-02-25', null);
+  assert.equal(calendarStatus(sel), 'Sat Feb 20 – Thu Feb 25 · 5 nights');
+  assert.match(app, /st\.sel = calendarTap\(st\.sel, date, guess \? null : nights\);/);
 });

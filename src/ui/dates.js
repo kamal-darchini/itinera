@@ -5,8 +5,9 @@
 //   Calendar mode: one hand-built range calendar; start, then end, nights live.
 //
 // The window comes from the intake as real dates: dates.window = { start, end,
-// label, quote }. Briefs from before that shape ({ month, part, label }) are
-// adapted here so the page keeps working until both sides have merged.
+// label, quote }, filled by the Claude reader (keywords as the fallback). The
+// UI never interprets the traveler's words (decisions #57, #58): a window
+// without real dates is treated as no window (Calendar mode).
 
 import { addDays, nightsBetween, fmtDateRange } from '../curation/time.js';
 
@@ -15,8 +16,6 @@ const DP_DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DP_DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DP_MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DP_MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-// Parts of a month (design §1): early 1–10, mid 10–20, late 20–last day.
-const DP_PARTS = { early: [1, 10], mid: [10, 20], late: [20, 31] };
 
 const dpIso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 const dpLastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
@@ -34,19 +33,11 @@ export function dpLong(iso) {
   return `${DP_DAY_LONG[d.getUTCDay()]}, ${DP_MONTH_LONG[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
-/** The stated window as real dates, or null. */
-export function dateWindow(dates, today) {
+/** The stated window as the brief gives it ({ start, end, label, quote }), or null. */
+export function dateWindow(dates) {
   const w = dates && dates.window;
-  if (!w) return null;
-  if (w.start && w.end) return { start: w.start, end: w.end, label: w.label || '', quote: w.quote || w.label || '' };
-  if (Number.isInteger(w.month)) {
-    const [a, b] = DP_PARTS[w.part] || [1, 31];
-    const make = (y) => ({ start: dpIso(y, w.month, a), end: dpIso(y, w.month, Math.min(b, dpLastDay(y, w.month))) });
-    let r = make(Number(today.slice(0, 4)));
-    if (r.end <= today) r = make(Number(today.slice(0, 4)) + 1);
-    return { ...r, label: w.label || '', quote: w.label || '' };
-  }
-  return null;
+  if (!w || !w.start || !w.end) return null;
+  return { start: w.start, end: w.end, label: w.label || '', quote: w.quote || w.label || '' };
 }
 
 /** Stay length for the panel: what the traveler said, else 7 (and say it's our guess). */

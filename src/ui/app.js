@@ -294,7 +294,7 @@ function mountDatePanel(box, opts) {
   const today = todayLocal();
   const b = S.brief;
   const win = dateWindow(b.dates, today);
-  const { nights } = panelNights(b.dates);
+  const { nights, guess } = panelNights(b.dates); // a guessed length (7) proposes no end (AC116)
   const st = {
     mode: win ? 'weeks' : 'cal',
     sel: { start: b.dates.start || null, end: b.dates.end || null, proposed: null, error: null },
@@ -352,7 +352,7 @@ function mountDatePanel(box, opts) {
     if (refocus) focusFirst();
   };
   const tapDay = (date) => {
-    st.sel = calendarTap(st.sel, date, nights);
+    st.sel = calendarTap(st.sel, date, guess ? null : nights);
     st.focus = date;
     st.hover = null;
     render(true);
@@ -1415,7 +1415,7 @@ function renderPlan(key) {
         <p class="lead">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>

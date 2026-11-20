@@ -7,8 +7,10 @@ _Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
   - everything built so far (loops 1–8, R53, R60–R62, L7-T2 run log, Loop 10 backend, the grammar fix);
   - the AI reader confirmed with real calls on a no-traffic canary, then traffic switched; 329/329 tests pass;
   - multi-city still off (`ITINERA_MULTI_CITY=false`).
+  - **#59 phase 1 live (rev 00029, switch off; `?layout=ai` to try).** Live checks pass: T1 leads with stay/class/reviews and emphasises walk and class; the Osaka family trip leads with the flight timeline and emphasises the layover. Live tuning: timeout 4→10 s, max_tokens 600→1500. Each call is about 5.5 s and well under $0.01.
+    - **Phase 1 follow-ups:** format the numbers in why lines ("$7,630", "2 h 25 m", not 7630.27 or 145 min) by giving the model formatted values; drop row ids that don't apply (`between` on 1-city trips); add the layout call to 2-city search; and Kamal decides whether to turn it on for everyone.
   - **Next, in order:**
-    1. **#59 AI-composed pages and flow** (top priority).
+    1. **#59 phase 2:** the AI picks the questions on Check your trip; plus `cards` and `found_flights` sections.
     2. Loop 10 pref chips in `app.js` (the backend is live; the chips aren't drawn yet).
     3. R59: multi-city on, plus a live 2-city check (Claude fills the nights split and the hop; the Ignav one-way shape is marked VERIFY).
   - **Backlog notes:**

@@ -2,6 +2,12 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## AI-composed pages, phase 1 (live 2026-11-20, rev 00029, behind a switch)
+- **One extra Claude call per search picks the page layout for your trip:** which sections and comparison rows come first, what to highlight, and a "why this plan" line in your terms.
+- **Example:** your luxury, walkable Lisbon trip leads with the hotel, its class and reviews. The Osaka family trip leads with the flight timeline and the layover.
+- **Safety:** required parts (total, prices checked, sources) always stay, a number the AI made up is never shown, and any failure falls back to the normal page.
+- **Also this session:** every waiting branch merged (multi-city screens behind a switch, AI interpretation backend, run logging, wording fixes), the AI-reader fix confirmed with a canary, and 340 tests passing.
+
 ## Iterations 4–10 (2026-11-19; live up to rev 00023, then paused)
 - **Iteration 4:** stay wishes LiteAPI doesn't confirm are shown as "not confirmed: ask the hotel". Plus rooms for 3+ adults, times and budgets read from the text, connection reasons and street addresses.
 - **Iteration 5 and the table fix:** the plan comparison reads top to bottom, with "Same flight/stay" cells and buttons at the bottom. Clearer price labels, and "Flights that passed" when there's no plan.

@@ -74,7 +74,7 @@ export function layoutInput(result: any, brief: any) {
     wishes: brief?.wishes || [],
   };
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
-  const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options] : (result.plans || []);
+  const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options.filter((o: any) => !o.runner_up)] : (result.plans || []);
   const plans = all.map((p: any) => {
     const f = p.flight;
     const s = p.stay;

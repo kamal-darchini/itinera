@@ -25,7 +25,9 @@ import { fmtDuration, fmtMoney } from './time.js';
 import { walkLimit } from './checks.js';
 
 export const OPTION_KEYS = ['more_comfort', 'best_located', 'fastest', 'upgrade', 'nonstop', 'free_cancel'];
-export const OPTION_LABELS = { upgrade: 'Better cabin', nonstop: 'Nonstop', free_cancel: 'Free cancellation' };
+export const OPTION_LABELS = { upgrade: 'Better cabin', nonstop: 'Nonstop', free_cancel: 'Free cancellation', other: 'Next lowest price' };
+/** Runner-ups fill the list last when no candidate type is left (keys other_1 … other_4; never chosen by the model). */
+const RUNNER_UPS = 4;
 export const CABIN_UP = { economy: 'premium_economy', premium_economy: 'business', business: 'first' };
 export const CABIN_NAMES = { economy: 'economy', premium_economy: 'premium economy', business: 'business', first: 'first' };
 
@@ -104,6 +106,8 @@ export function buildCandidates(ctx) {
     plan.caveats = caveats;
     plan.meets = meetsRule && misses.length === 0 && (!budget || plan.total <= budget);
     plan.option = true;
+    plan.base_flight_id = base.flight.id;
+    plan.base_stay_id = base.stay.id;
     out[key] = plan;
   };
 
@@ -165,12 +169,24 @@ export function buildCandidates(ctx) {
   // Better cabin: the cheapest fare from the extra cabin search (made only when the reading asked for it, #64).
   if (ctx.upgrade) {
     const ok = (f) => stayFor(f);
-    const ucap = comfortCap(base.total, brief, config);
+    const ucap = budget || Infinity;
     const f = firstFrom(tiers(ctx.upgrade.good.filter(ok), ctx.upgrade.near.filter(ok), (x) => x.total + stayFor(x).total <= ucap), (a, b) => a.total - b.total);
-    if (f) finish('upgrade', f, stayFor(f), { cabin: ctx.upgrade.cabin, label: `${CABIN_NAMES[ctx.upgrade.cabin][0].toUpperCase()}${CABIN_NAMES[ctx.upgrade.cabin].slice(1)}` }, [], f.total + stayFor(f).total <= ucap);
+    // Asked for, so it may cost more than 1.3×; only the budget (when given) is a caveat.
+    if (f) finish('upgrade', f, stayFor(f), { cabin: ctx.upgrade.cabin, label: `${CABIN_NAMES[ctx.upgrade.cabin][0].toUpperCase()}${CABIN_NAMES[ctx.upgrade.cabin].slice(1)}` }, [], true);
   }
 
-  return OPTION_KEYS.filter((k) => out[k]).map((k) => out[k]);
+  // Runner-ups: the next lowest totals of offers that passed every check, so 3
+  // distinct flight + stay combinations always make 3 plans.
+  const combos = [];
+  for (const f of [...ctx.flights.good].sort((a, b) => a.total - b.total).slice(0, 10)) {
+    for (const s of [...ctx.stays(f).good].sort((a, b) => a.total - b.total).slice(0, 10)) if (notBase(f, s)) combos.push({ f, s, total: f.total + s.total });
+  }
+  combos.sort((a, b) => a.total - b.total || a.f.journey_total_min - b.f.journey_total_min);
+  const runners = combos.slice(0, RUNNER_UPS).map((c, i) => {
+    finish(`other_${i + 1}`, c.f, c.s, { label: OPTION_LABELS.other, runner_up: true }, [], true);
+    return out[`other_${i + 1}`];
+  });
+  return [...OPTION_KEYS.filter((k) => out[k]).map((k) => out[k]), ...runners];
 }
 
 /** The fixed order when the layout call doesn't choose: the R19 order, then the rest; a better cabin early when asked. */
@@ -189,9 +205,10 @@ export function chooseOptions(candidates, brief, shown, n, asked = []) {
   const order = defaultOptionOrder(brief);
   const byKey = new Map(candidates.map((c) => [c.key, c]));
   const seq = [
-    ...asked.filter((k) => byKey.has(k)),
+    ...asked.filter((k) => byKey.has(k) && !byKey.get(k).runner_up),
     ...order.filter((k) => byKey.has(k) && byKey.get(k).meets),
     ...order.filter((k) => byKey.has(k) && !byKey.get(k).meets),
+    ...candidates.filter((c) => c.runner_up).map((c) => c.key),
   ];
   const out = [];
   const taken = [...shown];

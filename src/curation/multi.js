@@ -234,6 +234,30 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
       out.push(make('best_located', 'Best located', pick.flights, stays, gain));
     }
   }
+  // 4. Runner-ups (fill): Lowest price with the next cheaper stay in one city, or the next flight home.
+  const sig = (p) => `${p.flights.map((f) => f.id).join(',')}|${p.stays.map((s) => s.id).join(',')}`;
+  const seen = new Set([sig(pick), ...out.map(sig)]);
+  const runners = [];
+  pick.stays.forEach((base, i) => {
+    for (const s of [...cities[i].goodFor(windowOf(base))].sort((a, b) => a.total - b.total)) {
+      if (s.id === base.id) continue;
+      const stays = pick.stays.map((x, j) => (j === i ? s : x));
+      runners.push(make('other', 'Next lowest price', pick.flights, stays, `the next lowest total, another stay in ${cityName(cities[i])}`));
+      break;
+    }
+  });
+  const home = legs[legs.length - 1];
+  const nextHome = [...home.good].sort((a, b) => a.total - b.total).find((f) => f.id !== pick.flights[pick.flights.length - 1].id);
+  if (nextHome) runners.push(make('other', 'Next lowest price', [...pick.flights.slice(0, -1), nextHome], pick.stays, 'the next lowest total, another flight home'));
+  runners.sort((a, b) => a.total - b.total);
+  for (const r of runners) {
+    if (out.length >= 2) break;
+    if (seen.has(sig(r))) continue;
+    seen.add(sig(r));
+    r.key = `other_${out.length + 1}`;
+    r.runner_up = true;
+    out.push(r);
+  }
   return out.slice(0, 2);
 }
 
@@ -282,7 +306,7 @@ export function runMultiCuration(input) {
     plans.push({
       key: 'cheapest', label: 'Lowest price', multi: true,
       flights: pick.flights, stays: pick.stays, total: pick.total,
-      per_person: Math.round(pick.total / partySize(brief)), delta: 0,
+      per_person: Math.round(pick.total / partySize(brief)), delta: 0, caveats: [], misses: [],
     });
     notes.push({ code: 'multi_one_way', count: pick.flights.length });
     plans.push(...multiAlternatives(pick, legs, [city1, city2], input.dates, mode, brief, config, places));

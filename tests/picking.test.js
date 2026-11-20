@@ -87,7 +87,7 @@ test('AC22: every flight fails Nonstop only → the blocking check is named and 
 test('AC24: the live-check source fails → it is named and plans are built from cached fares', () => {
   const r = curate(makeBrief(), [nonstop('a'), nonstop('b', '2027-03-12T11:00', '2027-03-12T19:30', { fare: { adult: 350 } })], [rawStay('s')],
     { liveCheck: { status: 'failed', source: 'Ignav' } });
-  assert.equal(r.plans.length, 1);
+  assert.equal(r.plans.length, 2); // decision #65: the other flight as the next lowest price
   assert.ok(r.plans.every((p) => p.flight.price_type === 'cached'));
   const note = r.notes.find((n) => n.code === 'live_failed');
   assert.equal(noteText(note), "Built from saved prices; Ignav didn't respond.");

@@ -212,6 +212,7 @@ export function whyText(plan, brief, airports) {
   if (plan.key === 'upgrade') return `${signedDelta(plan.delta)}: ${CABIN_NAMES[plan.cabin] || 'a better cabin'} both ways`;
   if (plan.key === 'nonstop') return `${signedDelta(plan.delta)}: nonstop both ways`;
   if (plan.key === 'free_cancel') return `${signedDelta(plan.delta)}: free cancellation on the stay`;
+  if (plan.runner_up) return `${signedDelta(plan.delta)}: the next lowest total, ${plan.flight.id === plan.base_flight_id ? 'another stay' : plan.stay.id === plan.base_stay_id ? 'another flight' : 'another flight and stay'}`;
   const gives = [];
   const out = plan.flight.directions[0];
   if (out.stops > 0) {

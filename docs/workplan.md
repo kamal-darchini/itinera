@@ -3,6 +3,15 @@
 _Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
 
 ## Status (pick up here)
+- **2026-11-20 (later): live = rev 00036.** It includes:
+  - the AI layout on for everyone (#62);
+  - **multi-city on** (#63), live-checked: Claude read "4 nights in Lisbon then 3 in Porto, fly between them"; Ignav one-way returned 8, 43 and 8 itineraries per leg; the no-plan page names the leg that blocks;
+  - a P0 fix: a budget of 0 from the model made every no-budget reading fail ("bad budget"); 0 now means "not said".
+  - `deploy.sh` keeps both switches as set.
+  - **In build:** AI-composed pages phase 2 (Claude picks the questions; pref chips), in an engineer worktree.
+  - **Follow-ups:**
+    - 2-city searches get no AI layout yet;
+    - the 2-city check found no plan for Mar 3–10 because all 8 Porto→Seattle flights fail F3; check that the relaxation rows show for the blocking leg.
 - **2026-11-20, live: rev 00026 (main @ this commit).** It includes:
   - everything built so far (loops 1–8, R53, R60–R62, L7-T2 run log, Loop 10 backend, the grammar fix);
   - the AI reader confirmed with real calls on a no-traffic canary, then traffic switched; 329/329 tests pass;

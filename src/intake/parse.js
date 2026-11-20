@@ -913,6 +913,12 @@ export function setBriefField(brief, field, value, places) {
   if (field === 'origin') {
     b.origin = { value, mark: 'set' };
     b.notes = b.notes.filter((n) => !/as a starting point in this prototype yet/.test(n)); // answered
+  } else if (field.startsWith('pref:')) {
+    // Loop 10 (R66): a value picked on a pref chip is the traveler's (source 'set'); null = our usual.
+    const key = field.slice(5);
+    b.prefs = { ...(b.prefs || {}) };
+    if (value === null || value === undefined) delete b.prefs[key];
+    else b.prefs[key] = { ...(b.prefs[key] || {}), value, said: '', source: 'set' };
   } else if (field === 'city_nights') {
     // Loop 7: "4 in Lisbon, 3 in Porto" from the nights question (value = [4, 3]).
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));

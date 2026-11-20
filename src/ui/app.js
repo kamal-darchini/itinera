@@ -399,6 +399,7 @@ function mountDatePanel(box, opts) {
     }
     const d = e.target.closest && e.target.closest('[data-day]');
     if (!d) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!d.disabled) tapDay(d.dataset.day); return; }
     const next = moveDay(d.dataset.day, e.key);
     if (!next) return;
     e.preventDefault();
@@ -618,7 +619,7 @@ function questionHtml(q, i, last) {
   const arrow = last ? ' →' : '';
   const lead = !last ? '' : `<p class="small ash qlead">${esc(q.id === 'dates' && q.kind === 'choice' ? "Pick a week and we'll start the search." : START_LINES[q.kind] || '')}</p>`;
   const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}${arrow}</button>`).join('');
-  if (q.id === 'dates' && q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="datepanel inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
+  if (q.id === 'dates' && q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
   if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
@@ -626,7 +627,7 @@ function questionHtml(q, i, last) {
   }
   if (q.kind === 'dates') {
     // Dates fix (decision #55): no window → the calendar, inline; no native date inputs.
-    return `<div class="q"><p>When are you going?</p>${lead}<div class="datepanel inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
+    return `<div class="q"><p>When are you going?</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
   }
   if (q.kind === 'ages') {
     const inputs = Array.from({ length: q.count }, (_, k) => `<label class="small ash">Child ${k + 1} <input type="number" min="0" max="17" data-age="${k}" style="width:70px"></label>`).join('');
@@ -906,10 +907,9 @@ export function keepAnswered(b, old, places) {
   let changed = false;
   const fresh = (id) => ids.has(id) && !oldIds.has(id);
   if (fresh('dates') && old.dates.start) {
-    // A window in another month is a real change; the same month (or no date words) is the old answer.
-    const w = b.dates.window;
-    const oldMonth = Number(old.dates.start.slice(5, 7)) - 1;
-    if (!w || w.month === oldMonth) { next.dates = old.dates; changed = true; }
+    // A window that doesn't hold the old dates is a real change; the same window (or no date words) is the old answer.
+    const w = dateWindow(b.dates, b.today || old.dates.start);
+    if (!w || (old.dates.start >= addDays(w.start, -3) && old.dates.start <= w.end)) { next.dates = old.dates; changed = true; }
   }
   if (fresh('travelers') && old.travelers.adults) { next.travelers = old.travelers; changed = true; }
   // Children's ages answered before, for the same number of children.

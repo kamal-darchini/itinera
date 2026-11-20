@@ -28,7 +28,8 @@ const ROUGH = 'From Seattle, a week in Lisbon in early October with my wife. Aro
 test('P0-1: dates picked on Check your trip, a hand-set budget and toggles survive the re-read; no question comes back', async () => {
   let brief = parseTrip(ROUGH, places, TODAY);
   assert.deepEqual(brief.questions.map((q) => q.id), ['dates']);
-  brief = setBriefField(brief, 'dates', brief.questions[0].options[1].value, places); // "Oct 4 – 11"
+  const picked = brief.questions[0].options[1].value; // the second week offered
+  brief = setBriefField(brief, 'dates', picked, places);
   brief = setBriefField(brief, 'budget', 3500, places);
   brief = setBriefField(brief, 'toggle:free_cancellation_only', { on: true }, places);
   const text = `${ROUGH} Quiet room please.`; // an edit
@@ -36,7 +37,7 @@ test('P0-1: dates picked on Check your trip, a hand-set budget and toggles survi
   const r = await briefForSearch({ text, lastRead: ROUGH, brief, backend, places, today: TODAY });
   assert.equal(backend.calls, 1);
   assert.ok(ok(r.brief), JSON.stringify(r.brief.questions));
-  assert.deepEqual([r.brief.dates.start, r.brief.dates.end, r.brief.dates.mark], ['2027-10-04', '2027-10-11', 'set']);
+  assert.deepEqual([r.brief.dates.start, r.brief.dates.end, r.brief.dates.mark], [picked.start, picked.end, 'set']);
   assert.deepEqual([r.brief.budget.amount, r.brief.budget.mark], [3500, 'set']);
   assert.equal(r.brief.toggles.free_cancellation_only.on, true);
   assert.equal(r.note, 'Read by keywords (our AI reader was unavailable)'); // rendered as given

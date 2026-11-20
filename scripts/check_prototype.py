@@ -66,6 +66,15 @@ def wait_plans(page):
     page.wait_for_timeout(300)
 
 
+def pick_dates(page, start):
+    """The dates question's date panel (decision #55): Pick exact dates → tap the start
+    (the end is proposed at start + nights) → "Find plans →" starts the search."""
+    page.locator("#dpInline .dp-exact").click()
+    page.locator(f'#dpInline [data-day="{start}"]').click()
+    page.locator("#dpInline [data-use]").click()
+    wait_plans(page)
+
+
 def answer(page, label):
     """Tap a question answer; the last answer starts the search (tap 2 of 2)."""
     page.get_by_role("button", name=label).click()
@@ -97,7 +106,7 @@ def run(width):
         chips = page.locator(".heard .chip").all_inner_texts()
         check(f"{tag} chips show route, guesses and defaults", any("Seattle → Lisbon" in c for c in chips) and any("Prefer no overnight flights" in c for c in chips), str(chips))
         shot(page, f"{width}-2-trip")
-        answer(page, "Oct 4 – 11")
+        pick_dates(page, "2027-10-04")
         check(f"{tag} 2 taps: answering the week starts the search", page.url.endswith("#/plans"))
         check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three ways to go.")
         heads = page.locator("table.cmp thead th.pc").all_inner_texts()
@@ -203,7 +212,7 @@ def run(width):
         check(f"{tag} D-5: switching it off → Off, and the Assumed chip drops the checked bag",
               bags.locator(".st").inner_text() == "Off" and "checked bag" not in defaults, defaults)
         page.locator('[data-switch="checked_bags"]').click()  # back on, as before
-        answer(page, "Oct 4 – 11")
+        pick_dates(page, "2027-10-04")
         body = page.locator("main").inner_text()
         check(f"{tag} AC28b: set toggle → no plan, blocking named",
               "No plan passes every check." in body and "No overnight flights ruled out every flight." in body, body[:200])
@@ -212,7 +221,7 @@ def run(width):
         # --- Denver → Mexico City: one plan ------------------------------------
         start(page, "Denver to Mexico City, solo →")
         check(f"{tag} Denver asks which week in March", "Which week in March?" in page.locator("main").inner_text())
-        page.locator(".q .seg button").first.click()
+        page.locator("#dpInline .dp-week").first.click()  # the date panel (decision #55)
         wait_plans(page)
         body = page.locator("main").inner_text()
         check(f"{tag} Denver: two ways to go, Lowest price $724 + More comfort $854",
@@ -312,7 +321,7 @@ def run(width):
         if width <= 640:
             page.goto(PAGE)
             start(page, "Seattle to Lisbon, early October →")
-            answer(page, "Oct 4 – 11")
+            pick_dates(page, "2027-10-04")
             over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check(f"{tag} no page-wide horizontal scroll on plans", over <= 1, f"overflow {over}px")
             page.get_by_role("link", name="See this plan →").first.click()

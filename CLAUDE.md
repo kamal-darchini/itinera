@@ -16,7 +16,9 @@ Kamal's words: "make a system that improves the system continuously and just rep
 - At the start of a session, read `docs/loop-log.md` to see which iteration is next.
 - After every iteration, add a plain-language entry to `docs/iteration-updates.md` (newest first): goal, what changed, results, status.
 
-## Default way of working: up to 2 engineers in parallel (decision #46)
+## Default way of working: engineers in parallel (decisions #46, #53)
+**Update #53:** the number of engineers is dynamic and the PL's call. Start as many as there is independent work for and as the PL can merge safely. Kamal's one rule: **always more than 1 engineer running.** Each extra engineer works in its own git worktree; one at most builds on `main`.
+
 Kamal's words: "always use more than 1 (up to 2) software engineer agents, if you want to." Plan two iterations at a time when the work splits cleanly. Engineer A builds on `main`; Engineer B builds in a git worktree (Agent `isolation: "worktree"`). The PL merges B into `main`, runs all tests and the build, then deploys and live-tests. Details: `agents/ORCHESTRATION.md` § Parallel engineers.
 
 **Always-on pipeline (decision #47).** Kamal's words: "always have next iterations (working with PM and designer) and as soon as one swe agent is finished, pass new instruction to it. I want 24/7, 2 swe agents building."

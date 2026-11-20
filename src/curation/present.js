@@ -608,6 +608,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
   return {
     id: offer.id,
     tag,
+    ...stayExtras(offer),
     // R61: with Walkable on, the stay leads with the walk ("Hotel · 9 min walk to Chiado").
     stay: { main: offer.name, sub: offer.walk_shown ? `${offer.type} · ${shown.min} min walk to ${ctx.brief.anchor.value}` : offer.type },
     class: classText(offer),
@@ -646,12 +647,13 @@ export function stayTable(plan, plans, ctx) {
  * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
  */
 export function stayFacts(row, anchorLabel, priceLabel) {
-  // Polish 1 (P1-6): four groups that fill a 2 x 2 grid; labels don't repeat their group.
+  // Decision #71 (round 6): five columns side by side, Ratings · Location · Room · Cancellation · Price.
+  // The hotel's name heads the stay (with its photo), so it is not a fact here.
   const c = row.cancellation;
   const freeCancel = c === 'Non-refundable' ? 'No' : c === 'Free cancellation' ? 'Yes' : c.replace(/^Free until /, 'Until ');
+  const d = row.dates;
   return [
-    { group: 'Hotel', items: [
-      { label: 'Name', main: row.stay.main, sub: row.stay.sub },
+    { group: 'Ratings', items: [
       { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
       { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
     ] },
@@ -659,8 +661,12 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Area', main: row.area, sub: '' },
       { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
     ] },
-    { group: 'Room and cancellation', items: [
+    { group: 'Room', items: [
       { label: 'Room and beds', main: row.room.main, sub: row.room.sub },
+      // Decision #71: the check-in and check-out days moved here from the Journey.
+      ...(d ? [{ label: 'Check-in', main: d.in, sub: d.in_sub }, { label: 'Check-out', main: d.out, sub: d.out_sub }] : []),
+    ] },
+    { group: 'Cancellation', items: [
       { label: 'Free cancellation', main: freeCancel, sub: row.cancellation_sub || '' },
     ] },
     { group: 'Price', items: [
@@ -668,6 +674,35 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Price checked', source: row.source },
     ] },
   ];
+}
+
+/**
+ * Decision #71: what the stay header and the "Photos and details" pop-up need:
+ * the name and type, the source's photo (https URLs only, from normalize.js;
+ * sample stays draw a placeholder), the hotel's own description as plain text,
+ * and the check-in and check-out days with the hotel's times when it gives them.
+ */
+export function stayExtras(s) {
+  const ph = s.photo || {};
+  return {
+    name: s.name,
+    type: known(s.type) ? s.type : '',
+    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample) },
+    description: known(s.description) ? s.description : '',
+    dates: s.check_in_date ? {
+      in: fmtDay(s.check_in_date), in_sub: known(s.check_in) ? `from ${fmtTime(s.check_in)}` : '',
+      out: fmtDay(s.check_out_date), out_sub: known(s.check_out) ? `by ${fmtTime(s.check_out)}` : '',
+    } : null,
+  };
+}
+
+/** Decision #71: the description shortened at a word near `max` chars, with whether there is more. */
+export function shortDescription(text, max = 600) {
+  const t = String(text || '');
+  if (t.length <= max) return { short: t, more: false };
+  const cut = t.slice(0, max);
+  const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
+  return { short: `${cut.slice(0, at > max * 0.6 ? at : max).replace(/[\s,;:.]+$/, '')}…`, more: true };
 }
 
 // ---- Breakdown and Book ----------------------------------------------------

@@ -875,3 +875,56 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Plan page: the caveats once, under the why line, on a hairline (no terra, no box). */
 .pcav{margin-top:var(--s-4);padding-left:var(--s-4);border-left:2px solid var(--mist);max-width:44em}
 .pcav p + p{margin-top:var(--s-1)}
+
+/* ===== Decision #71 (round 6): photos, grouped hotel facts, the flight line. Tokens only. ===== */
+/* Summary strip: five cells now (Leave home joins); wraps to 2 on phones. */
+.tripstrip{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+/* The stay header: photo at a fixed 3:2 (no layout shift), name, type, "Photos and details". */
+.shead{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:var(--s-5);align-items:end;margin:0 0 var(--s-5)}
+.shead:not(:has(.sphoto)){grid-template-columns:minmax(0,1fr)}
+.sphoto{display:block;padding:0;border:0;background:none;cursor:pointer;border-radius:var(--r-m);overflow:hidden}
+.sphoto:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.pimg{display:block;width:100%;height:auto;aspect-ratio:3 / 2;object-fit:cover;background:var(--mist)}
+.pholder{background:linear-gradient(135deg,var(--mist),var(--tint) 55%,var(--mist))}
+.shname{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:1.2;margin:0}
+.shtext .ash{margin-top:var(--s-1)}
+.shopen{margin-top:var(--s-3);font-size:var(--fs-ui)}
+@media (max-width:640px){.shead{grid-template-columns:minmax(0,1fr);gap:var(--s-3)}}
+/* Other options' stay rows: a square thumbnail before the name. */
+.srow .sn{display:flex;gap:var(--s-3);align-items:flex-start;min-width:0}
+.srow .snt{min-width:0}
+.sthumb{flex:0 0 48px;width:48px;border-radius:var(--r-s);overflow:hidden}
+.sthumb .pimg{aspect-ratio:1 / 1}
+/* Hotel facts: five columns side by side; three under 980 px; two at phone width. Each fact stacks label over value. */
+.sfacts{grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--s-5) var(--s-5)}
+@media (min-width:760px){.sfacts{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:980px){.sfacts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){.sfacts{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-5) var(--s-4)}}
+.sg dl > div{display:block;padding:var(--s-2) 0}
+.sg dl > div:first-child{border-top-color:var(--ink)}
+.sg dt{margin-bottom:2px}
+@media (max-width:640px){.sg dl > div{display:block}}
+.sdet .sfacts{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+/* The flight line: the layover sits under its connection airport, in the node's column. */
+/* Hung below the node, so every airport keeps the line's centre; the line leaves room under it. */
+.tn{position:relative}
+.tline:has(.tlay){padding-bottom:var(--s-7)}
+.tn .tlay{position:absolute;left:0;top:calc(100% + var(--s-1));padding-top:var(--s-1);border-top:1px dashed var(--line-strong);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;line-height:1.35}
+.tn .tlay small{display:block;white-space:normal;width:16em}
+.tn .tlay.warn small{color:var(--terra)}
+@media (max-width:640px){.tline:has(.tlay){padding-bottom:0}.tn .tlay{position:static;flex-basis:100%;border-top:0;margin-top:0;padding-top:0}}
+/* The pop-up: a centred sheet; the description is calm body text; the credit is fine print. */
+.pdlg{border:0;padding:0;border-radius:var(--r-l);background:var(--sheet);color:var(--ink);width:min(720px,calc(100vw - 32px));max-height:calc(100dvh - 32px);box-shadow:var(--shadow-2)}
+.pdlg::backdrop{background:rgba(0,0,0,.45)}
+.pdin{padding:var(--s-5);overflow:auto;max-height:calc(100dvh - 32px)}
+.pdhead{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s-4)}
+.pdhead h3{font-size:var(--fs-h3);font-weight:400;margin:0}
+.pdclose{flex:0 0 auto;font-size:var(--fs-ui)}
+.pdfig{margin:var(--s-4) 0 0}
+.pdfig .pimg{border-radius:var(--r-m)}
+.pdfig figcaption{margin-top:var(--s-2);color:var(--ash)}
+.pddesc{margin-top:var(--s-5);max-width:40em}
+.pdtext p{margin:var(--s-2) 0 0;font-size:var(--fs-ui);line-height:1.55}
+.pddesc .ul{margin-top:var(--s-3);font-size:var(--fs-ui)}
+@media (max-width:980px),(pointer:coarse){.shopen,.pdclose,.pddesc .ul{display:inline-flex;align-items:center;min-height:44px}}
+@media print{.sphoto,.shopen,.sthumb,.pdlg{display:none!important}.shead{grid-template-columns:1fr}}

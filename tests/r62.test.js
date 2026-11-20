@@ -185,11 +185,13 @@ test('#65: the stay is a grouped fact sheet with every fact and honesty label of
   const { result, ctx: c } = runSample(LISBON_TEXT, LISBON_DATES);
   const st = stayTable(result.plans[0], result.plans, c);
   const groups = stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]);
-  assert.deepEqual(groups.map((g) => g.group), ['Hotel', 'Location', 'Room and cancellation', 'Price']); // Polish 1 (P1-6)
-  const labels = groups.flatMap((g) => g.items.map((x) => x.label));
-  // Same facts as the old column heads (Polish 1 renames two: Stay -> Name, Cancellation -> Free cancellation).
-  const RENAMED = { Name: 'Stay', 'Free cancellation': 'Cancellation' };
-  assert.deepEqual(labels.map((l) => RENAMED[l] || l).sort(), [...st.headers].sort());
+  // Decision #71: five groups side by side; the name heads the stay (with its photo), check-in and check-out join Room.
+  assert.deepEqual(groups.map((g) => g.group), ['Ratings', 'Location', 'Room', 'Cancellation', 'Price']);
+  const labels = groups.flatMap((g) => g.items.map((x) => x.label)).filter((l) => l !== 'Check-in' && l !== 'Check-out');
+  // Same facts as the old column heads (Cancellation -> Free cancellation; the name is the stay's header).
+  const RENAMED = { 'Free cancellation': 'Cancellation' };
+  assert.deepEqual([...labels.map((l) => RENAMED[l] || l), 'Stay'].sort(), [...st.headers].sort());
+  assert.match(app, /\$\{stayHeadHtml\(st\.current\)\}/);
   const flat = JSON.stringify(groups);
   for (const v of [st.current.to_anchor.sub, st.current.class_cell.sub, st.current.source.main, st.current.source.sub, st.current.total.sub].filter(Boolean)) assert.ok(flat.includes(JSON.stringify(v).slice(1, -1)), v);
   assert.match(st.current.to_anchor.sub, /our estimate/);

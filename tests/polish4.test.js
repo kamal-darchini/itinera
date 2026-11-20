@@ -33,7 +33,7 @@ test('P4-3 (#68): after any layout, Total is the first row and Journey the first
   assert.deepEqual(layoutSections({ plan_page: ['stays', 'flight_timeline', 'journey', 'why'] }, 'plan_page').slice(0, 2), ['why', 'journey']);
 });
 
-test('P4-10: every journey row carries one of the six glyphs, and only Journey and Book use them', () => {
+test('P4-10: every journey row carries one of the six glyphs, and only the Book steps use them (decision #71: no Journey section)', () => {
   const { result, ctx } = runSample(LISBON_TEXT, LISBON_DATES);
   const rows = journeyRows(result.plans[0], ctx.brief, config, airports);
   const six = ['depart', 'arrive', 'connect', 'stay', 'free', 'leave'];
@@ -41,13 +41,16 @@ test('P4-10: every journey row carries one of the six glyphs, and only Journey a
   assert.equal(rows[0].icon, 'leave');
   const block = app.match(/const ICONS = \{([\s\S]*?)\n\};/)[1];
   assert.deepEqual([...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]).sort(), [...six].sort());
-  assert.equal((app.match(/\$\{icon\(/g) || []).length, 3); // two journey renderers + the Book step cell
+  assert.equal((app.match(/\$\{icon\(/g) || []).length, 1); // the Book step cell (decision #71 removed the Journey section)
+  assert.doesNotMatch(app, /<h4>Journey<\/h4>/);
+  assert.equal((app.match(/leaveCell\(/g) || []).length, 3); // the leave-home time moved into both summary strips
 });
 
 test('P4-2, P4-6, P4-9, P4-11: trip strip, 16 px phone gutter, Book title and left links, print view', () => {
-  assert.equal((app.match(/tripStripHtml\((?:multiS|s)tripCells\(/g) || []).length, 2);
+  assert.equal((app.match(/tripStripHtml\(\[\.\.\.(?:multiS|s)tripCells\(/g) || []).length, 2); // decision #71: plus the leave-home cell
   assert.doesNotMatch(app, /<p class="meta/);
   assert.match(css, /\.tripstrip\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,150px\),1fr\)\)\}/); // decision #71: five cells
   assert.match(css, /@media \(max-width:640px\)\{\.stage\{padding:var\(--s-5\) var\(--s-4\) var\(--s-7\)\}\}/);
   assert.equal((app.match(/<h3 class="bookh">Book in \$\{book\.rows\.length\} steps<\/h3>/g) || []).length, 2);
   assert.match(css, /\.book th\.r,\.book td\.r\{text-align:left\}/);

@@ -14,7 +14,7 @@ import { partySize } from './normalize.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
-  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras,
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
@@ -257,6 +257,7 @@ export function multiStayRows(plan, brief, places, ctx) {
     const mins = known(s.minutes_to_anchor) ? stayDistanceText(s, cities[i].anchor) : 'Unknown';
     return {
       id: s.id, city: cities[i].name, anchor: cities[i].anchor,
+      ...stayExtras(s), // decision #71: photo, description, check-in and check-out
       stay: { main: `${cities[i].name} · ${s.name}`, sub: s.type },
       class_cell: classCell(s),
       area: s.area,

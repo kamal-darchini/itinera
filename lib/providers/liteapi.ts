@@ -281,6 +281,9 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       },
       check_in: hotel.checkinCheckoutTimes?.checkin || null,
       check_out: hotel.checkinCheckoutTimes?.checkout || null,
+      // Decision #71: the hotel's own photo and description, already in /data/hotels (no extra call).
+      photo: { main: hotel.main_photo || null, thumb: hotel.thumbnail || null, credit: 'LiteAPI' },
+      description: hotel.hotelDescription || null,
     };
   });
 }

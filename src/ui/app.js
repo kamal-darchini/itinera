@@ -24,7 +24,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
-  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
   searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
@@ -196,11 +196,11 @@ function briefChips(b) {
     if (c.key === 'checked_bag' && b.prefs.checked_bag.value === 'yes' && tg.checked_bags.on) continue;
     chips.push({ id: c.id, text: c.text, mark: c.mark, pref: true });
   }
-  // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
+  // Cabin (decision #71): always its own chip, so Premium economy, Business and First are one tap away.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
-  if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
+  chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
   const bagsWords = /checked/i.test(b.bags.value) ? '1 carry-on + 1 checked bag each' : '1 carry-on each';
-  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel.toLowerCase() : null, bagsWords, 'private bathroom'].join(' · ').replace(/^ · /, '');
+  const defaultsText = [bagsWords, 'private bathroom'].join(' · ');
   chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
 }
@@ -1727,7 +1727,16 @@ function lineHtml(items, label) {
   const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
   const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `<span class="nw">${esc(x.dur)} flight</span>` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
   const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num nw">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
-  return `<ol class="tline" aria-label="${esc(label)}">${items.map((x) => (x.kind === 'node' ? node(x) : x.kind === 'seg' ? seg(x) : gap(x))).join('')}</ol>`;
+  // Decision #71 (round 6): a layover sits under its connection airport, in the node's column.
+  const lay = (x) => `<span class="tlay${x.notes.length ? ' warn' : ''}">Layover <span class="num nw">${esc(x.dur)}</span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</span>`;
+  const out = [];
+  items.forEach((x, i) => {
+    if (x.kind !== 'gap') return;
+    const prev = items[i - 1];
+    if (prev && prev.kind === 'node') prev.lay = x; else out.push(i); // no arrival node before it: keep it as a gap
+  });
+  const nodeWithLay = (x) => (x.lay ? node(x).replace(/<\/li>$/, `${lay(x.lay)}</li>`) : node(x));
+  return `<ol class="tline" aria-label="${esc(label)}">${items.map((x, i) => (x.kind === 'node' ? nodeWithLay(x) : x.kind === 'seg' ? seg(x) : out.includes(i) ? gap(x) : '')).join('')}</ol>`;
 }
 
 /** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
@@ -1747,6 +1756,84 @@ function flightFactsHtml(body, n) {
   </dl>`;
 }
 
+// ---- Decision #71: hotel photo, "Photos and details" pop-up ---------------------------
+
+let PHOTO_ROWS = new Map(); // stay id → its row (name, type, photo, description), for the pop-up
+
+/** The leave-home time from the journey rows, as one summary-strip cell ("Leave home 3:20 am"). */
+function leaveCell(rows) {
+  const j = (rows || []).find((x) => x.icon === 'leave');
+  if (!j) return [];
+  return [{ dt: 'Leave home', dd: j.time, small: `${j.day} · ${String(j.text).replace(/^Leave home\.\s*/, '').replace(/\.$/, '')}` }];
+}
+
+/** A photo, or the sample placeholder (a CSS gradient), at a fixed aspect ratio: no layout shift. */
+function photoHtml(row, size) {
+  const src = size === 'thumb' ? row.photo.thumb || row.photo.main : row.photo.main || row.photo.thumb;
+  if (src) return `<img class="pimg" src="${esc(src)}" alt="${esc(row.name)}" loading="lazy" decoding="async" width="${size === 'thumb' ? 96 : 720}" height="${size === 'thumb' ? 96 : 480}">`;
+  return `<span class="pimg pholder" role="img" aria-label="${esc(row.name)}${row.photo.sample ? ' (sample, no photo)' : ' (no photo)'}"></span>`;
+}
+const hasMedia = (row) => Boolean(row.photo && (row.photo.main || row.photo.thumb || row.photo.sample)) || Boolean(row.description);
+
+/** The plan's stay header: the photo (tap to open the pop-up), the name and type, "Photos and details". */
+function stayHeadHtml(row) {
+  const media = hasMedia(row);
+  return `<div class="shead">
+    ${media ? `<button class="sphoto" type="button" tabindex="-1" data-photo="${esc(row.id)}" aria-haspopup="dialog">${photoHtml(row, 'main')}</button>` : ''}
+    <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type ? `<p class="small ash">${esc(row.type)}</p>` : ''}${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}</div>
+  </div>`;
+}
+
+/** Another option's stay row leads with its thumbnail. */
+function thumbHtml(row) {
+  return row.photo && (row.photo.thumb || row.photo.main || row.photo.sample) ? `<span class="sthumb">${photoHtml(row, 'thumb')}</span>` : '';
+}
+
+/** The pop-up: a modal <dialog> (focus stays inside, Esc closes), focus back to the opener on close. */
+function openPhotos(id, opener) {
+  const row = PHOTO_ROWS.get(id);
+  if (!row) return;
+  const old = document.getElementById('photoDlg');
+  if (old) old.remove();
+  const d = shortDescription(row.description, 600);
+  const credit = row.photo.main || row.photo.thumb ? `Photo: ${row.photo.credit || 'the hotel'}` : row.photo.sample ? 'Sample placeholder, no photo' : '';
+  const dlg = document.createElement('dialog');
+  dlg.id = 'photoDlg';
+  dlg.className = 'pdlg';
+  dlg.setAttribute('aria-labelledby', 'pdTitle');
+  dlg.innerHTML = `<div class="pdin">
+    <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
+    <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    ${row.description ? `<section class="pddesc" aria-label="From the hotel"><p class="small ash">From the hotel</p>
+      <div class="pdtext" id="pdText">${nwParas(d.short)}</div>
+      ${d.more ? '<button class="ul" type="button" id="pdMore" aria-expanded="false" aria-controls="pdText">Read more</button>' : ''}
+    </section>` : '<p class="small ash">The hotel gives no description.</p>'}
+  </div>`;
+  document.body.appendChild(dlg);
+  const close = () => dlg.close();
+  dlg.querySelector('[data-close]').addEventListener('click', close);
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); }); // a tap on the backdrop
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(); }); // the dialog's own Esc, not the Book drawer's
+  dlg.addEventListener('close', () => { dlg.remove(); if (opener && opener.isConnected) opener.focus(); });
+  const more = dlg.querySelector('#pdMore');
+  if (more) more.addEventListener('click', () => {
+    const open = more.getAttribute('aria-expanded') !== 'true';
+    dlg.querySelector('#pdText').innerHTML = nwParas(open ? row.description : d.short);
+    more.setAttribute('aria-expanded', String(open));
+    more.textContent = open ? 'Show less' : 'Read more';
+  });
+  dlg.showModal();
+  dlg.querySelector('[data-close]').focus();
+}
+const nwParas = (t) => String(t).split('\n').map((p) => `<p>${esc(p)}</p>`).join('');
+
+function wirePhotos() {
+  app().querySelectorAll('[data-photo]').forEach((btn) => btn.addEventListener('click', () => {
+    const opener = btn.classList.contains('sphoto') ? btn.parentElement.querySelector('.shopen') || btn : btn;
+    openPhotos(btn.dataset.photo, opener);
+  }));
+}
+
 /**
  * Decision #65 (round 5): a stay as a two-column fact sheet (label | value),
  * grouped Hotel · Location · Room · Cancellation · Price. No wide table.
@@ -1760,7 +1847,7 @@ function stayFactsHtml(groups) {
 function stayAltHtml(row, anchorLabel, priceLabel) {
   return `<li class="salt">
     <div class="srow">
-      <span class="sn"><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span></span>
+      <span class="sn">${thumbHtml(row)}<span class="snt"><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span></span></span>
       <span class="sc${row.class_cell.sub ? '' : ' ash'}">${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</span>
       <span class="sw num">${esc(row.to_anchor.main)}<small>${esc(anchorLabel.replace(/^To /, 'to '))} · our estimate</small></span>
       <span class="sv num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</span>
@@ -1803,8 +1890,9 @@ function renderMultiPlan(key) {
   const stayBlock = (x) => {
     const y = { ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
       to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
+    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
   };
+  PHOTO_ROWS = new Map(stays.map((x) => [x.id, x]));
   app().innerHTML = `
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
@@ -1812,18 +1900,10 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
-        ${tripStripHtml(multiStripCells(plan, b, stays))}
+        ${tripStripHtml([...multiStripCells(plan, b, stays), ...leaveCell(multiJourneyRows(plan, b, S.config, DATA.airports, places))])}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
-
-        <div class="sect">
-          <div class="sect-h"><h4>Journey</h4></div>
-          <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
-            <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${icon(j.icon)}${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
-          </table>
-        </div>
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
@@ -1859,6 +1939,7 @@ function renderMultiPlan(key) {
     </div>
   </div>`;
   wireBook();
+  wirePhotos();
 }
 
 // Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
@@ -1915,13 +1996,6 @@ function renderPlan(key) {
   const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
   const planParts = {
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
-    journey: `<div class="sect">
-          <div class="sect-h"><h4>Journey</h4></div>
-          <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
-            <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${icon(j.icon)}${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
-          </table>
-        </div>`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
@@ -1934,6 +2008,7 @@ function renderPlan(key) {
         </div>`,
     stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
+          ${stayHeadHtml(st.current)}
           ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
           ${st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
             <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
@@ -1952,7 +2027,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        ${tripStripHtml(stripCells(plan, b, c))}
+        ${tripStripHtml([...stripCells(plan, b, c), ...leaveCell(journey)])}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
@@ -1992,6 +2067,8 @@ function renderPlan(key) {
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
   wireBook();
+  PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, x]));
+  wirePhotos();
 }
 
 // ---- Static pages ----------------------------------------------------------------------

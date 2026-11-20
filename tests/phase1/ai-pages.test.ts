@@ -114,11 +114,11 @@ test('AP3: required blocks come back, unknown ids are ignored, a why line with a
       { plan: 'ghost', line: 'Not a plan' },
     ],
   }, summary);
-  assert.deepEqual(layout.plans_page, ['lead', 'notes', 'compare_table', 'how_we_picked'], 'cards waits for phase 2; required sections back in their default places');
-  assert.deepEqual(layout.compare_rows, ['total', 'class', 'stay', 'prices']);
-  assert.deepEqual(layout.plan_page, ['stays', 'why', 'breakdown', 'book']);
-  assert.deepEqual(layout.emphasis, ['walk', 'class', 'layover'], 'at most 3');
-  assert.deepEqual(Object.keys(layout.why_lines), ['cheapest']);
+  assert.deepEqual((layout as any).plans_page, ['lead', 'notes', 'compare_table', 'how_we_picked'], 'cards waits for phase 2; required sections back in their default places');
+  assert.deepEqual((layout as any).compare_rows, ['total', 'class', 'stay', 'prices']);
+  assert.deepEqual((layout as any).plan_page, ['stays', 'why', 'breakdown', 'book']);
+  assert.deepEqual((layout as any).emphasis, ['walk', 'class', 'layover'], 'at most 3');
+  assert.deepEqual(Object.keys((layout as any).why_lines), ['cheapest']);
   for (const d of ['plans_page:cards', 'plans_page:hero_banner', 'compare_rows:secret_row', 'emphasis:zzz', 'why_lines:fastest', 'why_lines:ghost']) assert.ok(dropped.includes(d), d);
   assert.deepEqual(numbersIn('$3,008 total, 8.7/10, 12 h'), [3008, 8.7, 10, 12]);
   assert.equal(checkLayout('nope', summary).layout, null);

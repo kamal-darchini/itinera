@@ -91,7 +91,7 @@ async function claude(text: string, change: (r: any) => void) {
 
 test('AC61d / AC62 / AC57 (Claude intake): times, per-person and per-night budgets, soft must-haves', async () => {
   const schema = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema;
-  assert.deepEqual(schema.properties.loop4.required, ['depart_after', 'arrive_before', 'budget_kind', 'budget_said', 'soft_must_haves']);
+  assert.deepEqual(schema.properties.loop4.required, ['depart_after', 'depart_strength', 'arrive_before', 'arrive_strength', 'budget_kind', 'budget_said', 'soft_must_haves']);
 
   const t = await claude('leave after 10am, back by 6pm', (r) => { r.loop4.depart_after = { time: '10:00', strength: 'read' }; r.loop4.arrive_before = { time: '18:00', strength: 'read' }; });
   assert.equal(t.source, 'claude');

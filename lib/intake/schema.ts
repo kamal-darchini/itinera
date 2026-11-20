@@ -17,19 +17,20 @@ const TOGGLE = { type: 'string', enum: ['off', 'read', 'soft', 'inferred'] };
 // ---- Loop 4 (spec R25–R27) ----------------------------------------------------
 // HH:MM is checked in code (applyLoop4Reading), so the schema needs no regex support.
 const TIME = { type: 'string' }; // "" = no time
+// Phase 2 (AQ4): each time is two plain fields, not a {time, strength} object, so the
+// grammar has room for `questions`. fromWire() rebuilds the object the code reads.
 const LOOP4_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['depart_after', 'arrive_before', 'budget_kind', 'budget_said', 'soft_must_haves'],
+  required: ['depart_after', 'depart_strength', 'arrive_before', 'arrive_strength', 'budget_kind', 'budget_said', 'soft_must_haves'],
   properties: {
-    depart_after: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
-    arrive_before: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
+    depart_after: TIME, depart_strength: TOGGLE, arrive_before: TIME, arrive_strength: TOGGLE,
     budget_kind: { type: 'string', enum: ['none', 'total', 'per_person', 'per_night'] },
     budget_said: { type: 'string' }, // "" = not said
     soft_must_haves: { type: 'array', items: { type: 'string', enum: ['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast'] } },
   },
 };
 export const LOOP4_RULES = [
-  '- loop4.depart_after / arrive_before: a time the outbound and return flights must leave after / arrive before, as HH:MM 24 h ("leave after 10am" → 10:00, "back by 6pm" → 18:00, "no flights before 8am" → depart_after 08:00). strength as for toggles: "read", "soft" ("ideally leave after 9"), "inferred" ("no early flights" → depart_after 08:00), or "off" with time null.',
+  '- loop4.depart_after / arrive_before: a time the outbound and return flights must leave after / arrive before, as HH:MM 24 h ("leave after 10am" → 10:00, "back by 6pm" → 18:00, "no flights before 8am" → depart_after 08:00). depart_strength / arrive_strength as for toggles: "read", "soft" ("ideally leave after 9"), "inferred" ("no early flights" → depart_after 08:00), or "off" with the time "".',
   '- loop4.budget_kind: "total" for a trip budget; "per_person" for "$1,500 per person" / "each" / "pp" (budget_usd = that amount per person, not multiplied); "per_night" for "$300 a night" (budget_usd = null: it is not a trip budget); "none" if no budget. budget_said = the words as written ("$1,500 per person"), or null.',
   '- loop4.soft_must_haves: the must_haves items said softly ("a kitchen would be nice") or guessed ("with our dog" → pets). Items said plainly ("we need parking") are not listed here.',
   '- "two rooms" / "separate rooms": an unchecked_wishes item when the party fits one room.',
@@ -71,8 +72,20 @@ const PREFS_SCHEMA = {
 };
 export const PREFS_RULES = [
   '- prefs: one item per limit the traveler spoke to, {name, value, said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value "").',
-  '- anchor.walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.said.',
+  '- walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.',
   '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps.',
+];
+
+// ---- AI pages phase 2 (AQ1–AQ6): the questions worth asking --------------------
+// The model picks up to 3 question types and words them; the answers are our
+// fixed answer sets per type (src/intake/parse.js aiQuestions), so the code can apply them.
+export const QUESTION_IDS = ['dates', 'travelers', 'children_ages', 'nights_split', 'between', 'budget', 'walk', 'connections', 'cabin', 'hotel_class'];
+const QUESTIONS_SCHEMA = {
+  type: 'array',
+  items: { type: 'object', additionalProperties: false, required: ['id', 'ask'], properties: { id: { type: 'string', enum: QUESTION_IDS }, ask: { type: 'string' } } },
+};
+export const QUESTIONS_RULES = [
+  '- questions: up to 3 things worth asking this traveler before we search: only what matters for this trip and is not clear from the text; [] when nothing is. id = the type; ask = the question in their terms, ≤ 90 chars, no numbers they did not write. children_ages when children are named without ages. We ask for missing places and dates ourselves.',
 ];
 
 export function readingSchema(places: any) {
@@ -84,7 +97,7 @@ export function readingSchema(places: any) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city', 'prefs'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'walkable', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city', 'prefs', 'questions'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: str, mark: MARK } }, // a city key below, or "none"
       destination: {
@@ -110,7 +123,8 @@ export function readingSchema(places: any) {
       budget_usd: int,
       // AC34: null when the text names no cabin (economy is then our default).
       cabin: orNone(['economy', 'premium_economy', 'business', 'first']),
-      anchor: { type: 'object', additionalProperties: false, required: ['said', 'walkable'], properties: { said: str, walkable: TOGGLE } },
+      // Phase 2 (AQ4): flat, not an {said, walkable} object (fromWire() rebuilds it).
+      anchor: str, walkable: TOGGLE,
       toggles: {
         type: 'object', additionalProperties: false,
         required: ['nonstop_only', 'no_overnight', 'checked_bags', 'free_cancellation_only', 'separate_beds'],
@@ -133,6 +147,8 @@ export function readingSchema(places: any) {
       multi_city: multiCitySchema(cities),
       // Loop 10 (R63): the traveler's own limits, with their words.
       prefs: PREFS_SCHEMA,
+      // AI pages phase 2 (AQ1–AQ4): what to ask on Check your trip, in the traveler's terms.
+      questions: QUESTIONS_SCHEMA,
     },
   };
 }
@@ -149,8 +165,8 @@ export function systemPrompt(places: any, today: string): string {
     '- Names may be typed in lower case ("lisbon and rome", "seattle to rome"): a place is still a place. Put every second or unknown place in other_places, in Title Case ("Rome").',
     '- "Portland" alone is ambiguous: destination.ambiguous = "portland", city = null.',
     '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or else a rough window as real dates: window_start and window_end (YYYY-MM-DD) and window_quote (the phrase as typed, without "in" or "sometime in"). early = days 1–10, mid = 10–20, late = 20 to the month\'s end, a bare month = the whole month; two parts joined by or / to / through / and ("late February or early March") make one window from the first\'s start to the second\'s end; the year is the next one whose window ends after today. "" for each when not said. nights if given ("a week" = 7), else -1.',
-    '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to anchor.walkable.',
-    '- anchor.said: the neighborhood or landmark they want to be near, as written. For anchor.walkable, see the walking rule below.',
+    '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to walkable.',
+    '- anchor: the neighborhood or landmark they want to be near, as written. For walkable, see the walking rule below.',
     '- travelers: "for two" / "for 2" … "for six" (not "for 2 nights") = that many adults, mark "read", unless children are named.',
     '- budget_usd: the total budget in US dollars if stated, else null.',
     '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
@@ -159,6 +175,7 @@ export function systemPrompt(places: any, today: string): string {
     ...LOOP4_RULES,
     ...MULTI_CITY_RULES,
     ...PREFS_RULES,
+    ...QUESTIONS_RULES,
     'Cities you can use:',
     cities,
   ].join('\n');

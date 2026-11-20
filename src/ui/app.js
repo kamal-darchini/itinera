@@ -14,7 +14,8 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
+import { prefChips, prefMenuItems } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
@@ -155,7 +156,7 @@ function briefChips(b) {
     const w = b.toggles.walkable;
     // R61: the walk limit and the words behind it ('Walk to Chiado · up to 10 min (you said "very walkable")').
     if (w.on) chips.push({ id: 'anchor', text: walkChipText(b, S.config || DATA.config), mark: w.mark === 'default' ? b.anchor.mark : w.mark });
-    else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
+    else if (!(b.prefs && b.prefs.area)) chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark }); // an area pref has its own chip (AQ5)
   }
   const tg = b.toggles;
   // A soft wish reads "<wish> if possible" (R22); the hard one keeps its plain name.
@@ -175,6 +176,13 @@ function briefChips(b) {
   const hc = tg.hotel_class;
   if (hc && hc.on) chips.push({ id: 'hotel_class', text: hotelClassChip(hc), mark: hc.mark, pref: true });
   else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
+  // AI pages phase 2 (AQ5, Loop 10 R66): the traveler's own limits, with their words. The walk and
+  // hotel-class ones are already on the anchor and class chips; a checked bag "yes" is the bags chip.
+  for (const c of prefChips(b)) {
+    if (c.key === 'walk_max_min' || c.key === 'hotel_class') continue;
+    if (c.key === 'checked_bag' && b.prefs.checked_bag.value === 'yes' && tg.checked_bags.on) continue;
+    chips.push({ id: c.id, text: c.text, mark: c.mark, pref: true });
+  }
   // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
   if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
@@ -293,6 +301,9 @@ function chipMenu(id, b) {
     const n = hc.on ? hc.min_stars : 4;
     items.push({ label: `${n}★ or more if possible`, current: hc.on && isSoft(hc), apply: set({ on: true, min_stars: n, budget: false, strength: 'soft' }) });
     items.push({ label: 'Budget stay · class not checked', current: hc.budget, apply: set({ on: false, budget: true, strength: 'hard' }) });
+  } else if (id.startsWith('pref:')) {
+    // AQ5: a pick is the traveler's ("(you set it)"); "Our usual" clears it.
+    for (const it of prefMenuItems(id.slice(5), b, S.config || DATA.config, places)) items.push({ label: it.label, current: it.current, apply: (x) => setBriefField(x, id, it.value, places) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
   } else if (id === 'toggle:depart_after' || id === 'toggle:arrive_before') {
@@ -777,7 +788,9 @@ function renderTrip(refocusChip) {
   app().querySelectorAll('[data-q]:not(.datepanel)').forEach((el) => el.addEventListener('click', () => {
     const q = b.questions[Number(el.dataset.q)];
     const places = DATA.places;
-    if (el.dataset.opt !== undefined) {
+    if (el.dataset.opt !== undefined && q.ai) {
+      S.brief = answerAiQuestion(b, q, Number(el.dataset.opt), places); // AQ1: the AI's question, our answer set
+    } else if (el.dataset.opt !== undefined) {
       const v = q.options[Number(el.dataset.opt)].value;
       if (q.id === 'dates') S.brief = setBriefField(b, 'dates', v, places);
       else if (q.id === 'destination') S.brief = setBriefField(b, 'destination', v, places);
@@ -923,7 +936,10 @@ export async function briefForSearch({ text, lastRead, brief, backend, places, t
   try {
     const r = await Promise.race([readForSearch({ text, lastRead, brief, backend, places, today }), slow]);
     if (r.timedOut) return { brief, read: false, note: null, fallback: 'slow' };
-    return { ...r, brief: r.read ? keepAnswered(r.brief, brief, places) : r.brief, fallback: null };
+    // AI pages phase 2: the re-read at Find plans asks only what the code needs (the traveler already
+    // checked the trip); the AI's own questions are for the first Check your trip.
+    const fresh = r.read && r.brief.ai_questions ? finishBrief({ ...r.brief, ai_questions: undefined }, places) : r.brief;
+    return { ...r, brief: r.read ? keepAnswered(fresh, brief, places) : r.brief, fallback: null };
   } catch {
     return { brief, read: false, note: null, fallback: 'failed' };
   } finally {
@@ -971,6 +987,10 @@ export function reapplySet(b, old, places) {
   };
   for (const [f, v] of Object.entries(keep)) if (old[f] && old[f].mark === 'set') b = setBriefField(b, f, v(), places);
   for (const [k, t] of Object.entries(old.toggles)) if (t && t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
+  // AQ5 / AC139: prefs picked on their chips survive; the other prefs come from the new reading.
+  for (const [k, p] of Object.entries(old.prefs || {})) if (p && p.source === 'set') b = setBriefField(b, `pref:${k}`, p.value, places);
+  // An AI question answered on the page is not asked again by the next reading.
+  if (old.ai_answered && old.ai_answered.length && b.ai_questions) b = finishBrief({ ...b, ai_answered: [...new Set([...(b.ai_answered || []), ...old.ai_answered])] }, places);
   return b;
 }
 

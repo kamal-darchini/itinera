@@ -83,7 +83,7 @@ const dataJs = `const ITINERA_DATA = ${JSON.stringify(data).replace(/</g, '\\u00
 
 // Phase 0: the page runs on the local backend (sample data, no network).
 // Loop 8: 2-city trips stay off (R59); "?multicity=1" turns them on in the prototype only, to check the screens.
-const start = 'startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA, { multiCity: /[?&]multicity=1\\b/.test(location.search) }) });';
+const start = 'startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA, { multiCity: /[?&]multicity=1\\b/.test(location.search), fail: (location.search.match(/[?&]fail=(provider|timeout|cap)\\b/) || [])[1] || \'\', lateLayout: /[?&]latelayout=1\\b/.test(location.search) }) });';
 const script = `(function () {\n'use strict';\n${dataJs}\n\n${parts.join('\n')}\n${start}\n})();`;
 const html = read('src/ui/template.html')
   .replace('/*__STYLES__*/', () => read('src/ui/styles.css'))

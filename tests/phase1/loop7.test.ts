@@ -100,7 +100,10 @@ test('AC96: 3 one-way Ignav searches (Seattle → Lisbon Mar 3, Lisbon → Porto
   // Per-part Searching events (agreed with Engineer B): one running and one done per leg and per city.
   const parts = r.events.filter((e) => e.step === 'part');
   assert.deepEqual([...new Set(parts.map((e) => e.part))], ['leg:out', 'leg:between', 'leg:home', 'city:lisbon', 'city:porto']);
-  assert.ok(parts.filter((e) => e.status === 'done').every((e) => typeof e.looked === 'number' && typeof e.passed === 'number'));
+  // Polish 3: a part may say done early (looked only) when its search answers; its last done event has both counts.
+  const lastDone = [...new Set(parts.map((e) => e.part))].map((k) => parts.filter((e) => e.part === k && e.status === 'done').pop());
+  assert.ok(lastDone.every((e) => e && typeof e.looked === 'number' && typeof e.passed === 'number'));
+  assert.ok(parts.filter((e) => e.status === 'done').every((e) => typeof e.looked === 'number'));
 
   const g = await search('ground');
   const gi = g.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));

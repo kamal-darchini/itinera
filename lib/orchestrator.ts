@@ -329,7 +329,8 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       const t = now();
       try {
         legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
-        part(`leg:${leg.key}`, 'running', { looked: legRaws[legRaws.length - 1].length });
+        // Polish 3: a leg that answered is done on the Searching screen now (its "fit" count comes after curation).
+        part(`leg:${leg.key}`, 'done', { looked: legRaws[legRaws.length - 1].length });
       } catch (e: any) {
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
         await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
@@ -371,6 +372,10 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
         catch (e: any) { failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
       }
+      // Polish 3: the city's row says right away whether its stays loaded.
+      const got = p.windows.filter((w) => cache.has(`${p.city}|${w.key}`));
+      if (p.windows.length && !got.length) part(`city:${p.city}`, 'failed', { note: `${sources.stays.name} didn't respond.` });
+      else part(`city:${p.city}`, 'done', { looked: got.reduce((n, w) => n + cache.get(`${p.city}|${w.key}`)!.length, 0) });
     }
     // A city whose every window failed: say so plainly instead of showing "no plan" (honesty rule).
     const lost = plan.filter((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));

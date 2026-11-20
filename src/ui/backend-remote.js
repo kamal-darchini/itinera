@@ -13,6 +13,31 @@ async function postJson(url, body) {
   return res;
 }
 
+/** Stays per stay window came as data; swaps need them as a function again. */
+function withStaysFor(result) {
+  if (result.stays_by_window) result.staysFor = (f) => result.stays_by_window[f.stay_window.key] || [];
+  return result;
+}
+
+/** Polish 3: after the plans, the stream may carry one {type:"layout"} event. Never throws. */
+export async function readLayout(reader, decoder, buf, onLayout) {
+  try {
+    for (;;) {
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'layout' && ev.result) onLayout({ layout: ev.layout, result: withStaysFor(ev.result) });
+      }
+      const { value, done } = await reader.read();
+      if (value) buf += decoder.decode(value, { stream: true });
+      if (done) return;
+    }
+  } catch { /* the plans already stand */ }
+}
+
 export function remoteBackend({ sample, data }) {
   return {
     sample,
@@ -50,13 +75,12 @@ export function remoteBackend({ sample, data }) {
           if (!line) continue;
           const ev = JSON.parse(line);
           if (ev.type === 'step') onProgress(ev);
-          else if (ev.type === 'blocked') return { blocked: true, message: ev.message };
+          else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, message: ev.message };
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {
-            const result = ev.result;
-            // Stays per stay window came as data; swaps need them as a function again.
-            result.staysFor = (f) => result.stays_by_window[f.stay_window.key] || [];
-            return { result, sample: ev.sample, now: ev.now };
+            // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
+            if (opts.onLayout) readLayout(reader, decoder, buf, opts.onLayout);
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now };
           }
         }
         if (done) throw new Error('The search ended without a result.');

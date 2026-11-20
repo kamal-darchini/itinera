@@ -11,6 +11,16 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function localBackend(data, opts = {}) {
   const multiCity = Boolean(opts.multiCity); // Loop 8: off unless switched on (R59)
+  // Polish 3: "?fail=provider|timeout|cap" on the prototype fails the first search once, to check the failure screens.
+  let failOnce = opts.fail || '';
+  // Polish 3: "?latelayout=1" sends a stay-led layout 1.5 s after the plans, like the live AI layout event.
+  const lateLayout = Boolean(opts.lateLayout);
+  const later = (result, o) => {
+    if (!lateLayout || !o.onLayout) return;
+    const layout = { plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'], compare_rows: ['stay', 'class', 'reviews', 'total', 'flight', 'bags', 'prices'],
+      plan_page: ['why', 'stays', 'journey', 'flight_timeline', 'breakdown', 'book'], emphasis: ['walk'], why_lines: {}, alternatives: [], caveat_lines: {} };
+    setTimeout(() => o.onLayout({ layout, result: { ...result, layout } }), 1500);
+  };
   return {
     sample: true,
 
@@ -30,6 +40,23 @@ export function localBackend(data, opts = {}) {
     },
 
     async search(brief, opts, onProgress) {
+      if (failOnce) {
+        const kind = failOnce;
+        failOnce = '';
+        onProgress({ step: 'flights', status: 'running' });
+        await pause(600);
+        if (kind === 'cap') return { blocked: true, reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." };
+        if (kind === 'timeout') throw new Error('The search took longer than 90 s');
+        if (isMultiCity(brief)) {
+          // Like the live 2-city run: each leg searched, Lisbon's stays loaded, Porto's didn't.
+          for (const [part, extra] of [['leg:out', { looked: 9 }], ['city:lisbon', { looked: 8 }], ['leg:between', { looked: 4 }], ['leg:home', { looked: 9 }]]) onProgress({ step: 'part', part, status: 'done', ...extra });
+          onProgress({ step: 'part', part: 'city:porto', status: 'failed', note: "LiteAPI didn't respond." });
+        } else {
+          onProgress({ step: 'flights', status: 'done', looked: 12, passed: 5 });
+          onProgress({ step: 'stays', status: 'failed', note: "LiteAPI didn't respond." });
+        }
+        throw new Error(isMultiCity(brief) ? "Hotels in Porto didn't load from LiteAPI. Please try again in a minute." : "Hotels in Lisbon didn't load from LiteAPI. Please try again in a minute.");
+      }
       if (isMultiCity(brief)) return searchMulti(brief, opts, onProgress);
       const now = Date.now();
       const found = searchSample(brief, data.offers, data.airports, now);
@@ -42,7 +69,7 @@ export function localBackend(data, opts = {}) {
       const steps = [
         // R22: the Flights or Stays row says briefly when a soft wish was set aside.
         ['flights', { looked: result.counts.flights.looked, passed: result.counts.flights.passed, note: searchNote(result, 'flight') }],
-        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '') }],
+        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').replace(/^./, (c) => c.toLowerCase())}.` : '') }],
         ['plans', { passed: result.plans.length }],
       ];
       for (const [step, info] of steps) {
@@ -51,6 +78,7 @@ export function localBackend(data, opts = {}) {
         onProgress({ step, status: 'done', ...info });
       }
       await pause(wait);
+      later(result, opts);
       return { result, sample: true, now };
     },
   };
@@ -73,6 +101,7 @@ export function localBackend(data, opts = {}) {
     }
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
+    later(result, opts);
     return { result, sample: true, now };
   }
 }

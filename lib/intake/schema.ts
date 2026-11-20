@@ -45,7 +45,7 @@ const multiCitySchema = (_cities: string[]) => ({
       type: 'array', description: 'Every destination city of a trip that visits more than one, in the order the traveler will visit them (the first is destination.city). Empty for a one-city trip.',
       items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: {
         city: { type: 'string' },
-        nights: { type: 'integer', description: 'Nights in this city if the traveler said or clearly implied them ("4 nights in Lisbon and 3 in Porto", "Lisbon (4 nights)"); -1 if not said.' },
+        nights: { type: 'integer', description: 'Nights in this city if said or implied ("4 nights in Lisbon and 3 in Porto"). Full days count as nights including the arrival night: "3 full days in Lisbon, a transition day, 2 full days in Porto" = Lisbon 4, Porto 3. -1 if not said.' },
       } },
     },
     between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'], description: 'How they get from one city to the next, only if the text says it: flight ("fly to Porto", "a flight between them"), ground (train, bus, drive, car), self ("we\'ll make our own way"). "none" when not said: never guess.' },

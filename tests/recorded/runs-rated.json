@@ -1,0 +1,365 @@
+{
+ "_note": "Hand-made run records for roadmap #8 (npm run rl:report -- --file tests/recorded/runs-rated.json). Not from live runs. Run 06 is sample data (left out), run 07 is unrated.",
+ "runs": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "created_at": "2026-11-11T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.88,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.88,
+    "parts": {
+     "checks": {
+      "value": 1,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.5,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0.8,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 5,
+    "plan_key": null,
+    "at": "2026-11-11T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "created_at": "2026-11-12T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.807,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.807,
+    "parts": {
+     "checks": {
+      "value": 1,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.333,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0.4,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 4,
+    "plan_key": null,
+    "at": "2026-11-12T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "created_at": "2026-11-13T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.42,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.42,
+    "parts": {
+     "checks": {
+      "value": 0,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.25,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0.2,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 2,
+    "plan_key": null,
+    "at": "2026-11-13T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "created_at": "2026-11-14T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "keywords",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.655,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.655,
+    "parts": {
+     "checks": {
+      "value": 1,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 0.5,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.4,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 1,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 0,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 3,
+    "plan_key": null,
+    "at": "2026-11-14T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "created_at": "2026-11-15T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.35,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.35,
+    "parts": {
+     "checks": {
+      "value": 0,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 1,
+    "plan_key": null,
+    "at": "2026-11-15T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "created_at": "2026-11-16T18:00:00.000Z",
+   "status": "done",
+   "sample": true,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.86,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.86,
+    "parts": {
+     "checks": {
+      "value": 1,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.5,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0.6,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": {
+    "value": 4,
+    "plan_key": null,
+    "at": "2026-11-16T19:00:00.000Z"
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "created_at": "2026-11-17T18:00:00.000Z",
+   "status": "done",
+   "sample": false,
+   "steps": [],
+   "usd": 0,
+   "rl": {
+    "team_config": "v0-code-pipeline",
+    "propensity": 1,
+    "policy": "fixed"
+   },
+   "intake": {
+    "id": "x",
+    "created_at": "x",
+    "source": "claude",
+    "usd": 0,
+    "ms": 0
+   },
+   "critic_score": 0.85,
+   "critic": {
+    "version": "critic-v1",
+    "score": 0.85,
+    "parts": {
+     "checks": {
+      "value": 1,
+      "weight": 0.35
+     },
+     "honesty": {
+      "value": 1,
+      "weight": 0.25
+     },
+     "caveats": {
+      "value": 0.5,
+      "weight": 0.2
+     },
+     "spread": {
+      "value": 0.5,
+      "weight": 0.1
+     },
+     "intake": {
+      "value": 1,
+      "weight": 0.1
+     }
+    }
+   },
+   "rating": null
+  }
+ ]
+}

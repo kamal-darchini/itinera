@@ -38,7 +38,9 @@ test('L7-T2: a live-shaped run records rl, cost by source, empty critic and rati
   assert.equal(run.cost!.llm_usd, 0);
   assert.equal(run.cost!.intake_usd, null);
   assert.ok(run.cost!.ms > 0);
-  assert.deepEqual([run.critic_score, run.rating, run.intake], [null, null, null]);
+  // Roadmap #8: the critic score is set when the run finishes; rating and intake stay empty here.
+  assert.deepEqual([typeof run.critic_score, run.rating, run.intake], ['number', null, null]);
+  assert.equal(run.critic!.score, run.critic_score);
   const th: any = run.thresholds;
   assert.equal(th.config_version, data.config.version);
   assert.equal(th.flight_checks.F2_max_journey_ratio, 1.5);
@@ -114,7 +116,7 @@ test('L7-T2: the §6 metrics the log supports come out of run records alone', as
   assert.equal(m.share_with_2_plans, 1);
   assert.equal(m.drops_per_check['flight:F3_unknown'], 2);
   assert.deepEqual([m.rating_avg, m.rated_runs], [5, 1]);
-  assert.equal(m.critic_score_avg, null); // no critic yet
+  assert.equal(m.critic_score_avg, a.critic_score); // roadmap #8: both runs carry the same critic score
   assert.deepEqual(m.intake_source, { not_linked: 2 });
   assert.equal(m.missing_propensity, 0);
 });

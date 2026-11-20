@@ -7,8 +7,10 @@
 //               propensity is 1. Off-policy evaluation divides by it later,
 //               so it is never dropped (ORCHESTRATION "RL hooks").
 //   cost        provider calls by source, Anthropic $ and ms for this run.
-//   critic_score, rating
-//               empty (null) until a critic exists and the traveler rates.
+//   critic_score, critic
+//               roadmap #8: the 0–1 critic score of the plan set and its parts
+//               (src/curation/critic.js), set when the run finishes.
+//   rating      empty (null) until the traveler rates.
 //   thresholds  the rules actually used: config after the tapped relaxations,
 //               plus the trip's own values (walk limit), with config.version.
 //   summary     the §6 facts of the result: counts, drops per check, soft
@@ -23,6 +25,7 @@ import type { Budget, Provider } from './cost.ts';
 import type { IntakeRecord, RunRL, RunCost, Store, RunRecord } from './store/types.ts';
 import { timingSafeEqual } from 'node:crypto';
 import { walkLimit } from '../src/curation/checks.js';
+import { criticScore } from '../src/curation/critic.js';
 
 // ---- Team configurations (arms) ---------------------------------------------
 /**
@@ -141,6 +144,18 @@ export function runSummary(result: any, brief: any) {
     price_changes: (result.price_changes || []).length,
     live: result.live ? result.live.status : null,
   };
+}
+
+// ---- Critic (roadmap #8) ------------------------------------------------------------
+/** critic_score and its parts for a finished run. Logging only: never throws, never changes the result. */
+export function criticFields(result: any, brief: any, intake: IntakeRecord | null): Pick<RunRecord, 'critic_score' | 'critic'> {
+  try {
+    const c: any = criticScore(result, brief, { intakeSource: intake ? intake.source : null });
+    return { critic_score: c.score, critic: c };
+  } catch (e: any) {
+    console.warn(`critic failed: ${e?.message || e}`);
+    return { critic_score: null, critic: null };
+  }
 }
 
 // ---- Rating, later (API only) ----------------------------------------------------

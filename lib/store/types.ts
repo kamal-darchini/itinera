@@ -42,6 +42,8 @@ export type RunRecord = {
   rl?: RunRL;
   cost?: RunCost;
   critic_score?: number | null;
+  /** Roadmap #8: every part of the critic score (src/curation/critic.js), so it can be checked and re-weighted later. */
+  critic?: { version: string; score: number; parts: Record<string, { value: number; weight: number; [k: string]: unknown }> } | null;
   rating?: RunRating | null;
   thresholds?: unknown;
   summary?: unknown;
@@ -99,4 +101,7 @@ export interface Store {
   /** Roadmap #1: the newest finished run for a brief key (lib/result-cache.ts). */
   saveBriefCache(entry: BriefCacheEntry): Promise<void>;
   getBriefCache(key: string): Promise<BriefCacheEntry | null>;
+
+  /** Roadmap #8 (npm run rl:report): the newest runs, without their steps. Read-only. */
+  listRuns?(limit: number): Promise<RunRecord[]>;
 }

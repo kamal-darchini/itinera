@@ -42,6 +42,10 @@ export class MemoryStore implements Store {
     if (r) Object.assign(r, structuredClone(patch));
   }
 
+  async listRuns(limit: number): Promise<RunRecord[]> {
+    return [...this.runs.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit).map((r) => structuredClone(r));
+  }
+
   async getRun(runId: string): Promise<RunRecord | null> {
     const r = this.runs.get(runId);
     return r ? structuredClone(r) : null;

@@ -169,9 +169,9 @@ function lowestPrice(legs, cities, dates, mode) {
 // faster flight set, then best located to fill. Offers that miss one
 // preference check may appear here, never in Lowest price, with a caveat.
 
-const starsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
-const scoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
-const comfortOrder = (a, b) => starsOf(b) - starsOf(a) || scoreOf(b) - scoreOf(a) || a.total - b.total;
+const mcStarsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
+const mcScoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
+const mc_comfortOrder = (a, b) => mcStarsOf(b) - mcStarsOf(a) || mcScoreOf(b) - mcScoreOf(a) || a.total - b.total;
 const windowOf = (s) => legWindow(s.check_in_date, s.check_out_date);
 
 /** Build the 2 alternatives to Lowest price; each { key, label, flights, stays, total, caveats, misses, gain }. */
@@ -194,11 +194,11 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
   // 1. Better hotel: per city, the most comfortable stay for the same dates.
   {
     const stays = pick.stays.map((base, i) => {
-      const s = best(pool(cities[i], windowOf(base)).map((l) => l.filter((x) => comfortOrder(x, base) < 0 && (starsOf(x) > starsOf(base) || scoreOf(x) > scoreOf(base)))), comfortOrder);
+      const s = best(pool(cities[i], windowOf(base)).map((l) => l.filter((x) => mc_comfortOrder(x, base) < 0 && (mcStarsOf(x) > mcStarsOf(base) || mcScoreOf(x) > mcScoreOf(base)))), mc_comfortOrder);
       return s || base;
     });
     if (stays.some((s, i) => s.id !== pick.stays[i].id)) {
-      const gain = stays.map((s, i) => (s.id === pick.stays[i].id ? null : `${cityName(cities[i])} ${Number.isFinite(s.stars) ? `${s.stars}★, ` : ''}${scoreOf(s) >= 0 ? `${s.review.score10.toFixed(1)}/10` : ''}`.replace(/, $/, ''))).filter(Boolean).join(' · ');
+      const gain = stays.map((s, i) => (s.id === pick.stays[i].id ? null : `${cityName(cities[i])} ${Number.isFinite(s.stars) ? `${s.stars}★, ` : ''}${mcScoreOf(s) >= 0 ? `${s.review.score10.toFixed(1)}/10` : ''}`.replace(/, $/, ''))).filter(Boolean).join(' · ');
       out.push(make('more_comfort', 'More comfort', pick.flights, stays, gain));
     }
   }

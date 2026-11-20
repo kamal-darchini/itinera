@@ -98,7 +98,7 @@ test('AC107: (a) the 13 row ids, two-line city cells, the one-way note once; (b)
   assert.deepEqual(t.rows.slice(6, 8).map((r) => r.label), ['Stay in Lisbon', 'Stay in Porto']);
   for (const id of ['class', 'reviews', 'cancel']) assert.deepEqual(row(t, id).cells[0].lines.map((l) => l.lead), ['Lisbon', 'Porto'], id);
   assert.match(row(t, 'total').cells[0].sub, /^\$[\d,]+ each$/);
-  assert.match(row(t, 'bags').cells[0].sub, /^To Lisbon \$\d+.* · To Porto \$\d+.* · Home \$\d+/);
+  assert.match(row(t, 'bags').cells[0].sub, /^(?:Our estimate: )?To Lisbon \$\d+.* · To Porto \$\d+.* · Home \$\d+/); // Polish 2: "Our estimate:" said once
   assert.equal(multiPlansSub(a.plan), 'Each plan is three flights and two stays. Lowest price first.');
   const notes = multiNotesOrder(a.result.notes).map((n) => noteText(n, a.b));
   assert.equal(notes.filter((n) => /^Priced as 3 one-way flights\./.test(n)).length, 1);
@@ -127,7 +127,7 @@ test('AC108: Prices checked: one "Flight prices" line with the oldest age; per f
   assert.deepEqual(mixed.slice(0, 3), ['Flight to Lisbon: seen 3 h ago', 'Flight to Porto: checked live 12 min ago', 'Flight home: our estimate']);
   assert.deepEqual(cell(plan([['cached', 3], ['cached', 3], ['cached', 3]]), true), { main: 'Sample data', sub: 'As if: flights seen 3 h ago, stays seen 2 h ago' });
   // Good to know: each part-specific item led by its part.
-  assert.ok(row(multiComparisonTable([a.plan], a.ctx), 'warnings').cells[0].main.split(' · ').every((x) => /^(Flight to Lisbon|Flight to Porto|Flight home|Lisbon stay|Porto stay): /.test(x)));
+  assert.ok(row(multiComparisonTable([a.plan], a.ctx), 'warnings').cells[0].main.split(' · ').every((x) => /^(All flights|Flight to Lisbon|Flight to Porto|Flight home|Lisbon stay|Porto stay): /.test(x))); // Polish 2
 });
 
 // ---- AC109: the plan page -------------------------------------------------------------------
@@ -146,7 +146,7 @@ test('AC109: (a) header, change day with the Porto flight, 3 flight groups, a st
   const stays = multiStayRows(a.plan, a.b, places, a.ctx);
   assert.deepEqual(stays.map((s) => s.stay.main.split(' · ')[0]), ['Lisbon', 'Porto']);
   assert.match(stays[0].to_anchor.sub, /^to Chiado · our estimate/);
-  assert.match(app, /stayFacts\(x, 'To your place', 'Total, incl\. taxes'\)/);
+  assert.match(app, /stayFacts\(y, x\.anchor \? `To \$\{x\.anchor\}` : 'To your place', 'Total, incl\. taxes'\)/); // Polish 2
   // Decision #65: each leg is a horizontal line, led by its part, with the leg's airports as nodes.
   assert.deepEqual(groups.map((g) => g.caption.split(' · ')[0]), ['To Lisbon', 'To Porto', 'Home']);
   for (const g of groups) {

@@ -69,7 +69,7 @@ test('L4-D3: an estimated price reads "Our estimate, not a live price"; a test-m
 // ---- L4-D8: why this plan, on the Plan page ----------------------------------------------
 
 test('L4-D8: the Plan page repeats why this plan exists under the R13 pill, and hides it after a swap', () => {
-  assert.match(app, /\$\{headerLabel === plan\.label \? `<p class="pwhy">\$\{esc\(whyText\(plan, b, DATA\.airports\)\)\}<\/p>` : ''\}/);
+  assert.match(app, /\$\{headerLabel === plan\.label \? `<p class="pwhy">\$\{nwText\(whyText\(plan, b, DATA\.airports\)\)\}<\/p>` : ''\}/);
   const { result, ctx } = lisbon();
   assert.equal(whyText(result.plans[0], ctx.brief, airports), 'Lowest total. Trade-off: 1 stop, 4 h 15 m in Newark; about 14 min walk to Chiado.');
 });

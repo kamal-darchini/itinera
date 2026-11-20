@@ -72,6 +72,8 @@ function todayLocal() {
 const app = () => document.getElementById('app');
 const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sub = (t) => (t ? `<small>${esc(t)}</small>` : '');
+// Polish 2: a time or a duration never breaks across lines ("(55 / m)").
+const nwText = (t) => esc(t).replace(/(\d+ h \d+ m|\d+ h|\d+ m(?![a-z])|\d+:\d\d [ap]m|\d+ min)/g, '<span class="nw">$1</span>');
 const cityName = (k) => (k && DATA.places.cities[k] ? DATA.places.cities[k].name : null);
 const markClass = (m) => (m === 'inferred' ? 'guess' : m === 'default' ? 'def' : 'said');
 const markWord = (m) => (m === 'inferred' ? 'guessed' : m === 'default' ? 'default' : 'said');
@@ -1211,6 +1213,7 @@ function cmpCell(row, c) {
     return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
   }
   if (row.id === 'reviews') return `<td class="num">${esc(c.main)} <span class="ash">${esc(c.sub)}</span></td>`;
+  if (row.id === 'warnings' && c.muted && c.main === 'None') return '<td class="ash">—<span class="sr">Nothing to flag</span></td>'; // P1-17
   const cls = row.id === 'bags' ? 'num' : c.muted ? 'ash' : '';
   return `<td class="${cls}">${esc(c.main)}${sub(c.sub)}</td>`;
 }
@@ -1305,8 +1308,7 @@ function renderPlans() {
         <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
     </div>${moreHtml}
-    ${keyLine ? `<p class="fine pricekey">${esc(keyLine)}</p>` : ''}
-    <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
+    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
     how_we_picked: howHtml(r),
   };
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
@@ -1526,7 +1528,12 @@ function renderMultiPlan(key) {
       <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
     </dl>
   </div>`;
-  const stayBlock = (x) => `<div class="mstay">${stayFactsHtml(stayFacts(x, 'To your place', 'Total, incl. taxes'))}</div>`;
+  // Polish 2: each stay under its city; "To Chiado" like a 1-city plan (fallback: "To your place").
+  const stayBlock = (x) => {
+    const y = { ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
+      to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
+    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
+  };
   app().innerHTML = `
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
@@ -1536,14 +1543,14 @@ function renderMultiPlan(key) {
         <h3 tabindex="-1">${esc(head.title)}</h3>
         <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
-        <p class="pwhy">${esc(multiWhy(plan, b, places, DATA.airports))}</p>
+        <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>
 
@@ -1635,12 +1642,12 @@ function renderPlan(key) {
   const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
   const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
   const planParts = {
-    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${esc(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}`,
+    why: aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`,
     journey: `<div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>`,
     flight_timeline: `<div class="sect">
@@ -1721,7 +1728,7 @@ function renderHow() {
   const fc = c.flight_checks;
   const sc = c.stay_checks;
   const rows = (list) => list.map(([a, b2]) => `<tr><td class="head">${esc(a)}</td><td data-l="">${esc(b2)}</td></tr>`).join('');
-  const t = (cap, list) => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">Check</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
+  const t = (cap, list, first = 'Check') => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">${esc(first)}</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">How we pick plans</h2>
     <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the lowest total comes first; at most two alternatives each change one part for one reason.</p>
@@ -1746,7 +1753,7 @@ function renderHow() {
       ['Best located', `Closest stay with the Lowest price flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
       ['More comfort', `The Lowest price flight with the stay that has the most stars (as the source lists them), then the best reviews, if it has more stars or reviews at least ${c.plans.comfort_min_review_gain} higher`],
       ['Cost cap', `Fastest and Best located cost at most ${c.plans.alternative_cost_cap_ratio} × Lowest price and stay within your budget; More comfort ${c.plans.comfort_cap === 'budget' ? `may use your whole budget (without one, at most ${c.plans.alternative_cost_cap_ratio} ×)` : `costs at most ${c.plans.alternative_cost_cap_ratio} × Lowest price, within your budget`}`],
-    ])}
+    ], 'Plan')}
     <h4>Prices</h4><p>Every price shows its source, its type and its age: "checked live" (we asked the site during this search), "seen … ago" (a price saved from the site, not a quote; it may have changed), or "our estimate". ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
   </div>`;
 }

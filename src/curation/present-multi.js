@@ -78,10 +78,15 @@ export function multiWarnings(plan, brief, places) {
   const { legs, cities } = multiParts(plan, brief, places);
   // Decision #65: what an alternative misses comes first.
   const items = plan.caveat_line ? [plan.caveat_line] : [...(plan.caveats || [])];
-  for (const l of legs.filter((x) => x.flight)) {
+  // Polish 2: "fare excl. bags" on every flight is said once ("All flights: fare excl. bags").
+  const flown = legs.filter((x) => x.flight);
+  const exclBags = (f) => f.bags.status === 'estimated' && !isZeroBagEstimate(f);
+  const allExcl = flown.length > 1 && flown.every((l) => exclBags(l.flight));
+  if (allExcl) items.push('All flights: fare excl. bags');
+  for (const l of flown) {
     const f = l.flight;
     const w = [];
-    if (f.bags.status === 'estimated' && !isZeroBagEstimate(f)) w.push('fare excl. bags');
+    if (!allExcl && exclBags(f)) w.push('fare excl. bags');
     if (f.directions.some((d) => d.overnight)) w.push('overnight');
     if (f.directions.some((d) => Number(d.arr.slice(11, 13)) >= 22)) w.push('lands after 10 pm');
     if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT.toLowerCase().replace(/^child/, 'child'));
@@ -139,7 +144,10 @@ export function multiComparisonTable(plans, ctx) {
     const parts = P(p).flights;
     if (parts.every((l) => isZeroBagEstimate(l.flight))) return { main: ZERO_BAGS_TEXT };
     const total = parts.reduce((s, l) => s + l.flight.bags.total, 0);
-    return { main: fmtMoney(total), sub: parts.map((l) => `${l.short} ${fmtMoney(l.flight.bags.total)}${l.flight.bags.status === 'estimated' ? ' (our estimate)' : ''}`).join(' · ') };
+    // Polish 2: when every leg's bags are our estimate, say so once, up front.
+    const allEst = parts.every((l) => l.flight.bags.status === 'estimated');
+    const each = parts.map((l) => `${l.short} ${fmtMoney(l.flight.bags.total)}${!allEst && l.flight.bags.status === 'estimated' ? ' (our estimate)' : ''}`).join(' · ');
+    return { main: fmtMoney(total), sub: allEst ? `Our estimate: ${each}` : each };
   }) });
   base.cities.forEach((c, i) => rows.push({ id: `stay:${i}`, label: `Stay in ${c.name}`, cells: cell((p) => ({ main: p.stays[i].name, sub: stayDistanceText(p.stays[i], c.anchor) })) }));
   const perCity = (fn) => cell((p) => ({ lines: base.cities.map((c, i) => ({ lead: c.name, ...fn(p.stays[i], i) })) }));
@@ -231,7 +239,7 @@ export function multiStayRows(plan, brief, places, ctx) {
     const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
     const mins = known(s.minutes_to_anchor) ? stayDistanceText(s, cities[i].anchor) : 'Unknown';
     return {
-      id: s.id, city: cities[i].name,
+      id: s.id, city: cities[i].name, anchor: cities[i].anchor,
       stay: { main: `${cities[i].name} · ${s.name}`, sub: s.type },
       class_cell: classCell(s),
       area: s.area,

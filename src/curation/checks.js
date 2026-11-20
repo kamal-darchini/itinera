@@ -80,7 +80,8 @@ export const S3 = (s, cfg, brief) =>
   brief.travelers.adults <= cfg.stay_checks.S3_max_adults_per_room * s.room.rooms;
 
 /** "Apart-hotel", "ApartHotel", "apart hotel" → "aparthotel". */
-export const typeKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+// Lower-case letters only, singular: "Hotels" (LiteAPI's type name) matches "hotel".
+export const typeKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
 
 /**
  * S4: private room with a private bathroom.

@@ -30,6 +30,7 @@ const TYPES_TTL_MS = 24 * 3600 * 1000;
 // Hotel types rarely change: one call per server instance per day. The type
 // name decides the S4 bathroom default (decision #39), so an id we can't
 // resolve stays unknown instead of being guessed as "Hotel".
+const KNOWN_TYPES: [number, string][] = [[204, 'Hotels']];
 let typeCache: { at: number; names: Map<number, string> } | null = null;
 export function resetHotelTypeCache() {
   typeCache = null;
@@ -37,9 +38,16 @@ export function resetHotelTypeCache() {
 
 async function hotelTypeNames(headers: any, ctx: SourceContext, ask: () => Promise<void>): Promise<Map<number, string>> {
   if (typeCache && ctx.now - typeCache.at < TYPES_TTL_MS) return typeCache.names;
-  await ask();
-  const body = await fetchJson(ctx.fetch, `${BASE}/data/hotelTypes`, { headers }, ctx.timeoutMs);
-  const names = new Map<number, string>((body?.data || []).filter((t: any) => Number.isFinite(t.id) && typeof t.name === 'string').map((t: any) => [t.id, t.name]));
+  // Known ids first (204 = Hotels, seen in real sandbox data), so a failed lookup never empties the list.
+  const names = new Map<number, string>(KNOWN_TYPES);
+  try {
+    await ask();
+    const body = await fetchJson(ctx.fetch, `${BASE}/data/hotelTypes`, { headers }, ctx.timeoutMs);
+    for (const t of body?.data || []) if (Number.isFinite(Number(t.id)) && typeof t.name === 'string') names.set(Number(t.id), t.name);
+  } catch (e: any) {
+    if (e instanceof BudgetRefused) throw e;
+    console.warn(`LiteAPI hotelTypes lookup failed, using known ids only: ${e?.message || e}`);
+  }
   typeCache = { at: ctx.now, names };
   return names;
 }
@@ -47,7 +55,7 @@ async function hotelTypeNames(headers: any, ctx: SourceContext, ask: () => Promi
 /** The property type name: a name field if the source gives one, else the id resolved by /data/hotelTypes, else 'missing'. */
 export function hotelTypeName(hotel: any, names: Map<number, string>): string {
   if (typeof hotel.hotelType === 'string' && hotel.hotelType) return hotel.hotelType;
-  return names.get(hotel.hotelTypeId) || 'missing';
+  return names.get(Number(hotel.hotelTypeId)) || 'missing';
 }
 
 export function bathroomFrom(name: string): 'private' | 'shared' | 'missing' {

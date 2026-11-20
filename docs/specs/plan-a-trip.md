@@ -183,6 +183,19 @@ Why: the Designer's review (`docs/design/loops-4-5.md`, L4-D2 … D11) plus two 
   - `failName` is already exported from `src/curation/checks.js`, so `engine.js` needs no change.
   - **These overlap with Loop 3** (D-3, D-4, D-5, D-25 in the same UI files and comparison table): start Loop 5 after Loop 3 merges.
 
+### 2.5 Loop 6 additions (2026-11-19)
+
+Why: live demo, rev 00016 (found by the PL). The Home sample sentence ("From Seattle, a week in Lisbon in early October with my wife…") is typed into the box's real value. `src/ui/app.js` clears it on focus only while the demo is still typing. Once it has finished, the sample stays as text. A traveler who clicks and types appends their trip to the sample, so the trip is read wrong. Cmd+A then Delete also failed to clear it in the PL's test. This breaks R1 (read what the traveler wrote) on the very first screen.
+
+- **R35 (Loop 6) The sample is never the traveler's text.**
+  - The sample sentence is shown only as an animated placeholder. It is never part of the box's value.
+  - It is never read: no chips, no "Plan it", no brief.
+  - The first click, tap, focus or keypress in the box stops the animation and leaves an empty box, whether the animation is mid-way or finished.
+  - After that, the box holds only what the traveler types or pastes. Cmd/Ctrl+A then Delete empties it.
+  - "Plan it" stays disabled while the box holds only the sample.
+  - The example buttons ("Try: …") still fill the box with real text on purpose, as today.
+  - With reduced motion, the sample shows as a static placeholder.
+
 ## 3. What "good" means
 
 All thresholds are **default assumptions** for v0, held in `good-criteria.json`.
@@ -374,6 +387,14 @@ The Engineer supplies fixture offers so every row runs without live data.
 | AC72 | Stub backend that counts `read` calls and returns a recorded Claude reading with the wish "boutique"; the traveler sets the budget by hand on Check your trip | The traveler edits the text 3 times, then taps Find plans | Exactly 1 extra `read` call, made at Find plans; the brief sent to search has the "boutique" note, the new edit's effect and the hand-set budget. With no edit since the last read: 0 extra calls. Sample mode: no network call (R34) |
 | AC73 | Check your trip, text box focused, the traveler types, then waits for the re-read | The keyword re-read runs | The caret and selection are where they were (the PM-5 checks pass); Cmd/Ctrl+Z undoes the last typing; if the traveler focused a chip during the wait, it keeps focus (R34) |
 | AC74 | Every Loop 5 screen (Plans with 2 and 3 plans, no-plan stays-blocked and flights-blocked) at 400 px and 1280 px | Opened | `scrollWidth` equals the viewport width; every new link has a 44 px target; no console errors |
+
+**Loop 6 (2026-11-19).** Page rows run in the Playwright check against the local backend.
+
+| # | Given | When | Then |
+|---|---|---|---|
+| AC75 | Home loads (a) while the sample is still animating, (b) after it has finished, (c) with reduced motion | The traveler clicks the box and types "Boston to Osaka in April" | In every case the box's value is exactly "Boston to Osaka in April". The chips and the brief read Boston → Osaka only, with nothing from Seattle, Lisbon, "my wife" or "$4k". Before any typing, `value` is "" and "Plan it" is disabled |
+| AC76 | Home after the sample finished; the traveler typed "Boston to Osaka" | Cmd/Ctrl+A, then Delete | The box is empty; the sample shows again only as a placeholder (not as value); "Plan it" is disabled |
+| AC77 | Home | The traveler taps an example button, or pastes a trip | The box holds exactly that text; chips read it; nothing of the sample is added |
 
 ## 8. Out of scope (v0)
 

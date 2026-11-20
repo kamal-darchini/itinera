@@ -20,12 +20,48 @@ export function stopsText(dir, airports) {
   return { main: `${dir.stops} · ${city}`, sub: fmtDuration(l.minutes) };
 }
 
+/**
+ * Loop 9c: the minutes we show for a stay. While Walkable is checked
+ * (`walk_shown`), always the walk; otherwise the quicker of walk and transit (S1).
+ */
+export function anchorMinutes(stay) {
+  if (stay.walk_shown) return { min: stay.walk_min, mode: 'walk', transit: stay.not_walkable && known(stay.transit_min) ? stay.transit_min : null };
+  return { min: stay.minutes_to_anchor, mode: stay.anchor_mode, transit: null };
+}
+
+/** Where we measure to, by name ("Chiado"). */
+export function anchorName(brief) {
+  return (brief.anchor || {}).value;
+}
+
+/**
+ * R61: when the traveler named the place another way ("touristy areas",
+ * "city center"), say what we measured to, so the minutes aren't read as
+ * minutes to somewhere else: 'Chiado = the centre / main sights; you said "touristy areas"'.
+ */
+export function anchorAbout(brief) {
+  const a = brief.anchor || {};
+  const said = typeof a.said === 'string' ? a.said.trim() : '';
+  if (!said || !a.value || said.replace(/^the /i, '').toLowerCase() === String(a.value).toLowerCase()) return '';
+  return `${a.value} = the centre / main sights; you said "${said}"`;
+}
+
+/** The chip: 'Walk to Chiado · up to 10 min (you said "very walkable")', or '… · up to 15 min' with the default (R61). */
+export function walkChipText(brief, config) {
+  const w = brief.toggles.walkable || {};
+  const min = Number.isFinite(w.max_walk_min) ? w.max_walk_min : config.toggles.walkable_max_walk_min;
+  return `Walk to ${brief.anchor.value} · up to ${min} min${w.said ? ` (you said "${w.said}")` : ''}`;
+}
+
 /** Loop 5 (R33, L4-D7): minutes to the anchor are our map estimate, so they read "about". */
 export function stayDistanceText(stay, anchor) {
-  if (!known(stay.minutes_to_anchor)) return 'Distance unknown';
-  return stay.anchor_mode === 'walk'
-    ? `about ${stay.minutes_to_anchor} min walk to ${anchor}`
-    : `about ${stay.minutes_to_anchor} min by transit to ${anchor}`;
+  const { min, mode, transit } = anchorMinutes(stay);
+  if (!known(min)) return 'Distance unknown';
+  // R61: a stay let in by transit still says how far the walk is.
+  if (transit !== null) return `about ${min} min walk, about ${transit} min by transit to ${anchor}`;
+  return mode === 'walk'
+    ? `about ${min} min walk to ${anchor}`
+    : `about ${min} min by transit to ${anchor}`;
 }
 
 /** A terrain note worth showing ("steep climb"); a note that only says "estimate" is covered by "our estimate". */
@@ -109,6 +145,8 @@ export function planWarnings(plan, opts = {}) {
       if (timeOfDayMin(d.arr) < clockToMin(fc.F4_earliest_arrival)) w.push(`Lands in ${city(d.to)} at ${d.arr.slice(11, 16)}`);
     }
   }
+  // R61: let in only by transit.
+  if (s.not_walkable && known(s.walk_min)) w.push(`Not walkable: about ${s.walk_min} min walk to ${opts.anchor || 'the center'}`);
   if (f.bags.status === 'estimated' && !isZeroBagEstimate(f)) w.push('Fare excl. bags'); // R33: not at $0
   if (!s.fees_known) w.push('Excl. possible local fees');
   if (!s.cancellation.free) w.push('Non-refundable');
@@ -140,13 +178,13 @@ export function whyText(plan, brief, airports) {
     const city = airports[l.airport] ? airports[l.airport].city : l.airport;
     gives.push(`${out.stops} stop, ${fmtDuration(l.minutes)} in ${city}`);
   }
-  if (known(plan.stay.minutes_to_anchor) && plan.stay.minutes_to_anchor > 10) gives.push(stayDistanceText(plan.stay, brief.anchor.value));
+  if (known(anchorMinutes(plan.stay).min) && anchorMinutes(plan.stay).min > 10) gives.push(stayDistanceText(plan.stay, anchorName(brief)));
   if (!plan.stay.cancellation.free) gives.push('non-refundable stay');
   // Designer loop-1 copy: "Lowest total. Trade-off: <fact>."
   if (gives.length) return `Lowest total. Trade-off: ${gives.join('; ')}.`;
   // Nothing given up: still state one checkable fact with a number (AC18).
   const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
-  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
+  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, anchorName(brief))}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -258,11 +296,11 @@ export function comparisonTable(plans, ctx) {
     }))) },
     { id: 'stay', label: 'Stay', cells: cell((p) => (same(p, 'stay')
       ? { main: 'Same stay', sub: p.stay.name, same: true }
-      : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
+      : { main: p.stay.name, sub: stayDistanceText(p.stay, anchorName(brief)) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
-    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief) }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
       if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
@@ -325,7 +363,7 @@ export function flightHeaders(ctx) {
   return ['Flight', 'Depart', 'Arrive', 'Stops', 'Journey', 'Bags', 'Price checked', `Fare for ${partySize(ctx.brief)}`];
 }
 export function stayHeaders(ctx, nights) {
-  return ['Stay', 'Hotel class', 'Area', `To ${ctx.brief.anchor.value}`, 'Reviews', 'Room and beds', 'Cancellation', 'Price checked', `${nights} nights, incl. taxes`];
+  return ['Stay', 'Hotel class', 'Area', `To ${anchorName(ctx.brief)}`, 'Reviews', 'Room and beds', 'Cancellation', 'Price checked', `${nights} nights, incl. taxes`];
 }
 
 /** "private bathroom", or "private bathroom (assumed, hotel)" when the source didn't say (decision #39). */
@@ -336,19 +374,20 @@ export function bathroomText(offer) {
 
 function stayRow(offer, tag, ctx, delta, choosable) {
   const fresh = freshness(offer, ctx, false);
-  const anchorText = known(offer.minutes_to_anchor)
-    ? `${offer.minutes_to_anchor} min ${offer.anchor_mode === 'walk' ? 'walk' : 'by transit'}`
-    : 'Unknown';
+  const shown = anchorMinutes(offer);
+  const anchorText = known(shown.min) ? `${shown.min} min ${shown.mode === 'walk' ? 'walk' : 'by transit'}` : 'Unknown';
+  const transitSub = shown.transit !== null ? `${shown.transit} min by transit` : null;
   const room = offer.room;
   return {
     id: offer.id,
     tag,
-    stay: { main: offer.name, sub: offer.type },
+    // R61: with Walkable on, the stay leads with the walk ("Hotel · 9 min walk to Chiado").
+    stay: { main: offer.name, sub: offer.walk_shown ? `${offer.type} · ${shown.min} min walk to ${ctx.brief.anchor.value}` : offer.type },
     class: classText(offer),
     class_cell: classCell(offer), // D-3: what the Stay table shows
     area: offer.area,
     // R33: our estimate, said where the minutes are (L4-D7).
-    to_anchor: { main: anchorText, sub: known(offer.minutes_to_anchor) ? ['our estimate', terrainNote(offer)].filter(Boolean).join(' · ') : '' },
+    to_anchor: { main: anchorText, sub: known(shown.min) ? [transitSub, 'our estimate', terrainNote(offer), anchorAbout(ctx.brief)].filter(Boolean).join(' · ') : '' },
     reviews: reviewText(offer),
     room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
@@ -536,7 +575,7 @@ function softAsideText(note, brief) {
   if (note.wish) return `No stays with ${wishName(note.wish)} for your dates; showing ones without it.`;
   switch (note.toggle) {
     case 'nonstop_only': return 'No nonstop flights on this route for your dates; showing flights with 1 stop.';
-    case 'walkable': return `No stays within a ${note.walk_min} min walk of ${brief.anchor.value} for your dates; showing stays up to ${note.max_min} min away.`;
+    case 'walkable': return `No stays within a ${note.walk_min} min walk of ${anchorName(brief)} for your dates; showing stays up to a ${note.max_min} min walk.`;
     case 'free_cancellation_only': return 'No free-cancellation stays for your dates; showing non-refundable stays too.';
     default: {
       const scope = note.kind === 'flight' ? 'flights' : 'stays';
@@ -551,7 +590,7 @@ export function searchNote(result, kind) {
   const short = {
     nonstop_only: 'No nonstop flights; looking at 1 stop.',
     no_overnight: 'No daytime flights; looking at overnight ones.',
-    walkable: 'No stays within a short walk; looking further out.',
+    walkable: 'No stays within a short walk; looking a little further on foot.',
     free_cancellation_only: 'No free-cancellation stays; looking at non-refundable ones too.',
     hotel_class: 'No stays of that hotel class; looking at all classes.',
   };
@@ -750,7 +789,8 @@ const RELAXED_TEXT = {
   overnight_off: 'overnight flights allowed',
   depart_after_off: 'any departure time',
   arrive_before_off: 'any arrival time',
-  walkable_off: 'stays up to 30 min from {anchor}',
+  walk_wider: 'stays up to a {walk} min walk from {anchor}',
+  walkable_off: 'stays up to 30 min by transit from {anchor}',
   free_cancel_off: 'non-refundable stays allowed',
   separate_beds_off: 'any bed setup',
   s1_45: 'stays up to 45 min from {anchor}',
@@ -766,7 +806,8 @@ const RELAXED_TEXT = {
 export function relaxedNote(ids, brief) {
   const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
   const dyn = (id) => (id.startsWith('unstated:') ? `stays that don't say if they have ${wishName(id.slice(9))}` : id.startsWith('drop:') ? `${wishName(id.slice(5))} not required` : null);
-  const parts = ids.map((id) => (RELAXED_TEXT[id] || dyn(id) || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
+  const walk = brief.toggles.walkable && Number.isFinite(brief.toggles.walkable.max_walk_min) ? String(brief.toggles.walkable.max_walk_min) : '30';
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || dyn(id) || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars).replace('{walk}', walk));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 

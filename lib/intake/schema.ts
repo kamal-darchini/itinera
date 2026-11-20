@@ -35,6 +35,21 @@ export const LOOP4_RULES = [
   '- "two rooms" / "separate rooms": an unchecked_wishes item when the party fits one room.',
 ];
 
+// ---- R61 / Loop 10 R63: prefs, the traveler's own numbers (decisions #57, #58) ----
+// Plain-typed and required (no unions): -1 / "" = not said. Code checks only
+// types and bounds; the meaning lives in these descriptions and the prompt.
+const PREFS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['walk_max_min', 'walk_said'],
+  properties: {
+    walk_max_min: { type: 'integer', description: 'Minutes on foot from the stay the traveler would accept; -1 if not said.' },
+    walk_said: { type: 'string', description: 'The traveler\'s words about walking, as written; "" if not said.' },
+  },
+};
+export const PREFS_RULES = [
+  '- prefs.walk_max_min: how many minutes on foot from the stay the traveler would accept to where they want to be: "very walkable" ≈ 10, "walkable" or "within walking distance" ≈ 15, "happy to walk 20 min" = 20; between 5 and 45; -1 if they say nothing about walking. prefs.walk_said = their words about walking as written ("very walkable"), or "".',
+  '- anchor.walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.said.',
+];
+
 // ---- Loop 7a: multi-city (decision #52) -----------------------------------------
 const multiCitySchema = (cities: string[]) => ({
   type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
@@ -65,7 +80,7 @@ export function readingSchema(places: any) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city', 'prefs'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: orNone(cities), mark: MARK } },
       destination: {
@@ -112,6 +127,8 @@ export function readingSchema(places: any) {
       loop4: LOOP4_SCHEMA,
       // Loop 7a (decision #52): cities in visiting order, and how to travel between them.
       multi_city: multiCitySchema(cities),
+      // R61 now, Loop 10 (R63) extends it: the traveler's own numbers.
+      prefs: PREFS_SCHEMA,
     },
   };
 }
@@ -137,6 +154,7 @@ export function systemPrompt(places: any, today: string): string {
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
     ...LOOP4_RULES,
     ...MULTI_CITY_RULES,
+    ...PREFS_RULES,
     'Cities you can use:',
     cities,
   ].join('\n');

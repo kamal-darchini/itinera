@@ -8094,7 +8094,7 @@ function railHtml() {
  * Start a search through the backend and show its progress as it streams.
  * Only the newest search may update the page (Stop or a new search bumps the token).
  */
-function startSearch() {
+function startSearch(o = {}) {
   const token = ++S.searchToken;
   S.result = null;
   S.progress = {};
@@ -8107,7 +8107,7 @@ function startSearch() {
   S.reopened = false;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout }, (ev) => {
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, fresh: Boolean(o.fresh) }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
@@ -8125,6 +8125,8 @@ function startSearch() {
     S.now = res.now;
     S.runId = res.runId || null;
     S.checkedAt = new Date(res.now || Date.now()).toISOString();
+    // Roadmap #1: a saved result of the same search shows when its prices were checked, and Check prices again.
+    if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
     S.plansTouched = false;
     S.searchState = 'idle';
     if (location.hash === '#/search') location.hash = plansHash(S.runId); else renderPlans();
@@ -8460,7 +8462,7 @@ function wireShare() {
       out.hideTimer = setTimeout(() => out.classList.remove('on'), 2400);
       return;
     }
-    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch(); return; }
+    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch({ fresh: true }); return; }
     if (t && t.closest('[data-print]')) window.print(); // Polish 4 (P4-11): the print styles keep the plan, drop the chrome
   });
 }

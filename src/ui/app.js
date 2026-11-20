@@ -20,7 +20,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
-  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -136,7 +136,8 @@ function briefChips(b) {
   if (b.budget.amount) chips.push({ id: 'budget', text: `About ${fmtMoney(b.budget.amount)} all in`, mark: b.budget.mark });
   if (b.anchor.value) {
     const w = b.toggles.walkable;
-    if (w.on) chips.push({ id: 'anchor', text: `Walk to ${b.anchor.value}`, mark: w.mark === 'default' ? b.anchor.mark : w.mark });
+    // R61: the walk limit and the words behind it ('Walk to Chiado · up to 10 min (you said "very walkable")').
+    if (w.on) chips.push({ id: 'anchor', text: walkChipText(b, S.config || DATA.config), mark: w.mark === 'default' ? b.anchor.mark : w.mark });
     else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
   }
   const tg = b.toggles;
@@ -238,7 +239,7 @@ function chipMenu(id, b) {
     items.push({ other: 'budget' });
   } else if (id === 'anchor') {
     const a = b.anchor.value;
-    items.push({ label: `Walk to ${a} (≤ ${S.config.toggles.walkable_max_walk_min} min on foot)`, current: b.toggles.walkable.on,
+    items.push({ label: `${walkChipText(b, S.config || DATA.config)} on foot`, current: b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });

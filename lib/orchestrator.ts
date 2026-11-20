@@ -39,6 +39,7 @@ import { saveSnapshot } from './trip.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
+import { recordFailure } from './provider-health.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -63,6 +64,17 @@ export type SearchDeps = {
 const BLOCKED_TEXT: Record<string, string> = {
   daily_search_cap: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).",
 };
+
+/** Roadmap #6: a provider failure goes to /api/health (last failure per source). A cap refusal is not a provider failure. */
+function noteFailure(source: string, e: unknown, at: number) {
+  if (e instanceof BudgetRefused || e instanceof SourceUnsupported) return;
+  recordFailure(source, e, at);
+}
+
+/** The destination's name for a failure message ("Hotels in Lisbon didn't load"). */
+function cityName(data: { places: any }, key: string): string {
+  return data.places?.cities?.[key]?.name || key;
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -228,6 +240,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
         return raws;
       } catch (e: any) {
         cacheable = false;
+        noteFailure(sources.upgrade!.name, e, now());
         await log({ step: 'upgrade_flights', status: 'failed', ms: now() - t0, source: sources.upgrade!.name, note: e instanceof BudgetRefused ? `paused: ${e.reason}` : String(e.message || e).slice(0, 120), details: { cabin: upCabin } });
         return [];
       }
@@ -237,20 +250,46 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     emit({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
     let t = now();
     let rawFlights: any[];
+    let liveFailed: string | null = null;
+    let flightSource = sources.flights.name;
+    let fallbackNote: string | null = null;
     try {
       rawFlights = await sources.flights.search(brief, ctx);
     } catch (e: any) {
+      noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
         : e instanceof SourceUnsupported ? e.message
         : `${sources.flights.name} didn't respond.`;
       await log({ step: 'flights', status: 'failed', ms: now() - t, source: sources.flights.name, note });
-      emit({ type: 'step', step: 'flights', status: 'failed', note, source: sources.flights.name });
-      throw new Error(note);
+      // Roadmap #6: Ignav failed (after its one retry) → the cached Travelpayouts
+      // fares, when a token is set, labelled as cached and never saved for reuse.
+      const fb = sources.fallbackFlights;
+      const fbRaws = fb && !(e instanceof SourceUnsupported) ? await (async () => {
+        const t1 = now();
+        try {
+          const raws = await fb.search(brief, ctx);
+          await log({ step: 'flights_fallback', status: 'done', ms: now() - t1, source: fb.name, looked: raws.length, calls: 1, note: `${note} Using ${fb.name} cached fares (up to 48 h old).` });
+          return raws;
+        } catch (e2: any) {
+          noteFailure(fb.name, e2, now());
+          await log({ step: 'flights_fallback', status: 'failed', ms: now() - t1, source: fb.name, note: e2 instanceof SourceUnsupported ? e2.message : `${fb.name} didn't respond.` });
+          return null;
+        }
+      })() : null;
+      if (!fbRaws) {
+        const msg = fb && !(e instanceof SourceUnsupported) && !(e instanceof BudgetRefused) ? `${sources.flights.name} and ${fb.name} didn't respond.` : note;
+        emit({ type: 'step', step: 'flights', status: 'failed', note: msg, source: sources.flights.name });
+        throw new Error(msg);
+      }
+      cacheable = false;
+      liveFailed = sources.flights.name; // the plans say "Built from saved prices; Ignav didn't respond."
+      flightSource = fb!.name;
+      rawFlights = fbRaws;
+      fallbackNote = `Cached fare, up to 48 h old; live check failed (${sources.flights.name} didn't respond).`;
     }
-    await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : 1 });
+    if (flightSource === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : 1 });
 
     // 2. Live check on the cached fares.
-    let liveFailed: string | null = null;
     if (sources.liveCheck && rawFlights.length) {
       emit({ type: 'step', step: 'live_check', status: 'running', source: sources.liveCheck.name });
       t = now();
@@ -263,6 +302,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       } catch (e: any) {
         liveFailed = sources.liveCheck.name;
         cacheable = false;
+        noteFailure(liveFailed, e, now());
         const note = e instanceof BudgetRefused
           ? `${liveFailed} paused (${e.reason}). Using saved prices.`
           : `${liveFailed} didn't respond. Using saved prices.`;
@@ -270,7 +310,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
         emit({ type: 'step', step: 'live_check', status: 'failed', note });
       }
     }
-    emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, source: sources.flights.name });
+    emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
 
     // 3. Stays, per stay window (landing date → return date).
     const counts = new Map<string, { w: StayWindow; n: number }>();
@@ -292,12 +332,17 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
-    settled.forEach((s, i) => { if (s.status === 'rejected') console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`); });
+    settled.forEach((s, i) => {
+      if (s.status !== 'rejected') return;
+      console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`);
+      noteFailure(sources.stays.name, s.reason, now());
+    });
     const failedStays = settled.filter((s) => s.status === 'rejected');
     if (failedStays.length) cacheable = false;
     const stayCount = [...stayCache.values()].reduce((n, l) => n + l.length, 0);
     if (windows.length && failedStays.length === windows.length) {
-      const note = `${sources.stays.name} didn't respond.`;
+      // Roadmap #6: name the city, as the 2-city path does (#66), never "no trips".
+      const note = `Hotels in ${cityName(data, brief.destination.value)} didn't load from ${sources.stays.name}. Please try again in a minute.`;
       await log({ step: 'stays', status: 'failed', ms: now() - t, source: sources.stays.name, note });
       emit({ type: 'step', step: 'stays', status: 'failed', note });
       throw new Error(note);
@@ -322,6 +367,11 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // Roadmap #6: the engine adds "Built from saved prices" only to plans that pass
+    // every check; closest plans (#65) built on cached fares say it too.
+    if (liveFailed && result.plans.length && !(result.notes as any[]).some((n) => n.code === 'live_failed')) {
+      (result.notes as any[]).push({ code: 'live_failed', source: liveFailed });
+    }
     // Loop 6b: a stay window that failed (or timed out twice) while others
     // loaded is named on the page, with its dates and source.
     const failedWins = windows.filter((_, i) => settled[i].status === 'rejected');
@@ -332,7 +382,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     // R22: say on the Flights / Stays row when a soft wish was set aside ("No nonstop flights; looking at 1 stop.").
     const fNote = searchNote(result, 'flight');
     const sNote = searchNote(result, 'stay');
-    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed, ...(fNote ? { note: fNote } : {}) });
+    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed, ...(fNote ? { note: fNote } : fallbackNote ? { note: fallbackNote } : {}) });
     emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed, ...(sNote ? { note: sNote } : roomsNote ? { note: roomsNote } : {}) });
     await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
@@ -391,6 +441,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         // Polish 3: a leg that answered is done on the Searching screen now (its "fit" count comes after curation).
         part(`leg:${leg.key}`, 'done', { looked: legRaws[legRaws.length - 1].length });
       } catch (e: any) {
+        noteFailure(sources.flights.name, e, now());
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
         await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
         emit({ type: 'step', step: 'flights', status: 'failed', note });
@@ -429,7 +480,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       // One window at a time: three parallel hotel searches made the LiteAPI sandbox fail (live, 2026-11-20).
       for (const w of p.windows) {
         try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
-        catch (e: any) { reuse.fail(); failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
+        catch (e: any) { reuse.fail(); noteFailure(sources.stays.name, e, now()); failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
       }
       // Polish 3: the city's row says right away whether its stays loaded.
       const got = p.windows.filter((w) => cache.has(`${p.city}|${w.key}`));

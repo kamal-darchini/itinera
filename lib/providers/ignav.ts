@@ -19,7 +19,7 @@
 //   - cabin_class request values (we send economy / premium_economy / business / first,
 //     matching the response's "economy"); offers in another cabin are dropped.
 
-import { fetchJson } from '../http.ts';
+import { fetchJson, fetchJsonRetry } from '../http.ts';
 import { utcToLocal } from '../time.ts';
 import { BudgetRefused } from './types.ts';
 import type { FlightSource, LiveCheck, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
@@ -137,14 +137,22 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
   };
 }
 
+// Roadmap #6: a timeout or a 5xx gets one more try, within two provider
+// timeouts. Each try goes through the cost guard, so the retry is counted and
+// refused at the cap like any other call. A second failure throws.
 async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg) {
-  const ok = await ctx.budget.allowCall('ignav');
-  if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
-  const body = await fetchJson(ctx.fetch, `${BASE}/${leg ? 'one-way' : 'round-trip'}`, {
+  const path = leg ? 'one-way' : 'round-trip';
+  const body = await fetchJsonRetry(ctx.fetch, `${BASE}/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)),
-  }, ctx.timeoutMs);
+  }, ctx.timeoutMs, {
+    beforeTry: async () => {
+      const ok = await ctx.budget.allowCall('ignav');
+      if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
+    },
+    onRetry: (e) => console.log(`[ignav] ${path}: ${e.message}; retrying once`),
+  });
   if (!body || !Array.isArray(body.itineraries)) throw new Error('Ignav: unexpected response');
   if (body.itineraries.some((i: any) => i.price && i.price.currency && i.price.currency !== 'USD')) throw new Error('Ignav: prices not in USD');
   return body;

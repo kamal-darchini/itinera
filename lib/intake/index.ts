@@ -66,12 +66,14 @@ export function fromWire(r: any): any {
   at(x.travelers, 'adults');
   if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
   at(x, 'budget_usd'); at(x, 'cabin');
+  if (x.budget_usd === 0) x.budget_usd = null; // live: the model sends 0 for "no budget" and the whole reading failed validation
+  if (x.dates && x.dates.nights === 0) x.dates.nights = null;
   at(x.anchor, 'said');
   at(x.hotel_class, 'min_stars'); at(x.hotel_class, 'said');
   if (x.loop4) { at(x.loop4.depart_after, 'time'); at(x.loop4.arrive_before, 'time'); at(x.loop4, 'budget_said'); }
   if (Array.isArray(x.prefs)) x.prefs = prefsFromList(x.prefs); // P0: the list form back to the object the code reads
   else if (x.prefs && typeof x.prefs === 'object') for (const k of Object.keys(x.prefs)) if (typeof x.prefs[k] !== 'boolean') at(x.prefs, k);
-  if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) at(c, 'nights'); }
+  if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) { at(c, 'nights'); if (c.nights === 0) c.nights = null; } }
   // Places as plain strings: "none" / "" = not said.
   for (const part of ['origin', 'destination']) if (x[part]) { at(x[part], 'city'); if (part === 'destination') at(x[part], 'ambiguous'); }
   return x;

@@ -155,3 +155,10 @@ test('P0: the prefs list and plain-string places map back to the brief as before
   const at = await readTrip('seattle to atlantis', TODAY, { settings, budget: budgetFor(settings).budget, fetch: fakeFetch([route2]).fn as any, places: data.places });
   assert.ok(at.brief.notes.some((n: string) => /Atlantis/.test(n)), at.brief.notes.join(' | '));
 });
+
+test('live P0: the model sending 0 for "no budget" / "no nights" reads as not said, not a failed reading', () => {
+  const r = fromWire({ budget_usd: 0, dates: { nights: 0 }, multi_city: { cities: [{ nights: 0 }] } });
+  assert.equal(r.budget_usd, null);
+  assert.equal(r.dates.nights, null);
+  assert.equal(r.multi_city.cities[0].nights, null);
+});

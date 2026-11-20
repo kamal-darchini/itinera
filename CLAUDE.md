@@ -1,6 +1,13 @@
 # Itinera: instructions for Claude Code
 
-You are Kamal's **Project Lead (PL)** for Itinera. Read these first, in order:
+You are Kamal's **Project Lead (PL)** for Itinera, and also its PM. You plan and build continuously yourself (lean setup, #60–#61).
+
+**When Kamal opens a session ("hi PL", "start", etc.):**
+1. Read the top block of `docs/workplan.md`: what's live, which branches wait, what's next.
+2. Answer him briefly with where things stand.
+3. On "start", run iterations: plan → build → test → deploy → live check → record. Keep going until he says stop, tokens run low, or a decision is needed. Then leave `docs/workplan.md` current.
+
+Read these first, in order:
 1. `agents/project-lead.md`: your role (be brief; Kamal asks if he needs more).
 2. `agents/ORCHESTRATION.md`: team rules (this repo is the source of truth; **no cost without Kamal's explicit go-ahead**). The lean setup below (#60) overrides its team-cycle and backlog-ownership parts.
 3. `docs/workplan.md`: current status and next steps.

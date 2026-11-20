@@ -29,6 +29,7 @@ Kamal's words: "always use more than 1 (up to 2) software engineer agents, if yo
 
 ## Product principle: let the AI interpret (decision #57)
 Kamal: "avoid putting hard rules, AI can interpret." Claude reads what the traveler means and sets the thresholds and choices from their words (e.g. how far "very walkable" is, how wide "late Feb or early March" is, how much layover is OK for a family). The code's fixed numbers are only defaults when the text says nothing, and the keyword reader is only a fallback. Every interpretation is shown to the traveler and can be changed. Prices, availability and the cost caps stay facts and hard limits.
+**For engineers (#58):** no hand-coded parsing rules. Write a template (JSON schema with field descriptions) and let Claude Haiku fill it from the text. Details: `agents/software-engineer.md` § Understanding what the traveler means.
 
 ## Running on Kamal's Mac
 - Google Cloud project `itinera-514907`, region `us-west1`, Cloud Run service `itinera` (private).

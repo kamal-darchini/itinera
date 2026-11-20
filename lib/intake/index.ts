@@ -18,7 +18,34 @@ import { readWithHaiku } from './haiku.ts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null };
+export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null; reason?: string };
+
+/** What the traveler sees when the AI reader can't be used. Never an HTTP code (P0, 2026-11-20). */
+export const AI_UNAVAILABLE_NOTE = 'Read by keywords (our AI reader was unavailable).';
+
+/**
+ * The model's reply uses sentinels for "not said" ("none", "", -1; see
+ * schema.ts) because the API caps union types. Turn them back into null, so
+ * applyReading() checks one shape. Readings that already use null pass through.
+ */
+export function fromWire(r: any): any {
+  if (!r || typeof r !== 'object') return r;
+  const x = structuredClone(r);
+  const none = (v: any) => (v === 'none' || v === '' || v === -1 ? null : v);
+  const at = (o: any, k: string) => { if (o && k in o) o[k] = none(o[k]); };
+  at(x.origin, 'city');
+  at(x.destination, 'city'); at(x.destination, 'ambiguous');
+  for (const k of ['start', 'end', 'nights', 'window_month', 'window_part']) at(x.dates, k);
+  if (x.dates && x.dates.window_month === 0) x.dates.window_month = null;
+  at(x.travelers, 'adults');
+  if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
+  at(x, 'budget_usd'); at(x, 'cabin');
+  at(x.anchor, 'said');
+  at(x.hotel_class, 'min_stars'); at(x.hotel_class, 'said');
+  if (x.loop4) { at(x.loop4.depart_after, 'time'); at(x.loop4.arrive_before, 'time'); at(x.loop4, 'budget_said'); }
+  if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) at(c, 'nights'); }
+  return x;
+}
 
 const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 const mark = (m: string) => (m === 'read' || m === 'inferred' ? m : 'inferred');
@@ -54,7 +81,7 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
 }
 
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
-export function applyReading(base: any, r: any, places: any, today: string): any {
+export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean } = {}): any {
   const cities = places.cities;
   const okCity = (c: unknown) => c === null || (typeof c === 'string' && c in cities);
   if (!r || typeof r !== 'object') throw new Error('not an object');
@@ -158,7 +185,47 @@ export function applyReading(base: any, r: any, places: any, today: string): any
   if (extraOrigin.length && !b.origin.value) b.notes.push(`We don't have ${list(extraOrigin)} as a starting point in this prototype yet.`);
 
   applyLoop4Reading(b, r);
+  if (opts.multiCity) applyMultiCityReading(b, r, places);
   return finishBrief(b, places);
+}
+
+// ---- Loop 7a: multi-city (decision #52), one block ------------------------------
+/**
+ * Two supported cities in order → the 2-city brief (`cities`, `between`), the same
+ * shape the keyword parser makes. 3+ cities stay "not supported yet". How to
+ * travel between them is recorded only when the text says it; otherwise
+ * finishBrief asks (Kamal, #52). A reading without the block keeps the
+ * keyword parser's reading.
+ */
+export function applyMultiCityReading(b: any, r: any, places: any) {
+  const mc = r.multi_city;
+  if (mc === undefined) return;
+  if (!mc || !Array.isArray(mc.cities) || !['none', 'flight', 'ground', 'self'].includes(mc.between_mode)) throw new Error('bad multi_city');
+  const cities = mc.cities.filter((c: any) => c && c.city in places.cities);
+  if (cities.some((c: any) => c.nights !== null && !isInt(c.nights, 0, 21))) throw new Error('bad multi_city nights');
+  delete b.cities;
+  delete b.between;
+  delete b.unsupported_reason;
+  if (cities.length < 2) return;
+  const names = cities.map((c: any) => places.cities[c.city].name);
+  // Its cities are planned, not "other places": drop them from the PM-1 list and note.
+  b.extra_destinations = b.extra_destinations.filter((n: string) => !names.includes(n));
+  b.notes = b.notes.filter((n: string) => !/^We read \d+ destinations/.test(n));
+  if (cities.length > 2) {
+    // R48: up to 2 cities for now.
+    b.extra_destinations = [...names.slice(1), ...b.extra_destinations];
+    b.unsupported_reason = 'cities';
+    b.notes.push('Up to 2 cities for now.');
+    return;
+  }
+  if (b.destination.value !== cities[0].city) b.destination = { value: cities[0].city, mark: 'read', ambiguous: null };
+  b.cities = cities.map((c: any) => ({
+    value: c.city, nights: c.nights, mark: c.nights === null ? 'default' : 'read',
+    anchor: { value: places.cities[c.city].anchor || places.cities[c.city].name, mark: 'default' },
+  }));
+  if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities[0].nights + cities[1].nights;
+  const said = typeof mc.between_said === 'string' ? mc.between_said.trim().slice(0, 60) : null;
+  b.between = [mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }];
 }
 
 // ---- Loop 4 (spec R25–R27), one block so it merges cleanly ---------------------
@@ -202,16 +269,21 @@ export function applyLoop4Reading(b: any, r: any) {
 }
 
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any }): Promise<IntakeResult> {
-  const base = parseTrip(text, deps.places, today);
+  const opts = { multiCity: deps.settings.multiCity === true }; // Loop 7: ITINERA_MULTI_CITY
+  const base = parseTrip(text, deps.places, today, opts);
   const started = Date.now();
   if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
 
   const llm = await readWithHaiku(text, today, deps.places, deps);
-  if (!llm.ok) return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude not used (${llm.reason}); read by keywords.` };
+  if (!llm.ok) {
+    console.warn(`[intake] Claude not used: ${llm.reason}`);
+    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
+  }
   try {
-    return { brief: applyReading(base, llm.reading, deps.places, today), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+    return { brief: applyReading(base, fromWire(llm.reading), deps.places, today, opts), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
   } catch (e: any) {
-    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude's reading failed validation (${e.message}); read by keywords.` };
+    console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
+    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}` };
   }
 }

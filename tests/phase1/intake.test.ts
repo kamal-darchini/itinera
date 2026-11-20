@@ -83,7 +83,7 @@ test('The intake request sends at most 1,000 characters of the traveler\'s text'
 
 test('AC34 (Claude intake): the schema asks for cabin; a premium-economy reading becomes the brief\'s cabin; an invalid cabin falls back to keywords', async () => {
   const schemaReq = buildRequest('x', TODAY, data.places, liveSettings());
-  assert.deepEqual(schemaReq.output_config.format.schema.properties.cabin.anyOf[0].enum, ['economy', 'premium_economy', 'business', 'first']);
+  assert.deepEqual(schemaReq.output_config.format.schema.properties.cabin.enum, ['economy', 'premium_economy', 'business', 'first', 'none']); // P0: "none", not a null union
   assert.match(schemaReq.system, /premium_economy/);
   const withCabin = (cabin: any) => ({ match: () => true, respond: () => {
     const b = recorded('anthropic-intake.json');

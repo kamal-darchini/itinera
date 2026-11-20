@@ -95,6 +95,12 @@ export function planWarnings(plan, opts = {}) {
   if (opts.config) {
     const fc = opts.config.flight_checks;
     const city = (code) => (opts.airports && opts.airports[code] ? opts.airports[code].city : code);
+    // R45: a journey over the default F2 limit (only after "Allow journeys up to 2× the fastest").
+    f.directions.forEach((d, i) => {
+      const fastest = (f.fastest_journey_min || [])[i];
+      const limit = Number.isFinite(fastest) ? fc.F2_max_journey_ratio * fastest : Infinity;
+      if (d.journey_min > limit) w.push(`Journey ${fmtDuration(d.journey_min)}, longer than our usual limit (${fc.F2_max_journey_ratio} × the fastest, ${fmtDuration(Math.round(limit))})`);
+    });
     for (const d of f.directions) {
       for (const l of d.layovers) {
         if (l.minutes > fc.F3_max_layover_min) w.push(`${Math.floor(l.minutes / 60)} h ${String(l.minutes % 60).padStart(2, '0')} min connection in ${city(l.airport)}`);
@@ -389,7 +395,7 @@ export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would
 export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
 /** R25 copy (PM draft; Designer to review). */
-const capFirst = (t) => t[0].toUpperCase() + t.slice(1);
+const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 
@@ -722,6 +728,7 @@ const RELAXED_TEXT = {
   s2_75: 'reviews from 7.5 / 10',
   hotel_class_lower: 'stays of {stars}★ and up',
   hotel_class_off: 'any hotel class',
+  f2_200: 'journeys up to 2× the fastest',
   f3_360: 'connections up to 6 h',
   f4_off: 'flights at any hour',
 };

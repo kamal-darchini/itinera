@@ -119,27 +119,96 @@ function allRates(states: string[]): 'yes' | 'no' | 'unknown' {
   return states.every((x) => x === 'yes') ? 'yes' : 'unknown';
 }
 
+type Occ = { adults: number; children: number[] };
+type RoomOption = { rates: any[]; total: number; via: 'one_room' | 'occupancy_number' | 'counts' | 'offer_total' };
+const usableRate = (r: any) => r.retailRate && r.retailRate.total && r.retailRate.total[0];
+const rateTotal = (r: any) => Number(r.retailRate.total[0].amount);
+const sleeps = (r: any, o: Occ) => (r.maxOccupancy || 0) >= o.adults + o.children.length;
+
+/**
+ * L7-T3: one room type's rates → the options with one rate per requested room.
+ *   (a) LiteAPI tags each rate with `occupancyNumber` (1-based) in a
+ *       multi-room answer: room i takes the rate tagged i (as since Loop 4).
+ *   (b) No `occupancyNumber`, but each rate says `adultCount` (and
+ *       `childCount`): match rooms to rates by those counts, each rate used
+ *       once, within one board and cancellation type, cheapest first; the
+ *       price is the sum of those rates (each is one room's price).
+ *   (c) No occupancy info at all: accepted only when there is exactly one rate
+ *       per room and the room type's `offerRetailRate` equals their sum, i.e.
+ *       the price shown is for all the rooms.
+ * Anything else is dropped (and counted as multi_room_missing): never one
+ * room's price taken for several rooms.
+ */
+export function multiRoomOptions(rt: any, occ: Occ[]): RoomOption[] {
+  const rates = (rt?.rates || []).filter(usableRate);
+  if (!rates.length) return [];
+  const offer = Number(rt.offerRetailRate?.amount);
+  const hasOffer = Number.isFinite(offer) && offer > 0;
+  if (rates.some((r: any) => r.occupancyNumber != null)) {
+    const per = occ.map((o, i) => rates.find((r: any) => (r.occupancyNumber ?? 1) === i + 1 && sleeps(r, o)));
+    if (per.some((r) => !r)) return []; // no offer for the full set of rooms: not shown
+    return [{ rates: per, total: hasOffer ? offer : per.reduce((t: number, r: any) => t + rateTotal(r), 0), via: 'occupancy_number' }];
+  }
+  if (rates.every((r: any) => r.adultCount != null && Number.isFinite(Number(r.adultCount)))) {
+    const groups = new Map<string, any[]>();
+    for (const r of rates) {
+      const k = `${r.boardType || ''}|${r.cancellationPolicies?.refundableTag || ''}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(r);
+    }
+    const out: RoomOption[] = [];
+    for (const group of groups.values()) {
+      const left = [...group].sort((a, b) => rateTotal(a) - rateTotal(b));
+      const per = occ.map((o) => {
+        const i = left.findIndex((r) => Number(r.adultCount) === o.adults && Number(r.childCount || 0) === o.children.length && sleeps(r, o));
+        return i < 0 ? null : left.splice(i, 1)[0];
+      });
+      if (per.every(Boolean)) out.push({ rates: per, total: per.reduce((t: number, r: any) => t + rateTotal(r), 0), via: 'counts' });
+    }
+    return out;
+  }
+  if (rates.length === occ.length && hasOffer) {
+    const sum = rates.reduce((t: number, r: any) => t + rateTotal(r), 0);
+    // Biggest share to the biggest rate, so every room's share fits.
+    const bySize = [...rates].sort((a: any, b: any) => (b.maxOccupancy || 0) - (a.maxOccupancy || 0));
+    const order = occ.map((o, i) => ({ o, i })).sort((a, b) => b.o.adults + b.o.children.length - (a.o.adults + a.o.children.length));
+    const per: any[] = [];
+    order.forEach(({ o, i }, k) => { per[i] = sleeps(bySize[k], o) ? bySize[k] : null; });
+    if (per.every(Boolean) && Math.abs(offer - sum) <= Math.max(1, 0.01 * sum)) return [{ rates: per, total: offer, via: 'offer_total' }];
+  }
+  return [];
+}
+
 /**
  * The bookable options in one hotel's rates for the requested rooms. One room:
  * each rate that sleeps the party. Several rooms (R26): a room type offering a
- * rate for every occupancy, each sleeping its share; the price is the offer's
- * total for all rooms (or the sum of its rates). Never one room's price × N.
+ * rate for every occupancy, each sleeping its share (multiRoomOptions). Never
+ * one room's price × N.
  */
-function roomOptions(rates: any, occ: { adults: number; children: number[] }[]) {
-  const ok = (r: any) => r.retailRate && r.retailRate.total && r.retailRate.total[0];
-  const total = (r: any) => Number(r.retailRate.total[0].amount);
+export function roomOptions(rates: any, occ: Occ[]): RoomOption[] {
   if (occ.length === 1) {
-    const party = occ[0].adults + occ[0].children.length;
-    return (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).filter((r: any) => ok(r) && (r.maxOccupancy || 0) >= party).map((r: any) => ({ rates: [r], total: total(r) })));
+    return (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).filter((r: any) => usableRate(r) && sleeps(r, occ[0])).map((r: any) => ({ rates: [r], total: rateTotal(r), via: 'one_room' as const })));
   }
-  const out: any[] = [];
-  for (const rt of rates?.roomTypes || []) {
-    const per = occ.map((o, i) => (rt.rates || []).find((r: any) => ok(r) && (r.occupancyNumber ?? 1) === i + 1 && (r.maxOccupancy || 0) >= o.adults + o.children.length));
-    if (per.some((r) => !r)) continue; // no offer for the full set of rooms: not shown
-    const offer = Number(rt.offerRetailRate?.amount);
-    out.push({ rates: per, total: Number.isFinite(offer) && offer > 0 ? offer : per.reduce((t: number, r: any) => t + total(r), 0) });
+  return (rates?.roomTypes || []).flatMap((rt: any) => multiRoomOptions(rt, occ));
+}
+
+/**
+ * L7-T3 counts for one rates answer (several rooms only): hotels that had
+ * rates but no option for all the rooms together, and hotels kept only by the
+ * fallbacks (b) or (c) above. Logged per stay window.
+ */
+export function multiRoomCounts(byHotel: Map<string, any>, occ: Occ[]): { missing: number; fallback: number } {
+  let missing = 0;
+  let fallback = 0;
+  if (occ.length < 2) return { missing, fallback };
+  for (const d of byHotel.values()) {
+    const anyRate = (d.roomTypes || []).some((rt: any) => (rt.rates || []).some(usableRate));
+    if (!anyRate) continue;
+    const opts = roomOptions(d, occ);
+    if (!opts.length) missing += 1;
+    else if (!opts.some((o) => o.via === 'occupancy_number')) fallback += 1;
   }
-  return out;
+  return { missing, fallback };
 }
 
 /** One hotel's rates → up to two raw stays: the cheapest option, and the cheapest refundable one. */
@@ -293,6 +362,12 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);
     const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));
     stats.stays = stays.length;
+    // L7-T3: several rooms never fail silently: count hotels with rates but none for all the rooms.
+    const occ = liteapiOccupancies(brief);
+    if (occ.length > 1) {
+      const mr = multiRoomCounts(byHotel, occ);
+      Object.assign(stats, { rooms: occ.length, multi_room_missing: mr.missing, multi_room_fallback: mr.fallback });
+    }
     report();
     return stays;
   },

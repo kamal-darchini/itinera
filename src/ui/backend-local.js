@@ -1,7 +1,7 @@
 // Local backend (Phase 0 prototype): everything runs in the page on sample
 // data. No network, no cost. Same interface as backend-remote.js.
 
-import { parseTrip, sampleRouteFor } from '../intake/parse.js';
+import { parseTrip, sampleRouteFor, isMultiCity } from '../intake/parse.js';
 import { searchSample } from '../search/sample-adapter.js';
 import { runCuration } from '../curation/engine.js';
 import { searchNote } from '../curation/present.js';
@@ -17,6 +17,8 @@ export function localBackend(data) {
     },
 
     canSearch(brief) {
+      // Loop 7a: two cities are read and asked about, but not searched yet.
+      if (isMultiCity(brief)) return { ok: false, why: 'Two-city search is coming next', note: "We read both cities. Searching a two-city trip comes in the next build." };
       if (sampleRouteFor(brief, data.places)) return { ok: true };
       return {
         ok: false,

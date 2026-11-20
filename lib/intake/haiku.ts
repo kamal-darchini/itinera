@@ -59,6 +59,8 @@ export async function readWithHaiku(text: string, today: string, places: any, de
     } catch (e: any) {
       // A failed request isn't billed; release the reservation.
       await budget.settleLlm(res.reserved!, 0);
+      // P0: say why in the server log: the API's error type and message, never headers or keys.
+      if (e instanceof HttpError) console.warn(`[intake] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
       const retryable = e instanceof HttpError && (e.status === 0 || e.status >= 500);
       if (!retryable || attempt === 2) {
         const reason = e instanceof HttpError ? (e.status === 429 ? 'rate_limited' : e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';

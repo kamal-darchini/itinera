@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   const deps = await serverDeps();
   let brief;
   try {
-    brief = validateBrief(body?.brief, deps.data.places, todayFrom(null));
+    brief = validateBrief(body?.brief, deps.data.places, todayFrom(null), { multiCity: deps.settings.multiCity });
   } catch (e) {
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }

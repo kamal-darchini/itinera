@@ -2,7 +2,7 @@
 // keywords) and runs the search; progress streams back as newline-delimited
 // JSON events. Same interface as backend-local.js.
 
-import { sampleRouteFor } from '../intake/parse.js';
+import { sampleRouteFor, isMultiCity } from '../intake/parse.js';
 
 async function postJson(url, body) {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -23,6 +23,8 @@ export function remoteBackend({ sample, data }) {
     },
 
     canSearch(brief) {
+      // Loop 7a: two cities are read and asked about, but not searched yet.
+      if (isMultiCity(brief)) return { ok: false, why: 'Two-city search is coming next', note: "We read both cities. Searching a two-city trip comes in the next build." };
       if (!brief.origin.value || !brief.destination.value) return { ok: false, why: 'Pick where from and where to' };
       if (sample && !sampleRouteFor(brief, data.places)) {
         return { ok: false, why: 'No sample data for this route', note: 'Live search is off, so only the sample routes work: Seattle → Lisbon, Denver → Mexico City and Boston → Osaka.' };

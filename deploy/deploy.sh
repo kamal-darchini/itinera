@@ -74,7 +74,8 @@ done
 # `--set-env-vars` would replace ALL env vars (wiping his switches), so it is
 # used only when the service is first created. A redeploy uses
 # `--update-env-vars`, which changes only the keys it names and keeps the rest.
-IMAGE_ENV="ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1"
+# ITINERA_MULTI_CITY=false on every deploy (Loop 7, R49): 2-city search stays off until Loop 8.
+IMAGE_ENV="ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1,ITINERA_MULTI_CITY=false"
 SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS)
 
 # Value of one env var on the live service, or empty if not set.

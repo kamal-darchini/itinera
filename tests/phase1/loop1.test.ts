@@ -54,7 +54,8 @@ test('AC35a (Claude intake): a "luxury" reading → Hotel class 4★ or more, in
 test('AC35/AC36 (Claude intake): an invalid hotel class falls back to keywords; a reading without the new fields keeps the keyword parser\'s', async () => {
   const bad = await read(T1, (r) => { r.hotel_class = { min_stars: 7, budget: false, mark: 'read' }; });
   assert.equal(bad.source, 'keywords');
-  assert.match(bad.note!, /failed validation/);
+  assert.equal(bad.note, 'Read by keywords (our AI reader was unavailable).'); // P0: no internal reason on the page
+  assert.match(bad.reason!, /^validation: /);
   // Older recordings (no hotel_class / unchecked_wishes): the keyword reading of the same text stands.
   const old = await read(T1, (r) => { delete r.hotel_class; delete r.unchecked_wishes; r.other_places = []; });
   assert.equal(old.source, 'claude');

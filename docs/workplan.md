@@ -3,6 +3,14 @@
 _Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
 
 ## Status (pick up here)
+- **2026-11-20 (evening): live = rev 00038.** It includes:
+  - **#65 round 5:** always 3 options with caveats (single and 2-city), the Plan page stay fact sheet, horizontal flight lines, and short rows for the other plans;
+  - phase 2: AI-picked questions and pref chips (rev 00037).
+  - **Live check** (1 reading + 1 search, about $0.001 Claude, 3 Ignav, about 6 LiteAPI): Kamal's Lisbon→Porto text gives 3 plans: Lowest price $3,375 (4★/4★), More comfort $3,871 (5★/5★), Best located $3,605.
+  - **Follow-ups:**
+    - the reading set Lisbon 3 / Porto 2 nights for "3 full days … transition day … 2 full days" (arguably 4/2 or 3/3; worth a prompt hint);
+    - 2-city trips get no AI layout (adding it means one more Haiku call per 2-city search);
+    - better-cabin fares landing on unsearched stay dates are dropped.
 - **2026-11-20 (later): live = rev 00036.** It includes:
   - the AI layout on for everyone (#62);
   - **multi-city on** (#63), live-checked: Claude read "4 nights in Lisbon then 3 in Porto, fly between them"; Ignav one-way returned 8, 43 and 8 itineraries per leg; the no-plan page names the leg that blocks;

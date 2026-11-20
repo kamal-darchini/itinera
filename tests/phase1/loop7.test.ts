@@ -78,10 +78,10 @@ function routes() {
   ];
 }
 
-async function search(mode: 'flight' | 'ground', extra: Record<string, string> = {}) {
+async function search(mode: 'flight' | 'ground', extra: Record<string, string> = {}, more: any[] = []) {
   const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_MULTI_CITY: 'true', ITINERA_ALLOW_UNLINKED_STAYS: 'true', ...extra });
   const { budget, store } = budgetFor(settings);
-  const f = fakeFetch(routes());
+  const f = fakeFetch([...more, ...routes()]);
   const brief = validateBrief(setBriefField(setBriefField(parseTrip(TEXT, data.places, TODAY, { multiCity: true }), 'city_nights', [4, 3], data.places), 'between', mode, data.places), data.places, TODAY, { multiCity: true });
   const events: any[] = [];
   await runSearch(brief, {}, { settings, budget, store, sources: chooseSources(settings, {}), fetch: f.fn as any, data, now: () => NOW, newId: () => 'mc1' }, (e) => events.push(e));
@@ -100,7 +100,10 @@ test('AC96: 3 one-way Ignav searches (Seattle → Lisbon Mar 3, Lisbon → Porto
   // Per-part Searching events (agreed with Engineer B): one running and one done per leg and per city.
   const parts = r.events.filter((e) => e.step === 'part');
   assert.deepEqual([...new Set(parts.map((e) => e.part))], ['leg:out', 'leg:between', 'leg:home', 'city:lisbon', 'city:porto']);
-  assert.ok(parts.filter((e) => e.status === 'done').every((e) => typeof e.looked === 'number' && typeof e.passed === 'number'));
+  // Polish 3: a part may say done early (looked only) when its search answers; its last done event has both counts.
+  const lastDone = [...new Set(parts.map((e) => e.part))].map((k) => parts.filter((e) => e.part === k && e.status === 'done').pop());
+  assert.ok(lastDone.every((e) => e && typeof e.looked === 'number' && typeof e.passed === 'number'));
+  assert.ok(parts.filter((e) => e.status === 'done').every((e) => typeof e.looked === 'number'));
 
   const g = await search('ground');
   const gi = g.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));
@@ -132,4 +135,43 @@ test('Ignav one-way request: the leg\'s codes and date, metro codes and seats as
   const brief = parseTrip('Boston to Osaka, Apr 10 – 20, 2 adults and a 9 year old', data.places, TODAY);
   const req = ignavOneWayRequest(brief, { key: 'out', from: 'boston', to: 'osaka', date: '2027-04-10' }, data.places);
   assert.deepEqual([req.origin, req.destination, req.departure_date, req.return_date, req.adults], ['BOS', 'OSA', '2027-04-10', undefined, 3]);
+});
+
+// ---- Polish 3: a 2-city trip gets the AI layout too (one Haiku call, #59) ----------------
+test('P3: 2-city + AI layout → the plans first, then one Haiku call with flights per leg and stays per city; 2-city rows ordered', async () => {
+  const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
+  let sent: any = null;
+  const reply = {
+    plans_page: ['compare_table', 'notes', 'how_we_picked'],
+    compare_rows: ['stay', 'total', 'flight', 'between', 'prices'],
+    plan_page: ['why', 'stays', 'journey', 'flight_timeline', 'breakdown', 'book'],
+    emphasis: ['walk'], alternatives: [], why_lines: [{ plan: 'cheapest', line: 'The lowest total', caveat: '' }],
+  };
+  const settings = liveSettings({ ITINERA_MULTI_CITY: 'true', ITINERA_AI_LAYOUT: 'true' });
+  const { budget, store } = budgetFor(settings);
+  // The sample flights and stays, treated as live so the layout runs (no network but the stubbed Haiku call).
+  const fx = chooseSources(readSettings({}), {});
+  const sources: any = { ...fx, sample: false };
+  const f = fakeFetch([{ match: (u: string) => u === ANTHROPIC, respond: (_u: string, init: any) => {
+    sent = JSON.parse(JSON.parse(init.body).messages[0].content);
+    return { body: { content: [{ type: 'text', text: JSON.stringify(reply) }], usage: { input_tokens: 900, output_tokens: 120 }, stop_reason: 'end_turn' } };
+  } }]);
+  const brief = validateBrief(setBriefField(setBriefField(parseTrip(TEXT, data.places, TODAY, { multiCity: true }), 'city_nights', [4, 3], data.places), 'between', 'flight', data.places), data.places, TODAY, { multiCity: true });
+  const events: any[] = [];
+  await runSearch(brief, {}, { settings, budget, store, sources, fetch: f.fn as any, data, now: () => NOW, newId: () => 'mc3' }, (e) => events.push(e));
+  const first = events.find((e) => e.type === 'result').result;
+  assert.ok(first.plans.length >= 1);
+  assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step'), ['result', 'layout']);
+  assert.equal('layout' in first, false);
+  assert.equal(f.calls.length, 1);
+  assert.equal(sent.multi, true);
+  assert.equal(sent.plans[0].flights.length, 3);
+  assert.equal(sent.plans[0].stays.length, 2);
+  const lay = events.find((e) => e.type === 'layout');
+  assert.deepEqual(lay.layout.compare_rows, ['stay', 'total', 'flight', 'between', 'prices']);
+  assert.equal(lay.result.multi, true);
+  assert.equal(lay.result.layout.why_lines.cheapest, 'The lowest total');
+  const run = await store.getRun('mc3');
+  assert.equal(run!.layout!.source, 'ai');
+  assert.equal(typeof run!.result_ms, 'number');
 });

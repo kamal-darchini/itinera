@@ -59,7 +59,7 @@ test('Kill switch off: the same search runs on sample data with zero network cal
 
 test('Daily search cap reached: the search is refused before any work, with a plain message', async () => {
   const { events, calls, store } = await search(liveSettings({ ITINERA_SEARCHES_PER_DAY: '0' }), [never]);
-  assert.deepEqual(events, [{ type: 'blocked', reason: 'daily_search_cap', message: "Itinera has reached today's search limit. Try again tomorrow." }]);
+  assert.deepEqual(events, [{ type: 'blocked', reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." }]);
   assert.equal(calls.length, 0);
   assert.equal(await store.getRun('run-1'), null);
 });

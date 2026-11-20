@@ -718,3 +718,65 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .chip.def[data-defaults]{flex-basis:100%}
 /* Own pass 5: each 2-city stay sits under its city. */
 .mcity{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);margin:0 0 var(--s-4)}
+
+/* ===== Polish 3: Searching, failures, the late layout. Tokens only. ===== */
+.srhint{margin-top:var(--s-3);font-size:var(--fs-body)}
+.steps{list-style:none;margin:var(--s-6) 0 0;padding:0;max-width:640px;border-top:1px solid var(--mist)}
+.step{display:grid;grid-template-columns:20px minmax(0,1fr);gap:var(--s-4);align-items:start;padding:var(--s-4) 0;border-bottom:1px solid var(--mist)}
+.step .sb{display:flex;flex-direction:column;min-width:0}
+.step .sn{font-size:var(--fs-body);line-height:var(--lh-snug)}
+.step .ss{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-ui)}
+/* The line has room for two lines from the start, so nothing below moves when a step finishes. */
+.step .sl{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-ui);min-height:calc(2em * var(--lh-ui));margin-top:2px;font-variant-numeric:tabular-nums;transition:color var(--dur-hover) var(--ease)}
+.step.s-done .sl{color:var(--ink)}
+.step.s-failed .sl{color:var(--terra)}
+.step.s-todo .sn,.step.s-skip .sn{color:var(--ash)}
+.step .snote{color:var(--ash)}
+/* State marks: waiting = a hairline ring; working = a turning arc; done = a filled check; failed = terra; skipped = a dash. */
+.si{position:relative;width:20px;height:20px;border-radius:50%;margin-top:1px;box-shadow:inset 0 0 0 1.5px var(--line-strong);transition:background var(--dur-reveal) var(--ease),box-shadow var(--dur-reveal) var(--ease)}
+.s-now .si{box-shadow:inset 0 0 0 1.5px var(--mist)}
+.s-now .si::before{content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid transparent;border-top-color:var(--ink);animation:spin 900ms linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.s-done .si{background:var(--ink);box-shadow:none}
+.s-done .si::after{content:"";position:absolute;left:7px;top:4px;width:5px;height:9px;border:solid var(--sheet);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.s-failed .si{background:var(--terra);box-shadow:none}
+.s-failed .si::after{content:"!";position:absolute;inset:0;display:grid;place-items:center;color:var(--sheet);font:600 12px/1 var(--f)}
+.s-skip .si::after{content:"";position:absolute;left:6px;right:6px;top:9px;height:1.5px;background:var(--line-strong)}
+@media (prefers-reduced-motion:reduce){.s-now .si::before{border-color:var(--ink) transparent transparent transparent}}
+.stoprow{margin-top:var(--s-4)}
+/* A quiet outline of the comparison to come. */
+.skel{margin-top:var(--s-7);max-width:880px;display:flex;flex-direction:column}
+.skrow{display:grid;grid-template-columns:120px repeat(3,minmax(0,1fr));gap:var(--s-5);padding:var(--s-4) 0;border-bottom:1px solid var(--mist)}
+.skrow:first-child{padding-top:0}
+.skrow i{display:block;height:10px;border-radius:var(--r-pill);background:var(--mist);animation:skel 1.6s var(--ease) infinite}
+.skrow i:first-child{width:60%;opacity:.7}
+.skrow i:nth-child(3){width:85%}.skrow i:nth-child(4){width:70%}
+.skrow:first-child i{height:12px}
+.skrow:nth-child(2) i:not(:first-child){height:18px;width:50%}
+@keyframes skel{50%{opacity:.45}}
+@media (max-width:640px){.skrow{grid-template-columns:88px repeat(2,minmax(0,1fr))}.skrow i:nth-child(4){display:none}}
+/* The failure block. */
+.failbox{max-width:640px;padding:var(--s-6);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--shadow-2);display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:var(--s-4)}
+.failbox > *:not(.fi){grid-column:2}
+.failbox .fi{grid-row:1 / span 2;width:28px;height:28px;border-radius:50%;background:var(--terra);position:relative;margin-top:4px}
+.failbox .fi::after{content:"!";position:absolute;inset:0;display:grid;place-items:center;color:var(--sheet);font:600 16px/1 var(--f)}
+.fail-cap .fi,.fail-paused .fi{background:var(--ink)}
+.fail-cap .fi::after,.fail-paused .fi::after{content:"";inset:auto;left:13px;top:7px;width:1.5px;height:8px;background:var(--sheet);box-shadow:3px 6px 0 -0px transparent}
+.fail-cap .fi::before,.fail-paused .fi::before{content:"";position:absolute;left:13px;top:14px;width:6px;height:1.5px;background:var(--sheet)}
+.failbox h2{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug)}
+.failbox .fmsg{margin-top:var(--s-2);font-size:var(--fs-body)}
+.failbox .fhelp{margin-top:var(--s-2);font-size:var(--fs-meta);color:var(--ash)}
+.failbox .acts{margin-top:var(--s-5);display:flex;gap:var(--s-3);flex-wrap:wrap}
+.steps-cap{margin-top:var(--s-7)}
+.steps.done-list{margin-top:var(--s-3)}
+@media (max-width:640px){.failbox{padding:var(--s-5) 20px;grid-template-columns:minmax(0,1fr)}.failbox > *:not(.fi){grid-column:1}.failbox .fi{grid-row:auto;margin:0 0 var(--s-3)}}
+/* The late layout: a quick cross-fade of the stage, at most 200 ms in all (none with reduced motion). */
+.stage{transition:opacity 110ms var(--ease)}
+.stage.fade-out{opacity:.35;transition-duration:90ms}
+.stage.fade-in{opacity:.35;transition:none}
+.step{padding:var(--s-3) 0}
+.done-list .sl{min-height:0}
+/* The clock for "no more searches today": a ring and two hands. */
+.fail-cap .fi,.fail-paused .fi{box-shadow:inset 0 0 0 2.5px var(--ink),inset 0 0 0 4px var(--sheet)}
+.fail-cap .fi::after,.fail-paused .fi::after{left:13.25px;top:8px;width:1.5px;height:6.75px}
+.fail-cap .fi::before,.fail-paused .fi::before{left:13.25px;top:13.25px;width:5px;height:1.5px}

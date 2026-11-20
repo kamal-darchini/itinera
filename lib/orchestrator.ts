@@ -38,6 +38,8 @@ export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
   | { type: 'blocked'; reason: string; message: string }
   | { type: 'result'; run_id: string; sample: boolean; result: any }
+  // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
+  | { type: 'layout'; run_id: string; layout: any; result: any }
   | { type: 'error'; run_id: string; message: string };
 
 export type SearchDeps = {
@@ -52,7 +54,7 @@ export type SearchDeps = {
 };
 
 const BLOCKED_TEXT: Record<string, string> = {
-  daily_search_cap: "Itinera has reached today's search limit. Try again tomorrow.",
+  daily_search_cap: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).",
 };
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -64,7 +66,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 
 /** The engine result as JSON for the page: functions dropped, stays per window kept for swaps. */
 export function serializeResult(result: any) {
-  if (result.multi) return result; // Loop 7: a 2-city result has no functions to drop
+  if (result.multi) return { ...result }; // Loop 7: a 2-city result has no functions to drop (a copy: the layout may follow)
   const staysByWindow: Record<string, any[]> = {};
   for (const f of result.flights) {
     const k = f.stay_window.key;
@@ -77,6 +79,32 @@ export function serializeResult(result: any) {
   }
   const { staysFor, ...rest } = result;
   return { ...rest, stays_by_window: staysByWindow };
+}
+
+/**
+ * Decision #59 (docs/specs/ai-pages.md), Polish 3: after the plans were sent, one
+ * Haiku call composes the page, behind ITINERA_AI_LAYOUT or the request's
+ * layout: 'ai' (honoured only with paid calls on). A checked layout goes out as
+ * a second event with the plans re-chosen by it; the page applies it only if the
+ * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
+ * for (AP1). Never throws: a layout failure leaves the plans as sent.
+ */
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean }, runId: string, emit: (e: SearchEvent) => void) {
+  const s = d.settings;
+  if (!((s.aiLayout || opts.layout === 'ai') && s.searchEnabled && !d.sample && result.plans.length)) return null;
+  try {
+    const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
+    if (l.layout) {
+      result.layout = l.layout;
+      applyLayoutChoice(result, l.layout, brief);
+      emit({ type: 'layout', run_id: runId, layout: l.layout, result: serializeResult(result) });
+    }
+    console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
+    return l.log;
+  } catch (e: any) {
+    console.warn(`[run ${runId}] layout failed: ${e?.message || e}`);
+    return { source: 'default' as const, plan: null, ms: 0, usd: 0, reason: 'error' };
+  }
 }
 
 export async function runSearch(brief: any, opts: { relaxations?: string[]; intakeId?: string; layout?: 'ai' }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
@@ -132,7 +160,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     },
   } });
 
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit);
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts);
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -258,23 +286,16 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
 
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
-    // Decision #59 (docs/specs/ai-pages.md): one Haiku call composes the page, behind
-    // ITINERA_AI_LAYOUT or the request's layout: 'ai' (honoured only with paid calls on).
-    // Nothing is attached or logged when it isn't asked for, so the page stays as it is (AP1).
-    let layoutLog: any = null;
-    if ((settings.aiLayout || opts.layout === 'ai') && settings.searchEnabled && !sources.sample && result.plans.length) {
-      const l = await composeLayout(result, brief, { settings, budget: meter.budget, fetch: deps.fetch, now });
-      layoutLog = l.log;
-      if (l.layout) { result.layout = l.layout; applyLayoutChoice(result, l.layout, brief); }
-      console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
-    }
+    // Polish 3: the plans go out first, in the default layout; the AI layout follows.
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
+    const resultMs = now() - started;
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     await store.finishRun(runId, {
-      status: 'done', ms: now() - started,
+      status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
       summary: runSummary(result, brief),
       ...(layoutLog ? { layout: layoutLog } : {}),
     });
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
@@ -290,7 +311,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
 // between the cities); LiteAPI ≤ 2 windows per city × (hotel list + rates
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
-async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void): Promise<void> {
+async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai' } = {}): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -308,7 +329,8 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       const t = now();
       try {
         legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
-        part(`leg:${leg.key}`, 'running', { looked: legRaws[legRaws.length - 1].length });
+        // Polish 3: a leg that answered is done on the Searching screen now (its "fit" count comes after curation).
+        part(`leg:${leg.key}`, 'done', { looked: legRaws[legRaws.length - 1].length });
       } catch (e: any) {
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
         await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
@@ -350,6 +372,10 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
         catch (e: any) { failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
       }
+      // Polish 3: the city's row says right away whether its stays loaded.
+      const got = p.windows.filter((w) => cache.has(`${p.city}|${w.key}`));
+      if (p.windows.length && !got.length) part(`city:${p.city}`, 'failed', { note: `${sources.stays.name} didn't respond.` });
+      else part(`city:${p.city}`, 'done', { looked: got.reduce((n, w) => n + cache.get(`${p.city}|${w.key}`)!.length, 0) });
     }
     // A city whose every window failed: say so plainly instead of showing "no plan" (honesty rule).
     const lost = plan.filter((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));
@@ -385,12 +411,16 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   };
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
+    const resultMs = now() - started;
+    // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     await store.finishRun(runId, {
-      status: 'done', ms: now() - started,
+      status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),
       summary: runSummary(result, brief),
+      ...(layoutLog ? { layout: layoutLog } : {}),
     });
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });

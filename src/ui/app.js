@@ -23,6 +23,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts,
+  searchTimeHint, searchStepLine, searchFailure,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -49,6 +50,8 @@ const S = {
   searchToken: 0, // bumped by Stop / a new search, so late events from an old one are ignored
   searchState: 'idle', // idle | running | blocked | error
   searchMessage: '',
+  searchFail: null, // Polish 3: { kind, title, message, help, retry } when a search failed or was refused
+  plansTouched: false, // Polish 3: the traveler scrolled, tapped or typed on Plans, so a late layout must not move it
   relaxed: [], // ids of relaxations in force after "Try this" (D-09)
   undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
@@ -1072,28 +1075,77 @@ function startSearch() {
   S.progress = {};
   S.searchState = 'running';
   S.searchMessage = '';
+  S.searchFail = null;
   S.swaps = {};
   S.bookOpen = false;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed }, (ev) => {
+  const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
     if (location.hash === '#/search') drawProgress();
   }).then((res) => {
     if (token !== S.searchToken) return;
-    if (res.blocked) { S.searchState = 'blocked'; S.searchMessage = res.message; renderSearch(); return; }
+    if (res.blocked) {
+      S.searchState = 'blocked'; S.searchMessage = res.message;
+      S.searchFail = searchFailure({ blocked: true, reason: res.reason, message: res.message });
+      if (location.hash === '#/search') renderSearch();
+      return;
+    }
     S.result = res.result;
     S.sample = res.sample;
     S.now = res.now;
+    S.plansTouched = false;
     S.searchState = 'idle';
     if (location.hash === '#/search') location.hash = '#/plans'; else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
     S.searchState = 'error';
     S.searchMessage = String((e && e.message) || e);
+    S.searchFail = searchFailure({ message: S.searchMessage });
     if (location.hash === '#/search') renderSearch();
   });
+}
+
+/**
+ * Polish 3: the AI layout arrives after the plans. Apply it only while the
+ * traveler hasn't started reading (no scroll, tap or key on Plans, no swap):
+ * a quick cross-fade (≤ 200 ms; none with reduced motion). Otherwise keep the
+ * default order they are reading.
+ */
+function applyLateLayout(ev) {
+  if (!ev || !ev.result || !S.result) return;
+  if (S.plansTouched || location.hash !== '#/plans' || Object.keys(S.swaps).length) return;
+  const swap = () => {
+    const hadFocus = document.activeElement && document.activeElement.matches('.stage h2');
+    S.result = ev.result;
+    renderPlans();
+    if (hadFocus) { const h = app().querySelector('.stage h2'); if (h) h.focus({ preventScroll: true }); }
+    announce('Plans arranged for your trip.');
+  };
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stage = app().querySelector('.stage');
+  if (reduce || !stage) { swap(); return; }
+  stage.classList.add('fade-out');
+  setTimeout(() => {
+    if (S.plansTouched || location.hash !== '#/plans') { stage.classList.remove('fade-out'); return; }
+    swap();
+    const next = app().querySelector('.stage');
+    if (!next) return;
+    next.classList.add('fade-in');
+    requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove('fade-in')));
+  }, 90);
+}
+
+/** Polish 3: any scroll, tap or key on Plans means the traveler is reading it. */
+function watchPlansReading() {
+  const touch = () => { if (location.hash === '#/plans' && S.result) S.plansTouched = true; };
+  window.addEventListener('pointerdown', touch, true);
+  window.addEventListener('keydown', touch, true);
+  window.addEventListener('wheel', touch, { passive: true });
+  window.addEventListener('touchmove', touch, { passive: true });
+  window.addEventListener('scroll', () => { if (window.scrollY > 24) touch(); }, { passive: true });
 }
 
 function tripLengthWord(b) {
@@ -1114,20 +1166,23 @@ function progressRows() {
     return [
       { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
       ...parts,
-      ...(p.live_check ? [{ name: 'Live price check on flights', state: done(p.live_check), looked: p.live_check.looked ?? '', passed: p.live_check.passed ?? '' }] : []),
-      { name: 'Build plans', state: done(p.plans), looked: '—', passed: plans },
+      ...(p.live_check ? [{ key: 'live_check', name: 'Live price check on flights', state: done(p.live_check), looked: p.live_check.looked ?? '', passed: p.live_check.passed ?? '' }] : []),
+      { key: 'plans', name: 'Build plans', state: done(p.plans), looked: '—', passed: plans },
     ];
   }
   const rows = [
     { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
     { key: 'flights', name: 'Flights' },
-    p.live_check ? { key: 'live_check', name: 'Live price check on flights' } : null,
+    // Polish 3: on a live search the row is there from the start, so nothing jumps when it begins.
+    p.live_check || (!BACKEND.sample && S.searchState === 'running') ? { key: 'live_check', name: 'Live price check on flights' } : null,
     { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
     { key: 'plans', name: 'Build plans', looked: '—', passed: plans },
   ].filter(Boolean);
   return rows.map((r) => {
     if (!r.key) return r;
     const e = p[r.key];
+    // Polish 3: a live-check row that never started once stays began didn't run this time.
+    if (r.key === 'live_check' && !e && (p.stays || p.plans)) return { ...r, state: 'skip', looked: '—', passed: 'Not run this time' };
     const state = !e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done';
     return {
       ...r, state, note: stepNote(e, state),
@@ -1143,18 +1198,38 @@ export function stepNote(e, state) {
   return state === 'done' && e && e.passed === 0 ? ZERO_PASSED_TEXT : '';
 }
 
+/** Polish 3: which kind of step a row is, for its own short line. */
+const stepKind = (r) => (!r.key ? null : r.key.startsWith('leg:') ? 'flights' : r.key.startsWith('city:') ? 'stays' : r.key);
+
 function drawProgress() {
   const body = document.getElementById('progBody');
   if (!body) return;
-  const words = { done: 'done', now: 'in progress', todo: 'not started', failed: 'failed' };
-  // The first not-started step pulses while nothing else is running.
+  const words = { done: 'done', now: 'in progress', todo: 'waiting', failed: 'failed', skip: 'not searched' };
+  // The first waiting step shows as working while nothing else is running.
   const rows = progressRows();
+  // Polish 3: after a failure, steps still marked working never finished.
+  if (S.searchState !== 'running') for (const r of rows) if (r.state === 'now') r.state = 'todo';
   if (S.searchState === 'running' && !rows.some((r) => r.state === 'now')) {
     const next = rows.find((r) => r.state === 'todo');
     if (next) next.state = 'now';
   }
-  body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state] || 'not searched'})</span>${s.sub ? `<small class="psub">${esc(s.sub)}</small>` : ''}${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
-    <td class="r num" data-l="Checked">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
+  body.innerHTML = rows.map((r) => {
+    const kind = stepKind(r);
+    const e = (r.key && S.progress[r.key]) || { looked: typeof r.looked === 'number' ? r.looked : undefined, passed: typeof r.passed === 'number' ? r.passed : undefined };
+    const line = r.state === 'skip' ? r.passed : S.searchState !== 'running' && r.state === 'todo' ? 'Not reached' : kind ? searchStepLine(kind, r.state, e) : r.passed;
+    const note = r.note && r.state !== 'failed' && r.note !== line ? r.note : '';
+    return `<li class="step s-${r.state}"><span class="si" aria-hidden="true"></span><span class="sb">
+      <span class="sn">${esc(r.name)}<span class="sr"> (${words[r.state] || 'waiting'})</span></span>
+      ${r.sub ? `<small class="ss">${esc(r.sub)}</small>` : ''}
+      <span class="sl">${esc(line || '')}${note ? `<span class="snote"> · ${esc(note)}</span>` : ''}</span>
+    </span></li>`;
+  }).join('');
+}
+
+/** Polish 3: a quiet outline of the Plans comparison under the steps, so the page never looks empty. */
+function plansSkeleton() {
+  const row = (n) => `<div class="skrow">${'<i></i>'.repeat(n)}</div>`;
+  return `<div class="skel" aria-hidden="true">${row(4)}${row(4)}${row(4)}${row(4)}${row(4)}${row(4)}</div>`;
 }
 
 function renderSearch() {
@@ -1162,13 +1237,22 @@ function renderSearch() {
   if (!S.brief || (S.searchState === 'idle' && !S.result)) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   if (S.searchState === 'idle' && S.result) { location.hash = '#/plans'; return; }
   const b = S.brief;
+  const multi = isMultiCity(b);
   if (S.searchState === 'blocked' || S.searchState === 'error') {
-    const title = S.searchState === 'blocked' ? 'Searches are paused.' : "We couldn't finish this search.";
+    // Polish 3: a designed failure block: what happened, what to do, and the steps as they stood.
+    const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-      <h2 tabindex="-1">${esc(title)}</h2>
-      <p class="ash" style="margin-top:14px">${esc(S.searchMessage)}</p>
-      <p style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">${S.searchState === 'error' ? '<button class="btn" type="button" id="again">Try again</button>' : ''}<a class="btn ghost" href="#/trip">Edit trip</a></p>
+      <section class="failbox fail-${f.kind}" role="alert" aria-labelledby="failH">
+        <span class="fi" aria-hidden="true"></span>
+        <h2 id="failH" tabindex="-1">${esc(f.title)}</h2>
+        <p class="fmsg">${esc(f.message)}</p>
+        <p class="fhelp">${esc(f.help)}</p>
+        <p class="acts">${f.retry ? '<button class="btn" type="button" id="again">Try again →</button><a class="btn ghost" href="#/trip">Edit trip</a>' : '<a class="btn" href="#/trip">Edit trip →</a>'}</p>
+      </section>
+      ${f.retry && Object.keys(S.progress).length ? `<p class="small ash steps-cap">Where the search stopped</p><ol class="steps done-list" id="progBody"></ol>` : ''}
     </div></div>`;
+    drawProgress();
+    document.getElementById('failH').focus({ preventScroll: true });
     const again = document.getElementById('again');
     if (again) again.addEventListener('click', () => startSearch());
     return;
@@ -1177,16 +1261,11 @@ function renderSearch() {
   <div class="studio">
     ${railHtml()}
     <div class="stage">
-      <h2 tabindex="-1">${esc(isMultiCity(b) ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
-      <p class="ash" style="margin-top:14px">${isMultiCity(b)
-        ? `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute or two: we search each flight and each city.'} Next: a plan to check.`
-        : `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.`}</p>
-      <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
-        <caption class="sr">Search progress</caption>
-        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Checked</th><th scope="col" class="r">Passed</th></tr></thead>
-        <tbody id="progBody"></tbody>
-      </table>
-      <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
+      <h2 tabindex="-1">${esc(multi ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
+      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'}</p>
+      <ol class="steps" id="progBody" aria-live="polite" aria-label="Search progress"></ol>
+      <p class="small stoprow"><button class="ul ash" type="button" id="stop">Stop</button></p>
+      ${plansSkeleton()}
     </div>
   </div>`;
   drawProgress();
@@ -1296,7 +1375,8 @@ function renderPlans() {
   const n = r.plans.length;
   const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
   const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
-  const lead = L ? L.why_lines[keys[0]] || whyText(r.plans[0], b, DATA.airports) : '';
+  // Polish 3: 2-city plans get the layout too, so the lead falls back to the 2-city why line.
+  const lead = L ? L.why_lines[keys[0]] || (r.multi ? multiWhy(r.plans[0], b, DATA.places, DATA.airports) : whyText(r.plans[0], b, DATA.airports)) : '';
   const sections = {
     lead: `<div class="whyfew"><p class="lead">${esc(r.plans[0].label)}: ${esc(lead)}</p></div>`,
     notes: `${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>`,
@@ -1811,5 +1891,6 @@ export function startApp(env) {
   initTheme();
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
+  watchPlansReading();
   route();
 }

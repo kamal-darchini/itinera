@@ -729,6 +729,68 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Own pass 5: each 2-city stay sits under its city. */
 .mcity{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);margin:0 0 var(--s-4)}
 
+/* ===== Polish 3: Searching, failures, the late layout. Tokens only. ===== */
+.srhint{margin-top:var(--s-3);font-size:var(--fs-body)}
+.steps{list-style:none;margin:var(--s-6) 0 0;padding:0;max-width:640px;border-top:1px solid var(--mist)}
+.step{display:grid;grid-template-columns:20px minmax(0,1fr);gap:var(--s-4);align-items:start;padding:var(--s-4) 0;border-bottom:1px solid var(--mist)}
+.step .sb{display:flex;flex-direction:column;min-width:0}
+.step .sn{font-size:var(--fs-body);line-height:var(--lh-snug)}
+.step .ss{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-ui)}
+/* The line has room for two lines from the start, so nothing below moves when a step finishes. */
+.step .sl{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-ui);min-height:calc(2em * var(--lh-ui));margin-top:2px;font-variant-numeric:tabular-nums;transition:color var(--dur-hover) var(--ease)}
+.step.s-done .sl{color:var(--ink)}
+.step.s-failed .sl{color:var(--terra)}
+.step.s-todo .sn,.step.s-skip .sn{color:var(--ash)}
+.step .snote{color:var(--ash)}
+/* State marks: waiting = a hairline ring; working = a turning arc; done = a filled check; failed = terra; skipped = a dash. */
+.si{position:relative;width:20px;height:20px;border-radius:50%;margin-top:1px;box-shadow:inset 0 0 0 1.5px var(--line-strong);transition:background var(--dur-reveal) var(--ease),box-shadow var(--dur-reveal) var(--ease)}
+.s-now .si{box-shadow:inset 0 0 0 1.5px var(--mist)}
+.s-now .si::before{content:"";position:absolute;inset:0;border-radius:50%;border:1.5px solid transparent;border-top-color:var(--ink);animation:spin 900ms linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.s-done .si{background:var(--ink);box-shadow:none}
+.s-done .si::after{content:"";position:absolute;left:7px;top:4px;width:5px;height:9px;border:solid var(--sheet);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.s-failed .si{background:var(--terra);box-shadow:none}
+.s-failed .si::after{content:"!";position:absolute;inset:0;display:grid;place-items:center;color:var(--sheet);font:600 12px/1 var(--f)}
+.s-skip .si::after{content:"";position:absolute;left:6px;right:6px;top:9px;height:1.5px;background:var(--line-strong)}
+@media (prefers-reduced-motion:reduce){.s-now .si::before{border-color:var(--ink) transparent transparent transparent}}
+.stoprow{margin-top:var(--s-4)}
+/* A quiet outline of the comparison to come. */
+.skel{margin-top:var(--s-7);max-width:880px;display:flex;flex-direction:column}
+.skrow{display:grid;grid-template-columns:120px repeat(3,minmax(0,1fr));gap:var(--s-5);padding:var(--s-4) 0;border-bottom:1px solid var(--mist)}
+.skrow:first-child{padding-top:0}
+.skrow i{display:block;height:10px;border-radius:var(--r-pill);background:var(--mist);animation:skel 1.6s var(--ease) infinite}
+.skrow i:first-child{width:60%;opacity:.7}
+.skrow i:nth-child(3){width:85%}.skrow i:nth-child(4){width:70%}
+.skrow:first-child i{height:12px}
+.skrow:nth-child(2) i:not(:first-child){height:18px;width:50%}
+@keyframes skel{50%{opacity:.45}}
+@media (max-width:640px){.skrow{grid-template-columns:88px repeat(2,minmax(0,1fr))}.skrow i:nth-child(4){display:none}}
+/* The failure block. */
+.failbox{max-width:640px;padding:var(--s-6);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--shadow-2);display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:var(--s-4)}
+.failbox > *:not(.fi){grid-column:2}
+.failbox .fi{grid-row:1 / span 2;width:28px;height:28px;border-radius:50%;background:var(--terra);position:relative;margin-top:4px}
+.failbox .fi::after{content:"!";position:absolute;inset:0;display:grid;place-items:center;color:var(--sheet);font:600 16px/1 var(--f)}
+.fail-cap .fi,.fail-paused .fi{background:var(--ink)}
+.fail-cap .fi::after,.fail-paused .fi::after{content:"";inset:auto;left:13px;top:7px;width:1.5px;height:8px;background:var(--sheet);box-shadow:3px 6px 0 -0px transparent}
+.fail-cap .fi::before,.fail-paused .fi::before{content:"";position:absolute;left:13px;top:14px;width:6px;height:1.5px;background:var(--sheet)}
+.failbox h2{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug)}
+.failbox .fmsg{margin-top:var(--s-2);font-size:var(--fs-body)}
+.failbox .fhelp{margin-top:var(--s-2);font-size:var(--fs-meta);color:var(--ash)}
+.failbox .acts{margin-top:var(--s-5);display:flex;gap:var(--s-3);flex-wrap:wrap}
+.steps-cap{margin-top:var(--s-7)}
+.steps.done-list{margin-top:var(--s-3)}
+@media (max-width:640px){.failbox{padding:var(--s-5) 20px;grid-template-columns:minmax(0,1fr)}.failbox > *:not(.fi){grid-column:1}.failbox .fi{grid-row:auto;margin:0 0 var(--s-3)}}
+/* The late layout: a quick cross-fade of the stage, at most 200 ms in all (none with reduced motion). */
+.stage{transition:opacity 110ms var(--ease)}
+.stage.fade-out{opacity:.35;transition-duration:90ms}
+.stage.fade-in{opacity:.35;transition:none}
+.step{padding:var(--s-3) 0}
+.done-list .sl{min-height:0}
+/* The clock for "no more searches today": a ring and two hands. */
+.fail-cap .fi,.fail-paused .fi{box-shadow:inset 0 0 0 2.5px var(--ink),inset 0 0 0 4px var(--sheet)}
+.fail-cap .fi::after,.fail-paused .fi::after{left:13.25px;top:8px;width:1.5px;height:6.75px}
+.fail-cap .fi::before,.fail-paused .fi::before{left:13.25px;top:13.25px;width:5px;height:1.5px}
+
 </style>
 </head>
 <body>
@@ -3379,6 +3441,64 @@ function deadEndLine(result) {
   const where = d.part ? (d.part.city ? ` in ${d.part.city}` : ` from ${d.part.from} to ${d.part.to}`) : '';
   const next = d.kind === 'flight' ? 'Change the dates, the airport or a preference' : 'Change the dates or a stay wish';
   return `Nothing we found${where} fits every check. ${next} and we'll search again.`;
+}
+
+// ---- Polish 3: the Searching screen and failures --------------------------------
+
+/** The time hint under the Searching title. Honest: a live 1-city search takes ~20 s (run log), 2-city legs run one after another. */
+function searchTimeHint(sample, multi) {
+  if (sample) return 'Sample data, so this takes a few seconds.';
+  return multi ? 'Usually under a minute: we search each flight and each city.' : 'Usually about 20 seconds.';
+}
+
+const STEP_NOUN = { flights: ['flight', 'flights'], stays: ['place', 'places'], live_check: ['price', 'prices'] };
+const stepNoun = (kind, n) => (STEP_NOUN[kind] || ['', ''])[n === 1 ? 0 : 1];
+const STEP_WHAT = { flights: 'flights', stays: 'places to stay', live_check: 'live prices' };
+
+/**
+ * One Searching row's own short line, by state:
+ * waiting → "Waiting"; working → "Searching flights on Ignav…"; done → "Checked 43 flights · 7 fit";
+ * failed → the step's note or "Didn't load". kind: 'flights' | 'stays' | 'live_check' | 'plans'.
+ */
+function searchStepLine(kind, state, e = {}) {
+  const ev = e || {};
+  if (state === 'todo') return 'Waiting';
+  if (state === 'failed') return ev.note || "Didn't load";
+  if (state === 'now') {
+    if (kind === 'plans') return 'Comparing what passed…';
+    if (typeof ev.looked === 'number') return `Found ${ev.looked} ${stepNoun(kind, ev.looked)} so far…`;
+    return `Searching ${STEP_WHAT[kind] || ''}${ev.source ? ` on ${ev.source}` : ''}…`;
+  }
+  if (kind === 'plans') return typeof ev.passed === 'number' ? (ev.passed ? `${ev.passed} plan${ev.passed === 1 ? '' : 's'}` : 'None pass') : 'Done';
+  if (typeof ev.looked === 'number' && typeof ev.passed === 'number') return `Checked ${ev.looked} ${stepNoun(kind, ev.looked)} · ${ev.passed} ${kind === 'live_check' ? 'confirmed' : 'fit'}`;
+  if (typeof ev.looked === 'number') return `Found ${ev.looked} ${stepNoun(kind, ev.looked)}`;
+  return 'Done';
+}
+
+/**
+ * Polish 3: what a failed or refused search shows. kind:
+ *   'cap'      the daily search limit (server "blocked"): no Try again, it would be refused too;
+ *   'paused'   searches switched off;
+ *   'timeout'  the run was cut off;
+ *   'provider' a source didn't answer (its own message names it), or anything else.
+ * Every kind offers "Edit trip"; all but cap and paused offer "Try again", which re-runs the same brief.
+ */
+function searchFailure({ blocked = false, reason = '', message = '' } = {}) {
+  const msg = String(message || '').trim();
+  if (blocked) {
+    if (/cap|limit/.test(reason) || /limit/i.test(msg)) {
+      return { kind: 'cap', title: 'No more searches today.', message: msg || "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).", help: 'Your trip is still here. Edit it now and search again once the limit resets.', retry: false };
+    }
+    return { kind: 'paused', title: 'Searches are paused.', message: msg || 'Searches are paused.', help: 'Your trip is still here; you can edit it.', retry: false };
+  }
+  if (/took longer than/i.test(msg)) {
+    const secs = (msg.match(/(\d+)\s*s\b/) || [])[1];
+    return { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${secs ? `${secs} seconds` : 'a while'}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
+  }
+  if (/didn't (load|respond)|paused|timed out/i.test(msg)) {
+    return { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  }
+  return { kind: 'provider', title: "We couldn't finish this search.", message: msg || 'The search failed unexpectedly.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
@@ -6316,6 +6436,16 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function localBackend(data, opts = {}) {
   const multiCity = Boolean(opts.multiCity); // Loop 8: off unless switched on (R59)
+  // Polish 3: "?fail=provider|timeout|cap" on the prototype fails the first search once, to check the failure screens.
+  let failOnce = opts.fail || '';
+  // Polish 3: "?latelayout=1" sends a stay-led layout 1.5 s after the plans, like the live AI layout event.
+  const lateLayout = Boolean(opts.lateLayout);
+  const later = (result, o) => {
+    if (!lateLayout || !o.onLayout) return;
+    const layout = { plans_page: ['lead', 'notes', 'compare_table', 'how_we_picked'], compare_rows: ['stay', 'class', 'reviews', 'total', 'flight', 'bags', 'prices'],
+      plan_page: ['why', 'stays', 'journey', 'flight_timeline', 'breakdown', 'book'], emphasis: ['walk'], why_lines: {}, alternatives: [], caveat_lines: {} };
+    setTimeout(() => o.onLayout({ layout, result: { ...result, layout } }), 1500);
+  };
   return {
     sample: true,
 
@@ -6335,6 +6465,23 @@ function localBackend(data, opts = {}) {
     },
 
     async search(brief, opts, onProgress) {
+      if (failOnce) {
+        const kind = failOnce;
+        failOnce = '';
+        onProgress({ step: 'flights', status: 'running' });
+        await pause(600);
+        if (kind === 'cap') return { blocked: true, reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." };
+        if (kind === 'timeout') throw new Error('The search took longer than 90 s');
+        if (isMultiCity(brief)) {
+          // Like the live 2-city run: each leg searched, Lisbon's stays loaded, Porto's didn't.
+          for (const [part, extra] of [['leg:out', { looked: 9 }], ['city:lisbon', { looked: 8 }], ['leg:between', { looked: 4 }], ['leg:home', { looked: 9 }]]) onProgress({ step: 'part', part, status: 'done', ...extra });
+          onProgress({ step: 'part', part: 'city:porto', status: 'failed', note: "LiteAPI didn't respond." });
+        } else {
+          onProgress({ step: 'flights', status: 'done', looked: 12, passed: 5 });
+          onProgress({ step: 'stays', status: 'failed', note: "LiteAPI didn't respond." });
+        }
+        throw new Error(isMultiCity(brief) ? "Hotels in Porto didn't load from LiteAPI. Please try again in a minute." : "Hotels in Lisbon didn't load from LiteAPI. Please try again in a minute.");
+      }
       if (isMultiCity(brief)) return searchMulti(brief, opts, onProgress);
       const now = Date.now();
       const found = searchSample(brief, data.offers, data.airports, now);
@@ -6347,7 +6494,7 @@ function localBackend(data, opts = {}) {
       const steps = [
         // R22: the Flights or Stays row says briefly when a soft wish was set aside.
         ['flights', { looked: result.counts.flights.looked, passed: result.counts.flights.passed, note: searchNote(result, 'flight') }],
-        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '') }],
+        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').replace(/^./, (c) => c.toLowerCase())}.` : '') }],
         ['plans', { passed: result.plans.length }],
       ];
       for (const [step, info] of steps) {
@@ -6356,6 +6503,7 @@ function localBackend(data, opts = {}) {
         onProgress({ step, status: 'done', ...info });
       }
       await pause(wait);
+      later(result, opts);
       return { result, sample: true, now };
     },
   };
@@ -6378,6 +6526,7 @@ function localBackend(data, opts = {}) {
     }
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
+    later(result, opts);
     return { result, sample: true, now };
   }
 }
@@ -6585,6 +6734,8 @@ const S = {
   searchToken: 0, // bumped by Stop / a new search, so late events from an old one are ignored
   searchState: 'idle', // idle | running | blocked | error
   searchMessage: '',
+  searchFail: null, // Polish 3: { kind, title, message, help, retry } when a search failed or was refused
+  plansTouched: false, // Polish 3: the traveler scrolled, tapped or typed on Plans, so a late layout must not move it
   relaxed: [], // ids of relaxations in force after "Try this" (D-09)
   undo: [], // snapshots taken before each "Try this", so Undo can restore them
   result: null,
@@ -7608,28 +7759,77 @@ function startSearch() {
   S.progress = {};
   S.searchState = 'running';
   S.searchMessage = '';
+  S.searchFail = null;
   S.swaps = {};
   S.bookOpen = false;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed }, (ev) => {
+  const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
     if (location.hash === '#/search') drawProgress();
   }).then((res) => {
     if (token !== S.searchToken) return;
-    if (res.blocked) { S.searchState = 'blocked'; S.searchMessage = res.message; renderSearch(); return; }
+    if (res.blocked) {
+      S.searchState = 'blocked'; S.searchMessage = res.message;
+      S.searchFail = searchFailure({ blocked: true, reason: res.reason, message: res.message });
+      if (location.hash === '#/search') renderSearch();
+      return;
+    }
     S.result = res.result;
     S.sample = res.sample;
     S.now = res.now;
+    S.plansTouched = false;
     S.searchState = 'idle';
     if (location.hash === '#/search') location.hash = '#/plans'; else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
     S.searchState = 'error';
     S.searchMessage = String((e && e.message) || e);
+    S.searchFail = searchFailure({ message: S.searchMessage });
     if (location.hash === '#/search') renderSearch();
   });
+}
+
+/**
+ * Polish 3: the AI layout arrives after the plans. Apply it only while the
+ * traveler hasn't started reading (no scroll, tap or key on Plans, no swap):
+ * a quick cross-fade (≤ 200 ms; none with reduced motion). Otherwise keep the
+ * default order they are reading.
+ */
+function applyLateLayout(ev) {
+  if (!ev || !ev.result || !S.result) return;
+  if (S.plansTouched || location.hash !== '#/plans' || Object.keys(S.swaps).length) return;
+  const swap = () => {
+    const hadFocus = document.activeElement && document.activeElement.matches('.stage h2');
+    S.result = ev.result;
+    renderPlans();
+    if (hadFocus) { const h = app().querySelector('.stage h2'); if (h) h.focus({ preventScroll: true }); }
+    announce('Plans arranged for your trip.');
+  };
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stage = app().querySelector('.stage');
+  if (reduce || !stage) { swap(); return; }
+  stage.classList.add('fade-out');
+  setTimeout(() => {
+    if (S.plansTouched || location.hash !== '#/plans') { stage.classList.remove('fade-out'); return; }
+    swap();
+    const next = app().querySelector('.stage');
+    if (!next) return;
+    next.classList.add('fade-in');
+    requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove('fade-in')));
+  }, 90);
+}
+
+/** Polish 3: any scroll, tap or key on Plans means the traveler is reading it. */
+function watchPlansReading() {
+  const touch = () => { if (location.hash === '#/plans' && S.result) S.plansTouched = true; };
+  window.addEventListener('pointerdown', touch, true);
+  window.addEventListener('keydown', touch, true);
+  window.addEventListener('wheel', touch, { passive: true });
+  window.addEventListener('touchmove', touch, { passive: true });
+  window.addEventListener('scroll', () => { if (window.scrollY > 24) touch(); }, { passive: true });
 }
 
 function tripLengthWord(b) {
@@ -7650,20 +7850,23 @@ function progressRows() {
     return [
       { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
       ...parts,
-      ...(p.live_check ? [{ name: 'Live price check on flights', state: done(p.live_check), looked: p.live_check.looked ?? '', passed: p.live_check.passed ?? '' }] : []),
-      { name: 'Build plans', state: done(p.plans), looked: '—', passed: plans },
+      ...(p.live_check ? [{ key: 'live_check', name: 'Live price check on flights', state: done(p.live_check), looked: p.live_check.looked ?? '', passed: p.live_check.passed ?? '' }] : []),
+      { key: 'plans', name: 'Build plans', state: done(p.plans), looked: '—', passed: plans },
     ];
   }
   const rows = [
     { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
     { key: 'flights', name: 'Flights' },
-    p.live_check ? { key: 'live_check', name: 'Live price check on flights' } : null,
+    // Polish 3: on a live search the row is there from the start, so nothing jumps when it begins.
+    p.live_check || (!BACKEND.sample && S.searchState === 'running') ? { key: 'live_check', name: 'Live price check on flights' } : null,
     { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
     { key: 'plans', name: 'Build plans', looked: '—', passed: plans },
   ].filter(Boolean);
   return rows.map((r) => {
     if (!r.key) return r;
     const e = p[r.key];
+    // Polish 3: a live-check row that never started once stays began didn't run this time.
+    if (r.key === 'live_check' && !e && (p.stays || p.plans)) return { ...r, state: 'skip', looked: '—', passed: 'Not run this time' };
     const state = !e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done';
     return {
       ...r, state, note: stepNote(e, state),
@@ -7679,18 +7882,38 @@ function stepNote(e, state) {
   return state === 'done' && e && e.passed === 0 ? ZERO_PASSED_TEXT : '';
 }
 
+/** Polish 3: which kind of step a row is, for its own short line. */
+const stepKind = (r) => (!r.key ? null : r.key.startsWith('leg:') ? 'flights' : r.key.startsWith('city:') ? 'stays' : r.key);
+
 function drawProgress() {
   const body = document.getElementById('progBody');
   if (!body) return;
-  const words = { done: 'done', now: 'in progress', todo: 'not started', failed: 'failed' };
-  // The first not-started step pulses while nothing else is running.
+  const words = { done: 'done', now: 'in progress', todo: 'waiting', failed: 'failed', skip: 'not searched' };
+  // The first waiting step shows as working while nothing else is running.
   const rows = progressRows();
+  // Polish 3: after a failure, steps still marked working never finished.
+  if (S.searchState !== 'running') for (const r of rows) if (r.state === 'now') r.state = 'todo';
   if (S.searchState === 'running' && !rows.some((r) => r.state === 'now')) {
     const next = rows.find((r) => r.state === 'todo');
     if (next) next.state = 'now';
   }
-  body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state] || 'not searched'})</span>${s.sub ? `<small class="psub">${esc(s.sub)}</small>` : ''}${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
-    <td class="r num" data-l="Checked">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
+  body.innerHTML = rows.map((r) => {
+    const kind = stepKind(r);
+    const e = (r.key && S.progress[r.key]) || { looked: typeof r.looked === 'number' ? r.looked : undefined, passed: typeof r.passed === 'number' ? r.passed : undefined };
+    const line = r.state === 'skip' ? r.passed : S.searchState !== 'running' && r.state === 'todo' ? 'Not reached' : kind ? searchStepLine(kind, r.state, e) : r.passed;
+    const note = r.note && r.state !== 'failed' && r.note !== line ? r.note : '';
+    return `<li class="step s-${r.state}"><span class="si" aria-hidden="true"></span><span class="sb">
+      <span class="sn">${esc(r.name)}<span class="sr"> (${words[r.state] || 'waiting'})</span></span>
+      ${r.sub ? `<small class="ss">${esc(r.sub)}</small>` : ''}
+      <span class="sl">${esc(line || '')}${note ? `<span class="snote"> · ${esc(note)}</span>` : ''}</span>
+    </span></li>`;
+  }).join('');
+}
+
+/** Polish 3: a quiet outline of the Plans comparison under the steps, so the page never looks empty. */
+function plansSkeleton() {
+  const row = (n) => `<div class="skrow">${'<i></i>'.repeat(n)}</div>`;
+  return `<div class="skel" aria-hidden="true">${row(4)}${row(4)}${row(4)}${row(4)}${row(4)}${row(4)}</div>`;
 }
 
 function renderSearch() {
@@ -7698,13 +7921,22 @@ function renderSearch() {
   if (!S.brief || (S.searchState === 'idle' && !S.result)) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   if (S.searchState === 'idle' && S.result) { location.hash = '#/plans'; return; }
   const b = S.brief;
+  const multi = isMultiCity(b);
   if (S.searchState === 'blocked' || S.searchState === 'error') {
-    const title = S.searchState === 'blocked' ? 'Searches are paused.' : "We couldn't finish this search.";
+    // Polish 3: a designed failure block: what happened, what to do, and the steps as they stood.
+    const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-      <h2 tabindex="-1">${esc(title)}</h2>
-      <p class="ash" style="margin-top:14px">${esc(S.searchMessage)}</p>
-      <p style="margin-top:28px;display:flex;gap:12px;flex-wrap:wrap">${S.searchState === 'error' ? '<button class="btn" type="button" id="again">Try again</button>' : ''}<a class="btn ghost" href="#/trip">Edit trip</a></p>
+      <section class="failbox fail-${f.kind}" role="alert" aria-labelledby="failH">
+        <span class="fi" aria-hidden="true"></span>
+        <h2 id="failH" tabindex="-1">${esc(f.title)}</h2>
+        <p class="fmsg">${esc(f.message)}</p>
+        <p class="fhelp">${esc(f.help)}</p>
+        <p class="acts">${f.retry ? '<button class="btn" type="button" id="again">Try again →</button><a class="btn ghost" href="#/trip">Edit trip</a>' : '<a class="btn" href="#/trip">Edit trip →</a>'}</p>
+      </section>
+      ${f.retry && Object.keys(S.progress).length ? `<p class="small ash steps-cap">Where the search stopped</p><ol class="steps done-list" id="progBody"></ol>` : ''}
     </div></div>`;
+    drawProgress();
+    document.getElementById('failH').focus({ preventScroll: true });
     const again = document.getElementById('again');
     if (again) again.addEventListener('click', () => startSearch());
     return;
@@ -7713,16 +7945,11 @@ function renderSearch() {
   <div class="studio">
     ${railHtml()}
     <div class="stage">
-      <h2 tabindex="-1">${esc(isMultiCity(b) ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
-      <p class="ash" style="margin-top:14px">${isMultiCity(b)
-        ? `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute or two: we search each flight and each city.'} Next: a plan to check.`
-        : `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.`}</p>
-      <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
-        <caption class="sr">Search progress</caption>
-        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Checked</th><th scope="col" class="r">Passed</th></tr></thead>
-        <tbody id="progBody"></tbody>
-      </table>
-      <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
+      <h2 tabindex="-1">${esc(multi ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
+      <p class="ash srhint">${esc(searchTimeHint(BACKEND.sample, multi))} ${multi ? 'Next: plans to compare.' : 'Next: up to three plans to compare.'}</p>
+      <ol class="steps" id="progBody" aria-live="polite" aria-label="Search progress"></ol>
+      <p class="small stoprow"><button class="ul ash" type="button" id="stop">Stop</button></p>
+      ${plansSkeleton()}
     </div>
   </div>`;
   drawProgress();
@@ -7832,7 +8059,8 @@ function renderPlans() {
   const n = r.plans.length;
   const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
   const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
-  const lead = L ? L.why_lines[keys[0]] || whyText(r.plans[0], b, DATA.airports) : '';
+  // Polish 3: 2-city plans get the layout too, so the lead falls back to the 2-city why line.
+  const lead = L ? L.why_lines[keys[0]] || (r.multi ? multiWhy(r.plans[0], b, DATA.places, DATA.airports) : whyText(r.plans[0], b, DATA.airports)) : '';
   const sections = {
     lead: `<div class="whyfew"><p class="lead">${esc(r.plans[0].label)}: ${esc(lead)}</p></div>`,
     notes: `${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>`,
@@ -8347,10 +8575,11 @@ function startApp(env) {
   initTheme();
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
+  watchPlansReading();
   route();
 }
 
-startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA, { multiCity: /[?&]multicity=1\b/.test(location.search) }) });
+startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA, { multiCity: /[?&]multicity=1\b/.test(location.search), fail: (location.search.match(/[?&]fail=(provider|timeout|cap)\b/) || [])[1] || '', lateLayout: /[?&]latelayout=1\b/.test(location.search) }) });
 })();
 </script>
 </body>

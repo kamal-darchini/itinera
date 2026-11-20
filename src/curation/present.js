@@ -943,6 +943,64 @@ export function deadEndLine(result) {
   return `Nothing we found${where} fits every check. ${next} and we'll search again.`;
 }
 
+// ---- Polish 3: the Searching screen and failures --------------------------------
+
+/** The time hint under the Searching title. Honest: a live 1-city search takes ~20 s (run log), 2-city legs run one after another. */
+export function searchTimeHint(sample, multi) {
+  if (sample) return 'Sample data, so this takes a few seconds.';
+  return multi ? 'Usually under a minute: we search each flight and each city.' : 'Usually about 20 seconds.';
+}
+
+const STEP_NOUN = { flights: ['flight', 'flights'], stays: ['place', 'places'], live_check: ['price', 'prices'] };
+const stepNoun = (kind, n) => (STEP_NOUN[kind] || ['', ''])[n === 1 ? 0 : 1];
+const STEP_WHAT = { flights: 'flights', stays: 'places to stay', live_check: 'live prices' };
+
+/**
+ * One Searching row's own short line, by state:
+ * waiting → "Waiting"; working → "Searching flights on Ignav…"; done → "Checked 43 flights · 7 fit";
+ * failed → the step's note or "Didn't load". kind: 'flights' | 'stays' | 'live_check' | 'plans'.
+ */
+export function searchStepLine(kind, state, e = {}) {
+  const ev = e || {};
+  if (state === 'todo') return 'Waiting';
+  if (state === 'failed') return ev.note || "Didn't load";
+  if (state === 'now') {
+    if (kind === 'plans') return 'Comparing what passed…';
+    if (typeof ev.looked === 'number') return `Found ${ev.looked} ${stepNoun(kind, ev.looked)} so far…`;
+    return `Searching ${STEP_WHAT[kind] || ''}${ev.source ? ` on ${ev.source}` : ''}…`;
+  }
+  if (kind === 'plans') return typeof ev.passed === 'number' ? (ev.passed ? `${ev.passed} plan${ev.passed === 1 ? '' : 's'}` : 'None pass') : 'Done';
+  if (typeof ev.looked === 'number' && typeof ev.passed === 'number') return `Checked ${ev.looked} ${stepNoun(kind, ev.looked)} · ${ev.passed} ${kind === 'live_check' ? 'confirmed' : 'fit'}`;
+  if (typeof ev.looked === 'number') return `Found ${ev.looked} ${stepNoun(kind, ev.looked)}`;
+  return 'Done';
+}
+
+/**
+ * Polish 3: what a failed or refused search shows. kind:
+ *   'cap'      the daily search limit (server "blocked"): no Try again, it would be refused too;
+ *   'paused'   searches switched off;
+ *   'timeout'  the run was cut off;
+ *   'provider' a source didn't answer (its own message names it), or anything else.
+ * Every kind offers "Edit trip"; all but cap and paused offer "Try again", which re-runs the same brief.
+ */
+export function searchFailure({ blocked = false, reason = '', message = '' } = {}) {
+  const msg = String(message || '').trim();
+  if (blocked) {
+    if (/cap|limit/.test(reason) || /limit/i.test(msg)) {
+      return { kind: 'cap', title: 'No more searches today.', message: msg || "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).", help: 'Your trip is still here. Edit it now and search again once the limit resets.', retry: false };
+    }
+    return { kind: 'paused', title: 'Searches are paused.', message: msg || 'Searches are paused.', help: 'Your trip is still here; you can edit it.', retry: false };
+  }
+  if (/took longer than/i.test(msg)) {
+    const secs = (msg.match(/(\d+)\s*s\b/) || [])[1];
+    return { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${secs ? `${secs} seconds` : 'a while'}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
+  }
+  if (/didn't (load|respond)|paused|timed out/i.test(msg)) {
+    return { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  }
+  return { kind: 'provider', title: "We couldn't finish this search.", message: msg || 'The search failed unexpectedly.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+}
+
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
 
 

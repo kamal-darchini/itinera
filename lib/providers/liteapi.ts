@@ -279,6 +279,8 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
         separate_beds: allRates(p.rates.map((r: any) => separateBedsState(r.name))),
         parking: 'unknown', pets: 'unknown', crib: 'unknown', accessibility: 'unknown', kitchen: 'unknown', ac: 'unknown',
       },
+      // Roadmap #5: the street address for "Send to my partner" and the calendar (area stays the district).
+      address: typeof hotel.address === 'string' && hotel.address.trim() ? hotel.address.trim() : null,
       check_in: hotel.checkinCheckoutTimes?.checkin || null,
       check_out: hotel.checkinCheckoutTimes?.checkout || null,
       // Decision #71: the hotel's own photo and description, already in /data/hotels (no extra call).

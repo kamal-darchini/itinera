@@ -13,6 +13,7 @@ Kamal's words: "make a system that improves the system continuously and just rep
 - Kamal's comments go to the top of the queue; record each round in `docs/decisions.md`.
 - Inside the loop's limits the PL stands in for gate #1. Public release, new cost or accounts, cap changes and new scope still go to Kamal.
 - At the start of a session, read `docs/loop-log.md` to see which iteration is next.
+- After every iteration, add a plain-language entry to `docs/iteration-updates.md` (newest first): goal, what changed, results, status.
 
 ## Running on Kamal's Mac
 - Google Cloud project `itinera-514907`, region `us-west1`, Cloud Run service `itinera` (private).

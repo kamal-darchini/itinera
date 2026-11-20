@@ -42,12 +42,13 @@ test('Seattle → Lisbon: the cheaper and faster flights are dropped for a state
 // plan (4★ Condesa Park vs the unlisted Casa Roma), and one R20 line replaces
 // the two separate "fewer plans" notes.
 test('Denver → Mexico City: Lowest price + More comfort, with one "why only 2" line', () => {
-  const { result } = runSample(MEXICO_TEXT, MEXICO_DATES);
+  const { brief, result } = runSample(MEXICO_TEXT, MEXICO_DATES);
   assert.deepEqual(plansOf(result), [['Lowest price', 'mex-y4', 'mex-casa-roma', 724], ['More comfort', 'mex-y4', 'mex-condesa-park', 854]]);
   assert.equal(titleFor(2), 'Two ways to go.');
   assert.equal(titleFor(1), 'One plan passed every check.');
   assert.deepEqual(result.notes, []); // no separate per-type notes any more
-  assert.equal(fewerLine(result, config), 'Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer for up to 30% more.'); // no budget (D-08)
+  // Loop 2 (R20 wording, D-2): the place is named; no cap phrase, as no stay is 10 min closer at any price.
+  assert.equal(fewerLine(result, config, brief), 'Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer to Roma Norte.');
   // Low-cost carrier with no bag data: carry-on estimated from the carrier table ($35 × 2 directions).
   const y4 = result.plans[0].flight;
   assert.deepEqual([y4.bags.total, y4.bags.status], [70, 'estimated']);

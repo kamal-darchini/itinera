@@ -26,15 +26,34 @@ import type { FlightSource, LiveCheck, Brief, SourceContext, RawFlight } from '.
 
 const BASE = 'https://ignav.com/api/fares';
 
-export function ignavRequest(brief: Brief, places: any) {
+/**
+ * Ignav's traveler types (docs/one-way): adults are 12+, `children` is a count
+ * of ages 2–11, infants under 2 are counted apart. Our brief keeps children's
+ * ages (0–17), so a 14-year-old is sent as an adult and a 1-year-old as an
+ * infant with a seat (every traveler gets a seat in our plans).
+ */
+export function ignavTravelers(brief: Brief) {
+  const ages: number[] = brief.travelers.children || [];
   return {
-    origin: places.cities[brief.origin.value].airport,
-    destination: places.cities[brief.destination.value].airport,
+    adults: brief.travelers.adults + ages.filter((a) => a >= 12).length,
+    children: ages.filter((a) => a >= 2 && a <= 11).length,
+    infants_in_seat: ages.filter((a) => a < 2).length,
+  };
+}
+
+/** The place code Ignav searches: the city's metro code when it has one (OSA = KIX + ITM + UKB), else its airport (PM-8). */
+export const ignavCode = (city: any) => city.search_code || city.airport;
+
+export function ignavRequest(brief: Brief, places: any) {
+  const who = ignavTravelers(brief);
+  return {
+    origin: ignavCode(places.cities[brief.origin.value]),
+    destination: ignavCode(places.cities[brief.destination.value]),
     departure_date: brief.dates.start,
     return_date: brief.dates.end,
-    adults: brief.travelers.adults,
-    // VERIFY: field name for children's ages in the one-way parameter list.
-    children: brief.travelers.children.length || undefined,
+    adults: who.adults,
+    children: who.children || undefined,
+    infants_in_seat: who.infants_in_seat || undefined,
     max_stops: 1, // F1 already requires ≤ 1 stop; asking for more would only cost time
     cabin_class: brief.cabin?.value || 'economy', // AC34
   };
@@ -105,7 +124,11 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
   async search(brief: Brief, ctx: SourceContext) {
     const body = await roundTrip(apiKey, brief, ctx);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
-    return body.itineraries.filter((it: any) => sameCabin(it, brief)).map((it: any) => mapIgnavItinerary(it, brief, observed));
+    const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
+    // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
+    const req = ignavRequest(brief, ctx.data.places);
+    console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
+    return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
   },
 });
 

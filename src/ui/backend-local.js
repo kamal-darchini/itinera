@@ -4,6 +4,7 @@
 import { parseTrip, sampleRouteFor } from '../intake/parse.js';
 import { searchSample } from '../search/sample-adapter.js';
 import { runCuration } from '../curation/engine.js';
+import { searchNote } from '../curation/present.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -34,8 +35,9 @@ export function localBackend(data) {
       const wait = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450;
       const toggleDrop = result.dropped.find((d) => d.kind === 'stay' && d.check.startsWith('T_'));
       const steps = [
-        ['flights', { looked: result.counts.flights.looked, passed: result.counts.flights.passed, note: result.overnight_fallback ? 'No daytime flights on this route; kept overnight options.' : '' }],
-        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '' }],
+        // R22: the Flights or Stays row says briefly when a soft wish was set aside.
+        ['flights', { looked: result.counts.flights.looked, passed: result.counts.flights.passed, note: searchNote(result, 'flight') }],
+        ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').toLowerCase()}.` : '') }],
         ['plans', { passed: result.plans.length }],
       ];
       for (const [step, info] of steps) {

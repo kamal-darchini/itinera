@@ -1,17 +1,17 @@
 {
-  "_note": "Phase 0 city list for the keyword parser. Sample flights and stays exist only for the routes in `sample_routes`.",
+  "_note": "Phase 0 city list for the keyword parser. Sample flights and stays exist only for the routes in `sample_routes`. `search_code` (optional) is the metro code a live flight search uses for the city (Ignav accepts metro codes, e.g. OSA = KIX + ITM + UKB); `airport` stays the main airport for everything else.",
   "cities": {
     "seattle": { "name": "Seattle", "airport": "SEA", "country": "US", "aliases": ["seattle"] },
     "lisbon": { "name": "Lisbon", "airport": "LIS", "country": "PT", "aliases": ["lisbon", "lisboa"], "anchor": "Chiado", "anchor_lat": 38.7106, "anchor_lng": -9.1422, "anchor_aliases": ["old town", "chiado", "baixa", "alfama", "the old town", "city center", "centre"], "region": "Europe", "ocean": "the Atlantic" },
     "denver": { "name": "Denver", "airport": "DEN", "country": "US", "aliases": ["denver"] },
     "mexico_city": { "name": "Mexico City", "airport": "MEX", "country": "MX", "aliases": ["mexico city", "cdmx"], "anchor": "Roma Norte", "anchor_lat": 19.418, "anchor_lng": -99.161, "anchor_aliases": ["roma norte", "roma", "condesa", "city center"], "region": "Mexico", "ocean": "" },
     "boston": { "name": "Boston", "airport": "BOS", "country": "US", "aliases": ["boston"] },
-    "osaka": { "name": "Osaka", "airport": "KIX", "country": "JP", "aliases": ["osaka"], "anchor": "Namba", "anchor_lat": 34.666, "anchor_lng": 135.501, "anchor_aliases": ["namba", "dotonbori", "city center"], "region": "Japan", "ocean": "the Pacific" },
-    "chicago": { "name": "Chicago", "airport": "ORD", "country": "US", "aliases": ["chicago"] },
-    "new_york": { "name": "New York", "airport": "JFK", "country": "US", "aliases": ["new york", "nyc"] },
+    "osaka": { "name": "Osaka", "airport": "KIX", "search_code": "OSA", "country": "JP", "aliases": ["osaka"], "anchor": "Namba", "anchor_lat": 34.666, "anchor_lng": 135.501, "anchor_aliases": ["namba", "dotonbori", "city center"], "region": "Japan", "ocean": "the Pacific" },
+    "chicago": { "name": "Chicago", "airport": "ORD", "search_code": "CHI", "country": "US", "aliases": ["chicago"] },
+    "new_york": { "name": "New York", "airport": "JFK", "search_code": "NYC", "country": "US", "aliases": ["new york", "nyc"] },
     "porto": { "name": "Porto", "airport": "OPO", "country": "PT", "aliases": ["porto", "oporto"], "anchor": "Ribeira", "anchor_lat": 41.1407, "anchor_lng": -8.6131 },
-    "paris": { "name": "Paris", "airport": "CDG", "country": "FR", "aliases": ["paris"], "anchor": "Le Marais", "anchor_lat": 48.8575, "anchor_lng": 2.3591 },
-    "tokyo": { "name": "Tokyo", "airport": "HND", "country": "JP", "aliases": ["tokyo"], "anchor": "Shinjuku", "anchor_lat": 35.6938, "anchor_lng": 139.7034 },
+    "paris": { "name": "Paris", "airport": "CDG", "search_code": "PAR", "country": "FR", "aliases": ["paris"], "anchor": "Le Marais", "anchor_lat": 48.8575, "anchor_lng": 2.3591 },
+    "tokyo": { "name": "Tokyo", "airport": "HND", "search_code": "TYO", "country": "JP", "aliases": ["tokyo"], "anchor": "Shinjuku", "anchor_lat": 35.6938, "anchor_lng": 139.7034 },
     "portland_or": { "name": "Portland, Oregon", "airport": "PDX", "country": "US", "aliases": [] },
     "portland_me": { "name": "Portland, Maine", "airport": "PWM", "country": "US", "aliases": [] }
   },

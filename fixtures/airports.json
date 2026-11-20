@@ -25,5 +25,7 @@
   "HND": { "city": "Tokyo", "country": "JP", "tz": "Asia/Tokyo" },
   "NRT": { "city": "Tokyo", "country": "JP", "tz": "Asia/Tokyo" },
   "KIX": { "city": "Osaka", "country": "JP", "tz": "Asia/Tokyo" },
-  "ICN": { "city": "Seoul", "country": "KR", "tz": "Asia/Seoul" }
+  "ICN": { "city": "Seoul", "country": "KR", "tz": "Asia/Seoul" },
+  "ITM": { "city": "Osaka", "country": "JP", "tz": "Asia/Tokyo" },
+  "UKB": { "city": "Kobe", "country": "JP", "tz": "Asia/Tokyo" }
 }

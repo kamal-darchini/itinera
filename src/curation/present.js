@@ -4,7 +4,7 @@
 // so the copy and the minimum columns can be unit-tested (AC18, AC21, AC29)
 // and the UI stays a thin renderer.
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate } from './time.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin } from './time.js';
 import { priceLabel, viewLink, bookLink, SAMPLE_LABEL } from './labels.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
@@ -60,6 +60,20 @@ export function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
+  // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
+  // fact. Measured against the default rules (opts.config = the PM's config,
+  // not the relaxed copy), so these can't appear in a plan built on the defaults.
+  if (opts.config) {
+    const fc = opts.config.flight_checks;
+    const city = (code) => (opts.airports && opts.airports[code] ? opts.airports[code].city : code);
+    for (const d of f.directions) {
+      for (const l of d.layovers) {
+        if (l.minutes > fc.F3_max_layover_min) w.push(`${Math.floor(l.minutes / 60)} h ${String(l.minutes % 60).padStart(2, '0')} min connection in ${city(l.airport)}`);
+      }
+      if (timeOfDayMin(d.dep) < clockToMin(fc.F4_earliest_departure)) w.push(`Leaves ${city(d.from)} at ${d.dep.slice(11, 16)}`);
+      if (timeOfDayMin(d.arr) < clockToMin(fc.F4_earliest_arrival)) w.push(`Lands in ${city(d.to)} at ${d.arr.slice(11, 16)}`);
+    }
+  }
   if (f.bags.status === 'estimated') w.push('Fare excl. bags');
   if (!s.fees_known) w.push('Excl. possible local fees');
   if (!s.cancellation.free) w.push('Non-refundable');
@@ -164,7 +178,7 @@ export function comparisonTable(plans, ctx) {
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
-    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
   ];
   return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows, detailsFrom: 'per_person' };
 }
@@ -286,6 +300,7 @@ export function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
+    case 'soft_aside': return softAsideText(note, brief);
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
@@ -293,22 +308,66 @@ export function noteText(note, brief) {
   }
 }
 
-/** Plain words for a toggle suspended by a fallback (review D-05, AC38a). */
+/** Plain name of a toggle, as on its chip ("Nonstop", "Free cancellation"). */
+export const TOGGLE_NAMES = {
+  nonstop_only: 'Nonstop', no_overnight: 'No overnight flights', depart_after: 'Depart after', arrive_before: 'Arrive before',
+  walkable: 'Walkable', free_cancellation_only: 'Free cancellation', separate_beds: 'Separate beds', must_haves: 'Your must-haves', hotel_class: 'Hotel class',
+};
+
+/**
+ * R22 note for a soft wish that was set aside (Designer loop-2 §B3 pattern
+ * "No <wish> <scope>; showing <what instead>."). Overnight and hotel class keep
+ * their §3.3 notes (codes overnight_fallback, class_fallback).
+ */
+function softAsideText(note, brief) {
+  switch (note.toggle) {
+    case 'nonstop_only': return 'No nonstop flights on this route for your dates; showing flights with 1 stop.';
+    case 'walkable': return `No stays within a ${note.walk_min} min walk of ${brief.anchor.value} for your dates; showing stays up to ${note.max_min} min away.`;
+    case 'free_cancellation_only': return 'No free-cancellation stays for your dates; showing non-refundable stays too.';
+    default: {
+      const scope = note.kind === 'flight' ? 'flights' : 'stays';
+      return `No ${scope} with ${(TOGGLE_NAMES[note.toggle] || note.toggle).toLowerCase()} for your dates; showing ones without it.`;
+    }
+  }
+}
+
+/** Short Searching-row note for a set-aside wish ("No nonstop flights; looking at 1 stop."). */
+export function searchNote(result, kind) {
+  const names = (result.set_aside || []).filter((n) => (kind === 'flight') === ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before'].includes(n));
+  const short = {
+    nonstop_only: 'No nonstop flights; looking at 1 stop.',
+    no_overnight: 'No daytime flights; looking at overnight ones.',
+    walkable: 'No stays within a short walk; looking further out.',
+    free_cancellation_only: 'No free-cancellation stays; looking at non-refundable ones too.',
+    hotel_class: 'No stays of that hotel class; looking at all classes.',
+  };
+  return names.map((n) => short[n] || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
+}
+
+/** Plain words for a toggle set aside (review D-05, AC38a, R22: "<Toggle> if possible was relaxed: …"). */
 const SUSPENDED_TEXT = {
   no_overnight: () => 'No overnight flights was relaxed: no daytime flights on this route.',
   hotel_class: (b) => `Hotel class ${b && b.toggles.hotel_class ? b.toggles.hotel_class.min_stars : ''}★ or more was relaxed: no stay of that class passed our checks.`,
+  nonstop_only: () => 'Nonstop if possible was relaxed: no nonstop flight on this route for your dates.',
+  walkable: (b) => `Walkable to ${b ? b.anchor.value : 'the center'} if possible was relaxed: no stay within a short walk passed our checks.`,
+  free_cancellation_only: () => 'Free cancellation if possible was relaxed: no free-cancellation stay passed our checks.',
 };
 
 // ---- Why fewer than 3 plans (R20, Loop 1) ------------------------------------
 
-/** One phrase per missing plan type (spec R20). */
-function fewerPhrase(f, config) {
-  const more = `for up to ${Math.round((config.plans.alternative_cost_cap_ratio - 1) * 100)}% more`;
-  const within = f.cap === 'budget' ? 'within your budget' : more;
+/**
+ * One phrase per missing plan type (spec R20, Loop 2 wording, Designer D-2).
+ * A cap phrase only when the cap blocked a plan that would otherwise qualify:
+ * "within your budget", or "for under $X" (X = 1.3 × Lowest price, down to $5).
+ */
+function fewerPhrase(f, config, brief) {
+  const within = f.cap === 'budget' ? 'within your budget' : `for under ${fmtMoney(f.cap_amount)}`;
+  const capPart = f.capped ? ` ${within}` : '';
+  const place = brief && brief.anchor && brief.anchor.value ? ` to ${brief.anchor.value}` : '';
   switch (f.code) {
-    case 'no_faster': return `no flight is ${config.plans.fastest_min_saving_min / 60} h faster${f.capped ? ` ${within}` : ''}`;
-    case 'no_closer': return `no stay is ${config.plans.best_located_min_closer_min} min closer ${within}`;
-    case 'no_comfort': return f.cap === 'budget' ? 'no higher-class or better-rated stay fits your budget' : `no higher-class or better-rated stay ${more}`;
+    case 'no_faster': return `no flight is ${config.plans.fastest_min_saving_min / 60} h faster${capPart}`;
+    case 'no_closer': return `no stay is ${config.plans.best_located_min_closer_min} min closer${place}${capPart}`;
+    case 'no_comfort': return f.cap === 'budget' ? 'no higher-class or better-rated stay fits your budget' : `no higher-class or better-rated stay for under ${fmtMoney(f.cap_amount)}`;
     case 'comfort_budget_stay': return 'you asked for a budget stay';
     case 'comfort_no_class': return 'no stay lists its hotel class';
     default: return '';
@@ -320,13 +379,13 @@ function fewerPhrase(f, config) {
  * shown and why: "Only 2 plans: no flight is 2 h faster, and no stay is 10 min
  * closer within your budget." Empty with 3 plans or with none (R8 applies).
  */
-export function fewerLine(result, config) {
+export function fewerLine(result, config, brief) {
   const n = result.plans.length;
   if (n === 0 || n >= 3) return '';
   const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;
   const over = (result.fewer || []).find((f) => f.code === 'over_budget');
   if (over) return `${head}it is over your budget by ${fmtMoney(over.amount)}, so no other plan fits within it.`;
-  const parts = (result.fewer || []).map((f) => fewerPhrase(f, config)).filter(Boolean);
+  const parts = (result.fewer || []).map((f) => fewerPhrase(f, config, brief)).filter(Boolean);
   if (!parts.length) return '';
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
   return `${head}${list}.`;
@@ -364,9 +423,23 @@ export function howWePicked(result, brief) {
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${t} was relaxed.`}`).join('')
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
+}
+
+/**
+ * R23: when no one-tap change finds a plan, one line instead of the table:
+ * "No one-tap change finds a plan. The 1 flight we found fails: risky
+ * connection (1), leaves or lands at night (1). Try other dates or a nearby airport."
+ */
+export function deadEndLine(result) {
+  const d = result && result.dead_end;
+  if (!d) return '';
+  const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
+  const verb = d.count === 1 ? 'fails' : 'fail';
+  const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
+  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. Try other dates or a nearby airport.`;
 }
 
 /** R8: "Nonstop only ruled out every flight." (design §8). */
@@ -393,6 +466,8 @@ const RELAXED_TEXT = {
   s2_75: 'reviews from 7.5 / 10',
   hotel_class_lower: 'stays of {stars}★ and up',
   hotel_class_off: 'any hotel class',
+  f3_360: 'connections up to 6 h',
+  f4_off: 'flights at any hour',
 };
 
 /** The note after "Try this", without the Undo control the page adds. */

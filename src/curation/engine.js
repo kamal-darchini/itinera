@@ -7,24 +7,26 @@
 //   2. Run the 5 flight + 5 stay checks and the toggles   (checks.js)
 //      - Stays are priced per stay window: from the day the outbound
 //        flight lands to the day the return leaves (spec §4, AC32).
-//      - Overnight fallback: an *inferred* "No overnight flights" that rules
-//        out every flight is suspended, with a note (spec §3.3, AC28a).
-//      - Hotel class fallback: an *inferred* "Hotel class N★ or more"
-//        that leaves no plan is suspended too, with a note (§3.3, AC38a).
+//      - Soft wishes (R22): a soft toggle ("nonstop if possible", or one we
+//        guessed, like "no red-eyes" → No overnight flights) that rules out
+//        every flight (or leaves no plan, for stays) is set aside, the fewest
+//        needed, each with a note (spec §3.3, AC28a, AC38a, AC48–AC50).
 //   3. Pick Cheapest good + ≤ 2 of Fastest, Best located,
 //      More comfort, and say why any type is missing      (pick.js)
 //   4. Live check on the shortlist (if a live source is given):
 //      apply the new prices once and re-pick (AC20); if the live source
 //      failed, say so and keep the cached prices (AC24).
 //   5. Count what was dropped, per check, for "How we picked" (R9, AC23).
-//   6. If nothing passed: name the blocking check and find ≤ 3 one-tap
-//      relaxations, each with its plan count and starting price (R8, AC22).
+//   6. If nothing passed: name the blocking check (never a set-aside wish) and
+//      find ≤ 3 one-tap relaxations, each with its plan count and starting
+//      price; if no single change works, pairs of changes (R8, R23–R24). If
+//      nothing works, say what the offers fail instead (the R23 line).
 //
 // Everything here is plain code: no LLM decides a price, a check or a plan.
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName } from './checks.js';
+import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
@@ -39,21 +41,8 @@ function evaluate(input, rawFlights, suspended) {
     return flights.filter((f) => f.failures.length === 0);
   };
 
-  let goodFlights = judge(suspended);
-  let overnightFallback = false;
-  const nightToggle = brief.toggles.no_overnight;
-  if (goodFlights.length === 0 && nightToggle && nightToggle.on && nightToggle.mark === 'inferred') {
-    const trial = new Set(suspended);
-    trial.add('no_overnight');
-    const relaxed = judge(trial);
-    if (relaxed.length > 0) {
-      goodFlights = relaxed;
-      overnightFallback = true;
-      suspended = trial;
-    } else {
-      judge(suspended); // restore the failure lists with the toggle on
-    }
-  }
+  // Soft wishes that rule out everything are set aside by runCuration (R22).
+  const goodFlights = judge(suspended);
 
   // Stays are searched and priced per stay window: landing date → return
   // departure date of each flight (spec §4 Stay dates, AC32). Flights landing
@@ -79,7 +68,7 @@ function evaluate(input, rawFlights, suspended) {
   // the plans use, else the most common one among the flights, else the trip dates.
   const main = picked.plans.length ? picked.plans[0].flight.stay_window : commonWindow(goodFlights.length ? goodFlights : flights) || briefWindow(brief);
   const { stays, good: goodStays } = staysIn(main);
-  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, overnightFallback, suspended };
+  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, suspended };
 }
 
 /** The stay window most flights share (earliest wins ties); null with no flights. */
@@ -156,45 +145,79 @@ export function configWithRelaxations(config, ids = []) {
   return out;
 }
 
-/** R8: try each relaxation from the config; keep the ones that produce plans (≤ 3). */
-export function findRelaxations(input, blocking) {
+/**
+ * One relaxation applied to a brief and config, or null when it can't apply
+ * (its toggle is off, or already set aside for this run). Returns the changed
+ * input, its label and what the page sends back to apply it.
+ */
+function relaxStep(r, brief, config, suspended) {
+  if (r.turn_off_toggle) {
+    const t = brief.toggles[r.turn_off_toggle];
+    // A set-aside soft wish already isn't checked: turning it off changes nothing (R23).
+    if (!t || !t.on || suspended.has(r.turn_off_toggle)) return null;
+    return { brief: { ...brief, toggles: { ...brief.toggles, [r.turn_off_toggle]: { ...t, on: false } } }, config, label: r.label, apply: { turn_off_toggle: r.turn_off_toggle }, touches: r.turn_off_toggle };
+  }
+  if (r.lower_toggle) {
+    // "Allow 3★ and up" for a 4★ class (AC38b): one step down, never below 1★.
+    const t = brief.toggles[r.lower_toggle];
+    if (!t || !t.on || !(t.min_stars > 1) || suspended.has(r.lower_toggle)) return null;
+    const value = { min_stars: t.min_stars - 1 };
+    return { brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } }, config, label: r.label.replace('{stars}', String(value.min_stars)), apply: { set_toggle: r.lower_toggle, value }, touches: r.lower_toggle };
+  }
+  if (r.set) return { brief, config: withConfig(config, r.set), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  return null;
+}
+
+/** "Allow connections up to 6 h" + "Allow flights at any hour" → "Allow connections up to 6 h and flights at any hour". */
+function pairLabel(a, b) {
+  const second = b.replace(/^Allow /, '');
+  return `${a} and ${second[0].toLowerCase()}${second.slice(1)}`;
+}
+
+/**
+ * R8: try each relaxation for the blocking kind; keep the ones that produce
+ * plans (≤ 3). If none does, try pairs of them (R24): fewest changes first,
+ * then the most plans, then the lowest price. Each try is a full curation
+ * run on the same offers, so no search is repeated and nothing is spent.
+ */
+export function findRelaxations(input, blocking, suspended = new Set()) {
   const { brief, config } = input;
-  const tries = [];
-  for (const r of config.relaxations) {
-    let next = { ...input, liveCheck: null, skipRelaxations: true };
-    let label = r.label;
-    let apply = null;
-    if (r.turn_off_toggle) {
-      const t = brief.toggles[r.turn_off_toggle];
-      if (!t || !t.on) continue;
-      const toggles = { ...brief.toggles, [r.turn_off_toggle]: { ...t, on: false } };
-      next = { ...next, brief: { ...brief, toggles } };
-      apply = { turn_off_toggle: r.turn_off_toggle };
-    } else if (r.lower_toggle) {
-      // "Allow 3★ and up" for a 4★ class (AC38b): one step down, never below 1★.
-      const t = brief.toggles[r.lower_toggle];
-      if (!t || !t.on || !(t.min_stars > 1)) continue;
-      const value = { min_stars: t.min_stars - 1 };
-      next = { ...next, brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } } };
-      label = label.replace('{stars}', String(value.min_stars));
-      apply = { set_toggle: r.lower_toggle, value };
-    } else if (r.set) {
-      next = { ...next, config: withConfig(config, r.set) };
-    }
-    if (blocking && r.applies_to !== blocking.kind) continue;
-    const res = runCuration(next);
-    if (res.plans.length > 0) {
-      tries.push({
-        id: r.id,
-        label: label.replace('{anchor}', brief.anchor.value),
-        plans: res.plans.length,
-        from: res.plans[0].total,
-        apply: apply || { set: r.set },
-      });
+  const anchor = (label) => label.replace('{anchor}', brief.anchor.value);
+  const steps = config.relaxations.filter((r) => !blocking || r.applies_to === blocking.kind);
+  const run = (b, c) => runCuration({ ...input, brief: b, config: c, liveCheck: null, skipRelaxations: true });
+  const rank = (a, b) => b.plans - a.plans || a.from - b.from;
+
+  const singles = [];
+  for (const r of steps) {
+    const st = relaxStep(r, brief, config, suspended);
+    if (!st) continue;
+    const res = run(st.brief, st.config);
+    if (res.plans.length > 0) singles.push({ id: r.id, label: anchor(st.label), plans: res.plans.length, from: res.plans[0].total, apply: st.apply });
+  }
+  if (singles.length) return singles.sort(rank).slice(0, 3);
+
+  const pairs = [];
+  for (let i = 0; i < steps.length; i++) {
+    for (let j = i + 1; j < steps.length; j++) {
+      const a = relaxStep(steps[i], brief, config, suspended);
+      if (!a) continue;
+      const b = relaxStep(steps[j], a.brief, a.config, suspended);
+      if (!b || b.touches === a.touches) continue; // two changes to the same toggle or threshold aren't a pair
+      const res = run(b.brief, b.config);
+      if (res.plans.length > 0) {
+        pairs.push({ id: `${steps[i].id}+${steps[j].id}`, ids: [steps[i].id, steps[j].id], label: anchor(pairLabel(a.label, b.label)), plans: res.plans.length, from: res.plans[0].total, apply: { all: [a.apply, b.apply] } });
+      }
     }
   }
-  tries.sort((a, b) => b.plans - a.plans || a.from - b.from);
-  return tries.slice(0, 3);
+  return pairs.sort(rank).slice(0, 3);
+}
+
+/** R23: what the offers of the blocking kind fail, each check with its count (every failure counted). */
+function deadEnd(offers, kind, config, brief) {
+  const counts = new Map();
+  for (const o of offers) for (const id of o.failures) counts.set(id, (counts.get(id) || 0) + 1);
+  const fails = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ check: id, name: failName(id, config, brief), count }));
+  return { kind, count: offers.length, fails };
 }
 
 /**
@@ -206,22 +229,26 @@ export function findRelaxations(input, blocking) {
 export function runCuration(input) {
   const notes = [];
   let rawFlights = input.flights;
-  // Toggles suspended for this run (the inferred fallbacks). Kept across the live-check re-pick.
+  // Soft wishes set aside for this run (R22). Kept across the live-check re-pick.
   let base = new Set();
   let state = evaluate(input, rawFlights, base);
-  // Hotel class fallback (spec §3.3, AC38a): same rule as the overnight one,
-  // for an *inferred* class (e.g. "luxury" → 4★). A class the traveler set
-  // stays hard and leads to the R8 relaxations instead.
-  let classFallback = false;
-  const hc = input.brief.toggles.hotel_class;
-  if (state.picked.plans.length === 0 && state.goodFlights.length > 0 && hc && hc.on && hc.mark === 'inferred') {
-    const trial = evaluate(input, rawFlights, new Set(['hotel_class']));
-    if (trial.picked.plans.length > 0) {
-      state = trial;
-      base = new Set(['hotel_class']);
-      classFallback = true;
+  const aside = [];
+  // Set aside the fewest soft toggles of one kind: each alone in §3.3 order
+  // (the first that works wins), else all of them. Hard toggles never move.
+  const setAside = (names, works) => {
+    const softs = names.filter((n) => isSoft(input.brief.toggles[n]) && !base.has(n));
+    if (!softs.length) return;
+    for (const n of softs) {
+      const trial = evaluate(input, rawFlights, new Set([...base, n]));
+      if (works(trial)) { state = trial; base = new Set([...base, n]); aside.push(n); return; }
     }
-  }
+    // Nothing works even with all of them aside: they stay aside, and R8 runs on the hard checks (R22, R23).
+    state = evaluate(input, rawFlights, new Set([...base, ...softs]));
+    base = new Set([...base, ...softs]);
+    aside.push(...softs);
+  };
+  if (state.flights.length > 0 && state.goodFlights.length === 0) setAside(FLIGHT_TOGGLES, (t) => t.goodFlights.length > 0);
+  if (state.goodFlights.length > 0 && state.picked.plans.length === 0) setAside(STAY_TOGGLES, (t) => t.picked.plans.length > 0);
   const priceChanges = [];
   let live = null;
 
@@ -243,8 +270,13 @@ export function runCuration(input) {
     }
   }
 
-  if (classFallback) notes.unshift({ code: 'class_fallback', min_stars: hc.min_stars });
-  if (state.overnightFallback) notes.unshift({ code: 'overnight_fallback' });
+  // One note per set-aside wish, flights first (R22; the overnight and class notes keep their §3.3 copy).
+  const hc = input.brief.toggles.hotel_class;
+  const asideNotes = aside.map((n) => (n === 'no_overnight' ? { code: 'overnight_fallback' }
+    : n === 'hotel_class' ? { code: 'class_fallback', min_stars: hc.min_stars }
+    : { code: 'soft_aside', toggle: n, kind: FLIGHT_TOGGLES.includes(n) ? 'flight' : 'stay',
+      walk_min: input.config.toggles.walkable_max_walk_min, max_min: input.config.stay_checks.S1_max_minutes_to_anchor }));
+  notes.unshift(...asideNotes);
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
@@ -260,8 +292,10 @@ export function runCuration(input) {
     over_budget,
     price_changes: priceChanges,
     live,
-    overnight_fallback: state.overnightFallback,
-    class_fallback: classFallback,
+    overnight_fallback: base.has('no_overnight'),
+    class_fallback: base.has('hotel_class'),
+    // Soft wishes set aside for this run, in the order they were (R22).
+    set_aside: aside,
     suspended_toggles: [...state.suspended],
     counts: {
       flights: { looked: state.flights.length, passed: state.goodFlights.length },
@@ -274,6 +308,7 @@ export function runCuration(input) {
     staysFor: state.goodStaysFor,
     blocking: null,
     relaxations: [],
+    dead_end: null,
     // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
     unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
     // Stays that passed S4 only because hotels/aparthotels count as private (decision #39).
@@ -285,7 +320,13 @@ export function runCuration(input) {
     result.blocking = state.goodFlights.length === 0
       ? blockingCheck(state.flights, 'flight', config, brief)
       : blockingCheck(state.stays, 'stay', config, brief);
-    if (!input.skipRelaxations) result.relaxations = findRelaxations(input, result.blocking);
+    if (!input.skipRelaxations) {
+      result.relaxations = findRelaxations(input, result.blocking, state.suspended);
+      // R23: no change finds a plan → say what the offers fail, never a silent dead end.
+      if (result.relaxations.length === 0 && result.blocking) {
+        result.dead_end = deadEnd(result.blocking.kind === 'flight' ? state.flights : state.stays, result.blocking.kind, config, brief);
+      }
+    }
   }
   return result;
 }

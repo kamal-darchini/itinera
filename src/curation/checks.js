@@ -16,6 +16,19 @@ export function toggleOn(brief, name, suspended) {
   return Boolean(t && t.on) && !(suspended && suspended.has(name));
 }
 
+/** Toggles that filter flights / stays, in spec §3.3 table order (the R22 set-aside order). */
+export const FLIGHT_TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before'];
+export const STAY_TOGGLES = ['walkable', 'free_cancellation_only', 'separate_beds', 'must_haves', 'hotel_class'];
+
+/**
+ * A soft toggle (R22) filters only while something passes it. Soft = said with
+ * soft wording ("nonstop if possible": strength 'soft'), or guessed by us
+ * (`inferred`), unless the traveler picked the hard option (strength 'hard').
+ */
+export function isSoft(t) {
+  return Boolean(t && t.on) && (t.strength === 'soft' || (t.mark === 'inferred' && t.strength !== 'hard'));
+}
+
 // ---- Shared ---------------------------------------------------------------
 
 /** AC30c: an offer we can't link to its source can't be shown. */
@@ -214,6 +227,26 @@ export function checkLabel(id, cfg, brief, kind) {
     T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
   return labels[id] || id;
+}
+
+/** Short names for the R23 dead-end line ("risky connection (1)"). */
+export function failName(id, cfg, brief) {
+  const names = {
+    no_link: 'no link to the source',
+    expired: 'price expired at the source',
+    F5_fare: 'fare unknown',
+    F1: `${cfg.flight_checks.F1_max_stops + 1} or more stops`,
+    F2: 'journey too long',
+    F3: 'risky connection',
+    F3_unknown: 'connection times unknown',
+    F4: 'leaves or lands at night',
+    S5_price: 'price unknown',
+    S1: `more than ${cfg.stay_checks.S1_max_minutes_to_anchor} min from ${brief.anchor.value}`,
+    S2: 'too few or too low reviews',
+    S3: "doesn't fit the party",
+    S4: 'shared or unknown bathroom',
+  };
+  return names[id] || checkShortName(id, cfg, brief);
 }
 
 /** Short name of a check for the "<Check> ruled out every flight" sentence. */

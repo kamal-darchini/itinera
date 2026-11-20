@@ -143,13 +143,38 @@ export function findHotelClass(text) {
   const num = new RegExp('\\b([1-5]|one|two|three|four|five)(?:\\s*(?:or|-|–|to)\\s*(?:[1-5]|one|two|three|four|five))?[\\s-]*(?:stars?\\b|★|\\*)').exec(t);
   if (num) {
     const n = STAR_WORDS[num[1]] || Number(num[1]);
-    return { on: true, mark: 'read', min_stars: n, budget: false };
+    return { on: true, mark: 'read', min_stars: n, budget: false, said: num[0].trim() };
   }
   const cheap = new RegExp(`\\b(?:cheap|cheaper|budget|basic|inexpensive|low-cost)\\s+${STAY_WORD}\\b|\\b${STAY_WORD}\\s+(?:\\w+\\s+){0,2}(?:be\\s+|is\\s+)?(?:cheap|basic|budget)\\b`).exec(t);
   if (cheap) return { on: false, mark: 'read', min_stars: 4, budget: true };
-  if (/\b(?:luxury|luxurious|upscale|high-end|high end|fancy|five-star feel)\b/.test(t)) return { on: true, mark: 'inferred', min_stars: 4, budget: false };
+  const lux = /\b(?:luxury|luxurious|upscale|high-end|high end|fancy)\b/.exec(t);
+  // `said` keeps the traveler's word, so the chip can echo it ("Luxury: 4★ or more", Designer D-1).
+  if (lux) return { on: true, mark: 'inferred', min_stars: 4, budget: false, said: lux[0] };
   return null;
 }
+
+// ---- Soft wishes (Loop 2, spec R22) ---------------------------------------------
+
+const SOFT_WORDS = /\b(?:if possible|ideally|prefer(?:ably|red)?|would be nice|if we can|nice to have)\b/;
+
+/**
+ * True when the first match of `re` sits in a phrase (between , . ; ! ? or a
+ * line break) that also has soft wording: "nonstop if possible", "ideally a
+ * 4-star hotel", "would be nice to have free cancellation".
+ */
+export function saidSoftly(lower, re) {
+  const m = new RegExp(re.source, re.flags.replace('g', '')).exec(lower);
+  if (!m) return false;
+  const before = lower.slice(0, m.index);
+  const start = Math.max(...['.', ',', ';', '!', '?', '\n'].map((c) => before.lastIndexOf(c))) + 1;
+  const rest = lower.slice(m.index + m[0].length);
+  const stops = ['.', ',', ';', '!', '?', '\n'].map((c) => rest.indexOf(c)).filter((i) => i >= 0);
+  const end = m.index + m[0].length + (stops.length ? Math.min(...stops) : rest.length);
+  return SOFT_WORDS.test(lower.slice(start, end));
+}
+
+/** A toggle the traveler asked for softly: on, `read`, soft (R22). */
+const softToggle = (extra = {}) => ({ on: true, mark: 'read', strength: 'soft', ...extra });
 
 // ---- Wishes we can't check yet (Loop 1, spec R17) -------------------------------
 
@@ -295,11 +320,16 @@ export function parseTrip(text, places, today) {
   else if (group) { t.adults = toNumber(group[1]); t.mark = 'read'; }
   else if (/\b(just me|solo|alone|by myself)\b/.test(lower)) { t.adults = 1; t.mark = 'read'; }
   else if (/with my (wife|husband|partner|girlfriend|boyfriend)/.test(lower)) { t.adults = 2; t.mark = 'inferred'; }
+  // "a 9 year old", "our 7-year-old": ages given without the word "child" (T3).
+  const yearOlds = [...lower.matchAll(/\b(\d{1,2})[- ]years?[- ]olds?\b/g)].map((m) => Number(m[1])).filter((a) => a <= 17);
   if (kids) {
     const count = toNumber(kids[1]);
     const ages = ((kids[2] || kids[3] || '').match(/\d+/g) || []).map(Number);
     t.children = ages.length === count ? ages : new Array(count).fill(null);
     t.ages_missing = ages.length !== count;
+    if (t.adults === null) { t.adults = 2; t.mark = 'inferred'; }
+  } else if (yearOlds.length) {
+    t.children = yearOlds;
     if (t.adults === null) { t.adults = 2; t.mark = 'inferred'; }
   } else if (family) {
     const total = toNumber(family[1]);
@@ -335,6 +365,8 @@ export function parseTrip(text, places, today) {
       brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
     }
     if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  } else if (saidSoftly(lower, /\bwalkable\b|\bwalking distance\b/)) {
+    brief.toggles.walkable = softToggle(); // "walkable would be nice"
   } else if (/\b(?:very|really|super|must be|should be|has to be|needs to be|be)\s+walkable\b/.test(lower)) {
     // "Hotel should be very walkable" (AC35a): said about the stay, so `read`.
     brief.toggles.walkable = { on: true, mark: 'read' };
@@ -343,14 +375,19 @@ export function parseTrip(text, places, today) {
     brief.toggles.walkable = { on: true, mark: 'inferred' };
   }
 
+  // Each toggle: soft wording in the same phrase → `read` + soft (R22, AC47);
+  // "only", "must" or no qualifier → hard; indirect wording → `inferred` (also soft).
   const tg = brief.toggles;
-  if (/non-?stop only|only non-?stop|direct (?:flights? )?only/.test(lower)) tg.nonstop_only = { on: true, mark: 'read' };
-  else if (/\bnon-?stops?\b|\bdirect flights?\b/.test(lower)) tg.nonstop_only = { on: true, mark: 'inferred' };
-  if (/no overnight flights/.test(lower)) tg.no_overnight = { on: true, mark: 'read' };
+  const NONSTOP = /\bnon-?stops?\b|\bdirect flights?\b/;
+  if (saidSoftly(lower, NONSTOP)) tg.nonstop_only = softToggle();
+  else if (/non-?stop only|only non-?stop|direct (?:flights? )?only/.test(lower)) tg.nonstop_only = { on: true, mark: 'read' };
+  else if (NONSTOP.test(lower)) tg.nonstop_only = { on: true, mark: 'inferred' };
+  if (saidSoftly(lower, /no overnight flights|no red-?eyes?/)) tg.no_overnight = softToggle();
+  else if (/no overnight flights/.test(lower)) tg.no_overnight = { on: true, mark: 'read' };
   else if (/red-?eyes?|overnight flights?/.test(lower)) tg.no_overnight = { on: true, mark: 'inferred' };
   if (/checked bags?|check a bag|checking (?:a )?bags?/.test(lower)) tg.checked_bags = { on: true, mark: 'read' };
-  if (/free cancell?ation|refundable/.test(lower)) tg.free_cancellation_only = { on: true, mark: 'read' };
-  if (/separate beds|twin beds|two beds/.test(lower)) tg.separate_beds = { on: true, mark: 'read' };
+  if (/free cancell?ation|refundable/.test(lower)) tg.free_cancellation_only = saidSoftly(lower, /free cancell?ation|refundable/) ? softToggle() : { on: true, mark: 'read' };
+  if (/separate beds|twin beds|two beds/.test(lower)) tg.separate_beds = saidSoftly(lower, /separate beds|twin beds|two beds/) ? softToggle() : { on: true, mark: 'read' };
   const must = [];
   let mustMark = 'read';
   if (/\b(dog|cat|pet)s?\b/.test(lower)) { must.push('pets'); mustMark = 'inferred'; }
@@ -364,6 +401,8 @@ export function parseTrip(text, places, today) {
 
   // --- Hotel class and unchecked wishes (Loop 1, R16–R17) -----------------
   const cls = findHotelClass(text);
+  // "ideally a 4-star hotel" → read + soft (AC47b). A budget stay is never a check, so never soft.
+  if (cls && cls.on && cls.mark === 'read' && saidSoftly(lower, /\b(?:[1-5]|one|two|three|four|five)[\s-]*stars?\b|★/)) cls.strength = 'soft';
   if (cls) tg.hotel_class = cls;
   brief.wishes = findWishes(text, [brief.anchor.said]);
 

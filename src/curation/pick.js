@@ -88,13 +88,16 @@ export function pickFastest(flights, cheapest, brief, config, stays = [cheapest.
 export function pickBestLocated(stays, cheapest, brief, config) {
   const cap = alternativeCap(cheapest.total, brief, config);
   const byDistance = [...staysFor(stays)(cheapest.flight)].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total);
+  const min = config.plans.best_located_min_closer_min;
   const fit = byDistance.find((s) => cheapest.flight.total + s.total <= cap);
-  if (!fit) return null;
-  const closer = cheapest.stay.minutes_to_anchor - fit.minutes_to_anchor;
-  if (closer < config.plans.best_located_min_closer_min) return null;
+  if (!fit || cheapest.stay.minutes_to_anchor - fit.minutes_to_anchor < min) {
+    // Is a stay 10 min closer there at a higher price? Then the cap blocked it (R20 Loop 2 wording).
+    const capped = byDistance.some((s) => cheapest.stay.minutes_to_anchor - s.minutes_to_anchor >= min);
+    return { plan: null, capped };
+  }
   const plan = makePlan('best_located', cheapest.flight, fit, brief);
-  plan.closer_min = closer;
-  return plan;
+  plan.closer_min = cheapest.stay.minutes_to_anchor - fit.minutes_to_anchor;
+  return { plan, capped: false };
 }
 
 // ---- More comfort (Loop 1, R18) ---------------------------------------------
@@ -192,8 +195,8 @@ export function pickPlans(goodFlights, goodStays, brief, config) {
       return r.plan ? { plan: r.plan } : { plan: null, code: 'no_faster', capped: r.capped };
     },
     best_located: () => {
-      const plan = pickBestLocated(goodStays, cheapest, brief, config);
-      return plan ? { plan } : { plan: null, code: 'no_closer' };
+      const r = pickBestLocated(goodStays, cheapest, brief, config);
+      return r.plan ? { plan: r.plan } : { plan: null, code: 'no_closer', capped: r.capped };
     },
     more_comfort: () => {
       const r = pickMoreComfort(goodStays, cheapest, brief, config);
@@ -208,7 +211,10 @@ export function pickPlans(goodFlights, goodStays, brief, config) {
   for (const key of alternativeOrder(brief)) {
     const c = candidates[key]();
     if (!c.plan) {
-      fewer.push({ key, code: c.code, capped: Boolean(c.capped), cap: capKind(key, cheapest.total, brief, config) });
+      const cap = capKind(key, cheapest.total, brief, config);
+      // The dollar cap for "for under $X": 1.3 × Lowest price, rounded down to $5 (R20 Loop 2 wording).
+      const capAmount = Math.floor((cheapest.total * config.plans.alternative_cost_cap_ratio) / 5) * 5;
+      fewer.push({ key, code: c.code, capped: Boolean(c.capped), cap, cap_amount: capAmount });
       continue;
     }
     qualified.push(key);

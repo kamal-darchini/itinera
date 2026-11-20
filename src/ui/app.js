@@ -19,8 +19,9 @@ import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
-  fewerLine, countsLine, uncheckedNotes,
+  fewerLine, countsLine, uncheckedNotes, deadEndLine,
 } from '../curation/present.js';
+import { isSoft } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
 import { fmtMoney, fmtDateRange } from '../curation/time.js';
 
@@ -129,15 +130,16 @@ function briefChips(b) {
     else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
   }
   const tg = b.toggles;
-  if (tg.nonstop_only.on) chips.push({ id: 'toggle:nonstop_only', text: 'Nonstop only', mark: tg.nonstop_only.mark, pref: true });
-  if (tg.no_overnight.on) chips.push({ id: 'toggle:no_overnight', text: tg.no_overnight.mark === 'inferred' ? 'Prefer no overnight flights' : 'No overnight flights', mark: tg.no_overnight.mark, pref: true });
-  if (tg.free_cancellation_only.on) chips.push({ id: 'toggle:free_cancellation_only', text: 'Free cancellation only', mark: tg.free_cancellation_only.mark, pref: true });
-  if (tg.separate_beds.on) chips.push({ id: 'toggle:separate_beds', text: 'Separate beds', mark: tg.separate_beds.mark, pref: true });
+  // A soft wish reads "<wish> if possible" (R22); the hard one keeps its plain name.
+  for (const k of ['nonstop_only', 'no_overnight', 'free_cancellation_only', 'separate_beds']) {
+    const t = tg[k];
+    if (t.on) chips.push({ id: `toggle:${k}`, text: isSoft(t) ? TOGGLE_WORDS[k][1] : TOGGLE_WORDS[k][0], mark: t.mark, pref: true });
+  }
   if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
   if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
   // Hotel class (Loop 1, R16): same toggle chip pattern; its menu offers Any, 2★–5★, Budget.
   const hc = tg.hotel_class;
-  if (hc && hc.on) chips.push({ id: 'hotel_class', text: `Hotel ${hc.min_stars}★ or more`, mark: hc.mark, pref: true });
+  if (hc && hc.on) chips.push({ id: 'hotel_class', text: hotelClassChip(hc), mark: hc.mark, pref: true });
   else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
   // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
@@ -146,6 +148,25 @@ function briefChips(b) {
   const defaultsText = [b.cabin.mark === 'default' ? cabinLabel.toLowerCase() : null, bagsWords, 'private bathroom'].join(' · ').replace(/^ · /, '');
   chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
+}
+
+/** Hard · soft · off wording per toggle (chip text and its menu, Designer loop-2 §B3). */
+const TOGGLE_WORDS = {
+  nonstop_only: ['Nonstop only', 'Nonstop if possible', 'Any number of stops'],
+  no_overnight: ['No overnight flights', 'No overnight flights if possible', 'Overnight flights are fine'],
+  free_cancellation_only: ['Free cancellation only', 'Free cancellation if possible', 'Non-refundable is fine'],
+  separate_beds: ['Separate beds', 'Separate beds if possible', 'Any bed setup'],
+};
+
+/**
+ * Hotel class chip (Designer D-1): echo the traveler's word when the class
+ * came from one ("Luxury: 4★ or more"); a number reads "5★ or more"; a soft
+ * wish adds "if possible".
+ */
+function hotelClassChip(hc) {
+  const base = `${hc.min_stars}★ or more${isSoft(hc) && hc.mark !== 'inferred' ? ' if possible' : ''}`;
+  if (hc.mark === 'inferred' && hc.said) return `${hc.said[0].toUpperCase()}${hc.said.slice(1)}: ${base}`;
+  return base;
 }
 
 /**
@@ -196,14 +217,26 @@ function chipMenu(id, b) {
   } else if (id === 'hotel_class') {
     const hc = b.toggles.hotel_class;
     const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);
-    items.push({ label: 'Any hotel class', current: !hc.on && !hc.budget, apply: set({ on: false, budget: false }) });
-    for (const n of [2, 3, 4, 5]) items.push({ label: `${n}★ or more`, current: hc.on && hc.min_stars === n, apply: set({ on: true, min_stars: n, budget: false }) });
-    items.push({ label: 'Budget stay (no class check)', current: hc.budget, apply: set({ on: false, budget: true }) });
+    // Designer D-1: a head line, and what we made of the traveler's word.
+    items.push({ head: 'Hotel class' });
+    if (hc.on && hc.said && hc.mark === 'inferred') items.push({ head: `We read "${hc.said}" as ${hc.min_stars}★ or more.`, note: true });
+    items.push({ label: 'Any hotel class', current: !hc.on && !hc.budget, apply: set({ on: false, budget: false, strength: 'hard' }) });
+    for (const n of [2, 3, 4, 5]) items.push({ label: `${n}★ or more`, current: hc.on && hc.min_stars === n && !isSoft(hc), apply: set({ on: true, min_stars: n, budget: false, strength: 'hard' }) });
+    const n = hc.on ? hc.min_stars : 4;
+    items.push({ label: `${n}★ or more if possible`, current: hc.on && isSoft(hc), apply: set({ on: true, min_stars: n, budget: false, strength: 'soft' }) });
+    items.push({ label: 'Budget stay · class not checked', current: hc.budget, apply: set({ on: false, budget: true, strength: 'hard' }) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
+  } else if (id.startsWith('toggle:') && TOGGLE_WORDS[id.slice(7)]) {
+    // Hard · soft · off (R22): the traveler's pick is kept as chosen.
+    const t = b.toggles[id.slice(7)];
+    const [hard, soft, off] = TOGGLE_WORDS[id.slice(7)];
+    items.push({ label: hard, current: t.on && !isSoft(t), apply: (x) => setBriefField(x, id, { on: true, strength: 'hard' }, places) });
+    items.push({ label: soft, current: t.on && isSoft(t), apply: (x) => setBriefField(x, id, { on: true, strength: 'soft' }, places) });
+    items.push({ label: off, current: !t.on, apply: (x) => setBriefField(x, id, { on: false }, places) });
   } else if (id.startsWith('toggle:')) {
     const on = b.toggles[id.slice(7)].on;
-    items.push({ label: 'On', current: on, apply: (x) => setBriefField(x, id, { on: true }, places) });
+    items.push({ label: 'On', current: on, apply: (x) => setBriefField(x, id, { on: true, strength: 'hard' }, places) });
     items.push({ label: 'Off', current: !on, apply: (x) => setBriefField(x, id, { on: false }, places) });
   }
   return items;
@@ -219,6 +252,7 @@ function openChipMenu(btn) {
     if (it.other === 'budget') {
       return `<div class="other"><label class="small ash">Other… <input type="number" min="100" step="100" id="oBudget" placeholder="Amount in $"></label><button type="button" data-other="budget">Set</button></div>`;
     }
+    if (it.head) return `<p class="${it.note ? 'pnote' : 'phead'}" role="presentation">${esc(it.head)}</p>`;
     return `<button type="button" role="menuitem" data-item="${i}"${it.current ? ' aria-current="true"' : ''}>${esc(it.label)}</button>`;
   }).join('');
   const box = btn.closest('.sheetbox').getBoundingClientRect();
@@ -526,7 +560,7 @@ function renderTrip(refocusChip) {
   });
   app().querySelectorAll('[data-switch]').forEach((sw) => sw.addEventListener('click', () => {
     const k = sw.dataset.switch;
-    S.brief = setBriefField(S.brief, `toggle:${k}`, { on: !S.brief.toggles[k].on }, DATA.places);
+    S.brief = setBriefField(S.brief, `toggle:${k}`, { on: !S.brief.toggles[k].on, strength: 'hard' }, DATA.places);
     renderTrip();
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
@@ -534,7 +568,7 @@ function renderTrip(refocusChip) {
   const classSel = document.getElementById('classSel');
   classSel.addEventListener('change', () => {
     const v = classSel.value;
-    const value = v === 'any' ? { on: false, budget: false } : v === 'budget' ? { on: false, budget: true } : { on: true, min_stars: Number(v), budget: false };
+    const value = v === 'any' ? { on: false, budget: false } : v === 'budget' ? { on: false, budget: true } : { on: true, min_stars: Number(v), budget: false, strength: 'hard' };
     S.brief = setBriefField(S.brief, 'toggle:hotel_class', value, DATA.places);
     renderTrip();
     const again = document.getElementById('classSel');
@@ -582,11 +616,13 @@ function rereadKeepingSet(text, old) {
 // ---- 3 · Searching -----------------------------------------------------------------
 
 function railHtml() {
+  // Designer loop-2 §B1: on phones "Edit trip" sits beside "Your trip" and the
+  // chips are one sideways-scrolling row; desktop keeps the link at the bottom.
   return `<aside class="rail">
-    <p class="small ash">Your trip</p>
+    <div class="railhead"><p class="small ash">Your trip</p><a class="edit ul edit-top" href="#/trip">Edit trip</a></div>
     <p class="words">${esc(S.text)}</p>
-    <div class="heard">${chipsHtml(S.brief, false)}</div>
-    <a class="edit ul" href="#/trip">Edit trip</a>
+    <div class="heard" tabindex="0" aria-label="What we searched for">${chipsHtml(S.brief, false)}</div>
+    <a class="edit ul edit-bottom" href="#/trip">Edit trip</a>
   </aside>`;
 }
 
@@ -709,7 +745,7 @@ function renderSearch() {
 
 function ctx() {
   const r = S.result;
-  return { brief: S.brief, config: S.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
+  return { brief: S.brief, config: S.config, baseConfig: DATA.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
 }
 
 function cmpCell(row, c) {
@@ -743,13 +779,17 @@ function renderPlans() {
     ? `<p class="small" style="margin-top:14px"><span class="dotnote"></span>${esc(relaxedNote(S.relaxed, b))} · <button class="ul" type="button" id="undo">Undo</button></p>` : '';
   if (r.plans.length === 0) {
     const rows = relaxationRows(r.relaxations);
+    // R22: a set-aside soft wish still gets its note; R23: never a silent dead end.
+    const asideNotes = r.notes.filter((n) => ['soft_aside', 'overnight_fallback', 'class_fallback'].includes(n.code));
+    const dead = deadEndLine(r);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
       <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${relaxedLine}
+      <div class="notes" style="margin-top:12px">${asideNotes.map((n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`).join('')}</div>
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
-      </table>` : '<p class="note">No single change finds a plan. Edit the trip to try other dates or places.</p>'}
+      </table>` : `<p class="note">${esc(dead || 'No one-tap change finds a plan. Edit the trip to try other dates or places.')}</p>`}
       ${howHtml(r)}
     </div></div>`;
     app().querySelectorAll('[data-relax]').forEach((btn) => btn.addEventListener('click', () => applyRelaxation(r.relaxations[Number(btn.dataset.relax)])));
@@ -762,7 +802,7 @@ function renderPlans() {
   // block (R20), notes, the table, the totals note, How we picked.
   const notes = r.notes.filter((n) => n.code !== 'over_budget');
   const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
-  const why = fewerLine(r, S.config);
+  const why = fewerLine(r, S.config, b);
   const whyBlock = why ? `<div class="whyfew" role="note">
       <p class="lead">${esc(why)}</p>
       <p class="small">${esc(countsLine(r))}</p>
@@ -832,6 +872,14 @@ function wireUndo() {
 
 function applyRelaxation(x) {
   S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice(), result: S.result, sample: S.sample, now: S.now });
+  // A pair row (R24) applies both changes; Undo restores both at once.
+  for (const a of x.apply.all || [x.apply]) applyOne(a);
+  S.relaxed.push(...(x.ids || [x.id]));
+  startSearch();
+}
+
+function applyOne(a) {
+  const x = { apply: a };
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
   } else if (x.apply.set_toggle) {
@@ -847,8 +895,6 @@ function applyRelaxation(x) {
     }
     S.config = copy;
   }
-  S.relaxed.push(x.id);
-  startSearch();
 }
 
 // ---- 5 · Plan (panel) ----------------------------------------------------------------
@@ -1007,7 +1053,7 @@ function renderHow() {
   const rows = (list) => list.map(([a, b2]) => `<tr><td class="head">${esc(a)}</td><td data-l="">${esc(b2)}</td></tr>`).join('');
   const t = (cap, list) => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">Check</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
   app().innerHTML = `<div class="static">
-    <h2 tabindex="-1">How it works</h2>
+    <h2 tabindex="-1">How we pick plans</h2>
     <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the lowest total comes first; at most two alternatives each change one part for one reason.</p>
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],

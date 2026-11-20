@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { runCuration, configWithRelaxations } from '../src/curation/engine.js';
+import { searchNote } from '../src/curation/present.js';
 import { normalizeFlight, stayWindow } from '../src/curation/normalize.js';
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
@@ -175,8 +176,11 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
-    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });
-    emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed });
+    // R22: say on the Flights / Stays row when a soft wish was set aside ("No nonstop flights; looking at 1 stop.").
+    const fNote = searchNote(result, 'flight');
+    const sNote = searchNote(result, 'stay');
+    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed, ...(fNote ? { note: fNote } : {}) });
+    emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed, ...(sNote ? { note: sNote } : {}) });
     await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;

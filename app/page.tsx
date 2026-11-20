@@ -20,7 +20,7 @@ export default function Page() {
       )}
       <header className="site">
         <a className="mark" href="#/">Itinera</a>
-        <nav aria-label="Site"><a className="hide" href="#/how">How it works</a><a href="#/about">About</a></nav>
+        <nav aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a></nav>
       </header>
       <main id="app" tabIndex={-1} />
       <footer className="foot">

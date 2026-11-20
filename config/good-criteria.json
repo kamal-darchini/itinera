@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-19.1",
+  "version": "2026-11-20.1",
   "_note": "PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.",
 
   "flight_checks": {
@@ -68,6 +68,8 @@
     { "id": "overnight_off", "applies_to": "flight", "turn_off_toggle": "no_overnight", "label": "Allow overnight flights" },
     { "id": "depart_after_off", "applies_to": "flight", "turn_off_toggle": "depart_after", "label": "Any departure time" },
     { "id": "arrive_before_off", "applies_to": "flight", "turn_off_toggle": "arrive_before", "label": "Any arrival time" },
+    { "id": "f3_360", "applies_to": "flight", "set": { "flight_checks.F3_max_layover_min": 360 }, "label": "Allow connections up to 6 h" },
+    { "id": "f4_off", "applies_to": "flight", "set": { "flight_checks.F4_earliest_departure": "00:00", "flight_checks.F4_earliest_arrival": "00:00" }, "label": "Allow flights at any hour" },
     { "id": "walkable_off", "applies_to": "stay", "turn_off_toggle": "walkable", "label": "Stay up to 30 min from {anchor}" },
     { "id": "free_cancel_off", "applies_to": "stay", "turn_off_toggle": "free_cancellation_only", "label": "Allow non-refundable stays" },
     { "id": "separate_beds_off", "applies_to": "stay", "turn_off_toggle": "separate_beds", "label": "Any bed setup" },

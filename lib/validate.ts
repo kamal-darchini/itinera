@@ -30,11 +30,15 @@ export function validateBrief(input: any, places: any, today: string): any {
   // Hotel class (Loop 1, R16): absent on a page from before Loop 1 → the default (no check).
   if (b.toggles && b.toggles.hotel_class === undefined) b.toggles.hotel_class = defaultHotelClass();
   const hc = b.toggles?.hotel_class;
+  if (hc && hc.strength !== undefined && hc.strength !== 'soft' && hc.strength !== 'hard') fail('bad hotel class');
+  if (hc && hc.said !== undefined && (typeof hc.said !== 'string' || hc.said.length > 30)) fail('bad hotel class');
   if (!hc || typeof hc.on !== 'boolean' || !MARKS.has(hc.mark) || typeof hc.budget !== 'boolean'
     || !Number.isInteger(hc.min_stars) || hc.min_stars < 1 || hc.min_stars > 5 || (hc.on && hc.budget)) fail('bad hotel class');
   for (const k of TOGGLES) {
     const g = b.toggles?.[k];
     if (!g || typeof g.on !== 'boolean' || !MARKS.has(g.mark)) fail(`bad toggle ${k}`);
+    // R22: soft or hard, if said; anything else is refused.
+    if (g.strength !== undefined && g.strength !== 'soft' && g.strength !== 'hard') fail(`bad toggle ${k}`);
   }
   for (const k of ['depart_after', 'arrive_before']) if (!/^\d{2}:\d{2}$/.test(b.toggles[k].value)) fail(`bad ${k}`);
   if (!Array.isArray(b.toggles.must_haves.items) || b.toggles.must_haves.items.some((i: any) => !MUST.has(i))) fail('bad must-haves');

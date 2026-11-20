@@ -22,7 +22,8 @@ export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: num
 
 const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 const mark = (m: string) => (m === 'read' || m === 'inferred' ? m : 'inferred');
-const toggle = (t: string) => (t === 'read' || t === 'inferred' ? { on: true, mark: t } : { on: false, mark: 'default' });
+const toggle = (t: string) => (t === 'soft' ? { on: true, mark: 'read', strength: 'soft' }
+  : t === 'read' || t === 'inferred' ? { on: true, mark: t } : { on: false, mark: 'default' });
 
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
 export function applyReading(base: any, r: any, places: any, today: string): any {
@@ -96,7 +97,11 @@ export function applyReading(base: any, r: any, places: any, today: string): any
     if (hc.min_stars !== null && !isInt(hc.min_stars, 1, 5)) throw new Error('bad hotel class');
     if (typeof hc.budget !== 'boolean' || (hc.budget && hc.min_stars !== null)) throw new Error('bad hotel class');
     b.toggles.hotel_class = hc.budget ? { ...defaultHotelClass(), mark: 'read', budget: true }
-      : hc.min_stars !== null ? { on: true, mark: mark(hc.mark), min_stars: hc.min_stars, budget: false }
+      : hc.min_stars !== null ? {
+        on: true, mark: mark(hc.mark), min_stars: hc.min_stars, budget: false,
+        ...(hc.soft === true ? { strength: 'soft' } : {}),
+        ...(typeof hc.said === 'string' && hc.said.trim() ? { said: hc.said.trim().slice(0, 30) } : {}),
+      }
       : defaultHotelClass();
   }
   // Unchecked wishes (R17): short strings, quoted back as written; they change nothing in the search.

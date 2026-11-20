@@ -33,7 +33,8 @@ const brief = (over = {}) => makeBrief({ ...over, toggles: { ...(over.toggles ||
 
 test('AC35a: T1 → Hotel class 4★ or more inferred; walkable read; 2 adults, $4,000; nothing about the hotel is lost', () => {
   const b = parseTrip(T1, places, TODAY);
-  assert.deepEqual(b.toggles.hotel_class, { on: true, mark: 'inferred', min_stars: 4, budget: false });
+  // Loop 2 (D-1): `said` keeps the traveler's word for the chip.
+  assert.deepEqual(b.toggles.hotel_class, { on: true, mark: 'inferred', min_stars: 4, budget: false, said: 'luxury' });
   assert.deepEqual(b.toggles.walkable, { on: true, mark: 'read' });
   assert.deepEqual([b.travelers.adults, b.budget.amount], [2, 4000]);
   assert.deepEqual(b.wishes, []); // "luxury" and "walkable" are both captured, so no "not checked" note
@@ -41,13 +42,13 @@ test('AC35a: T1 → Hotel class 4★ or more inferred; walkable read; 2 adults, 
 
 test('AC35b/c: "a 5-star hotel" → 5★ or more, read; "a cheap hotel" → budget stay, read, no class check', () => {
   const five = parseTrip(`${T1_BASE} A 5-star hotel.`, places, TODAY).toggles.hotel_class;
-  assert.deepEqual(five, { on: true, mark: 'read', min_stars: 5, budget: false });
+  assert.deepEqual(five, { on: true, mark: 'read', min_stars: 5, budget: false, said: '5-star' });
   const cheap = parseTrip(`${T1_BASE} A cheap hotel.`, places, TODAY).toggles.hotel_class;
   assert.deepEqual(cheap, { on: false, mark: 'read', min_stars: 4, budget: true });
   // Nothing said → default, no check. A money "budget" is not a budget stay.
   assert.deepEqual(parseTrip(T1_BASE, places, TODAY).toggles.hotel_class, { on: false, mark: 'default', min_stars: 4, budget: false });
   assert.equal(findHotelClass('Lisbon, budget of $3,000'), null);
-  assert.deepEqual(findHotelClass('3 star or better'), { on: true, mark: 'read', min_stars: 3, budget: false });
+  assert.deepEqual(findHotelClass('3 star or better'), { on: true, mark: 'read', min_stars: 3, budget: false, said: '3 star' });
   assert.equal(findHotelClass('an upscale place').mark, 'inferred');
 });
 
@@ -200,18 +201,20 @@ function t1Fixture() {
   const dated = setBriefField(b, 'dates', { start: '2027-03-12', end: '2027-03-16' }, places);
   const flights = [nonstop('f1', '2027-03-12T10:00', '2027-03-12T18:30', { fare: { adult: 1100 } }), nonstop('f2', '2027-03-12T11:00', '2027-03-12T19:00', { fare: { adult: 1150 } })];
   const walk = (min) => ({ to_anchor: { walk_min: min, transit_min: min + 2 } });
-  const stays = [stayAt('l4', 4, 250, walk(12)), stayAt('l5', 5, 400, { ...walk(9), review: { score: 9.4, scale: 10, count: 900 } }), stayAt('l4b', 4, 300, walk(5))];
+  // l4top is 11 min closer but over the budget, so the budget blocked Best located (Loop 2: cap phrase only then).
+  const stays = [stayAt('l4', 4, 250, walk(12)), stayAt('l5', 5, 400, { ...walk(9), review: { score: 9.4, scale: 10, count: 900 } }), stayAt('l4b', 4, 300, walk(5)),
+    stayAt('l4top', 4, 500, { ...walk(1), review: { score: 8.5, scale: 10, count: 900 } })];
   return { brief: dated, result: curate(dated, flights, stays) };
 }
 
 test('AC44a: T1-shaped fixture → 2 plans (Lowest price, More comfort) and exactly one line naming the two missing types', () => {
   const { brief: b, result } = t1Fixture();
   assert.deepEqual(result.plans.map((p) => [p.label, p.stay.id]), [['Lowest price', 'l4'], ['More comfort', 'l5']]);
-  assert.equal(fewerLine(result, config), 'Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer within your budget.');
+  assert.equal(fewerLine(result, config, b), 'Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer to Chiado within your budget.'); // + "to <anchor>" (AC44d)
   // The old separate notes are gone: nothing else repeats a reason.
   const notes = result.notes.map((n) => noteText(n, b)).join(' ');
   assert.doesNotMatch(notes, /No faster flight|No stay is 10 minutes closer/);
-  assert.equal(countsLine(result), '2 of 2 flights and 3 of 3 places to stay passed every check.');
+  assert.equal(countsLine(result), '2 of 2 flights and 4 of 4 places to stay passed every check.');
 });
 
 test('AC44b: any run with 3 plans → no "why fewer" line', () => {
@@ -225,7 +228,7 @@ test('AC44c: only Cheapest good with a budget stay → one line naming all three
   const b = brief(hotelClass({ mark: 'read', budget: true }));
   const r = curate(b, [nonstop('f')], [rawStay('a'), rawStay('b', { price: { nightly: 110, taxes_total: 0, fees_per_night: 0 } })]);
   assert.equal(r.plans.length, 1);
-  assert.equal(fewerLine(r, config), 'Only 1 plan: no flight is 2 h faster, no stay is 10 min closer for up to 30% more, and you asked for a budget stay.');
+  assert.equal(fewerLine(r, config, b), 'Only 1 plan: no flight is 2 h faster, no stay is 10 min closer to Chiado, and you asked for a budget stay.'); // Loop 2 wording
   assert.ok(!r.notes.some((n) => ['no_faster', 'no_closer'].includes(n.code)));
 });
 
@@ -235,7 +238,7 @@ test('R20: "within your budget" on Fastest only when the cap blocked it', () => 
   const r = pickPlans(flights, stays, brief({ budget: { amount: 1600, mark: 'read' } }), config);
   assert.match(fewerLine(r, config), /^Only 1 plan: no flight is 2 h faster within your budget, /);
   const noBudget = pickPlans(flights, stays, brief(), config);
-  assert.match(fewerLine(noBudget, config), /^Only 1 plan: no flight is 2 h faster for up to 30% more, /);
+  assert.match(fewerLine(noBudget, config), /^Only 1 plan: no flight is 2 h faster for under \$1,820, /); // Loop 2: 1.3 × $1,400, down to $5
 });
 
 // ---- AC45 (display part; the LiteAPI mapping is in tests/phase1/loop1.test.ts) ----

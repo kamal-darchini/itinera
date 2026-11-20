@@ -35,7 +35,7 @@ test('AC35 (Claude intake): the schema asks for hotel class and unchecked wishes
   const req = buildRequest('x', TODAY, data.places, liveSettings());
   const schema = req.output_config.format.schema;
   assert.ok(schema.required.includes('hotel_class') && schema.required.includes('unchecked_wishes'));
-  assert.deepEqual(schema.properties.hotel_class.required, ['min_stars', 'budget', 'mark']);
+  assert.deepEqual(schema.properties.hotel_class.required, ['min_stars', 'budget', 'mark', 'soft', 'said']); // Loop 2 adds soft, said
   assert.equal(schema.properties.hotel_class.additionalProperties, false);
   assert.match(req.system, /"luxury".*min_stars 4.*"inferred"/);
   assert.match(req.system, /Hatel/);
@@ -58,7 +58,7 @@ test('AC35/AC36 (Claude intake): an invalid hotel class falls back to keywords; 
   // Older recordings (no hotel_class / unchecked_wishes): the keyword reading of the same text stands.
   const old = await read(T1, (r) => { delete r.hotel_class; delete r.unchecked_wishes; r.other_places = []; });
   assert.equal(old.source, 'claude');
-  assert.deepEqual(old.brief.toggles.hotel_class, { on: true, mark: 'inferred', min_stars: 4, budget: false });
+  assert.deepEqual(old.brief.toggles.hotel_class, { on: true, mark: 'inferred', min_stars: 4, budget: false, said: 'luxury' });
 });
 
 test('AC36 (Claude intake): unchecked wishes are kept as written, trimmed and capped; they change no toggle', async () => {

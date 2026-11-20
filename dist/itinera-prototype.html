@@ -2852,7 +2852,6 @@ const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // First days offered for a window question: "early October" → Oct 1 or Oct 4.
-const WINDOW_START_DAYS = { early: [1, 4], mid: [10, 14], late: [20, 24], any: [1, 15] };
 
 function toNumber(word) {
   if (/^\d+$/.test(word)) return Number(word);
@@ -3169,6 +3168,107 @@ function readTimesAndBudgetForms(text, _lower, brief) {
   }
 }
 
+// ---- Rough date windows (docs/design/dates-fix.md §1–§2) --------------------------------
+//
+// brief.dates.window = { start, end, label, quote } as real dates, or null:
+//   early = days 1–10, mid = 10–20, late = 20 to the month's end, a bare month
+//   = the whole month. Two parts joined by "or", "to", "through", "–" or "and"
+//   make one window from the first's start to the second's end. Both readers
+//   give this shape; the UI never works out months or parts itself.
+
+const PART_RE = '(early|mid|late|the end of|end of|the beginning of|beginning of|the start of|start of)';
+const PART_KEY = { early: 'early', mid: 'mid', late: 'late', 'the end of': 'late', 'end of': 'late', 'the beginning of': 'early', 'beginning of': 'early', 'the start of': 'early', 'start of': 'early' };
+const lastDay = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+/** First and last day of a month part. */
+function partDays(part, y, m) {
+  if (part === 'early') return [1, 10];
+  if (part === 'mid') return [10, 20];
+  if (part === 'late') return [20, lastDay(y, m)];
+  return [1, lastDay(y, m)];
+}
+
+/** "late February", "early March", "March", "late February or early March": our words for a window. */
+function windowLabel(start, end) {
+  const name = (iso) => MONTH_NAMES[Number(iso.slice(5, 7)) - 1];
+  const partOf = (iso, isEnd) => {
+    const d = Number(iso.slice(8));
+    const y = Number(iso.slice(0, 4));
+    const m = Number(iso.slice(5, 7)) - 1;
+    if (!isEnd) return d === 1 ? 'early' : d === 10 ? 'mid' : d === 20 ? 'late' : null;
+    return d === 10 ? 'early' : d === 20 ? 'mid' : d === lastDay(y, m) ? 'late' : null;
+  };
+  const a = partOf(start, false);
+  const b = partOf(end, true);
+  if (a === null || b === null) return `${MONTH_SHORT[Number(start.slice(5, 7)) - 1]} ${Number(start.slice(8))} – ${MONTH_SHORT[Number(end.slice(5, 7)) - 1]} ${Number(end.slice(8))}`;
+  if (start.slice(0, 7) === end.slice(0, 7)) {
+    if (a === 'early' && b === 'late') return name(start);
+    if (a === b) return `${a} ${name(start)}`;
+    return `${a} to ${b} ${name(start)}`;
+  }
+  const one = a === 'early' && start.slice(8) === '01' ? '' : `${a} `;
+  const two = b === 'late' ? '' : `${b} `;
+  return `${one}${name(start)} or ${two}${name(end)}`.replace(/^ /, '');
+}
+
+/**
+ * A rough window from the text, or null: "late february or early march",
+ * "between late Feb and mid March", "in March", "end of February". The year is
+ * the next one whose window still ends after today.
+ */
+function readWindow(text, today) {
+  const lower = text.toLowerCase();
+  const one = `(?:${PART_RE}[- ]+)?${MONTH_RE}`;
+  const re = new RegExp(`(?:\\b(?:sometime\\s+)?in\\s+|\\bbetween\\s+)?(${one})(?:\\s*(?:or|to|through|until|–|-|—|and)\\s*(${one}))?`, 'g');
+  let m;
+  while ((m = re.exec(lower))) {
+    const lead = /^(?:sometime\s+)?in\s+|^between\s+/.exec(m[0]);
+    const part1 = m[2] ? PART_KEY[m[2]] : null;
+    // A bare month needs "in" or a part ("may" alone is a verb); "March 3" is a date, not a window.
+    if (!part1 && !lead) continue;
+    if (!m[4] && new RegExp(`^${MONTH_RE}\\s+\\d`).test(lower.slice(m.index + (lead ? lead[0].length : 0)))) continue;
+    const m1 = MONTH_INDEX[m[3]];
+    const second = m[4] ? { part: m[5] ? PART_KEY[m[5]] : null, month: MONTH_INDEX[m[6]] } : null;
+    const y0 = Number(today.slice(0, 4));
+    for (const y of [y0, y0 + 1]) {
+      const y2 = second && second.month < m1 ? y + 1 : y;
+      const [d1] = partDays(part1, y, m1);
+      const [, d2] = second ? partDays(second.part, y2, second.month) : partDays(part1, y, m1);
+      const start = isoDate(y, m1, d1);
+      const end = isoDate(second ? y2 : y, second ? second.month : m1, d2);
+      if (end <= today) continue;
+      const from = m.index + (lead ? lead[0].length : 0);
+      const quote = text.slice(from, m.index + m[0].length).trim();
+      return { start, end, label: windowLabel(start, end), quote };
+    }
+  }
+  return null;
+}
+
+/**
+ * Week options inside a window (dates-fix §2): starts from window.start to the
+ * last start (window.end − nights, or window.start + 4 for a short window),
+ * min(4, span/3 + 1) of them, evenly spaced; past ones dropped.
+ */
+function windowWeeks(window, nights, today) {
+  const n = nights || 7;
+  const dayMs = 86400000;
+  const t = (iso) => Date.parse(`${iso}T00:00:00Z`);
+  let last = addDaysIso(window.end, -n);
+  if ((t(last) - t(window.start)) / dayMs < 4) last = addDaysIso(window.start, 4);
+  const span = Math.round((t(last) - t(window.start)) / dayMs);
+  const count = Math.min(4, Math.floor(span / 3) + 1);
+  const starts = [...new Set(Array.from({ length: count }, (_, i) => addDaysIso(window.start, count === 1 ? 0 : Math.round((span * i) / (count - 1)))))];
+  const tomorrow = addDaysIso(today, 1);
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dow = (iso) => DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+  return starts.filter((s) => s >= tomorrow).map((start) => {
+    const end = addDaysIso(start, n);
+    const endLabel = end.slice(5, 7) === start.slice(5, 7) ? `${Number(end.slice(8))}` : `${MONTH_SHORT[Number(end.slice(5, 7)) - 1]} ${Number(end.slice(8))}`;
+    return { value: { start, end }, label: `${MONTH_SHORT[Number(start.slice(5, 7)) - 1]} ${Number(start.slice(8))} – ${endLabel}`, sub: `${dow(start)} to ${dow(end)} · ${n} nights` };
+  });
+}
+
 // ---- Multi-city, phase 1 (decision #52; spec R46–R48) ----------------------------------
 //
 // Behind ITINERA_MULTI_CITY (parseTrip's opts.multiCity, off by default): with
@@ -3458,7 +3558,7 @@ function parseTrip(text, places, today, opts = {}) {
     const start = nextDate(m1, d1, today);
     let end = isoDate(Number(start.slice(0, 4)) + (m2 < m1 ? 1 : 0), m2, d2);
     if (end <= start) end = isoDate(Number(start.slice(0, 4)) + 1, m2, d2);
-    brief.dates = { start, end, nights: dayDiff(start, end), mark: 'read' };
+    brief.dates = { start, end, nights: dayDiff(start, end), mark: 'read', nights_mark: 'read' };
   } else {
     const n = /(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+nights?/.exec(lower);
     if (n) brief.dates.nights = toNumber(n[1]);
@@ -3466,12 +3566,11 @@ function parseTrip(text, places, today, opts = {}) {
     // A window without exact dates ("in early October", "mid-March"). We ask
     // which week rather than guess (R2). "in" or early/mid/late is required so
     // that words like "may" don't read as a month.
-    const win = new RegExp(`(?:\\b(early|mid|late)[- ]+|\\bin\\s+)${MONTH_RE}`).exec(lower);
-    if (win) {
-      const part = win[1] || null;
-      const month = MONTH_INDEX[win[2]];
-      brief.dates.window = { month, part, label: `${part ? part + ' ' : ''}${MONTH_NAMES[month]}` };
-    }
+    // nights_mark: 'read' when the text gave the length, 'default' when 7 is our assumption (dates-fix §1).
+    brief.dates.nights_mark = brief.dates.nights === null ? 'default' : 'read';
+    // The whole phrase: "late february or early march" is one window (dates-fix §1).
+    const win = readWindow(text, today);
+    if (win) brief.dates.window = win;
   }
 
   // --- Who ---------------------------------------------------------------
@@ -3648,14 +3747,8 @@ function weekQuestion(brief) {
   const w = brief.dates.window;
   const nights = brief.dates.nights || 7;
   const today = brief.today || new Date().toISOString().slice(0, 10);
-  const days = WINDOW_START_DAYS[w.part || 'any'];
-  const options = days.map((d) => {
-    const start = nextDate(w.month, d, today);
-    const end = addDaysIso(start, nights);
-    const endLabel = end.slice(5, 7) === start.slice(5, 7) ? `${Number(end.slice(8))}` : `${MONTH_SHORT[Number(end.slice(5, 7)) - 1]} ${Number(end.slice(8))}`;
-    return { value: { start, end }, label: `${MONTH_SHORT[w.month]} ${d} – ${endLabel}` };
-  });
-  return { id: 'dates', text: `Which week in ${w.label}?`, kind: 'choice', options, nights };
+  // dates-fix §2: start days spread across the whole window (up to 4), not two fixed days.
+  return { id: 'dates', text: `Which week in ${w.label}?`, kind: 'choice', options: windowWeeks(w, nights, today), nights };
 }
 
 function addDaysIso(date, days) {

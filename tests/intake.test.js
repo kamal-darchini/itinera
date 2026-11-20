@@ -36,7 +36,8 @@ test('AC2 (window): "early October" asks which week, as taps, instead of guessin
   const b = parseTrip(LISBON_TEXT, places, TODAY);
   assert.equal(b.questions.length, 1);
   assert.equal(b.questions[0].text, 'Which week in early October?');
-  assert.deepEqual(b.questions[0].options.map((o) => o.label), ['Oct 1 – 8', 'Oct 4 – 11']);
+  // dates-fix §2: starts spread across the window (early = Oct 1–10; a short window runs to start + 4).
+  assert.deepEqual(b.questions[0].options.map((o) => o.label), ['Oct 1 – 8', 'Oct 5 – 12']);
 });
 
 test('AC3: editing a field or toggle marks it as traveler-set', () => {

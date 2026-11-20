@@ -26,7 +26,9 @@ const MODULES = [
   'src/curation/pick.js',
   'src/curation/present.js',
   'src/curation/journey.js',
+  'src/curation/present-multi.js',
   'src/curation/engine.js',
+  'src/curation/multi.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',
@@ -65,7 +67,8 @@ const data = {
 const dataJs = `const ITINERA_DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`;
 
 // Phase 0: the page runs on the local backend (sample data, no network).
-const start = 'startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA) });';
+// Loop 8: 2-city trips stay off (R59); "?multicity=1" turns them on in the prototype only, to check the screens.
+const start = 'startApp({ data: ITINERA_DATA, backend: localBackend(ITINERA_DATA, { multiCity: /[?&]multicity=1\\b/.test(location.search) }) });';
 const script = `(function () {\n'use strict';\n${dataJs}\n\n${parts.join('\n')}\n${start}\n})();`;
 const html = read('src/ui/template.html')
   .replace('/*__STYLES__*/', () => read('src/ui/styles.css'))

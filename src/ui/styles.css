@@ -418,3 +418,18 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .dp-months{grid-template-columns:1fr}
   .dp-months .dp-month:nth-child(2){display:none}
 }
+/* Loop 8 (R54–R58): 2-city screens. No new components: sub-lines, two-line cells, a taller Book panel. */
+.q .qhelp{margin-top:4px}
+.prog td.head .psub{display:block;font-size:12px;color:var(--ash);margin-top:2px}
+.prog tr.skip td{color:var(--ash)}
+.prog tr.skip .dot{opacity:.35}
+.cmp td .mline{display:block}
+.cmp td .mline + .mline{margin-top:2px}
+.mmeta span{white-space:normal}
+.book .notbooked{font-size:14px;color:var(--ink);margin-top:12px}
+.book.multi.open{max-height:min(1100px,85vh);overflow:auto}
+@media (max-width:640px){
+  .mmeta span{display:block}
+  .mmeta span.sep{display:none}
+  .book.multi.open{max-height:min(1100px,85vh)}
+}

@@ -83,7 +83,7 @@ export function multiWarnings(plan, brief, places) {
     if (f.directions.some((d) => Number(d.arr.slice(11, 13)) >= 22)) w.push('lands after 10 pm');
     if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT.toLowerCase().replace(/^child/, 'child'));
     if (f.price_type === 'estimate') w.push('estimated price');
-    for (const x of w) items.push(`${l.label}: ${x}`);
+    if (w.length) items.push(`${l.label}: ${w.join(', ')}`);
   }
   plan.stays.forEach((s, i) => {
     const w = [];
@@ -91,7 +91,7 @@ export function multiWarnings(plan, brief, places) {
     if (!s.fees_known) w.push('excl. possible local fees');
     if (!s.cancellation.free) w.push('non-refundable');
     if (s.price_type === 'estimate') w.push('estimated price');
-    for (const x of w) items.push(`${cities[i].name} stay: ${x}`);
+    if (w.length) items.push(`${cities[i].name} stay: ${w.join(', ')}`);
   });
   return items;
 }
@@ -314,7 +314,7 @@ export function multiBookPanel(plan, brief, places, ctx) {
     const hint = !link ? '' : link.is_search ? `Opens a search for your dates; look for ${d.segments[0].flight_no} at ${fmtTime(d.dep)}` : 'Opens this flight';
     rows.push({
       step: `${++step} · ${l.label}`,
-      what: { main: `${f.airline} · ${d.segments.map((s) => s.flight_no).join(', ')}`, subs: [`${fmtDay(localDate(d.dep))}, ${cityOf(d.from, places, ctx.airports)} → ${cityOf(d.to, places, ctx.airports)}`] },
+      what: { main: `${f.airline} · ${d.segments.map((s) => s.flight_no).join(', ')}`, subs: [`${fmtDay(localDate(d.dep))}, ${mcCityOf(d.from, places, ctx.airports)} → ${mcCityOf(d.to, places, ctx.airports)}`] },
       saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...(f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : []), ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
       link, hint, hint2: '', no_link: link ? '' : NO_LINK_TEST_TEXT,
     });
@@ -340,7 +340,7 @@ export function multiBookPanel(plan, brief, places, ctx) {
   };
 }
 
-function cityOf(code, places, airports) {
+function mcCityOf(code, places, airports) {
   return airports && airports[code] ? airports[code].city : code;
 }
 
@@ -363,14 +363,23 @@ export function multiSearchRows(brief, places, dates, progress, result) {
     const state = e ? (e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done') : r ? 'done' : g && g.status === 'running' ? 'now' : g && g.status === 'failed' ? 'failed' : 'todo';
     return { key, name, sub, state, looked: e && e.looked !== undefined ? e.looked : r ? r.looked : '', passed: e && e.passed !== undefined ? e.passed : r ? r.passed : '', note: e && e.note ? e.note : '' };
   };
-  const win = (from, to) => (from && to ? fmtDateRange(from, to) : '');
+  // A city's window comes from its flights: once the result has it, show it (a range when 2 windows).
+  const win = (cityKey, from, to) => {
+    const r = part(`city:${cityKey}`);
+    const keys = r && r.windows && r.windows.length ? r.windows : null;
+    if (keys) {
+      const ins = keys.map((k) => k.split('>')[0]).sort();
+      return fmtDateRange(ins[0], keys[0].split('>')[1]);
+    }
+    return from && to ? fmtDateRange(from, to) : '';
+  };
   const rows = [
     row('leg:out', `Flight to ${cities[0].name}`, `${origin} → ${cities[0].name}${dates ? ` · ${fmtDay(dates.start)}` : ''}`, 'flights'),
-    row(`city:${cities[0].key}`, `Places to stay in ${cities[0].name}`, `Near ${cities[0].anchor}${dates ? ` · ${win(addDays(dates.start, 1) > dates.change ? dates.start : dates.start, dates.change)}` : ''}`, 'stays'),
+    row(`city:${cities[0].key}`, `Places to stay in ${cities[0].name}`, `Near ${cities[0].anchor}${dates ? ` · ${win(cities[0].key, dates.start, dates.change)}` : ''}`, 'stays'),
   ];
   if (mode === 'flight') rows.push(row('leg:between', `Flight to ${cities[1].name}`, `${cities[0].name} → ${cities[1].name}${dates ? ` · ${fmtDay(dates.change)}` : ''}`, 'flights'));
   else rows.push({ key: 'leg:between', name: `${cities[0].name} to ${cities[1].name}`, sub: dates ? fmtDay(dates.change) : '', state: 'skip', looked: '—', passed: mode === 'ground' ? 'Not searched: train or bus' : 'Not searched: you arrange it', note: '' });
-  rows.push(row(`city:${cities[1].key}`, `Places to stay in ${cities[1].name}`, `Near ${cities[1].anchor}${dates ? ` · ${win(dates.change, dates.end)}` : ''}`, 'stays'));
+  rows.push(row(`city:${cities[1].key}`, `Places to stay in ${cities[1].name}`, `Near ${cities[1].anchor}${dates ? ` · ${win(cities[1].key, dates.change, dates.end)}` : ''}`, 'stays'));
   rows.push(row('leg:home', 'Flight home', `${cities[1].name} → ${origin}${dates ? ` · ${fmtDay(dates.end)}` : ''}`, 'flights'));
   return rows;
 }

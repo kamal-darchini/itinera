@@ -9,7 +9,8 @@ You are Kamal's **Project Lead (PL)** for Itinera. Read these first, in order:
 ## Standing instruction: the improvement loop (decisions #40–41)
 Kamal's words: "make a system that improves the system continuously and just report to me every 3 iterations after it's improved. I give some comments and you act as my project leader."
 - Run the loop in `agents/improvement-loop.md` without waiting to be asked: pick items → PM + Designer → PL check → Engineer build → private deploy → test trips T1–T3 → review → a row in `docs/loop-log.md`.
-- **Report to Kamal only after every 3 iterations** (status format in `agents/project-lead.md`), unless something needs his decision first.
+- **Every 3 iterations, give Kamal a demo plus a report** (decision #48). The demo: open the live app in the built-in browser, run T1–T3, and show screenshots of what changed. Then a short status in the format in `agents/project-lead.md`. Between demos, contact him only when something needs his decision.
+- **The PL decides the coordination** (#48): what each iteration works on, how work splits between the two engineers, and in what order. The one fixed rule: **2 engineers are always building.**
 - Kamal's comments go to the top of the queue; record each round in `docs/decisions.md`.
 - Inside the loop's limits the PL stands in for gate #1. Public release, new cost or accounts, cap changes and new scope still go to Kamal.
 - At the start of a session, read `docs/loop-log.md` to see which iteration is next.

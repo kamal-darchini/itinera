@@ -161,7 +161,7 @@ test('AC41: no More comfort plan in each case, and the R20 line says why', () =>
   const over = curate(withBudget(800), [nonstop('f'), nonstop('g', '2027-03-12T09:00', '2027-03-12T17:00', { fare: { adult: 320 } })], [rawStay('a'), stayAt('b', 5, 150)]);
   assert.deepEqual([over.plans.length, over.over_budget], [1, 200]);
   const total = comparisonTable(over.plans, { brief: withBudget(800), airports, config, now: NOW, sample: true, overBudget: over.over_budget }).rows.find((r) => r.id === 'total');
-  assert.equal(total.cells[0].sub, 'Over your budget by $200');
+  assert.equal(total.cells[0].sub2, 'Over your budget by $200'); // plan table fix: its own sub line under "$X each"
   assert.equal(fewerLine(over, config), 'Only 1 plan: it is over your budget by $200, so no other plan fits within it.');
   // (d) no stay lists a class, and none rates ≥ 0.5 higher
   assert.match(line(withBudget(4000), [L('L1', 700, 20, null, 8.6), L('L5', 800, 20, null, 8.8)]).line, /no stay lists its hotel class\.$/);

@@ -4747,7 +4747,9 @@ function keepAnswered(b, old, places) {
     // A window in another month is a real change; the same month (or no date words) is the old answer.
     const w = b.dates.window;
     const oldMonth = Number(old.dates.start.slice(5, 7)) - 1;
-    if (!w || w.month === oldMonth) { next.dates = old.dates; changed = true; }
+    // Window as real dates (dates-fix §1): the old start inside it, or in its first month, is the old answer.
+    const inWindow = w && old.dates.start >= w.start && old.dates.start <= w.end;
+    if (!w || inWindow || Number(w.start.slice(5, 7)) - 1 === oldMonth) { next.dates = old.dates; changed = true; }
   }
   if (fresh('travelers') && old.travelers.adults) { next.travelers = old.travelers; changed = true; }
   // Children's ages answered before, for the same number of children.

@@ -182,7 +182,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pbar .t small{display:block;font-size:12px;letter-spacing:0;color:var(--ash);margin-top:6px}
 .pbar .chgd{display:block;font-size:12px;color:var(--terra);letter-spacing:0;margin-top:4px;min-height:16px}
 .book{max-height:0;overflow:hidden;transition:max-height .5s var(--ease);background:var(--sheet)}
-.book.open{max-height:420px}
+.book.open{max-height:640px;overflow:auto}
 .book .in{padding:4px 44px 18px}
 .book .tbl td{padding:12px 18px 12px 0}
 .book p{font-size:12px;color:var(--ash);margin-top:10px}
@@ -367,3 +367,19 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .cmp tfoot .btn.sm{min-height:44px}
 .cmp thead th.pc{vertical-align:top}
 .cmp tfoot th[scope="row"]{border-bottom:0}
+/* Loop 6 (L4-D3): the Book panel's lead line and the hints under each link. */
+.book p.lead{font-size:14px;color:var(--ink);margin:4px 0 12px}
+.book .tbl td small{display:block}
+/* Loop 6 (L4-D8): why this plan, under the R13 pill (hidden after a swap). */
+.pwhy{font-size:14px;color:var(--ash);margin-top:14px;max-width:46em}
+/* Loop 6 (L4-D12): phone flight summary above the Flight table; its swipe hint only while alternatives are open. */
+.fsum{display:none}
+@media (max-width:640px){
+  .fsum{display:block;margin:4px 0 10px}
+  .fsum p{font-size:13px;line-height:1.45}
+  .fsum p+p{margin-top:4px}
+  #fHint{display:none}
+  #fHint.alts{display:block}
+  /* L4-D3: the stacked Book table is about 700 px tall at 400 px; show it whole. */
+  .book.open{max-height:900px}
+}

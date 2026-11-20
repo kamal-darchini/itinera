@@ -192,7 +192,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pbar .t small{display:block;font-size:12px;letter-spacing:0;color:var(--ash);margin-top:6px}
 .pbar .chgd{display:block;font-size:12px;color:var(--terra);letter-spacing:0;margin-top:4px;min-height:16px}
 .book{max-height:0;overflow:hidden;transition:max-height .5s var(--ease);background:var(--sheet)}
-.book.open{max-height:420px}
+.book.open{max-height:640px;overflow:auto}
 .book .in{padding:4px 44px 18px}
 .book .tbl td{padding:12px 18px 12px 0}
 .book p{font-size:12px;color:var(--ash);margin-top:10px}
@@ -377,6 +377,22 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .cmp tfoot .btn.sm{min-height:44px}
 .cmp thead th.pc{vertical-align:top}
 .cmp tfoot th[scope="row"]{border-bottom:0}
+/* Loop 6 (L4-D3): the Book panel's lead line and the hints under each link. */
+.book p.lead{font-size:14px;color:var(--ink);margin:4px 0 12px}
+.book .tbl td small{display:block}
+/* Loop 6 (L4-D8): why this plan, under the R13 pill (hidden after a swap). */
+.pwhy{font-size:14px;color:var(--ash);margin-top:14px;max-width:46em}
+/* Loop 6 (L4-D12): phone flight summary above the Flight table; its swipe hint only while alternatives are open. */
+.fsum{display:none}
+@media (max-width:640px){
+  .fsum{display:block;margin:4px 0 10px}
+  .fsum p{font-size:13px;line-height:1.45}
+  .fsum p+p{margin-top:4px}
+  #fHint{display:none}
+  #fHint.alts{display:block}
+  /* L4-D3: the stacked Book table is about 700 px tall at 400 px; show it whole. */
+  .book.open{max-height:900px}
+}
 
 </style>
 </head>
@@ -1894,6 +1910,77 @@ function bookRows(plan, brief) {
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
+}
+
+// ---- Book panel (Loop 6, Designer L4-D3) -----------------------------------------
+
+const BOOK_LEAD = "You book two parts on two sites: the flight first, then the stay. Itinera doesn't take payment or hold a price.";
+const BOOK_PANEL_NOTE = 'Prices on each site can differ from what we saw. Check the flight first; if its price changed a lot, search again here before you book the stay.';
+
+/** "We saw" sub-line for one part, by price type (L4-D3). */
+function sawText(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const age = fmtAge(ageMin(offer, ctx.now));
+  if (l.type === 'cached') return `Seen ${age} ago · may have changed`;
+  if (l.type === 'live_quote') return `Checked live ${age} ago${l.may_have_changed ? ' · may have changed' : ''}`;
+  return 'Our estimate, not a live price';
+}
+
+/**
+ * L4-D3: the Book panel as a table, one row per part in booking order:
+ * Step · What · We saw (price and age) · Link (with a hint saying what it opens).
+ * "Book on" only on a live quote with an item page (bookLink); otherwise a
+ * search, with what to look for. ctx = { brief, config, now, sample }
+ */
+function bookPanel(plan, ctx) {
+  const n = partySize(ctx.brief);
+  const f = plan.flight;
+  const s = plan.stay;
+  const [out, back] = f.directions;
+  const fl = bookLink(f);
+  const st = bookLink(s);
+  const flightHint = !fl ? '' : fl.is_search
+    ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
+    : 'Opens this flight';
+  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
+  return {
+    lead: BOOK_LEAD,
+    rows: [
+      {
+        step: '1 · Flight',
+        what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine] },
+        link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
+      },
+      {
+        step: '2 · Stay',
+        // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
+        what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
+        saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
+        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+      },
+    ],
+    note: BOOK_PANEL_NOTE,
+  };
+}
+
+/**
+ * L4-D12: one line per direction for phones, above the Flight table:
+ * "Out · Wed Feb 24 · 7:05 am → 8:15 am (+1) · 1 stop, Newark 4 h 15 m · 17 h 10 m".
+ */
+function flightSummaryLines(flight, airports) {
+  return flight.directions.map((d, i) => {
+    const days = Math.round((Date.parse(localDate(d.arr)) - Date.parse(localDate(d.dep))) / 86400000);
+    const plus = days > 0 ? ` (+${days})` : '';
+    let stops = 'Nonstop';
+    if (d.stops > 0) {
+      const l = d.layovers[0];
+      const city = airports[l.airport] ? airports[l.airport].city : l.airport;
+      stops = `${d.stops} stop${d.stops === 1 ? '' : 's'}, ${city} ${fmtDuration(l.minutes)}`;
+    }
+    return `${i === 0 ? 'Out' : 'Back'} · ${fmtDay(localDate(d.dep))} · ${fmtTime(d.dep)} → ${fmtTime(d.arr)}${plus} · ${stops} · ${fmtDuration(d.journey_min)}`;
+  });
 }
 
 /** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
@@ -4711,7 +4798,7 @@ function renderPlan(key) {
   const ft = flightTable(plan, plans, c);
   const st = stayTable(plan, plans, c);
   const journey = journeyRows(plan, b, S.config, DATA.airports);
-  const book = bookRows(plan, b);
+  const book = bookPanel(plan, { brief: b, config: S.config, now: S.now, sample: S.sample }); // L4-D3
   // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
@@ -4739,6 +4826,7 @@ function renderPlan(key) {
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
         <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
+        ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
@@ -4751,13 +4839,14 @@ function renderPlan(key) {
         <div class="sect">
           <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
+          <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
               <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
               ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
             </table>
           </div>
-          <p class="hint">Swipe the table for times, stops and bags →</p>
+          <p class="hint" id="fHint">${fOther ? 'Swipe the table to compare flights →' : 'Swipe the table for times, stops and bags →'}</p>
         </div>
 
         <div class="sect">
@@ -4779,11 +4868,12 @@ function renderPlan(key) {
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <table class="tbl stack"><caption class="sr">Book each part</caption>
-          <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${x.link ? link(x.link) : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+        <p class="lead">${esc(book.lead)}</p>
+        <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
-        <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
+        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
         <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
@@ -4797,6 +4887,8 @@ function renderPlan(key) {
     const open = tbl.classList.toggle('showalts');
     btn.setAttribute('aria-expanded', String(open));
     btn.textContent = open ? 'Hide' : btn.dataset.closed;
+    // L4-D12: on phones the summary lines carry the flight; the swipe hint is for comparing alternatives.
+    if (btn.dataset.alts === 'fT') document.getElementById('fHint').classList.toggle('alts', open);
   }));
   app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
     const [part, id] = btn.dataset.choose.split(':');

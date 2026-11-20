@@ -18,7 +18,7 @@ import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
-  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
+  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT,
 } from '../curation/present.js';
@@ -1086,7 +1086,7 @@ function renderPlan(key) {
   const ft = flightTable(plan, plans, c);
   const st = stayTable(plan, plans, c);
   const journey = journeyRows(plan, b, S.config, DATA.airports);
-  const book = bookRows(plan, b);
+  const book = bookPanel(plan, { brief: b, config: S.config, now: S.now, sample: S.sample }); // L4-D3
   // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
@@ -1114,6 +1114,7 @@ function renderPlan(key) {
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
         <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
+        ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
@@ -1126,13 +1127,14 @@ function renderPlan(key) {
         <div class="sect">
           <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
+          <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
               <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
               ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
             </table>
           </div>
-          <p class="hint">Swipe the table for times, stops and bags →</p>
+          <p class="hint" id="fHint">${fOther ? 'Swipe the table to compare flights →' : 'Swipe the table for times, stops and bags →'}</p>
         </div>
 
         <div class="sect">
@@ -1154,11 +1156,12 @@ function renderPlan(key) {
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <table class="tbl stack"><caption class="sr">Book each part</caption>
-          <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${x.link ? link(x.link) : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+        <p class="lead">${esc(book.lead)}</p>
+        <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
-        <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
+        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
         <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
@@ -1172,6 +1175,8 @@ function renderPlan(key) {
     const open = tbl.classList.toggle('showalts');
     btn.setAttribute('aria-expanded', String(open));
     btn.textContent = open ? 'Hide' : btn.dataset.closed;
+    // L4-D12: on phones the summary lines carry the flight; the swipe hint is for comparing alternatives.
+    if (btn.dataset.alts === 'fT') document.getElementById('fHint').classList.toggle('alts', open);
   }));
   app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
     const [part, id] = btn.dataset.choose.split(':');

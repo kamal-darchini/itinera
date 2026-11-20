@@ -4,8 +4,8 @@
 // so the copy and the minimum columns can be unit-tested (AC18, AC21, AC29)
 // and the UI stays a thin renderer.
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin } from './time.js';
-import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine } from './labels.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge } from './time.js';
+import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
 import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
@@ -376,6 +376,77 @@ export function bookRows(plan, brief) {
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
+}
+
+// ---- Book panel (Loop 6, Designer L4-D3) -----------------------------------------
+
+export const BOOK_LEAD = "You book two parts on two sites: the flight first, then the stay. Itinera doesn't take payment or hold a price.";
+export const BOOK_PANEL_NOTE = 'Prices on each site can differ from what we saw. Check the flight first; if its price changed a lot, search again here before you book the stay.';
+
+/** "We saw" sub-line for one part, by price type (L4-D3). */
+function sawText(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const age = fmtAge(ageMin(offer, ctx.now));
+  if (l.type === 'cached') return `Seen ${age} ago · may have changed`;
+  if (l.type === 'live_quote') return `Checked live ${age} ago${l.may_have_changed ? ' · may have changed' : ''}`;
+  return 'Our estimate, not a live price';
+}
+
+/**
+ * L4-D3: the Book panel as a table, one row per part in booking order:
+ * Step · What · We saw (price and age) · Link (with a hint saying what it opens).
+ * "Book on" only on a live quote with an item page (bookLink); otherwise a
+ * search, with what to look for. ctx = { brief, config, now, sample }
+ */
+export function bookPanel(plan, ctx) {
+  const n = partySize(ctx.brief);
+  const f = plan.flight;
+  const s = plan.stay;
+  const [out, back] = f.directions;
+  const fl = bookLink(f);
+  const st = bookLink(s);
+  const flightHint = !fl ? '' : fl.is_search
+    ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
+    : 'Opens this flight';
+  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
+  return {
+    lead: BOOK_LEAD,
+    rows: [
+      {
+        step: '1 · Flight',
+        what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine] },
+        link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
+      },
+      {
+        step: '2 · Stay',
+        // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
+        what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
+        saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
+        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+      },
+    ],
+    note: BOOK_PANEL_NOTE,
+  };
+}
+
+/**
+ * L4-D12: one line per direction for phones, above the Flight table:
+ * "Out · Wed Feb 24 · 7:05 am → 8:15 am (+1) · 1 stop, Newark 4 h 15 m · 17 h 10 m".
+ */
+export function flightSummaryLines(flight, airports) {
+  return flight.directions.map((d, i) => {
+    const days = Math.round((Date.parse(localDate(d.arr)) - Date.parse(localDate(d.dep))) / 86400000);
+    const plus = days > 0 ? ` (+${days})` : '';
+    let stops = 'Nonstop';
+    if (d.stops > 0) {
+      const l = d.layovers[0];
+      const city = airports[l.airport] ? airports[l.airport].city : l.airport;
+      stops = `${d.stops} stop${d.stops === 1 ? '' : 's'}, ${city} ${fmtDuration(l.minutes)}`;
+    }
+    return `${i === 0 ? 'Out' : 'Back'} · ${fmtDay(localDate(d.dep))} · ${fmtTime(d.dep)} → ${fmtTime(d.arr)}${plus} · ${stops} · ${fmtDuration(d.journey_min)}`;
+  });
 }
 
 /** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */

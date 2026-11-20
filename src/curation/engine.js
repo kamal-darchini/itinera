@@ -34,6 +34,9 @@ function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;
   const flights = rawFlights.map((r) => normalizeFlight(r, brief, config, airports));
   const fastest = fastestPerDirection(flights);
+  // R45: each flight keeps the fastest journey per direction, so a plan built
+  // with "Allow journeys up to 2× the fastest" can say how far over the usual limit it is.
+  for (const f of flights) f.fastest_journey_min = fastest;
 
   const judge = (susp) => {
     const ctx = { config, brief, now, fastest, suspended: susp };

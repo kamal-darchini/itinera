@@ -255,6 +255,8 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     minutes_to_anchor: minutes,
     anchor_mode: mode,
     terrain_note: orMissing(raw.terrain_note),
+    // R43 (PM-9): the source's own hotel id, so offers at the same hotel can be matched.
+    hotel_id: orMissing(raw.hotel_id),
     airport_transfer_min: orMissing(raw.airport_transfer_min),
     review: { score: orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
     room: {

@@ -53,3 +53,28 @@ I didn't touch the intake files (Engineer A's multi-city). In `lib/` there is on
 ## Known gaps
 - AC90f's "a hotel with both, if the recording has one": the recording has none (two hotels are NRFN only, one RFN only). The test says so and checks the fact on a pair built from a recorded offer.
 - `scripts/check_prototype.py` doesn't check the loop-6 panel yet.
+
+## After loop 6: P0 hotfix, the date panel, two copy fixes
+
+**Find plans P0 (Kamal, rev 00019), commit `371ffef`:**
+- Values the traveler set by hand survive the re-read at Find plans.
+- A field that already had an answer isn't asked again just because the new reading missed it (`keepAnswered`).
+- Only a genuinely new question or limit stops the search. When one does, the page says "One more thing before we search:", scrolls to it and focuses it.
+- A failed read, or one slower than 3 s, searches with the current brief.
+- Tests: `tests/find-plans.test.js`.
+
+**Date panel (P0, decision #55, R60, AC112–AC123), `src/ui/dates.js` + `app.js` + `styles.css`:**
+- One component, used both as the dates chip popover and inline in the dates question.
+- **Weeks mode:** up to 4 weeks across the window, under the header From “<their words>” · 7 nights.
+- **Calendar mode:** one range calendar. The traveler taps the start, the end is proposed when the stay length is known, nights show live, 21 nights is the cap, and past days are disabled.
+- Both native date inputs are gone.
+- **Keyboard:** a single tab stop in the grid. Arrows move by day and week, Home/End to the week's edges, Page Up/Down by month. Enter or Space taps a day. Esc closes and gives focus back to the chip.
+- **Layout:** one month under 700 px, two above. Colours are theme tokens only (checked in dark).
+- **Where the window comes from:** the panel reads `dates.window` and `nights` from the brief. It does no date parsing of its own (decisions #57, #58), and a window without real dates means Calendar mode.
+- **Edits outside my files:** one line in `src/intake/parse.js` (`setBriefField` 'dates' keeps the window, AC115). `scripts/check_prototype.py` now picks dates through the panel.
+- **Tests:** `tests/date-panel.test.js`.
+- **Headless Chrome, 400 and 1280 px:** checked D1–D15. 44 px days, no sideways scroll, a keyboard-only pick and search, Esc returning focus to the chip, and the dark theme with a range drawn.
+
+**L7-D3 / L7-D1 copy:**
+- A 2+ room stay's Book link gets its own sub line: "Choose 2 rooms on the site; the link doesn't set the room count."
+- The same-hotel refundable fact is now main "No" with the sub "+$50 for a refundable rate here, free to cancel until Feb 18". The Plan page Stay table shows "Non-refundable" with the same sub.

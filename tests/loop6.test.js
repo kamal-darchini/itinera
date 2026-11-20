@@ -133,8 +133,11 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   assert.deepEqual(panel(fl({ directions: [base.flight.directions[0]] })).rows[0].what.subs, ['Out Mon Oct 4']);
   assert.ok(panel(st({ unconfirmed: ['pets'] })).rows[1].what.subs.includes('Ask Casa Graça about pets before you book.'));
   assert.ok(panel(fl({ children_as_adults: true })).rows[0].saw.subs.includes(CHILD_AS_ADULT_TEXT));
-  assert.match(panel(st({ room: { ...base.stay.room, rooms: 2 } })).rows[1].hint, /Pick 2 rooms there$/);
-  assert.doesNotMatch(panel(base).rows[1].hint, /Pick/);
+  // L7-D3: its own sub line under the link.
+  assert.equal(panel(st({ room: { ...base.stay.room, rooms: 2 } })).rows[1].hint2, "Choose 2 rooms on the site; the link doesn't set the room count.");
+  assert.equal(panel(st({ room: { ...base.stay.room, rooms: 3 } })).rows[1].hint2, "Choose 3 rooms on the site; the link doesn't set the room count.");
+  assert.equal(panel(base).rows[1].hint2, '');
+  assert.match(app, /\$\{sub\(x\.hint\)\}\$\{sub\(x\.hint2\)\}/);
   const all = [result.plans[1], base, st({ price_type: 'estimate' }), st({ unconfirmed: ['pets'] })].map((x) => JSON.stringify(panel(x)));
   for (const [i, j] of all.entries()) {
     assert.equal(/Book on/.test(j), i === 0, `"Book on" only in (a): ${i}`);
@@ -170,11 +173,15 @@ function run(stays, brief = makeBrief()) {
 }
 const cancel = ({ r, ctx }) => comparisonTable(r.plans, ctx).rows.find((x) => x.id === 'cancel').cells[0];
 
-test('AC89: hotel H non-refundable $500 and refundable $550 → "No · refundable at this hotel for +$50", "Free until Feb 18"; nothing else changes', () => {
+test('AC89 (L7-D1): hotel H non-refundable $500 and refundable $550 → "No", sub "+$50 for a refundable rate here, free to cancel until Feb 18"; nothing else changes', () => {
   const both = run([H('h-low', 500, false), H('h-rfn', 550, true)]);
   assert.equal(both.plan.stay.id, 'h-low');
-  assert.deepEqual(cancel(both), { main: 'No · refundable at this hotel for +$50', sub: 'Free until Feb 18' });
-  assert.equal(stayTable(both.plan, both.r.plans, both.ctx).current.cancellation_sub, 'Free until Feb 18');
+  assert.deepEqual(cancel(both), { main: 'No', sub: '+$50 for a refundable rate here, free to cancel until Feb 18' });
+  const row = stayTable(both.plan, both.r.plans, both.ctx).current;
+  assert.deepEqual([row.cancellation, row.cancellation_sub], ['Non-refundable', '+$50 for a refundable rate here, free to cancel until Feb 18']);
+  // Without a known deadline.
+  const nodl = run([H('h-low', 500, false), H('h-rfn', 550, true, { cancellation: { free: true, deadline: null } })]);
+  assert.equal(cancel(nodl).sub, '+$50 for a refundable rate here');
   const alone = run([H('h-low', 500, false)]);
   assert.equal(cancel(alone).main, 'No');
   // Same plans, totals and R20 line as without the $550 offer.

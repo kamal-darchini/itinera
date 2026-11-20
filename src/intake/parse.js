@@ -925,7 +925,8 @@ export function setBriefField(brief, field, value, places) {
     const d = places.cities[value];
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   } else if (field === 'dates') {
-    b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set' };
+    // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
+    b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
   } else if (field === 'travelers') {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };

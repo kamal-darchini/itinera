@@ -12,6 +12,7 @@ _Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
     - D: R53 copy fixes (`worktree-agent-a46ff7f0c09b0aece` @ be8e082; based on main).
     - C: L7-T2 RL run-log fields, **done** (`worktree-agent-a96f32b2cdd47950f` @ bcbcbc3, on top of R61-F1 a3070ef; 290/290). Its rating API stays off until Kamal OKs the Secret Manager secret `ITINERA_ADMIN_TOKEN`. B still needs to send `intake_id` in `/api/search`.
     - A: Loop 10 pref chips in `app.js` and `reapplySet` prefs (not started; after loop 8 merges).
+  - **Top priority next (decision #59): AI-composed pages and flow.** Designer: the block library (hero, compare-table, cards, timeline, day-by-day, walk map, questions, notes, plus the required blocks). PM: spec the layout-plan contract, validation, fallback and a trial switch. Engineers: renderer plus one Haiku call. Order: canary of 053aec7 → deploy `safe` + B/D/C branches → #59 track in parallel with multi-city R59.
   - **Then:** R59, turning multi-city on (`ITINERA_MULTI_CITY=true`) with a live 2-city check: confirm Claude fills the nights split and the hop, and that the Ignav one-way response shape (marked VERIFY) works.
   - **Waiting on Kamal:** Q13 (trains/buses: PL recommends not now) and Q17 (AI judge of fit, about $0.001–0.003 per search: PL recommends a trial behind a switch).
   - **Process lessons:**

@@ -8,6 +8,9 @@
 //   'default'   our default
 //   'set'       the traveler set it by hand on the brief (AC3)
 
+// AQ5: an area picked on its pref chip is looked up like the reading's.
+import { findArea } from '../curation/prefs.js';
+
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
@@ -869,7 +872,104 @@ export function briefQuestions(brief, places) {
   }
   // Loop 7/8 (R46–R47, R54): the nights split, then how to get between the cities: after where, when and who.
   q.push(...multiCityQuestions(brief, places));
-  return q.slice(0, 3);
+  return mergeAiQuestions(q.slice(0, 3), brief);
+}
+
+// ---- AI pages phase 2 (AQ1–AQ3): the questions the AI reading picked ----------------
+// brief.ai_questions = [{id, ask}] from the Claude reading (lib/intake/index.ts);
+// absent for a keyword reading, so today's questions are used unchanged.
+// brief.ai_answered = the ids the traveler answered on the page.
+
+/** Our wording when the model's is missing or unusable. */
+const AI_ASK = {
+  dates: 'When do you want to go?', travelers: 'Who is coming?', children_ages: 'How old are the children?',
+  nights_split: 'How many nights in each city?', between: 'How will you get between the cities?',
+  budget: 'Do you have a budget in mind?', walk: 'How far are you happy to walk from the hotel?',
+  connections: 'How long a connection is fine?', cabin: 'Which cabin would you like?', hotel_class: 'What kind of hotel?',
+};
+/** The model's id → the code's question id for the same thing. */
+const CODE_ID = { children_ages: 'child_ages', nights_split: 'city_nights' };
+/** The code always asks these itself; the model can't reword them (merge rule). */
+const REQUIRED_IDS = new Set(['origin', 'destination', 'dates']);
+const usd = (n) => `$${n.toLocaleString('en-US')}`;
+const opt = (label, ...set) => ({ label, value: { set } }); // set = [[field, value], …] for setBriefField
+
+/**
+ * The fixed answers for a question type (the chip menus' options), or null when
+ * there is nothing to ask any more (answered, set by hand, or not this trip).
+ */
+export function aiQuestionOptions(id, brief) {
+  const t = brief.travelers;
+  const tg = brief.toggles;
+  if (id === 'travelers') {
+    if (t.mark === 'set') return null;
+    return [['Just me', 1], ['2 adults', 2], ['3 adults', 3], ['4 adults', 4]]
+      .map(([label, adults]) => opt(label, ['travelers', { adults, children: [] }]));
+  }
+  if (id === 'children_ages') {
+    // Ages missing for known children is the code's own question (merged below); none named → how many first.
+    if (t.mark === 'set' || t.children.length) return null;
+    const adults = t.adults || 2;
+    return [opt('No children', ['travelers', { adults, children: [] }]),
+      ...[1, 2, 3].map((n) => opt(`${n} ${n === 1 ? 'child' : 'children'}`, ['travelers', { adults, children: Array(n).fill(null) }]))];
+  }
+  if (id === 'budget') {
+    if (brief.budget.mark === 'set') return null;
+    return [opt('No budget', ['budget', null]), ...[2000, 3000, 4000, 6000].map((n) => opt(`About ${usd(n)} all in`, ['budget', n]))];
+  }
+  if (id === 'walk') {
+    if (tg.walkable.mark === 'set') return null;
+    return [...[10, 15, 20, 30].map((n) => opt(`Up to ${n} min walk`, ['toggle:walkable', { on: true, max_walk_min: n, transit_ok: false, strength: 'hard' }])),
+      opt('Any distance (no walk check)', ['toggle:walkable', { on: false, transit_ok: false }])];
+  }
+  if (id === 'connections') {
+    if (tg.nonstop_only.mark === 'set' || (brief.prefs && brief.prefs.max_layover_min && brief.prefs.max_layover_min.source === 'set')) return null;
+    return [opt('Nonstop only', ['toggle:nonstop_only', { on: true, strength: 'hard' }]),
+      opt('Connections up to 3 h', ['pref:max_layover_min', 180]), opt('Up to 5 h (our usual)', ['pref:max_layover_min', null]),
+      opt('Up to 8 h is fine', ['pref:max_layover_min', 480])];
+  }
+  if (id === 'cabin') {
+    if (brief.cabin.mark === 'set') return null;
+    return CABINS.map((c) => opt(CABIN_LABELS[c], ['cabin', c]));
+  }
+  if (id === 'hotel_class') {
+    if (tg.hotel_class.mark === 'set') return null;
+    return [opt('Any hotel class', ['toggle:hotel_class', { on: false, budget: false, strength: 'hard' }]),
+      ...[3, 4, 5].map((n) => opt(`${n}★ or more`, ['toggle:hotel_class', { on: true, min_stars: n, budget: false, strength: 'hard' }])),
+      opt('Budget stay · class not checked', ['toggle:hotel_class', { on: false, budget: true, strength: 'hard' }])];
+  }
+  return null; // dates, nights_split, between: only through the code's own questions
+}
+
+/**
+ * Merge rule (spec AQ3): the code's questions stay and come first; a model
+ * question for the same thing only rewords it (never origin, destination or
+ * dates). The model's other questions fill the slots left, up to 3 in total.
+ */
+export function mergeAiQuestions(code, brief) {
+  const ai = Array.isArray(brief.ai_questions) ? brief.ai_questions : null;
+  if (!ai) return code;
+  const done = new Set(brief.ai_answered || []);
+  const out = code.map((q) => ({ ...q }));
+  const seen = new Set();
+  for (const item of ai) {
+    if (!item || !AI_ASK[item.id] || seen.has(item.id) || done.has(item.id)) continue;
+    seen.add(item.id);
+    const same = out.find((q) => q.id === (CODE_ID[item.id] || item.id));
+    if (same) { if (!REQUIRED_IDS.has(same.id) && item.ask) same.text = item.ask; continue; }
+    const options = aiQuestionOptions(item.id, brief);
+    if (options) out.push({ id: `ai:${item.id}`, ai: item.id, text: item.ask || AI_ASK[item.id], kind: 'choice', options });
+  }
+  return out.slice(0, 3);
+}
+
+/** The traveler picks answer `i` of an AI question: apply it, and don't ask that again. */
+export function answerAiQuestion(brief, q, i, places) {
+  let b = JSON.parse(JSON.stringify(brief));
+  b.ai_answered = [...new Set([...(b.ai_answered || []), q.ai])];
+  b = finishBrief(b, places);
+  for (const [field, value] of q.options[i].value.set) b = setBriefField(b, field, value, places);
+  return b;
 }
 
 /**
@@ -919,6 +1019,14 @@ export function setBriefField(brief, field, value, places) {
     b.prefs = { ...(b.prefs || {}) };
     if (value === null || value === undefined) delete b.prefs[key];
     else b.prefs[key] = { ...(b.prefs[key] || {}), value, said: '', source: 'set' };
+    if (key === 'area') {
+      // AQ5: an area picked on its chip is looked up in places.json (name, coordinates) and measured to.
+      const a = value === null || value === undefined ? null : findArea(places, b.destination.value, value);
+      if (a) b.prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said: '', source: 'set' };
+      else delete b.prefs.area;
+      const d = places.cities[b.destination.value];
+      b.anchor = a ? { value: a.name, mark: 'set', said: null } : { value: d ? d.anchor || d.name : null, mark: 'default', said: null };
+    }
   } else if (field === 'city_nights') {
     // Loop 7: "4 in Lisbon, 3 in Porto" from the nights question (value = [4, 3]).
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));
@@ -940,7 +1048,7 @@ export function setBriefField(brief, field, value, places) {
     // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
     b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
   } else if (field === 'travelers') {
-    b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
+    b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: (value.children || []).some((a) => a === null) }; // null = age still to ask (AQ1)
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
   else if (field === 'anchor') b.anchor = { ...b.anchor, value, mark: 'set' };
   else if (field === 'cabin') b.cabin = { value: CABINS.includes(value) ? value : 'economy', mark: 'set' };

@@ -16,6 +16,7 @@ import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
+import { QUESTION_IDS } from './schema.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,6 +59,13 @@ export function prefsFromList(list: any[]): any {
 export function fromWire(r: any): any {
   if (!r || typeof r !== 'object') return r;
   const x = structuredClone(r);
+  // Phase 2 (AQ4): the flat wire fields back into the objects the code reads.
+  if (typeof x.anchor === 'string' || 'walkable' in x) { x.anchor = { said: x.anchor ?? '', walkable: x.walkable ?? 'off' }; delete x.walkable; }
+  if (x.loop4 && typeof x.loop4.depart_after !== 'object') {
+    const l = x.loop4;
+    x.loop4 = { ...l, depart_after: { time: l.depart_after ?? '', strength: l.depart_strength ?? 'off' }, arrive_before: { time: l.arrive_before ?? '', strength: l.arrive_strength ?? 'off' } };
+    delete x.loop4.depart_strength; delete x.loop4.arrive_strength;
+  }
   const none = (v: any) => (v === 'none' || v === '' || v === -1 ? null : v);
   const at = (o: any, k: string) => { if (o && k in o) o[k] = none(o[k]); };
   at(x.origin, 'city');
@@ -111,7 +119,7 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
 }
 
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
-export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any } = {}): any {
+export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any; text?: string } = {}): any {
   const cities = places.cities;
   if (!r || typeof r !== 'object') throw new Error('not an object');
   // P0: places are plain strings now (no per-city enum in the grammar). Resolve a key, name or
@@ -262,7 +270,31 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   applyLoop4Reading(b, r);
   if (opts.multiCity) applyMultiCityReading(b, r, places);
   applyPrefsReading(b, r, places, opts.config);
+  applyQuestionsReading(b, r, opts.text);
   return finishBrief(b, places);
+}
+
+// ---- AI pages phase 2 (AQ1–AQ3): the questions the model picked -------------------
+/**
+ * The reading's `questions` → brief.ai_questions [{id, ask}]: known ids only, no
+ * duplicates, at most 3. The wording must be short and hold no number the
+ * traveler didn't write; otherwise our own wording for that id is used. The
+ * merge with the code's required questions is in briefQuestions() (parse.js).
+ * A reading without `questions` (older recordings) asks today's questions.
+ */
+export function applyQuestionsReading(b: any, r: any, text = '') {
+  delete b.ai_questions;
+  if (r.questions === undefined) return;
+  if (!Array.isArray(r.questions)) throw new Error('bad questions');
+  const said = new Set(String(text).match(/\d+/g) || []);
+  const out: Array<{ id: string; ask: string | null }> = [];
+  for (const q of r.questions) {
+    if (!q || !QUESTION_IDS.includes(q.id) || out.some((o) => o.id === q.id)) continue; // AQ3: unknown or duplicate → dropped
+    let ask = typeof q.ask === 'string' ? q.ask.trim() : '';
+    if (!ask || ask.length > 90 || (ask.match(/\d+/g) || []).some((n: string) => !said.has(n))) ask = '';
+    out.push({ id: q.id, ask: ask || null });
+  }
+  b.ai_questions = out.slice(0, 3);
 }
 
 // ---- Loop 10 (R63–R67): the traveler's own limits, one block ----------------------
@@ -366,7 +398,7 @@ export function applyLoop4Reading(b: any, r: any) {
 }
 
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any }): Promise<IntakeResult> {
-  const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
+  const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
   base.reader = 'keywords'; // Loop 10 (R67): replaced by 'claude' when the AI reading is used
   const started = Date.now();

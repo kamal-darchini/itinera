@@ -65,6 +65,9 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';
   // R17 wishes are only shown back, never searched: keep short strings, drop anything else.
   b.wishes = Array.isArray(b.wishes) ? b.wishes.filter((w: any) => typeof w === 'string' && w.trim()).map((w: string) => w.slice(0, 60)).slice(0, 10) : [];
+  // AI pages phase 2: the AI's questions belong to Check your trip, not to the search.
+  delete b.ai_questions;
+  delete b.ai_answered;
   // Loop 7: a 2-city brief (R46–R49). Absent = a 1-city trip, as before.
   delete b.unsupported_reason;
   if (b.cities !== undefined) {

@@ -1627,6 +1627,37 @@ function prefMenu(key, brief, config) {
   return [...near.filter((v) => v !== usual).map((v) => ({ value: v, current: v === cur })), { value: null, usual: true, current: !(brief.prefs && brief.prefs[key]), label: `Our usual (${usual})` }];
 }
 
+/**
+ * AI pages phase 2 (AQ5): the full menu for a pref chip on Check your trip,
+ * [{label, value, current}], value for setBriefField('pref:<key>', value);
+ * null = our usual. Numbers use prefMenu(); yes/no, any hour and area are lists here.
+ */
+function prefMenuItems(key, brief, config, places) {
+  const p = (brief.prefs && brief.prefs[key]) || null;
+  const cur = p ? p.value : null;
+  const s = PREF_SPEC[key];
+  if (!s) return [];
+  const anchor = brief.anchor && brief.anchor.value;
+  if (s.bool) return [{ label: 'Flights at any hour', value: true, current: cur === true }, { label: 'Our usual flight hours', value: null, current: cur !== true }];
+  if (s.choice) return [{ label: 'Carry-on only', value: 'no', current: cur === 'no' }, { label: 'A checked bag each', value: 'yes', current: cur === 'yes' }, { label: 'Our usual bags', value: null, current: cur === null }];
+  if (s.area) {
+    const city = places && places.cities[brief.destination.value];
+    const areas = places ? cityAreas(places, brief.destination.value) : [];
+    return [...areas.filter((a) => !city || a.name !== city.anchor).map((a) => ({ label: `Near ${a.name}`, value: a.key, current: cur === a.key })),
+      { label: `Our usual (${(city && city.anchor) || anchor})`, value: null, current: cur === null }];
+  }
+  return prefMenu(key, brief, config).map((m) => ({ label: m.usual ? `Our usual: ${prefValueText(key, s.def(config), anchor)}` : prefValueText(key, m.value, anchor), value: m.value, current: m.current }));
+}
+
+/** A pref's value in words, as on its chip ("Connections up to 3 h"). */
+function prefValueText(key, v, anchor) {
+  return {
+    walk_max_min: () => `Up to ${v} min walk`, stay_max_min: () => `Within ${v} min of ${anchor}`,
+    journey_ratio: () => `Journeys up to ${v}× the fastest`, max_layover_min: () => `Connections up to ${hours(v)}`,
+    max_stops: () => (v === 0 ? 'Nonstop only' : `Up to ${v} stop${v === 1 ? '' : 's'}`), min_review: () => `Reviews ${Number(v).toFixed(1)} or more`,
+  }[key]?.() ?? String(v);
+}
+
 /** How we picked (R66): each effective value that differs from the default, with its reason. */
 function prefLines(brief, config) {
   const p = (brief && brief.prefs) || {};
@@ -4267,6 +4298,8 @@ function findMultiRelaxations(input, blocking, suspended = new Set()) {
 //   'default'   our default
 //   'set'       the traveler set it by hand on the brief (AC3)
 
+// AQ5: an area picked on its pref chip is looked up like the reading's.
+
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
@@ -5128,7 +5161,104 @@ function briefQuestions(brief, places) {
   }
   // Loop 7/8 (R46–R47, R54): the nights split, then how to get between the cities: after where, when and who.
   q.push(...multiCityQuestions(brief, places));
-  return q.slice(0, 3);
+  return mergeAiQuestions(q.slice(0, 3), brief);
+}
+
+// ---- AI pages phase 2 (AQ1–AQ3): the questions the AI reading picked ----------------
+// brief.ai_questions = [{id, ask}] from the Claude reading (lib/intake/index.ts);
+// absent for a keyword reading, so today's questions are used unchanged.
+// brief.ai_answered = the ids the traveler answered on the page.
+
+/** Our wording when the model's is missing or unusable. */
+const AI_ASK = {
+  dates: 'When do you want to go?', travelers: 'Who is coming?', children_ages: 'How old are the children?',
+  nights_split: 'How many nights in each city?', between: 'How will you get between the cities?',
+  budget: 'Do you have a budget in mind?', walk: 'How far are you happy to walk from the hotel?',
+  connections: 'How long a connection is fine?', cabin: 'Which cabin would you like?', hotel_class: 'What kind of hotel?',
+};
+/** The model's id → the code's question id for the same thing. */
+const CODE_ID = { children_ages: 'child_ages', nights_split: 'city_nights' };
+/** The code always asks these itself; the model can't reword them (merge rule). */
+const REQUIRED_IDS = new Set(['origin', 'destination', 'dates']);
+const usd = (n) => `$${n.toLocaleString('en-US')}`;
+const opt = (label, ...set) => ({ label, value: { set } }); // set = [[field, value], …] for setBriefField
+
+/**
+ * The fixed answers for a question type (the chip menus' options), or null when
+ * there is nothing to ask any more (answered, set by hand, or not this trip).
+ */
+function aiQuestionOptions(id, brief) {
+  const t = brief.travelers;
+  const tg = brief.toggles;
+  if (id === 'travelers') {
+    if (t.mark === 'set') return null;
+    return [['Just me', 1], ['2 adults', 2], ['3 adults', 3], ['4 adults', 4]]
+      .map(([label, adults]) => opt(label, ['travelers', { adults, children: [] }]));
+  }
+  if (id === 'children_ages') {
+    // Ages missing for known children is the code's own question (merged below); none named → how many first.
+    if (t.mark === 'set' || t.children.length) return null;
+    const adults = t.adults || 2;
+    return [opt('No children', ['travelers', { adults, children: [] }]),
+      ...[1, 2, 3].map((n) => opt(`${n} ${n === 1 ? 'child' : 'children'}`, ['travelers', { adults, children: Array(n).fill(null) }]))];
+  }
+  if (id === 'budget') {
+    if (brief.budget.mark === 'set') return null;
+    return [opt('No budget', ['budget', null]), ...[2000, 3000, 4000, 6000].map((n) => opt(`About ${usd(n)} all in`, ['budget', n]))];
+  }
+  if (id === 'walk') {
+    if (tg.walkable.mark === 'set') return null;
+    return [...[10, 15, 20, 30].map((n) => opt(`Up to ${n} min walk`, ['toggle:walkable', { on: true, max_walk_min: n, transit_ok: false, strength: 'hard' }])),
+      opt('Any distance (no walk check)', ['toggle:walkable', { on: false, transit_ok: false }])];
+  }
+  if (id === 'connections') {
+    if (tg.nonstop_only.mark === 'set' || (brief.prefs && brief.prefs.max_layover_min && brief.prefs.max_layover_min.source === 'set')) return null;
+    return [opt('Nonstop only', ['toggle:nonstop_only', { on: true, strength: 'hard' }]),
+      opt('Connections up to 3 h', ['pref:max_layover_min', 180]), opt('Up to 5 h (our usual)', ['pref:max_layover_min', null]),
+      opt('Up to 8 h is fine', ['pref:max_layover_min', 480])];
+  }
+  if (id === 'cabin') {
+    if (brief.cabin.mark === 'set') return null;
+    return CABINS.map((c) => opt(CABIN_LABELS[c], ['cabin', c]));
+  }
+  if (id === 'hotel_class') {
+    if (tg.hotel_class.mark === 'set') return null;
+    return [opt('Any hotel class', ['toggle:hotel_class', { on: false, budget: false, strength: 'hard' }]),
+      ...[3, 4, 5].map((n) => opt(`${n}★ or more`, ['toggle:hotel_class', { on: true, min_stars: n, budget: false, strength: 'hard' }])),
+      opt('Budget stay · class not checked', ['toggle:hotel_class', { on: false, budget: true, strength: 'hard' }])];
+  }
+  return null; // dates, nights_split, between: only through the code's own questions
+}
+
+/**
+ * Merge rule (spec AQ3): the code's questions stay and come first; a model
+ * question for the same thing only rewords it (never origin, destination or
+ * dates). The model's other questions fill the slots left, up to 3 in total.
+ */
+function mergeAiQuestions(code, brief) {
+  const ai = Array.isArray(brief.ai_questions) ? brief.ai_questions : null;
+  if (!ai) return code;
+  const done = new Set(brief.ai_answered || []);
+  const out = code.map((q) => ({ ...q }));
+  const seen = new Set();
+  for (const item of ai) {
+    if (!item || !AI_ASK[item.id] || seen.has(item.id) || done.has(item.id)) continue;
+    seen.add(item.id);
+    const same = out.find((q) => q.id === (CODE_ID[item.id] || item.id));
+    if (same) { if (!REQUIRED_IDS.has(same.id) && item.ask) same.text = item.ask; continue; }
+    const options = aiQuestionOptions(item.id, brief);
+    if (options) out.push({ id: `ai:${item.id}`, ai: item.id, text: item.ask || AI_ASK[item.id], kind: 'choice', options });
+  }
+  return out.slice(0, 3);
+}
+
+/** The traveler picks answer `i` of an AI question: apply it, and don't ask that again. */
+function answerAiQuestion(brief, q, i, places) {
+  let b = JSON.parse(JSON.stringify(brief));
+  b.ai_answered = [...new Set([...(b.ai_answered || []), q.ai])];
+  b = finishBrief(b, places);
+  for (const [field, value] of q.options[i].value.set) b = setBriefField(b, field, value, places);
+  return b;
 }
 
 /**
@@ -5178,6 +5308,14 @@ function setBriefField(brief, field, value, places) {
     b.prefs = { ...(b.prefs || {}) };
     if (value === null || value === undefined) delete b.prefs[key];
     else b.prefs[key] = { ...(b.prefs[key] || {}), value, said: '', source: 'set' };
+    if (key === 'area') {
+      // AQ5: an area picked on its chip is looked up in places.json (name, coordinates) and measured to.
+      const a = value === null || value === undefined ? null : findArea(places, b.destination.value, value);
+      if (a) b.prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said: '', source: 'set' };
+      else delete b.prefs.area;
+      const d = places.cities[b.destination.value];
+      b.anchor = a ? { value: a.name, mark: 'set', said: null } : { value: d ? d.anchor || d.name : null, mark: 'default', said: null };
+    }
   } else if (field === 'city_nights') {
     // Loop 7: "4 in Lisbon, 3 in Porto" from the nights question (value = [4, 3]).
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));
@@ -5199,7 +5337,7 @@ function setBriefField(brief, field, value, places) {
     // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
     b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
   } else if (field === 'travelers') {
-    b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: false };
+    b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: (value.children || []).some((a) => a === null) }; // null = age still to ask (AQ1)
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
   else if (field === 'anchor') b.anchor = { ...b.anchor, value, mark: 'set' };
   else if (field === 'cabin') b.cabin = { value: CABINS.includes(value) ? value : 'economy', mark: 'set' };
@@ -5808,7 +5946,7 @@ function briefChips(b) {
     const w = b.toggles.walkable;
     // R61: the walk limit and the words behind it ('Walk to Chiado · up to 10 min (you said "very walkable")').
     if (w.on) chips.push({ id: 'anchor', text: walkChipText(b, S.config || DATA.config), mark: w.mark === 'default' ? b.anchor.mark : w.mark });
-    else chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark });
+    else if (!(b.prefs && b.prefs.area)) chips.push({ id: 'anchor', text: `Near ${b.anchor.value}`, mark: b.anchor.mark }); // an area pref has its own chip (AQ5)
   }
   const tg = b.toggles;
   // A soft wish reads "<wish> if possible" (R22); the hard one keeps its plain name.
@@ -5828,6 +5966,13 @@ function briefChips(b) {
   const hc = tg.hotel_class;
   if (hc && hc.on) chips.push({ id: 'hotel_class', text: hotelClassChip(hc), mark: hc.mark, pref: true });
   else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
+  // AI pages phase 2 (AQ5, Loop 10 R66): the traveler's own limits, with their words. The walk and
+  // hotel-class ones are already on the anchor and class chips; a checked bag "yes" is the bags chip.
+  for (const c of prefChips(b)) {
+    if (c.key === 'walk_max_min' || c.key === 'hotel_class') continue;
+    if (c.key === 'checked_bag' && b.prefs.checked_bag.value === 'yes' && tg.checked_bags.on) continue;
+    chips.push({ id: c.id, text: c.text, mark: c.mark, pref: true });
+  }
   // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
   if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
@@ -5946,6 +6091,9 @@ function chipMenu(id, b) {
     const n = hc.on ? hc.min_stars : 4;
     items.push({ label: `${n}★ or more if possible`, current: hc.on && isSoft(hc), apply: set({ on: true, min_stars: n, budget: false, strength: 'soft' }) });
     items.push({ label: 'Budget stay · class not checked', current: hc.budget, apply: set({ on: false, budget: true, strength: 'hard' }) });
+  } else if (id.startsWith('pref:')) {
+    // AQ5: a pick is the traveler's ("(you set it)"); "Our usual" clears it.
+    for (const it of prefMenuItems(id.slice(5), b, S.config || DATA.config, places)) items.push({ label: it.label, current: it.current, apply: (x) => setBriefField(x, id, it.value, places) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
   } else if (id === 'toggle:depart_after' || id === 'toggle:arrive_before') {
@@ -6430,7 +6578,9 @@ function renderTrip(refocusChip) {
   app().querySelectorAll('[data-q]:not(.datepanel)').forEach((el) => el.addEventListener('click', () => {
     const q = b.questions[Number(el.dataset.q)];
     const places = DATA.places;
-    if (el.dataset.opt !== undefined) {
+    if (el.dataset.opt !== undefined && q.ai) {
+      S.brief = answerAiQuestion(b, q, Number(el.dataset.opt), places); // AQ1: the AI's question, our answer set
+    } else if (el.dataset.opt !== undefined) {
       const v = q.options[Number(el.dataset.opt)].value;
       if (q.id === 'dates') S.brief = setBriefField(b, 'dates', v, places);
       else if (q.id === 'destination') S.brief = setBriefField(b, 'destination', v, places);
@@ -6576,7 +6726,10 @@ async function briefForSearch({ text, lastRead, brief, backend, places, today, t
   try {
     const r = await Promise.race([readForSearch({ text, lastRead, brief, backend, places, today }), slow]);
     if (r.timedOut) return { brief, read: false, note: null, fallback: 'slow' };
-    return { ...r, brief: r.read ? keepAnswered(r.brief, brief, places) : r.brief, fallback: null };
+    // AI pages phase 2: the re-read at Find plans asks only what the code needs (the traveler already
+    // checked the trip); the AI's own questions are for the first Check your trip.
+    const fresh = r.read && r.brief.ai_questions ? finishBrief({ ...r.brief, ai_questions: undefined }, places) : r.brief;
+    return { ...r, brief: r.read ? keepAnswered(fresh, brief, places) : r.brief, fallback: null };
   } catch {
     return { brief, read: false, note: null, fallback: 'failed' };
   } finally {
@@ -6624,6 +6777,10 @@ function reapplySet(b, old, places) {
   };
   for (const [f, v] of Object.entries(keep)) if (old[f] && old[f].mark === 'set') b = setBriefField(b, f, v(), places);
   for (const [k, t] of Object.entries(old.toggles)) if (t && t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
+  // AQ5 / AC139: prefs picked on their chips survive; the other prefs come from the new reading.
+  for (const [k, p] of Object.entries(old.prefs || {})) if (p && p.source === 'set') b = setBriefField(b, `pref:${k}`, p.value, places);
+  // An AI question answered on the page is not asked again by the next reading.
+  if (old.ai_answered && old.ai_answered.length && b.ai_questions) b = finishBrief({ ...b, ai_answered: [...new Set([...(b.ai_answered || []), ...old.ai_answered])] }, places);
   return b;
 }
 

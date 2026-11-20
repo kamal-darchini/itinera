@@ -213,6 +213,37 @@ export function prefMenu(key, brief, config) {
   return [...near.filter((v) => v !== usual).map((v) => ({ value: v, current: v === cur })), { value: null, usual: true, current: !(brief.prefs && brief.prefs[key]), label: `Our usual (${usual})` }];
 }
 
+/**
+ * AI pages phase 2 (AQ5): the full menu for a pref chip on Check your trip,
+ * [{label, value, current}], value for setBriefField('pref:<key>', value);
+ * null = our usual. Numbers use prefMenu(); yes/no, any hour and area are lists here.
+ */
+export function prefMenuItems(key, brief, config, places) {
+  const p = (brief.prefs && brief.prefs[key]) || null;
+  const cur = p ? p.value : null;
+  const s = PREF_SPEC[key];
+  if (!s) return [];
+  const anchor = brief.anchor && brief.anchor.value;
+  if (s.bool) return [{ label: 'Flights at any hour', value: true, current: cur === true }, { label: 'Our usual flight hours', value: null, current: cur !== true }];
+  if (s.choice) return [{ label: 'Carry-on only', value: 'no', current: cur === 'no' }, { label: 'A checked bag each', value: 'yes', current: cur === 'yes' }, { label: 'Our usual bags', value: null, current: cur === null }];
+  if (s.area) {
+    const city = places && places.cities[brief.destination.value];
+    const areas = places ? cityAreas(places, brief.destination.value) : [];
+    return [...areas.filter((a) => !city || a.name !== city.anchor).map((a) => ({ label: `Near ${a.name}`, value: a.key, current: cur === a.key })),
+      { label: `Our usual (${(city && city.anchor) || anchor})`, value: null, current: cur === null }];
+  }
+  return prefMenu(key, brief, config).map((m) => ({ label: m.usual ? `Our usual: ${prefValueText(key, s.def(config), anchor)}` : prefValueText(key, m.value, anchor), value: m.value, current: m.current }));
+}
+
+/** A pref's value in words, as on its chip ("Connections up to 3 h"). */
+export function prefValueText(key, v, anchor) {
+  return {
+    walk_max_min: () => `Up to ${v} min walk`, stay_max_min: () => `Within ${v} min of ${anchor}`,
+    journey_ratio: () => `Journeys up to ${v}× the fastest`, max_layover_min: () => `Connections up to ${hours(v)}`,
+    max_stops: () => (v === 0 ? 'Nonstop only' : `Up to ${v} stop${v === 1 ? '' : 's'}`), min_review: () => `Reviews ${Number(v).toFixed(1)} or more`,
+  }[key]?.() ?? String(v);
+}
+
 /** How we picked (R66): each effective value that differs from the default, with its reason. */
 export function prefLines(brief, config) {
   const p = (brief && brief.prefs) || {};

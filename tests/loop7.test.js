@@ -162,7 +162,7 @@ test('AC99b: every Porto stay fails S2 → "No stay in Porto passed our checks."
   const r = run(b, [OUT, BETWEEN, HOME], (city, w) => (city === 'lisbon' ? lisbon(w) : [stay('P1', 90, low), stay('P2', 110, low)]));
   assert.equal(r.plans.length, 0);
   assert.equal(blockingSentence(r.blocking), 'No stay in Porto passed our checks.');
-  assert.match(deadEndLine(r), /^No one-tap change finds a plan\. The \d+ places to stay we found in Porto fail: .*Try other dates or change a stay wish\.$/);
+  assert.equal(deadEndLine(r), "Nothing we found in Porto fits every check. Change the dates or a stay wish and we'll search again."); // Polish 1 (P1-3)
 });
 
 test('multiCityDates: out on the start date, the change date after city 1\'s nights, home on the end date', () => {

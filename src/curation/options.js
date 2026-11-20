@@ -64,9 +64,9 @@ export function missCaveat(id, o, brief, config) {
   }
 }
 
-const starsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
-const scoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
-const comfortOrder = (a, b) => starsOf(b) - starsOf(a) || scoreOf(b) - scoreOf(a) || a.total - b.total;
+const optStarsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
+const optScoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
+const optComfortOrder = (a, b) => optStarsOf(b) - optStarsOf(a) || optScoreOf(b) - optScoreOf(a) || a.total - b.total;
 const budgetOf = (brief) => (brief.budget && brief.budget.amount) || null;
 
 /**
@@ -144,14 +144,14 @@ export function buildCandidates(ctx) {
   // More comfort: more stars, or the same stars and better reviews (not when a budget stay was asked).
   const hc = brief.toggles && brief.toggles.hotel_class;
   if (!(hc && hc.budget)) {
-    stayCand('more_comfort', (s) => s.id !== base.stay.id && comfortOrder(s, base.stay) < 0 && (starsOf(s) > starsOf(base.stay) || scoreOf(s) > scoreOf(base.stay)),
-      comfortOrder, comfortCap(base.total, brief, config),
+    stayCand('more_comfort', (s) => s.id !== base.stay.id && optComfortOrder(s, base.stay) < 0 && (optStarsOf(s) > optStarsOf(base.stay) || optScoreOf(s) > optScoreOf(base.stay)),
+      optComfortOrder, comfortCap(base.total, brief, config),
       (s) => {
-        const more = starsOf(s) - starsOf(base.stay) >= p.comfort_min_extra_stars;
-        const gain = scoreOf(s) - scoreOf(base.stay);
-        return more || (starsOf(s) === starsOf(base.stay) && gain >= p.comfort_min_review_gain - 1e-9) ? [] : [`Same class, rated ${gain.toFixed(1)} higher`];
+        const more = optStarsOf(s) - optStarsOf(base.stay) >= p.comfort_min_extra_stars;
+        const gain = optScoreOf(s) - optScoreOf(base.stay);
+        return more || (optStarsOf(s) === optStarsOf(base.stay) && gain >= p.comfort_min_review_gain - 1e-9) ? [] : [`Same class, rated ${gain.toFixed(1)} higher`];
       },
-      (s) => ({ comfort: { stars: s.stars, score: scoreOf(s) < 0 ? null : scoreOf(s), base_stars: base.stay.stars, base_score: scoreOf(base.stay) < 0 ? null : scoreOf(base.stay) } }));
+      (s) => ({ comfort: { stars: s.stars, score: optScoreOf(s) < 0 ? null : optScoreOf(s), base_stars: base.stay.stars, base_score: optScoreOf(base.stay) < 0 ? null : optScoreOf(base.stay) } }));
   }
 
   // Free cancellation: the cheapest refundable stay, when Lowest price is non-refundable.

@@ -86,9 +86,8 @@ test('L4-D12: one line per direction: "Out · day · dep → arr (+1) · stops, 
   const d = f.directions[0];
   const one = { ...f, directions: [{ ...d, stops: 0, layovers: [] }] };
   assert.deepEqual(flightSummaryLines(one, airports), ['Out · Mon Oct 4 · 7:05 am → 8:15 am (+1) · Nonstop · 17 h 10 m']);
-  // Phones only; the table stays (decision #15) and its hint is for comparing alternatives.
-  const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
-  assert.match(css, /\.fsum\{display:none\}\n@media \(max-width:640px\)\{\n  \.fsum\{display:block/);
+  // Polish 1 (P1-7): the page no longer renders these lines; the timeline is the phone summary.
+  assert.doesNotMatch(app, /class="fsum"/);
   // #65: the other plans' flights are short rows now, so there is no swipe hint.
   assert.doesNotMatch(app, /Swipe the table to compare flights/);
 });

@@ -91,7 +91,7 @@ test('AC59: every stay fails S2 → the R23 line ends "Try other dates or change
   const r = curate(makeBrief(), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]);
   assert.equal(r.plans.length, 0);
   const line = deadEndLine(r);
-  assert.match(line, /Try other dates or change a stay wish\.$/);
+  assert.match(line, /Change the dates or a stay wish and we'll search again\.$/); // Polish 1 (P1-3)
   assert.doesNotMatch(line, /airport/);
 });
 

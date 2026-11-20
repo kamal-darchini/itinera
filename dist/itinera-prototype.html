@@ -10,13 +10,75 @@
 <style>
 /* Itinera Phase 0 prototype. Styles come from docs/design/mockups/v3-studio.html
    (tokens, tables, phone patterns A and B); the prototype-only additions are at the end. */
+/* Polish 1 tokens (docs/design/polish-1.md §2). New rules use only these. */
 :root{
-  --bg:#F4F3EF; --sheet:#FFFFFF; --ink:#151515; --ash:#6E6E6A; --mist:#E7E5DF; --tint:#FAF9F6;
-  --terra:#AC4F2A;
+  /* Color roles. Existing names unchanged; new roles alias or extend them. */
+  --bg:#F4F3EF;        /* page */
+  --sheet:#FFFFFF;     /* writing sheet, plan panel */
+  --sheet-2:#FFFFFF;   /* raised: popovers, Book drawer (differs in dark) */
+  --ink:#151515;       /* text, primary button */
+  --ink-hover:#3A3A38; /* primary button hover (replaces terra hover) */
+  --ash:#6E6E6A;       /* secondary text, labels: 4.6:1 on bg */
+  --mist:#E7E5DF;      /* hairlines, chip fill */
+  --line-strong:#D3D0C8;/* guessed-chip outline, inputs, ghost button rest */
+  --tint:#FAF9F6;      /* row hover */
+  --terra:#AC4F2A;     /* accent: "the one" + "costs you something" + focus ring */
+  --accent:var(--terra);
+  --warn:var(--terra); /* same hue; always paired with words */
+  --fill:var(--bg);    /* chip / segmented control fill inside a sheet */
+
+  /* Type: Hanken Grotesk 300/400/500/600. Nine sizes; nothing else. */
   --f:"Hanken Grotesk", system-ui, sans-serif;
-  --ease:cubic-bezier(.2,.7,.2,1);
+  --fs-display:clamp(44px,6vw,80px);   /* Home headline (was 48–104) */
+  --fs-h1:clamp(34px,4vw,52px);        /* screen titles (Plans, Searching, How) */
+  --fs-h2:40px;                        /* Plan title (phone 30px) */
+  --fs-h3:24px;                        /* section heads: Journey, Flight, Stay (was 22) */
+  --fs-title:20px;                     /* totals in tables, Price L (unchanged) */
+  --fs-lead:18px;                      /* lede, rail words */
+  --fs-body:16px;                      /* body; sub-heads at weight 500 */
+  --fs-ui:14px;                        /* tables, chips, controls, buttons (was 14/15) */
+  --fs-meta:13px;                      /* sublines, notes, dt labels */
+  --fs-micro:12px;                     /* column heads, fine print, tags (was 10/11/12) */
+  --lh-tight:1.04; --lh-snug:1.3; --lh-ui:1.45; --lh-body:1.6;
+  --track-display:-.035em; --track-title:-.02em; --track-body:-.005em;
+  /* Price XL in the plan bar stays 34px/1, weight 300, -.04em (one-off token): */
+  --fs-total:34px;
+
+  /* Spacing: 4/8 grid only. */
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:64px; --s-9:96px;
+  --gutter:48px;       /* page side padding: 48 desktop, 24 tablet, 16 phone */
+  --row-y:16px;        /* table row padding (was 16/18) */
+  --sect-gap:48px;     /* between Plan page sections (was 44) */
+
+  /* Radii: five values. */
+  --r-s:12px;          /* inputs, menu rows, date cells hover (was 10/12) */
+  --r-m:16px;          /* popovers */
+  --r-l:24px;          /* writing sheet (was 22; phone 20, was 18) */
+  --r-xl:28px;         /* plan panel */
+  --r-pill:999px;      /* chips, buttons, segmented control */
+
+  /* Elevation: three levels. */
+  --shadow-1:0 1px 2px rgba(20,16,12,.05);
+  --shadow-2:0 1px 2px rgba(20,16,12,.04),0 24px 60px -30px rgba(40,30,20,.22);   /* sheet, panel */
+  --shadow-3:0 1px 2px rgba(20,16,12,.06),0 16px 40px -12px rgba(20,16,12,.24);   /* popover, Book drawer */
+
+  /* Motion: four durations and two curves. Reduced motion turns them all off (existing rule). */
+  --dur-press:120ms;   /* :active scale */
+  --dur-hover:200ms;   /* color, background, underline (was .25s/.3s) */
+  --dur-reveal:320ms;  /* fades, folds, switch knob (was .3s) */
+  --dur-drawer:480ms;  /* Book drawer (was .5s) */
+  --ease:cubic-bezier(.2,.7,.2,1);     /* standard (unchanged) */
+  --ease-out:cubic-bezier(.16,1,.3,1); /* drawers and popovers entering */
 }
-[data-theme="dark"]{--bg:#0E0E0D;--sheet:#181817;--ink:#EEEDE8;--ash:#9A9993;--mist:#2A2A28;--tint:#1E1E1C;--terra:#E08A62}
+[data-theme="dark"]{
+  --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
+  --ink:#EEEDE8; --ink-hover:#FFFFFF; --ash:#9A9993;
+  --mist:#2A2A28; --line-strong:#3D3C39; --tint:#1E1E1C; --terra:#E08A62;
+  --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
+  --shadow-1:0 0 0 1px var(--mist);
+  --shadow-2:0 0 0 1px var(--mist);
+  --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
+}
 *{box-sizing:border-box}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--f);-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
@@ -526,6 +588,110 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .ffacts .ext,.sg .ext{display:inline-flex;align-items:center;min-height:44px}
   .sdet summary{min-height:44px;display:flex;align-items:center}
 }
+
+/* ===== Polish 1 (docs/design/polish-1.md §4, items 2 and 4–12). Tokens only. ===== */
+.nw{white-space:nowrap}
+
+/* 2 · P1-1: the Book drawer sticks right above the plan bar, so it opens on screen. */
+.book{position:sticky;bottom:var(--pbar-h,88px);z-index:4;background:var(--sheet-2);transition:max-height var(--dur-drawer) var(--ease-out)}
+.book.open,.book.multi.open{max-height:min(70vh,640px);overflow:auto;overscroll-behavior:contain;box-shadow:var(--shadow-3);border-top:1px solid var(--mist);border-radius:var(--r-m) var(--r-m) 0 0}
+.book .in{padding-top:var(--s-4)}
+.book p.lead:focus{outline:none}
+.book p.lead:focus-visible{outline:2px solid var(--terra);outline-offset:3px}
+@media (max-width:640px){.book.open,.book.multi.open{max-height:72vh}}
+
+/* 4 · P1-3: the no-plan page ends in an action. */
+.deadacts{margin-top:var(--s-5)}
+
+/* 5 · P1-4 + P1-15: chips. Said chips keep their fill (also in dark); "guessed" follows the text. */
+.chip,.chip.said{background:var(--fill)}
+.seg{background:var(--fill)}
+.chip.guess{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.chip.guess::after{margin-left:2px;font-size:var(--fs-micro)}
+.rail .chip,.rail .chip.said{background:var(--sheet);box-shadow:var(--shadow-1)}
+[data-theme="dark"] .rail .chip,[data-theme="dark"] .rail .chip.said{background:var(--fill);box-shadow:none}
+.rail .chip{font-size:var(--fs-meta);padding:6px var(--s-3);max-width:100%;text-align:left}
+.rail .chip.guess,[data-theme="dark"] .rail .chip.guess{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
+.rail .chip.def{background:transparent;box-shadow:none}
+.chip.def{text-align:left;flex-basis:100%;padding-left:0;justify-content:flex-start}
+
+/* 6 · P1-5 + P1-22: Plan header. A quiet 48 px gutter instead of the ghost rail; R13 as a caption. */
+@media (min-width:981px){.planview{grid-template-columns:var(--s-7) 1fr}.ghostrail{visibility:hidden}}
+.r13{display:block;background:none;padding:0;border-radius:0;font-size:var(--fs-meta);color:var(--ash);margin-top:var(--s-3)}
+
+/* 7 · P1-6: the stay fact sheet: sentence-case heads, one column, 2 × 2 from 760 px. */
+.sg h5{text-transform:none;letter-spacing:0;font-size:var(--fs-meta);font-weight:500;color:var(--ink);margin:0 0 var(--s-2)}
+.sfacts{grid-template-columns:minmax(0,1fr);gap:var(--s-5) var(--s-7)}
+@media (min-width:760px){.sfacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sg dl > div{padding:var(--s-2) 0}
+
+/* 8 · P1-8: quiet timeline nodes; hierarchy from type, not boxes. */
+.tl{font-variant-numeric:tabular-nums}
+.tn{background:none;box-shadow:none;padding:0;border-radius:0}
+.tn .tnh{font-size:var(--fs-body)}
+.tn .tnh b,.tn .strong{font-weight:600}
+.tg{box-shadow:none;padding:0 var(--s-2);font-size:var(--fs-micro);border-radius:0}
+.tar{border-top-width:1px}
+.tar::after{border-width:4px 0 4px 6px;top:-4.5px;right:-6px}
+.tline{row-gap:var(--s-4)}
+@media (max-width:640px){
+  .tn{padding:var(--s-1) 0}
+  .ts,.tg{border-left-width:1px;margin-left:var(--s-2);padding:var(--s-2) 0 var(--s-2) var(--s-4)}
+}
+
+/* 9 · P1-9: terra only for "the one" and "this costs you something". */
+.btn:hover{background:var(--ink-hover)}
+.btn.ghost:hover{background:transparent}
+.dp-exact{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;transition:text-decoration-color var(--dur-hover) var(--ease)}
+.dp-exact:hover{text-decoration-color:var(--ink)}
+.info .dotnote{background:var(--ash)}
+.tbl .tagc,.srow .tagc{color:var(--ash);font-size:var(--fs-micro)}
+.samplebar b{color:var(--ink);font-weight:500}
+
+/* 10 · P1-10: fare facts in two columns on phones; "View on …" on its own line. */
+@media (max-width:640px){
+  .ffacts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s-4) var(--s-5)}
+  .ffacts > div:last-child{grid-column:1 / -1}
+}
+.ffacts .ext,.sg .ext{display:flex;width:max-content;max-width:100%;margin-top:var(--s-1)}
+
+/* 11 · P1-14 + P1-16: Check your trip controls. */
+.morerow{margin-top:var(--s-5)}
+.morebtn{display:inline-flex;align-items:center;gap:var(--s-2);color:var(--ash)}
+.morebtn:hover{color:var(--ink)}
+.chev{display:inline-block;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform var(--dur-reveal) var(--ease)}
+.morebtn[aria-expanded="true"] .chev{transform:translateY(1px) rotate(225deg)}
+#moreBox .switches{margin-top:var(--s-3)}
+.switch .sw-l{display:flex;flex-direction:column}
+.switch .st{font-size:var(--fs-micro);color:var(--ash);margin:0;line-height:var(--lh-snug)}
+.switch select{appearance:none;-webkit-appearance:none;border:1px solid var(--line-strong);border-radius:var(--r-s);padding:0 36px 0 var(--s-3);min-height:36px;background-color:var(--sheet);color:var(--ink);font-size:var(--fs-ui);
+  background-image:linear-gradient(45deg,transparent 50%,var(--ash) 50%),linear-gradient(135deg,var(--ash) 50%,transparent 50%);
+  background-position:calc(100% - 19px) 52%,calc(100% - 14px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+@media (max-width:980px),(pointer:coarse){.switch select{min-height:44px}}
+.dp-weeks{margin:0}
+.dp-week{margin:0 calc(-1 * var(--s-3));padding:0 var(--s-3);border-radius:var(--r-s)}
+
+/* 12 · P1-13 + P1-18 + P1-19: pressed states, token motion, aligned tables. */
+.btn,.choose,button.chip,.seg button,.dp-week,.dp-day{transition:background var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease),transform var(--dur-press) var(--ease)}
+.btn:active,.choose:active,button.chip:active,.seg button:active{transform:scale(.97)}
+.dp-week:active,.pop button:active{background:var(--mist)}
+.ul{transition:text-decoration-color var(--dur-hover) var(--ease)}
+.pop{background:var(--sheet-2);box-shadow:var(--shadow-3)}
+[data-theme="dark"] .pop{box-shadow:var(--shadow-3)}
+.pop.open{animation:popin 160ms var(--ease-out)}
+@keyframes popin{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (min-width:641px){
+  .static .tbl{table-layout:fixed}
+  .static .tbl th:first-child,.static .tbl td:first-child{width:180px}
+}
+.nearfl td.go,.nearfl th.go{text-align:left}
+/* P1-4: on the wide rail, "guessed" runs on after the chip's words instead of floating right. */
+@media (min-width:981px){
+  .rail .chip{display:inline-block;line-height:var(--lh-ui)}
+  .rail .chip.pref::before{display:inline-block;vertical-align:middle;margin-right:6px}
+}
+.dp-exact{padding:0}
+.rail .chip.guess::after{margin-left:var(--s-1)}
 
 </style>
 </head>
@@ -1988,6 +2154,259 @@ function swapOptions(plan, plans, part, stays) {
   return out;
 }
 
+// ---- src/curation/options.js -----------------------------------------------
+// ============================================================================
+// ALWAYS 3 OPTIONS (decision #65). Kamal: "always give 3 options, even if the
+// other 2 are not 'good' put them and say the caveats."
+//
+// pick.js still picks Lowest price and the alternatives that meet our usual
+// rules (≥ 2 h faster, ≥ 10 min closer, the 1.3× cap). Those rules are now
+// preferences: this module builds every candidate alternative whether or not
+// it meets them, with a caveat line for what it misses, and fills the plan
+// list up to 3.
+//
+//   Candidates   more_comfort, best_located, fastest, upgrade (a better cabin,
+//                only when the extra search was made), nonstop, free_cancel.
+//   Pools        offers that passed every check first; then "near misses":
+//                offers that miss exactly one preference check (never a fact
+//                or safety check: link, price, fare, party fit, bathroom,
+//                risky connection). A near miss is never Lowest price and
+//                always names the check it misses.
+//   Choice       the layout call (lib/layout.ts) may name up to 2 candidate
+//                keys; otherwise the fixed order below. Plain code either way:
+//                no LLM sets a price or a check.
+// ============================================================================
+
+
+const OPTION_KEYS = ['more_comfort', 'best_located', 'fastest', 'upgrade', 'nonstop', 'free_cancel'];
+const OPTION_LABELS = { upgrade: 'Better cabin', nonstop: 'Nonstop', free_cancel: 'Free cancellation', other: 'Next lowest price' };
+/** Runner-ups fill the list last when no candidate type is left (keys other_1 … other_4; never chosen by the model). */
+const RUNNER_UPS = 4;
+const CABIN_UP = { economy: 'premium_economy', premium_economy: 'business', business: 'first' };
+const CABIN_NAMES = { economy: 'economy', premium_economy: 'premium economy', business: 'business', first: 'first' };
+
+// Preference checks an alternative may miss (and say so). Everything else is a fact or safety check.
+const TOGGLE_OF = { T_nonstop: 'nonstop_only', T_no_overnight: 'no_overnight', T_depart_after: 'depart_after', T_arrive_before: 'arrive_before', T_walkable: 'walkable', T_free_cancel: 'free_cancellation_only', T_hotel_class: 'hotel_class' };
+const NEAR_MISS_CHECKS = ['F1', 'F2', 'F4', 'S1', 'S2', ...Object.keys(TOGGLE_OF)];
+
+/** An offer that misses exactly one preference check (a toggle said firmly, strength 'hard', never counts). */
+function isNearMiss(offer, brief) {
+  const f = offer.failures || [];
+  if (f.length !== 1 || !NEAR_MISS_CHECKS.includes(f[0])) return false;
+  const t = TOGGLE_OF[f[0]] && brief.toggles[TOGGLE_OF[f[0]]];
+  return !(t && t.strength === 'hard');
+}
+
+/** The caveat for a missed check, in the traveler's terms, from the offer's own facts. */
+function missCaveat(id, o, brief, config) {
+  const anchor = brief.anchor.value;
+  const fc = config.flight_checks;
+  switch (id) {
+    case 'F1': { const n = o.stops_max - fc.F1_max_stops; return `${n} stop${n === 1 ? '' : 's'} more than our usual limit`; }
+    case 'T_nonstop': return `${o.stops_max} stop${o.stops_max === 1 ? '' : 's'} more than you asked`;
+    case 'F2': return `Long journey: ${fmtDuration(Math.max(...o.directions.map((d) => d.journey_min)))}`;
+    case 'F4': return 'Leaves or lands at night';
+    case 'T_no_overnight': return 'Overnight flight';
+    case 'T_depart_after': return `Departs before ${brief.toggles.depart_after.value}`;
+    case 'T_arrive_before': return `Arrives after ${brief.toggles.arrive_before.value}`;
+    case 'S1': return `${o.minutes_to_anchor} min from ${anchor}`;
+    case 'S2': return o.review && Number.isFinite(o.review.score10) ? `Rated ${o.review.score10.toFixed(1)}/10 from ${o.review.count} reviews` : 'Few reviews';
+    case 'T_walkable': return Number.isFinite(o.walk_min) ? `About ${o.walk_min} min walk to ${anchor}, over the ${walkLimit(brief, config)} min you asked` : `Walk to ${anchor} unknown`;
+    case 'T_free_cancel': return 'No free cancellation';
+    case 'T_hotel_class': return `${Number.isFinite(o.stars) ? `${o.stars}★` : 'Class not listed'}, under the ${brief.toggles.hotel_class.min_stars}★ you asked`;
+    default: return id;
+  }
+}
+
+const optStarsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
+const optScoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
+const optComfortOrder = (a, b) => optStarsOf(b) - optStarsOf(a) || optScoreOf(b) - optScoreOf(a) || a.total - b.total;
+const budgetOf = (brief) => (brief.budget && brief.budget.amount) || null;
+
+/**
+ * Every candidate alternative, best first per type. Each is a plan with
+ *   caveats: [string]  what it misses (empty when it meets every preference)
+ *   misses:  [checkId] the checks its flight or stay fails (near misses only)
+ *   meets:   true when it meets our usual rule for its type and passes every check
+ * ctx = { cheapest, flights: {good, near}, upgrade: {good, near, cabin} | null,
+ *         stays(flight) → {good, near}, brief, config }
+ */
+function buildCandidates(ctx) {
+  const { cheapest, brief, config } = ctx;
+  const p = config.plans;
+  const base = cheapest;
+  const cap = alternativeCap(base.total, brief, config);
+  const budget = budgetOf(brief);
+  const out = {};
+
+  // A stay for a flight: the same stay as Lowest price in that window, else the cheapest good one.
+  const stayFor = (f) => {
+    const { good, near } = ctx.stays(f);
+    return good.find((s) => s.id === base.stay.id) || near.find((s) => s.id === base.stay.id) || [...good].sort((a, b) => a.total - b.total)[0] || null;
+  };
+  // Pools in order: passed everything within the cap, passed everything, near misses within the cap, near misses.
+  const tiers = (good, near, fits) => [good.filter(fits), good, near.filter(fits), near];
+  const firstFrom = (lists, rank) => { for (const l of lists) { const x = [...l].sort(rank)[0]; if (x) return x; } return null; };
+  const notBase = (f, s) => !(f.id === base.flight.id && s.id === base.stay.id);
+
+  const finish = (key, flight, stay, extra, prefCaveats, meetsRule) => {
+    const plan = makePlan(key, flight, stay, brief);
+    if (!plan.label) plan.label = OPTION_LABELS[key];
+    Object.assign(plan, extra);
+    const misses = [...(flight.failures || []), ...(stay.failures || [])];
+    const caveats = [...prefCaveats, ...misses.map((id) => missCaveat(id, id.startsWith('S') || ['T_walkable', 'T_free_cancel', 'T_hotel_class'].includes(id) ? stay : flight, brief, config))];
+    if (budget && plan.total > budget) caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);
+    plan.misses = misses;
+    plan.caveats = caveats;
+    plan.meets = meetsRule && misses.length === 0 && (!budget || plan.total <= budget);
+    plan.option = true;
+    plan.base_flight_id = base.flight.id;
+    plan.base_stay_id = base.stay.id;
+    out[key] = plan;
+  };
+
+  // Fastest: the quickest flight that saves time, with the same stay.
+  {
+    const ok = (f) => f.journey_total_min < base.flight.journey_total_min && stayFor(f) && notBase(f, stayFor(f));
+    const fits = (f) => f.total + stayFor(f).total <= cap;
+    const f = firstFrom(tiers(ctx.flights.good.filter(ok), ctx.flights.near.filter(ok), fits), (a, b) => a.journey_total_min - b.journey_total_min || a.total - b.total);
+    if (f) {
+      const s = stayFor(f);
+      const saving = base.flight.journey_total_min - f.journey_total_min;
+      const total = f.total + s.total;
+      const pref = saving < p.fastest_min_saving_min ? [`Only ${fmtDuration(saving)} faster, both ways combined`] : [];
+      finish('fastest', f, s, { saving_min: saving }, pref, !pref.length && total <= cap);
+    }
+  }
+
+  // Stays with the Lowest price flight.
+  const { good: sGood, near: sNear } = ctx.stays(base.flight);
+  const stayCand = (key, ok, rank, capFor, prefOf, extraOf) => {
+    const fits = (s) => base.flight.total + s.total <= capFor;
+    const s = firstFrom(tiers(sGood.filter(ok), sNear.filter(ok), fits), rank);
+    if (!s) return;
+    const pref = prefOf(s);
+    finish(key, base.flight, s, extraOf(s), pref, !pref.length && fits(s));
+  };
+
+  // Best located: the closest stay.
+  stayCand('best_located', (s) => s.id !== base.stay.id && s.minutes_to_anchor < base.stay.minutes_to_anchor,
+    (a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total, cap,
+    (s) => (base.stay.minutes_to_anchor - s.minutes_to_anchor < p.best_located_min_closer_min ? [`Only ${base.stay.minutes_to_anchor - s.minutes_to_anchor} min closer to ${brief.anchor.value}`] : []),
+    (s) => ({ closer_min: base.stay.minutes_to_anchor - s.minutes_to_anchor }));
+
+  // More comfort: more stars, or the same stars and better reviews (not when a budget stay was asked).
+  const hc = brief.toggles && brief.toggles.hotel_class;
+  if (!(hc && hc.budget)) {
+    stayCand('more_comfort', (s) => s.id !== base.stay.id && optComfortOrder(s, base.stay) < 0 && (optStarsOf(s) > optStarsOf(base.stay) || optScoreOf(s) > optScoreOf(base.stay)),
+      optComfortOrder, comfortCap(base.total, brief, config),
+      (s) => {
+        const more = optStarsOf(s) - optStarsOf(base.stay) >= p.comfort_min_extra_stars;
+        const gain = optScoreOf(s) - optScoreOf(base.stay);
+        return more || (optStarsOf(s) === optStarsOf(base.stay) && gain >= p.comfort_min_review_gain - 1e-9) ? [] : [`Same class, rated ${gain.toFixed(1)} higher`];
+      },
+      (s) => ({ comfort: { stars: s.stars, score: optScoreOf(s) < 0 ? null : optScoreOf(s), base_stars: base.stay.stars, base_score: optScoreOf(base.stay) < 0 ? null : optScoreOf(base.stay) } }));
+  }
+
+  // Free cancellation: the cheapest refundable stay, when Lowest price is non-refundable.
+  if (!base.stay.cancellation.free) {
+    stayCand('free_cancel', (s) => s.cancellation && s.cancellation.free, (a, b) => a.total - b.total, cap, () => [], () => ({}));
+  }
+
+  // Nonstop: the cheapest nonstop flight, when Lowest price has a stop.
+  if (base.flight.stops_max > 0) {
+    const ok = (f) => f.stops_max === 0 && stayFor(f);
+    const f = firstFrom(tiers(ctx.flights.good.filter(ok), ctx.flights.near.filter(ok), (x) => x.total + stayFor(x).total <= cap), (a, b) => a.total - b.total);
+    if (f) finish('nonstop', f, stayFor(f), {}, [], f.total + stayFor(f).total <= cap);
+  }
+
+  // Better cabin: the cheapest fare from the extra cabin search (made only when the reading asked for it, #64).
+  if (ctx.upgrade) {
+    const ok = (f) => stayFor(f);
+    const ucap = budget || Infinity;
+    const f = firstFrom(tiers(ctx.upgrade.good.filter(ok), ctx.upgrade.near.filter(ok), (x) => x.total + stayFor(x).total <= ucap), (a, b) => a.total - b.total);
+    // Asked for, so it may cost more than 1.3×; only the budget (when given) is a caveat.
+    if (f) finish('upgrade', f, stayFor(f), { cabin: ctx.upgrade.cabin, label: `${CABIN_NAMES[ctx.upgrade.cabin][0].toUpperCase()}${CABIN_NAMES[ctx.upgrade.cabin].slice(1)}` }, [], true);
+  }
+
+  // Runner-ups: the next lowest totals of offers that passed every check, so 3
+  // distinct flight + stay combinations always make 3 plans.
+  const combos = [];
+  for (const f of [...ctx.flights.good].sort((a, b) => a.total - b.total).slice(0, 10)) {
+    for (const s of [...ctx.stays(f).good].sort((a, b) => a.total - b.total).slice(0, 10)) if (notBase(f, s)) combos.push({ f, s, total: f.total + s.total });
+  }
+  combos.sort((a, b) => a.total - b.total || a.f.journey_total_min - b.f.journey_total_min);
+  const runners = combos.slice(0, RUNNER_UPS).map((c, i) => {
+    finish(`other_${i + 1}`, c.f, c.s, { label: OPTION_LABELS.other, runner_up: true }, [], true);
+    return out[`other_${i + 1}`];
+  });
+  return [...OPTION_KEYS.filter((k) => out[k]).map((k) => out[k]), ...runners];
+}
+
+/** The fixed order when the layout call doesn't choose: the R19 order, then the rest; a better cabin early when asked. */
+function defaultOptionOrder(brief) {
+  const r19 = alternativeOrder(brief);
+  const up = brief.prefs && brief.prefs.upgrade_interest ? ['upgrade'] : [];
+  return [...up, ...r19, ...OPTION_KEYS.filter((k) => !r19.includes(k) && !up.includes(k))];
+}
+
+/**
+ * Up to `n` alternatives from the candidates: the keys asked for first (the
+ * layout call's choice), then those that meet every preference, then those
+ * with caveats, each in the fixed order. Never a flight + stay already shown.
+ */
+function chooseOptions(candidates, brief, shown, n, asked = []) {
+  const order = defaultOptionOrder(brief);
+  const byKey = new Map(candidates.map((c) => [c.key, c]));
+  const seq = [
+    ...asked.filter((k) => byKey.has(k) && !byKey.get(k).runner_up),
+    ...order.filter((k) => byKey.has(k) && byKey.get(k).meets),
+    ...order.filter((k) => byKey.has(k) && !byKey.get(k).meets),
+    ...candidates.filter((c) => c.runner_up).map((c) => c.key),
+  ];
+  const out = [];
+  const taken = [...shown];
+  for (const k of seq) {
+    if (out.length >= n) break;
+    const c = byKey.get(k);
+    if (out.includes(c) || taken.some((p) => p.key === c.key || (p.flight.id === c.flight.id && p.stay.id === c.stay.id))) continue;
+    out.push(c);
+    taken.push(c);
+  }
+  return out;
+}
+
+/** Lowest price + 2 alternatives, from the layout call's keys (decision #65). Returns the new plan list. */
+function plansWithAlternatives(cheapest, candidates, brief, asked) {
+  const plans = [cheapest, ...chooseOptions(candidates, brief, [cheapest], 2, asked)];
+  for (const p of plans) p.delta = p.total - cheapest.total;
+  return plans;
+}
+
+/**
+ * The better cabin to search, or null (decision #65, #64: 1 extra flight
+ * search, so only when the intake reading says the traveler would pay for it).
+ * The meaning lives in the reading's `upgrade` pref description, not here.
+ */
+function upgradeCabin(brief) {
+  const want = brief.prefs && brief.prefs.upgrade_interest && brief.prefs.upgrade_interest.value === true;
+  return want ? CABIN_UP[(brief.cabin && brief.cabin.value) || 'economy'] || null : null;
+}
+
+/** Apply the layout call's choice: its 2 alternatives (checked keys) and its checked caveat lines. */
+function applyLayoutChoice(result, layout, brief) {
+  if (!layout || !Array.isArray(result.options) || !result.plans.length) return;
+  const asked = layout.alternatives || [];
+  if (asked.length) {
+    result.plans = plansWithAlternatives(result.plans[0], result.options, brief, asked);
+    if (result.plans.length >= 3) result.fewer = [];
+  }
+  for (const p of result.plans) {
+    const line = layout.caveat_lines && layout.caveat_lines[p.key];
+    if (line && p.caveats && p.caveats.length) p.caveat_line = line;
+  }
+}
+
 // ---- src/curation/present.js -----------------------------------------------
 // Present: turn engine results into table view models (spec R7, R14; design §5).
 //
@@ -2590,9 +3009,12 @@ function stayTable(plan, plans, ctx) {
  * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
  */
 function stayFacts(row, anchorLabel, priceLabel) {
+  // Polish 1 (P1-6): four groups that fill a 2 x 2 grid; labels don't repeat their group.
+  const c = row.cancellation;
+  const freeCancel = c === 'Non-refundable' ? 'No' : c === 'Free cancellation' ? 'Yes' : c.replace(/^Free until /, 'Until ');
   return [
     { group: 'Hotel', items: [
-      { label: 'Stay', main: row.stay.main, sub: row.stay.sub },
+      { label: 'Name', main: row.stay.main, sub: row.stay.sub },
       { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
       { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
     ] },
@@ -2600,8 +3022,10 @@ function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Area', main: row.area, sub: '' },
       { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
     ] },
-    { group: 'Room', items: [{ label: 'Room and beds', main: row.room.main, sub: row.room.sub }] },
-    { group: 'Cancellation', items: [{ label: 'Cancellation', main: row.cancellation, sub: row.cancellation_sub || '' }] },
+    { group: 'Room and cancellation', items: [
+      { label: 'Room and beds', main: row.room.main, sub: row.room.sub },
+      { label: 'Free cancellation', main: freeCancel, sub: row.cancellation_sub || '' },
+    ] },
     { group: 'Price', items: [
       { label: priceLabel, main: row.total.main, sub: row.total.sub },
       { label: 'Price checked', source: row.source },
@@ -2906,21 +3330,19 @@ function howWePicked(result, brief) {
 }
 
 /**
- * R23: when no one-tap change finds a plan, one line instead of the table:
- * "No one-tap change finds a plan. The 1 flight we found fails: risky
- * connection (1), leaves or lands at night (1). Try other dates or a nearby airport."
+ * R23: when no one-tap change finds a plan, one line instead of the table.
+ * Polish 1 (P1-3): the blocking sentence above it already names the check, so
+ * this line just says what to do: "Nothing we found fits every check. Change
+ * the dates, the airport or a preference and we'll search again."
+ * R25: the airport advice is for flights only; stays name a stay wish instead.
  */
 function deadEndLine(result) {
   const d = result && result.dead_end;
   if (!d) return '';
-  const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
   // Loop 7 (R51): the part of a 2-city trip, after "we found".
   const where = d.part ? (d.part.city ? ` in ${d.part.city}` : ` from ${d.part.from} to ${d.part.to}`) : '';
-  const verb = d.count === 1 ? 'fails' : 'fail';
-  const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
-  // R25: the airport advice is for flights only; stays end with a stay-wish hint.
-  const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
-  return `No one-tap change finds a plan. The ${d.count} ${noun} we found${where} ${verb}: ${fails}. ${next}`;
+  const next = d.kind === 'flight' ? 'Change the dates, the airport or a preference' : 'Change the dates or a stay wish';
+  return `Nothing we found${where} fits every check. ${next} and we'll search again.`;
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
@@ -6786,6 +7208,14 @@ function switchState(b, k) {
   return { on, state: on ? 'On' : 'Off' };
 }
 
+// Polish 1 (P1-14): the control says what a tap does, with a chevron that turns.
+const moreLabel = (open) => `${open ? 'Fewer options' : 'More options'}<span class="chev" aria-hidden="true"></span>`;
+function setMore(open) {
+  const btn = document.getElementById('more');
+  btn.setAttribute('aria-expanded', String(open));
+  btn.innerHTML = moreLabel(open);
+}
+
 function renderTrip(refocusChip) {
   clearTimers();
   if (!S.brief) { location.hash = '#/'; return; }
@@ -6814,17 +7244,19 @@ function renderTrip(refocusChip) {
       ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1 && BACKEND.canSearch(b).ok)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
       ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
+      <p class="morerow"><button class="small ul morebtn" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">${moreLabel(moreOpen)}</button></p>
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
         const t = switchState(b, k);
         const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
-        return `<div class="switch"><span>${esc(name)}</span><span class="st">${esc(t.state)}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
+        const extra = t.assumed ? 'assumed for a week or more' : '';
+        return `<div class="switch"><span class="sw-l">${esc(name)}${extra ? `<span class="st">${esc(extra)}</span>` : ''}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
       }).join('')}
         <div class="switch"><label for="classSel">Hotel class</label><select id="classSel" data-class="1">${classOptions(b)}</select></div>
       </div></div>
-      <div class="sheetfoot">
-        <button class="small ash ul" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">More options</button>
-        <span>${n ? '' : `${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button>`}</span>
-      </div>
+      ${n ? '' : `<div class="sheetfoot">
+        <span></span>
+        <span>${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button></span>
+      </div>`}
     </div>
   </div>`;
   if (keptBox) swapAroundTextBox(html, keptBox); else app().innerHTML = html;
@@ -6835,7 +7267,7 @@ function renderTrip(refocusChip) {
   if (defaults) defaults.addEventListener('click', () => {
     const box = document.getElementById('moreBox');
     box.hidden = false;
-    document.getElementById('more').setAttribute('aria-expanded', 'true');
+    setMore(true);
     box.querySelector('[data-switch]').focus();
   });
   if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
@@ -6911,10 +7343,10 @@ function renderTrip(refocusChip) {
   }
   }
 
-  document.getElementById('more').addEventListener('click', (e) => {
+  document.getElementById('more').addEventListener('click', () => {
     const box = document.getElementById('moreBox');
     box.hidden = !box.hidden;
-    e.target.setAttribute('aria-expanded', String(!box.hidden));
+    setMore(!box.hidden);
   });
   app().querySelectorAll('[data-switch]').forEach((sw) => sw.addEventListener('click', () => {
     const k = sw.dataset.switch;
@@ -7319,7 +7751,8 @@ function renderPlans() {
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
-      </table>` : `<p class="note">${esc(dead || 'No one-tap change finds a plan. Edit the trip to try other dates or places.')}</p>`}
+      </table>` : `<p class="note">${esc(dead || "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again.")}</p>
+      <p class="acts deadacts"><a class="btn" href="#/trip">Edit trip →</a></p>`}
       ${nearFlightsHtml(nearFlightsTable(r, { brief: b, config: S.config, now: S.now, sample: S.sample }))}
       ${howHtml(r)}
     </div></div>`;
@@ -7338,7 +7771,7 @@ function renderPlans() {
   // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
   // block (R20), notes, the table, the totals note, How we picked.
   const notes = (r.multi ? multiNotesOrder(r.notes) : r.notes).filter((n) => n.code !== 'over_budget');
-  const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
+  const noteLine = (n) => `<p class="small${noteInfo(n)}"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
   const why = fewerLine(r, S.config, b);
   const whyBlock = why ? `<div class="whyfew" role="note">
       <p class="lead">${esc(why)}</p>
@@ -7388,16 +7821,23 @@ function renderPlans() {
  * R31 (Designer L4-D4): "Flights that passed" / "Closest flights" on the no-plan
  * page. Supporting information after "Try this": links say "View on …", never "Book".
  */
+// Polish 1 (P1-9): terra means "the one" or "this costs you something"; notes that
+// only inform get an ash dot.
+const INFO_NOTES = new Set(['multi_one_way', 'multi_between', 'stay_shorter', 'repicked']);
+const noteInfo = (n) => (INFO_NOTES.has(n.code === 'city_note' && n.note ? n.note.code : n.code) ? ' info' : '');
+
 function nearFlightsHtml(t) {
   if (!t) return '';
   const closest = t.variant === 'closest';
-  const cell = (c, l) => `<td data-l="${esc(l)}">${esc(c.main)}${sub(c.sub)}</td>`;
+  // P1-19: nothing breaks inside a time or a duration.
+  const nwSub = (t) => (t ? `<small>${esc(t).replace(/(\d+ h \d+ m|\d+:\d\d [ap]m)/g, '<span class="nw">$1</span>')}</small>` : '');
+  const cell = (c, l) => `<td data-l="${esc(l)}"><span class="nw">${esc(c.main)}</span>${nwSub(c.sub)}</td>`;
   return `<section class="nearfl" aria-labelledby="nearH">
     <h3 id="nearH">${esc(t.head)}</h3>
     <p class="ash">${esc(t.sub)}</p>
     <table class="tbl stack"><caption class="sr">${esc(t.head)}</caption>
-      <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col"><span class="sr">Link</span></th></tr></thead>
-      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="r" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
+      <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col" class="go"><span class="sr">Link</span></th></tr></thead>
+      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="go" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
     </table>
     ${t.more ? `<p class="fine">${esc(t.more)}</p>` : ''}
   </section>`;
@@ -7504,8 +7944,8 @@ function flightAltHtml(body, n) {
  */
 function lineHtml(items, label) {
   const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
-  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `${esc(x.dur)} flight` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
-  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
+  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `<span class="nw">${esc(x.dur)} flight</span>` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
+  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num nw">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
   return `<ol class="tline" aria-label="${esc(label)}">${items.map((x) => (x.kind === 'node' ? node(x) : x.kind === 'seg' ? seg(x) : gap(x))).join('')}</ol>`;
 }
 
@@ -7589,7 +8029,7 @@ function renderMultiPlan(key) {
         <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
         <p class="pwhy">${esc(multiWhy(plan, b, places, DATA.airports))}</p>
-        ${notes.map((x) => `<p class="small" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
+        ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
@@ -7601,7 +8041,6 @@ function renderMultiPlan(key) {
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
-          <div class="fsum">${multiFlightSummary(plan, b, places, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
           <div class="tl">${flights.map(flightGroup).join('')}</div>
         </div>
 
@@ -7618,7 +8057,7 @@ function renderMultiPlan(key) {
       </div>
 
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <p class="lead">${esc(book.lead)}</p>
+        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flights first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
           <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
@@ -7632,12 +8071,27 @@ function renderMultiPlan(key) {
       </div>
     </div>
   </div>`;
-  document.getElementById('bookBtn').addEventListener('click', (e) => {
-    S.bookOpen = !S.bookOpen;
-    document.getElementById('book').classList.toggle('open', S.bookOpen);
-    e.target.setAttribute('aria-expanded', String(S.bookOpen));
-    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
-  });
+  wireBook();
+}
+
+// Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
+// screen wherever the reader is; focus moves into it and Esc closes it.
+function wireBook() {
+  const btn = document.getElementById('bookBtn');
+  const drawer = document.getElementById('book');
+  const panel = drawer.closest('.panel');
+  const setOpen = (open, focus) => {
+    S.bookOpen = open;
+    panel.style.setProperty('--pbar-h', `${document.querySelector('.pbar').offsetHeight}px`);
+    drawer.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Close' : 'Book →';
+    if (!focus) return;
+    if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
+  };
+  if (S.bookOpen) setOpen(true, false);
+  btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
+  drawer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); } });
 }
 
 function renderPlan(key) {
@@ -7683,8 +8137,7 @@ function renderPlan(key) {
         </div>`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
-          ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
-          <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+          ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           ${timelineHtml(ft.timeline)}
           ${flightFactsHtml(ft.current, n)}
           ${ft.others.length ? `<div class="fother">
@@ -7718,7 +8171,7 @@ function renderPlan(key) {
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <p class="lead">${esc(book.lead)}</p>
+        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
           <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
@@ -7750,12 +8203,7 @@ function renderPlan(key) {
     const diff = next.delta === 0 ? '' : `, ${next.delta > 0 ? 'plus' : 'minus'} ${fmtMoney(Math.abs(next.delta))}`;
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
-  document.getElementById('bookBtn').addEventListener('click', (e) => {
-    S.bookOpen = !S.bookOpen;
-    document.getElementById('book').classList.toggle('open', S.bookOpen);
-    e.target.setAttribute('aria-expanded', String(S.bookOpen));
-    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
-  });
+  wireBook();
 }
 
 // ---- Static pages ----------------------------------------------------------------------
@@ -7773,7 +8221,7 @@ function renderHow() {
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
       ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket. ${SEPARATE_TICKETS_TEXT}`],
-      ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
+      ['Sensible hours', `Departs at or after ${fmtTime(fc.F4_earliest_departure)}; doesn't land between midnight and ${fmtTime(fc.F4_earliest_arrival)}`],
       ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
     ])}
     <h4>A good stay</h4>${t('Stay checks', [

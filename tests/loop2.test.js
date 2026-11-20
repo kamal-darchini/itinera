@@ -165,7 +165,7 @@ test('AC52: one flight with 2 stops → no relaxation table; the plain R23 line;
     seg('ORD', '2027-03-12T16:30', '-06:00', 'BOS', '2027-03-12T19:45', '-05:00')] }, back()]);
   const r = curate(makeBrief(), [twoStops], [rawStay('s')]);
   assert.deepEqual([r.plans.length, r.relaxations.length], [0, 0]);
-  assert.equal(deadEndLine(r), 'No one-tap change finds a plan. The 1 flight we found fails: 2 or more stops (1). Try other dates or a nearby airport.');
+  assert.equal(deadEndLine(r), "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again."); // Polish 1 (P1-3)
 });
 
 test('AC53a: T3-shaped → no single relaxation works; one pair row; applying it shows the plan, the facts in Good to know and the applied note', () => {

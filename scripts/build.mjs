@@ -25,6 +25,7 @@ const MODULES = [
   'src/curation/checks.js',
   'src/curation/prefs.js',
   'src/curation/pick.js',
+  'src/curation/options.js',
   'src/curation/present.js',
   'src/curation/journey.js',
   'src/curation/present-multi.js',
@@ -46,6 +47,18 @@ function fail(msg) {
   console.error(`build failed: ${msg}`);
   process.exit(1);
 }
+
+// Every relative import must name a module listed above the importer, or the
+// page calls a name that was never inlined ("isNearMiss is not defined").
+const IMPORT_FROM_RE = /^import\s[\s\S]*?from\s+['"](\.[^'"]+)['"]/gm;
+MODULES.forEach((file, i) => {
+  for (const m of read(file).matchAll(IMPORT_FROM_RE)) {
+    const dep = path.posix.join(path.posix.dirname(file), m[1]);
+    const at = MODULES.indexOf(dep);
+    if (at < 0) fail(`${file} imports ${dep}, which is not in MODULES`);
+    if (at > i) fail(`${file} imports ${dep}, which is listed after it in MODULES`);
+  }
+});
 
 const seen = new Map();
 const parts = MODULES.map((file) => {
@@ -83,7 +96,8 @@ const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) =
 for (const h of hosts) if (!ALLOWED.has(h) && !h.endsWith('.example')) fail(`unexpected host ${h}`);
 if (/package|bundle/i.test(read('src/ui/app.js').replace(/\/\/.*$/gm, ''))) fail('"package"/"bundle" wording in the UI (D4)');
 
-fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
-const out = path.join(ROOT, 'dist/itinera-prototype.html');
+// ITINERA_BUILD_OUT lets the build test write somewhere temporary.
+const out = process.env.ITINERA_BUILD_OUT ? path.resolve(process.env.ITINERA_BUILD_OUT) : path.join(ROOT, 'dist/itinera-prototype.html');
+fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(`wrote ${path.relative(ROOT, out)} (${(html.length / 1024).toFixed(0)} KB, ${MODULES.length} modules, hosts: ${[...hosts].sort().join(', ')})`);

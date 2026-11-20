@@ -123,7 +123,7 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   assert.ok(ft.current.fare.main && ft.current.bags.main && ft.current.source.main);
   // Page order: summary (R42) → timeline → facts → "Flights from your other plans" with Choose.
   const flightSect = app.slice(app.indexOf('<h4>Flight</h4>'), app.indexOf('<h4>Stay</h4>'));
-  const order = ['class="fsum"', 'timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightBodyHtml(o, false, n)'];
+  const order = ['class="fsum"', 'timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
   const at = order.map((x) => flightSect.indexOf(x));
   assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((x, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((x, y) => x - y), at);
@@ -137,6 +137,10 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   const opts = swapOptions(plan, result.plans, 'flight', result.staysFor);
   assert.ok(opts.length > 0 && ft.others.length === opts.length);
   assert.ok(ft.others.every((o) => o.fare.choosable));
+  // #65: short rows (airline and stops · times · journey · fare · Choose); Details opens the flight's own line. No swipe table.
+  assert.ok(ft.others.every((o) => o.timeline.directions.length === o.directions.length && o.directions.every((d) => /^(nonstop|\d stops? via .+)$/.test(d.via))));
+  assert.match(app, /<details class="sdet"><summary class="ul">Details<\/summary>\$\{timelineHtml\(body\.timeline\)\}\$\{flightFactsHtml\(body, n\)\}<\/details>/);
+  assert.doesNotMatch(app, /aria-label="Flights from your other plans, scrollable"/);
   const next = swapPart(plan, 'flight', opts[0].offer, c.brief, result.plans[0].total, result.staysFor);
   assert.notDeepEqual(flightTable(next, result.plans, c).timeline, ft.timeline);
   assert.notEqual(next.total, plan.total);

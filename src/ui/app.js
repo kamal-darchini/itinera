@@ -1407,20 +1407,24 @@ function currentPlan(key) {
   return S.swaps[key] || S.result.plans.find((p) => p.key === key);
 }
 
-function flightBodyHtml(body, isCurrent, n) {
-  const [out, back] = body.directions;
-  const rows = [out, back].filter(Boolean);
-  const first = rows[0];
-  const spanned = `<td rowspan="${rows.length}">${esc(body.bags.main)}${sub(body.bags.sub)}</td>
-    <td rowspan="${rows.length}">${sourceCell(body.source)}</td>
-    <td rowspan="${rows.length}" class="r num price"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s>` : ''}${esc(body.fare.main)}</span><small>${esc(body.fare.sub)}</small><span class="delta">${esc(body.fare.delta)}</span>${body.fare.choosable ? `<button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button>` : ''}</td>`;
-  const dirRow = (d, i) => `<tr><td>${i === 0 ? `<span class="tagc">${esc(body.tag)}</span>` : ''}<span class="strong">${esc(d.airline)}</span><small class="nw">${esc(d.numbers)}</small></td>
-    <td class="num nw">${esc(d.depart.main)}${sub(d.depart.sub)}</td><td class="num nw">${esc(d.arrive.main)}${sub(d.arrive.sub)}</td>
-    <td>${esc(d.stops.main)}${sub(d.stops.sub)}</td><td class="num nw">${esc(d.journey)}</td>${i === 0 ? spanned : ''}</tr>`;
-  return `<tbody class="${isCurrent ? 'cur' : 'alt'}">${rows.map(dirRow).join('')}</tbody>`;
+/**
+ * #65: another plan's flight as one short row: airline and stops · out and back
+ * times · journey · fare and Choose. "Details" opens its horizontal timeline and
+ * its fare facts (bags, price checked), so no table scrolls sideways.
+ */
+function flightAltHtml(body, n) {
+  const dirs = body.directions;
+  const lines = (f) => dirs.map((d, i) => `<span class="fl">${f(d, i)}</span>`).join('');
+  return `<li class="salt">
+    <div class="srow frow">
+      <span class="sn"><span class="tagc">${esc(body.tag)}</span><span class="strong">${esc(dirs.map((d) => d.airline).filter((a, i, all) => all.indexOf(a) === i).join(' / '))}</span>${lines((d, i) => `<small>${i === 0 ? 'Out' : 'Back'} · ${esc(d.via)}</small>`)}</span>
+      <span class="ft num">${lines((d, i) => `<span class="ash">${i === 0 ? 'Out' : 'Back'}</span> ${esc(d.depart.main)} → ${esc(d.arrive.main)}<small>${esc(d.depart.sub)} → ${esc(d.arrive.sub.split(' · ')[0])}</small>`)}</span>
+      <span class="fj num">${lines((d) => `${esc(d.journey)}<small>journey</small>`)}</span>
+      <span class="sp num"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span><small>for ${esc(String(n))}${body.fare.delta ? ` · ${esc(body.fare.delta)}` : ''}</small><button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button></span>
+    </div>
+    <details class="sdet"><summary class="ul">Details</summary>${timelineHtml(body.timeline)}${flightFactsHtml(body, n)}</details>
+  </li>`;
 }
-
-const SWIPE_FLIGHTS = 'Swipe the table to compare flights →';
 
 /**
  * Decision #65 (round 5): one direction is one horizontal line. Airports are
@@ -1615,13 +1619,7 @@ function renderPlan(key) {
           ${flightFactsHtml(ft.current, n)}
           ${ft.others.length ? `<div class="fother">
             <h5>Flights from your other plans</h5>
-            <div class="scroller pinR" tabindex="0" aria-label="Flights from your other plans, scrollable">
-              <table class="tbl pairs showalts" id="fT"><caption class="sr">Flights from your other plans</caption>
-                <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
-                ${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
-              </table>
-            </div>
-            <p class="hint alts" id="fHint">${esc(SWIPE_FLIGHTS)}</p>
+            <ul class="srows">${ft.others.map((o) => flightAltHtml(o, n)).join('')}</ul>
           </div>` : ''}
         </div>`,
     stays: `<div class="sect">
@@ -1669,8 +1667,6 @@ function renderPlan(key) {
     const open = tbl.classList.toggle('showalts');
     btn.setAttribute('aria-expanded', String(open));
     btn.textContent = open ? 'Hide' : btn.dataset.closed;
-    // L4-D12: on phones the summary lines carry the flight; the swipe hint is for comparing alternatives.
-    if (btn.dataset.alts === 'fT') document.getElementById('fHint').classList.toggle('alts', open);
   }));
   app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
     const [part, id] = btn.dataset.choose.split(':');

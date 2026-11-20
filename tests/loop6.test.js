@@ -89,8 +89,8 @@ test('L4-D12: one line per direction: "Out · day · dep → arr (+1) · stops, 
   // Phones only; the table stays (decision #15) and its hint is for comparing alternatives.
   const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
   assert.match(css, /\.fsum\{display:none\}\n@media \(max-width:640px\)\{\n  \.fsum\{display:block/);
-  assert.match(css, /#fHint\{display:none\}\n  #fHint\.alts\{display:block\}/);
-  assert.match(app, /'Swipe the table to compare flights →'/);
+  // #65: the other plans' flights are short rows now, so there is no swipe hint.
+  assert.doesNotMatch(app, /Swipe the table to compare flights/);
 });
 
 // ---- AC84–AC86: the Book panel, against the PM's cases (R40) -----------------------------

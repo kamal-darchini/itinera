@@ -281,7 +281,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (max-width:640px){.foot{padding:20px 18px}.static{padding:28px 18px}}
 .stag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.02em;color:var(--ash);box-shadow:inset 0 0 0 1px var(--mist);border-radius:999px;padding:1px 7px;margin-right:6px;vertical-align:1px}
 /* D-02: keep short values on one line on wide screens so tables stay calm */
-@media (min-width:981px){#fT td:nth-child(4),#fT td:nth-child(6),#hT td:nth-child(6),#hT td:nth-child(1) .strong{white-space:nowrap}}
 
 /* ===== P1 fixes (2026-11-16) ===== */
 /* D-11: a visible focus ring on the writing sheet, without boxing the big text in */
@@ -378,8 +377,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .fsum{display:block;margin:4px 0 10px}
   .fsum p{font-size:13px;line-height:1.45}
   .fsum p+p{margin-top:4px}
-  #fHint{display:none}
-  #fHint.alts{display:block}
   /* L4-D3: the stacked Book table is about 700 px tall at 400 px; show it whole. */
   .book.open{max-height:900px}
 }
@@ -491,7 +488,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .srow .sp .choose{display:block;margin-left:auto}
 .sdet{margin-top:6px;font-size:13px}
 .sdet summary{cursor:pointer;color:var(--ash);width:max-content}
-.sdet .sfacts{margin-top:12px}
+.sdet .sfacts,.sdet .tl{margin-top:12px}
+.frow{grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) minmax(0,.8fr) auto}
+.frow .fl{display:block}
+.frow .fl + .fl{margin-top:6px}
+.frow .sn .fl small{margin-top:0}
 @media (max-width:640px){
   .tline{display:block}
   .tn{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:8px 10px}
@@ -506,6 +507,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .sg dl > div{grid-template-columns:104px minmax(0,1fr)}
   .srow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .srow .sn{grid-column:1 / -1}
+  .frow{grid-template-columns:minmax(0,1fr) auto}
+  .frow .ft{grid-column:1}
   .srow .sp{grid-column:1 / -1;text-align:left;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
   .srow .sp .choose{margin:0 0 0 auto}
 }

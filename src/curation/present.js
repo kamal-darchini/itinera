@@ -360,6 +360,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
       arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
       stops: st,
+      // #65: the short row's stop line ("1 stop via Newark", "nonstop").
+      via: d.stops === 0 ? 'nonstop' : `${stopsWord(d.stops)}${d.layovers[0] ? ` via ${cityText(d.layovers[0].airport, airports)}` : ''}`,
       journey: fmtDuration(d.journey_min),
     };
   });
@@ -384,8 +386,11 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
 export function flightTable(plan, plans, ctx) {
   const changes = new Map((ctx.priceChanges || []).map((c) => [c.id, c]));
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
-  const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
-    flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
+  // #65: each other flight carries its own timeline, opened from its short row.
+  const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) => ({
+    ...flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)),
+    timeline: flightTimeline(o.offer, ctx),
+  }));
   // R62: the plan's own flight reads as a timeline; `current` keeps its fare, bags and price facts.
   return { current, others, headers: flightHeaders(ctx), timeline: flightTimeline(plan.flight, ctx) };
 }

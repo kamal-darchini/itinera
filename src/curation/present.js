@@ -47,11 +47,40 @@ export function anchorAbout(brief) {
   return `${a.value} = the centre / main sights; you said "${said}"`;
 }
 
-/** The chip: 'Walk to Chiado · up to 10 min (you said "very walkable")', or '… · up to 15 min' with the default (R61). */
+/**
+ * The chip (R61, AC126c): 'Walk to Chiado · up to 10 min (you said "very walkable")',
+ * '… · up to 15 min' with the default, '… · up to 20 min (you set it)' after a pick.
+ */
 export function walkChipText(brief, config) {
   const w = brief.toggles.walkable || {};
+  const why = w.mark === 'set' ? ' (you set it)' : w.said ? ` (you said "${w.said}")` : '';
+  if (w.transit_ok) return `Within ${config.stay_checks.S1_max_minutes_to_anchor} min of ${brief.anchor.value} by transit${why}`;
   const min = Number.isFinite(w.max_walk_min) ? w.max_walk_min : config.toggles.walkable_max_walk_min;
-  return `Walk to ${brief.anchor.value} · up to ${min} min${w.said ? ` (you said "${w.said}")` : ''}`;
+  return `Walk to ${brief.anchor.value} · up to ${min} min${why}`;
+}
+
+/** The presets the walk chip's menu offers (AC126c); no number input. */
+export const WALK_PRESETS = [5, 10, 15, 20, 30];
+
+/**
+ * The walk chip's menu rows (R61-F1, AC126c): the presets, the trip's own value
+ * as its own row when it isn't one, then transit and no check. Each row says
+ * what it sets on toggles.walkable; a pick is the traveler's (mark "set", hard).
+ */
+export function walkMenuItems(brief, config) {
+  const w = brief.toggles.walkable || {};
+  const usual = config.toggles.walkable_max_walk_min;
+  const cur = w.on && !w.transit_ok ? (Number.isFinite(w.max_walk_min) ? w.max_walk_min : usual) : null;
+  const quote = w.mark !== 'set' && w.said ? ` (you said "${w.said}")` : '';
+  const mins = [...new Set([...WALK_PRESETS, ...(cur !== null ? [cur] : [])])].sort((a, b) => a - b);
+  const rows = mins.map((n) => ({
+    label: `Up to ${n} min walk${n === usual ? ' (our usual)' : ''}${n === cur ? quote : ''}`,
+    current: n === cur,
+    value: { on: true, max_walk_min: n, transit_ok: false, strength: 'hard' },
+  }));
+  rows.push({ label: `Up to ${config.stay_checks.S1_max_minutes_to_anchor} min by transit`, current: Boolean(w.on && w.transit_ok), value: { on: true, transit_ok: true, strength: 'hard' } });
+  rows.push({ label: 'Any distance (no walk check)', current: !w.on, value: { on: false, transit_ok: false } });
+  return rows;
 }
 
 /** Loop 5 (R33, L4-D7): minutes to the anchor are our map estimate, so they read "about". */

@@ -21,7 +21,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
-  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -239,11 +239,10 @@ function chipMenu(id, b) {
     for (const n of [2000, 3000, 4000, 6000]) items.push({ label: `About ${fmtMoney(n)} all in`, current: b.budget.amount === n, apply: (x) => setBriefField(x, 'budget', n, places) });
     items.push({ other: 'budget' });
   } else if (id === 'anchor') {
-    const a = b.anchor.value;
-    items.push({ label: `${walkChipText(b, S.config || DATA.config)} on foot`, current: b.toggles.walkable.on,
-      apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
-    items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
-      apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+    // R61-F1 (AC126c): preset walk limits, then transit, then no check; no number input.
+    for (const row of walkMenuItems(b, S.config || DATA.config)) {
+      items.push({ label: row.label, current: row.current, apply: (x) => setBriefField(x, 'toggle:walkable', row.value, places) });
+    }
   } else if (id === 'between') {
     // Loop 7a: how to travel between the two cities (Kamal, #52).
     for (const o of betweenOptions(b)) items.push({ label: o.label, current: Boolean(b.between && b.between[0] && b.between[0].mode === o.value), apply: (x) => setBriefField(x, 'between', o.value, places) });

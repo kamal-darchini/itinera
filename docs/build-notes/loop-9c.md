@@ -42,3 +42,16 @@ _Engineer C · 2026-11-19 · branch `worktree-agent-a96f32b2cdd47950f`, on `inte
 
 ## Next
 - PL: merge and deploy, then run one live T1 with "hotel close to touristy areas, luxury, very walkable". Check the chip (`up to 10 min (you said "very walkable")` if the model sets it), the Stay row lead, and the "Chiado = …" line.
+
+## R61-F1 follow-ups (2026-11-19)
+- **AC124 (Claude part):** `tests/recorded/anthropic-intake-walkable.json` holds one Claude reply per text: (a) "walkable hotel", (b) "within walking distance of the city center", (c) "very walkable" and (d) "ideally walkable", and (e) "we love walking".
+  - They are **hand-made** to the R61 prompt in the API's wire form, not live recordings. The PL should replace them with live replies on the next run of these texts.
+  - `tests/phase1/r4.test.ts` reads each one through `readTrip`. It checks (a)–(c) hard, (b) anchor Chiado `read`, (c) limit 10, (d) soft and (e) inferred.
+- **Prompt:** I dropped the old anchor line that said walkable is "read"/"inferred" if they want to walk there. That line now points to the R61 walking rule.
+- **Walk chip menu (AC126c):**
+  - The menu lists the presets: "Up to 5 / 10 / 15 (our usual) / 20 / 30 min walk".
+  - The trip's value is marked current with its quote ("(you said "very walkable")"). A value that isn't a preset (e.g. 12) gets its own row, in order.
+  - The last two rows are "Up to 30 min by transit" and "Any distance (no walk check)".
+  - A pick sets the toggle (`set`, hard), and the chip reads `Walk to Chiado · up to 20 min (you set it)`, solid. The run then uses 20, and the longer-walk row goes to 40.
+  - There is no number input. The rows use the existing chip menu (`menuitem`, ↑ ↓ / Enter, ≥ 44 px), so I didn't re-measure them in a browser.
+- **Code:** `walkMenuItems` and `WALK_PRESETS` in `present.js` (the menu is pure and tested); `app.js` only renders those rows.

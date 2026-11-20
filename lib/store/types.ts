@@ -16,6 +16,15 @@ export type RunStep = {
   at: string; // ISO time
 };
 
+/** RL hooks (decision #54): which team configuration ran and how likely it was. Never drop propensity. */
+export type RunRL = { team_config: string; propensity: number; policy: string };
+/** What this run cost: provider calls by source, Anthropic $ (search + linked intake) and wall time. */
+export type RunCost = { calls: Record<string, number>; llm_usd: number; intake_usd: number | null; ms: number };
+/** A traveler's rating of the plan set (1–5), set later through POST /api/runs/:id/rating. */
+export type RunRating = { value: number; plan_key: string | null; at: string };
+/** One reading of the traveler's words (/api/trips): who read it and what it cost. */
+export type IntakeRecord = { id: string; created_at: string; source: 'claude' | 'keywords'; usd: number; ms: number; reason?: string | null };
+
 export type RunRecord = {
   id: string;
   created_at: string;
@@ -29,6 +38,14 @@ export type RunRecord = {
   ms?: number;
   plans?: unknown;
   error?: string;
+  // L7-T2 run log (lib/run-log.ts): RL fields, cost, the rules used, the §6 summary.
+  rl?: RunRL;
+  cost?: RunCost;
+  critic_score?: number | null;
+  rating?: RunRating | null;
+  thresholds?: unknown;
+  summary?: unknown;
+  intake?: IntakeRecord | null;
 };
 
 export type CounterResult = { ok: boolean; value: number };
@@ -48,4 +65,8 @@ export interface Store {
   addStep(runId: string, step: RunStep): Promise<void>;
   finishRun(runId: string, patch: Partial<RunRecord>): Promise<void>;
   getRun(runId: string): Promise<RunRecord | null>;
+
+  /** L7-T2: one intake reading, so a run can say who read the trip and what it cost. */
+  recordIntake(rec: IntakeRecord): Promise<void>;
+  getIntake(id: string): Promise<IntakeRecord | null>;
 }

@@ -9,7 +9,7 @@
 // once. Firestore free tier: 50k reads / 20k writes a day; one search writes
 // about 8 documents.
 
-import type { Store, RunRecord, RunStep, CounterResult } from './types.ts';
+import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord } from './types.ts';
 
 /** The small slice of the Firestore client this store uses (lets tests pass a fake). */
 export type FirestoreLike = {
@@ -70,6 +70,16 @@ export class FirestoreStore implements Store {
     if (!snap.exists) return null;
     const steps = await this.db.collection(`runs/${runId}/steps`).orderBy('at').get();
     return { ...(snap.data() as RunRecord), steps: steps.docs.map((d: any) => d.data() as RunStep) };
+  }
+
+  // L7-T2: intake readings in their own collection (intakes/{id}); the run links to one.
+  async recordIntake(rec: IntakeRecord): Promise<void> {
+    await this.db.doc(`intakes/${rec.id}`).set(clean(rec));
+  }
+
+  async getIntake(id: string): Promise<IntakeRecord | null> {
+    const snap = await this.db.doc(`intakes/${id}`).get();
+    return snap.exists ? (snap.data() as IntakeRecord) : null;
   }
 }
 

@@ -1,0 +1,131 @@
+// Loop 7, server side (spec R46–R52; AC93d, AC94, AC95f, AC96, AC100): the
+// Claude reader fills the 2-city template (decision #58), the switch, the
+// search per leg and per city with its calls counted, and the run record.
+// No network: the Ignav one-way stub is hand-made (tests/recorded/ignav-one-way-stub.json).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readTrip } from '../../lib/intake/index.ts';
+import { buildRequest } from '../../lib/intake/haiku.ts';
+import { validateBrief, BadBrief } from '../../lib/validate.ts';
+import { readSettings } from '../../lib/settings.ts';
+import { runSearch } from '../../lib/orchestrator.ts';
+import { chooseSources } from '../../lib/providers/index.ts';
+import { ignavOneWayRequest } from '../../lib/providers/ignav.ts';
+import { parseTrip, setBriefField, isMultiCity } from '../../src/intake/parse.js';
+import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
+
+const TEXT = 'Seattle to Lisbon and Porto, Mar 3 – 10, 2 adults, 4 nights in Lisbon and 3 in Porto, fly between';
+
+async function claude(text: string, multi: any, extra: Record<string, string> = {}) {
+  const settings = liveSettings({ ITINERA_MULTI_CITY: 'true', ...extra });
+  const { budget } = budgetFor(settings);
+  const route = { match: () => true, respond: () => {
+    const b = recorded('anthropic-intake.json');
+    const r = JSON.parse(b.content[1].text);
+    r.other_places = [];
+    r.destination.city = 'lisbon';
+    r.dates = { start: '2027-03-03', end: '2027-03-10', nights: 7, window_start: '', window_end: '', window_quote: '' };
+    r.multi_city = multi;
+    return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
+  } };
+  return readTrip(text, TODAY, { settings, budget, fetch: fakeFetch([route]).fn as any, places: data.places });
+}
+const cities = (a: number, b: number) => [{ city: 'lisbon', nights: a }, { city: 'porto', nights: b }];
+
+test('AC93d / AC94 (Claude): the template carries the meaning; nights per city and the way between come from the reading', async () => {
+  const mc = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema.properties.multi_city;
+  assert.match(mc.properties.between_mode.description, /never guess/);
+  assert.match(mc.properties.cities.items.properties.nights.description, /-1 if not said/);
+  const a = await claude(TEXT, { cities: cities(4, 3), between_mode: 'flight', between_said: 'fly between' });
+  assert.equal(a.source, 'claude');
+  assert.deepEqual(a.brief.cities.map((c: any) => [c.value, c.nights, c.mark]), [['lisbon', 4, 'read'], ['porto', 3, 'read']]);
+  assert.deepEqual([a.brief.between[0].mode, a.brief.between[0].mark, a.brief.questions.length], ['flight', 'read', 0]);
+  for (const [mode, said] of [['ground', 'take the train between'], ['ground', "we'll drive"], ['self', "we'll make our own way to Porto"]]) {
+    const r = await claude(TEXT, { cities: cities(4, 3), between_mode: mode, between_said: said });
+    assert.deepEqual([r.brief.between[0].mode, r.brief.between[0].said], [mode, said]);
+  }
+  // Not said → the question, never a mode; "-1" nights → the nights question.
+  const ask = await claude('Seattle to Lisbon then Porto, Mar 3 – 10, 2 adults', { cities: cities(-1, -1), between_mode: 'none', between_said: '' });
+  assert.deepEqual(ask.brief.questions.map((q: any) => q.id), ['city_nights', 'between']);
+  assert.equal(ask.brief.between[0].mode, null);
+});
+
+test('AC95f: switch off → the Claude multi_city block is ignored (AC4 as today) and validateBrief refuses a 2-city brief', async () => {
+  const off = await claude(TEXT, { cities: cities(4, 3), between_mode: 'flight', between_said: '' }, { ITINERA_MULTI_CITY: 'false' });
+  assert.equal(isMultiCity(off.brief), false);
+  assert.equal(readSettings({}).multiCity, false);
+  const ready = setBriefField(setBriefField(parseTrip(TEXT, data.places, TODAY, { multiCity: true }), 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);
+  assert.throws(() => validateBrief(ready, data.places, TODAY), /not supported: 2 cities/);
+  assert.ok(isMultiCity(validateBrief(ready, data.places, TODAY, { multiCity: true })));
+  // AC94d: unanswered → refused even with the switch on.
+  const unanswered = setBriefField(parseTrip(TEXT, data.places, TODAY, { multiCity: true }), 'city_nights', [4, 3], data.places);
+  assert.throws(() => validateBrief(unanswered, data.places, TODAY, { multiCity: true }), BadBrief);
+});
+
+// ---- AC96, AC100: the search per leg and per city ------------------------------------------
+
+const STUB = recorded('ignav-one-way-stub.json');
+function routes() {
+  return [
+    { match: (u: string) => u === 'https://ignav.com/api/fares/one-way', respond: (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      const key = `${b.origin}>${b.destination}`;
+      return { body: { origin: b.origin, destination: b.destination, departure_date: b.departure_date, ...(STUB[key] || { itineraries: [] }) } };
+    } },
+    { match: (u: string) => u.includes('/data/hotels?'), respond: () => ({ body: recorded('real-liteapi-hotels.json') }) },
+    { match: (u: string) => u.endsWith('/data/hotelTypes'), respond: () => ({ body: recorded('liteapi-hotel-types.json') }) },
+    { match: (u: string) => u.endsWith('/hotels/rates'), respond: () => ({ body: recorded('real-liteapi-rates.json') }) },
+  ];
+}
+
+async function search(mode: 'flight' | 'ground', extra: Record<string, string> = {}) {
+  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_MULTI_CITY: 'true', ITINERA_ALLOW_UNLINKED_STAYS: 'true', ...extra });
+  const { budget, store } = budgetFor(settings);
+  const f = fakeFetch(routes());
+  const brief = validateBrief(setBriefField(setBriefField(parseTrip(TEXT, data.places, TODAY, { multiCity: true }), 'city_nights', [4, 3], data.places), 'between', mode, data.places), data.places, TODAY, { multiCity: true });
+  const events: any[] = [];
+  await runSearch(brief, {}, { settings, budget, store, sources: chooseSources(settings, {}), fetch: f.fn as any, data, now: () => NOW, newId: () => 'mc1' }, (e) => events.push(e));
+  return { events, calls: f.calls, budget, store, result: events.find((e) => e.type === 'result')?.result };
+}
+
+test('AC96: 3 one-way Ignav searches (Seattle → Lisbon Mar 3, Lisbon → Porto Mar 7, Porto → Seattle Mar 10); 2 with ground; stays per city window; every call counted', async () => {
+  const r = await search('flight');
+  const ignav = r.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));
+  assert.deepEqual(ignav.map((b) => [b.origin, b.destination, b.departure_date, b.return_date]), [['SEA', 'LIS', '2027-03-03', undefined], ['LIS', 'OPO', '2027-03-07', undefined], ['OPO', 'SEA', '2027-03-10', undefined]]);
+  const rates = r.calls.filter((c) => c.url.endsWith('/hotels/rates')).map((c) => JSON.parse(c.init.body));
+  assert.deepEqual(rates.map((b) => [b.checkin, b.checkout]), [['2027-03-04', '2027-03-07'], ['2027-03-07', '2027-03-10']]);
+  const usage = (await r.budget.usage()).calls_today;
+  assert.deepEqual([usage.ignav, usage.liteapi], [3, 5]); // LiteAPI: hotel list + rates per window, + one hotel-types lookup (cold cache)
+  assert.equal(r.result.multi, true);
+
+  const g = await search('ground');
+  const gi = g.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));
+  assert.deepEqual(gi.map((b) => [b.origin, b.destination]), [['SEA', 'LIS'], ['OPO', 'SEA']]);
+  const gr = g.calls.filter((c) => c.url.endsWith('/hotels/rates')).map((c) => JSON.parse(c.init.body));
+  assert.deepEqual(gr.map((b) => [b.checkin, b.checkout]), [['2027-03-04', '2027-03-07'], ['2027-03-07', '2027-03-10']]); // Porto from the change day
+  assert.equal((await g.budget.usage()).calls_today.ignav, 2);
+});
+
+test('AC96: with only 2 Ignav calls left today, a flight-between trip stops before any call and says so', async () => {
+  const r = await search('flight', { ITINERA_IGNAV_CALLS_PER_DAY: '2' });
+  assert.equal(r.calls.length, 0);
+  const blocked = r.events.find((e) => e.type === 'blocked');
+  assert.match(blocked.message, /needs 3 flight searches/);
+});
+
+test('AC100: the run record keeps each flight leg (route, date, calls, looked, passed) and each city\'s stay windows', async () => {
+  const r = await search('flight');
+  const run = await r.store.getRun('mc1');
+  const legs = run!.steps.filter((s) => s.step === 'flight_leg');
+  assert.deepEqual(legs.map((s: any) => [s.details.from, s.details.to, s.details.date, s.calls, typeof s.looked, typeof s.passed]), [
+    ['seattle', 'lisbon', '2027-03-03', 1, 'number', 'number'], ['lisbon', 'porto', '2027-03-07', 1, 'number', 'number'], ['porto', 'seattle', '2027-03-10', 1, 'number', 'number'],
+  ]);
+  const cities = run!.steps.filter((s) => s.step === 'stays_city');
+  assert.deepEqual(cities.map((s: any) => [s.details.city, s.details.windows]), [['lisbon', ['2027-03-04>2027-03-07']], ['porto', ['2027-03-07>2027-03-10']]]);
+});
+
+test('Ignav one-way request: the leg\'s codes and date, metro codes and seats as for a round trip, no return date', () => {
+  const brief = parseTrip('Boston to Osaka, Apr 10 – 20, 2 adults and a 9 year old', data.places, TODAY);
+  const req = ignavOneWayRequest(brief, { key: 'out', from: 'boston', to: 'osaka', date: '2027-04-10' }, data.places);
+  assert.deepEqual([req.origin, req.destination, req.departure_date, req.return_date, req.adults], ['BOS', 'OSA', '2027-04-10', undefined, 3]);
+});

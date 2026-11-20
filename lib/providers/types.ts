@@ -42,7 +42,12 @@ export interface FlightSource {
   /** true when results are sample data, not a provider's. */
   sample: boolean;
   search(brief: Brief, ctx: SourceContext): Promise<RawFlight[]>;
+  /** Loop 7 (multi-city): one one-way search for one leg (city keys and the leg's date). */
+  searchOneWay?(brief: Brief, leg: FlightLeg, ctx: SourceContext): Promise<RawFlight[]>;
 }
+
+/** One flight leg of a 2-city trip (R49). */
+export type FlightLeg = { key: string; from: string; to: string; date: string };
 
 export interface StaySource {
   name: string;

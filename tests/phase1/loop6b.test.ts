@@ -52,7 +52,7 @@ test('L4-D6: the stay is shorter than the trip (it starts on the landing day) â†
 });
 
 test('L4-D13: a Searching step that finished with 0 passed shows the Designer line; other notes win; running steps stay quiet', () => {
-  assert.equal(ZERO_PASSED_TEXT, "None passed. Next we'll show changes that would work.");
+  assert.equal(ZERO_PASSED_TEXT, "None passed. Next we'll show why, and any change that would work."); // R38 (L7-D2)
   assert.equal(stepNote({ status: 'done', passed: 0 }, 'done'), ZERO_PASSED_TEXT);
   assert.equal(stepNote({ status: 'done', passed: 3 }, 'done'), '');
   assert.equal(stepNote({ status: 'done', passed: 0, note: 'No nonstop flights; looking at 1 stop.' }, 'done'), 'No nonstop flights; looking at 1 stop.');

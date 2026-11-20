@@ -102,7 +102,7 @@ function applyLiveQuotes(rawFlights, state, quotes) {
 }
 
 /** Count each dropped offer under its first failing check (R9). */
-function countDrops(offers, kind, config, brief) {
+export function countDrops(offers, kind, config, brief) {
   const counts = new Map();
   const byId = new Map();
   for (const o of offers) {
@@ -137,7 +137,7 @@ function dropLabel(id, offers, config, brief, kind) {
 }
 
 /** Which check ruled out every flight (or stay)? The one most offers fail; toggles win ties. */
-function blockingCheck(offers, kind, config, brief) {
+export function blockingCheck(offers, kind, config, brief) {
   const counts = new Map();
   for (const o of offers) for (const id of o.failures) counts.set(id, (counts.get(id) || 0) + 1);
   const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || (b[0].startsWith('T_') ? 1 : 0) - (a[0].startsWith('T_') ? 1 : 0));
@@ -177,7 +177,7 @@ export function configWithRelaxations(config, ids = []) {
  * (its toggle is off, or already set aside for this run). Returns the changed
  * input, its label and what the page sends back to apply it.
  */
-function relaxStep(r, brief, config, suspended) {
+export function relaxStep(r, brief, config, suspended) {
   if (r.turn_off_toggle) {
     const t = brief.toggles[r.turn_off_toggle];
     // A set-aside soft wish already isn't checked: turning it off changes nothing (R23).
@@ -216,7 +216,7 @@ function relaxStep(r, brief, config, suspended) {
  * Config relaxations marked `per_wish` become one row per required stay wish
  * (R25): "Include stays that don't say if they have pets", "Don't require pets".
  */
-function expandPerWish(relaxations, brief, suspended) {
+export function expandPerWish(relaxations, brief, suspended) {
   const out = [];
   for (const r of relaxations) {
     if (!r.per_wish) { out.push(r); continue; }
@@ -235,7 +235,7 @@ function expandPerWish(relaxations, brief, suspended) {
 }
 
 /** "Allow connections up to 6 h" + "Allow flights at any hour" → "Allow connections up to 6 h and flights at any hour". */
-function pairLabel(a, b) {
+export function pairLabel(a, b) {
   const second = b.replace(/^Allow /, '');
   return `${a} and ${second[0].toLowerCase()}${second.slice(1)}`;
 }
@@ -279,7 +279,7 @@ export function findRelaxations(input, blocking, suspended = new Set()) {
 }
 
 /** R23: what the offers of the blocking kind fail, each check with its count (every failure counted). */
-function deadEnd(offers, kind, config, brief) {
+export function deadEnd(offers, kind, config, brief) {
   const counts = new Map();
   for (const o of offers) for (const id of o.failures) counts.set(id, (counts.get(id) || 0) + 1);
   const fails = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ check: id, name: failName(id, config, brief), count }));

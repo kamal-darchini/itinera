@@ -3,8 +3,8 @@
 _PM · 2026-11-19 · Spec §2.8 R40–R43, AC84–AC90 · Build notes `docs/build-notes/loop-6.md` (Engineer B) · Code and tests read on `integration` (merge `76568f7`, Loop 6 + Find-plans hotfix), which is what is deploying_
 
 ## Summary
-- **Verdict: accepted against the spec it was built to. 6 of 7 ACs pass, and 1 is still open.**
-  - AC86 is open. Its 400 px "nothing clipped" check is visual. The Engineer checked it in headless Chrome, but I couldn't re-run it (no browser automation for a local file here). The PL's live click-through at 400 px closes it.
+- **Verdict: accepted against the spec it was built to. 7 of 7 ACs pass.**
+  - AC86 passed in the PL's live check on rev 00020: at 400 px the open Book panel table is 360 px wide, `document.scrollWidth` is 400, and nothing is clipped.
 - **Amended copy (after the build):** two strings changed after Loop 6 was built, so the merged code fails them for now. This is expected, and each fix is one string, going to Engineer B after the date panel.
   - AC85 (i) is L7-D3: "Choose 2 rooms on the site; the link doesn't set the room count." as its own sub line. The build appends "Pick 2 rooms there".
   - AC89 is L7-D1: main "No", sub "+$50 for a refundable rate here, free to cancel until Feb 18". The build shows "No · refundable at this hotel for +$50" / "Free until Feb 18".
@@ -17,7 +17,7 @@ _PM · 2026-11-19 · Spec §2.8 R40–R43, AC84–AC90 · Build notes `docs/buil
 |---|---|---|
 | AC84 | Pass | `loop6.test.js` › AC84 (T2 sample, Fastest). Checked: the lead equals `BOOK_LEAD`; the steps are "1 · Flight" and "2 · Stay"; the flight What is "Air Canada · AC …" with "Out Wed Feb 24 · back Sat Feb 27"; We saw is "$… for 1" with "Checked live … ago"; the stay is "Miradouro Suites" with "Seen … ago · may have changed" and "Search on StaySite" / "Opens a search for your dates; look for Miradouro Suites"; the note equals `BOOK_PANEL_NOTE`; the sample suffix is kept. Also checked in the L4-D3 tests on the Lisbon sample |
 | AC85 | Pass (a)–(h) · **(i) fails the amended copy** | `loop6.test.js` › AC85:<br>(a) "Book on FareSite" / "Opens this flight".<br>(b) "Search on FareSite" / "… look for UA 1288 at 7:05 am".<br>(c) "Our estimate, not a live price".<br>(d) "Includes about $140 for bags, paid to the airline" (and not when the bags are known).<br>(e) "No booking link (test mode)".<br>(f) "Out Mon Oct 4" only.<br>(g) "Ask Casa Graça about pets before you book."<br>(h) `CHILD_AS_ADULT_TEXT` under the flight price.<br>"Book on" appears only in (a), and "package"/"bundle" never appears.<br>(i) The test expects "Pick 2 rooms there". The amended AC wants the L7-D3 sub line, which is not built yet |
-| AC86 | **Open** | The page renders What / We saw / Link `data-l` labels, and the CSS has `.book.open{max-height:640px}` with 900 px under 640 px (tested). The build notes report headless Chrome at 400 px: 708 of 708 px visible, no sideways scroll, nothing under 44 px. I couldn't re-run that browser check, so it stays open until the PL's 400 px click-through |
+| AC86 | Pass (PL live, rev 00020) | The page renders What / We saw / Link `data-l` labels, and the CSS has `.book.open{max-height:640px}` with 900 px under 640 px (tested). The build notes report headless Chrome at 400 px: 708 of 708 px visible, no sideways scroll, nothing under 44 px. PL live check, rev 00020: the table is 360 px inside a 400 px viewport, `scrollWidth` 400, nothing clipped |
 | AC87 | Pass | `loop6.test.js` › AC87: every plan's `whyText` equals its comparison "Why this one" cell. `app.js` renders `.pwhy` only when `headerLabel === plan.label`, so the line is hidden after a swap (test L4-D8) |
 | AC88 | Pass | `loop6.test.js` › L4-D12: the Out line is exactly "Out · Mon Oct 4 · 7:05 am → 8:15 am (+1) · 1 stop, Newark 4 h 15 m · 17 h 10 m", and Back follows the same pattern. One-way gives only the Out line. `.fsum` is hidden above 640 px and shown at ≤ 640 px. The hint "Swipe the table to compare flights →" shows only with `#fHint.alts` |
 | AC89 | Pass as built · **fails the amended copy** | `loop6.test.js` › AC89: the $500 plan with the $550 sibling gives `{ main: 'No · refundable at this hotel for +$50', sub: 'Free until Feb 18' }`, and the Stay table sub is "Free until Feb 18". Plans, totals and the R20 line are identical with and without the sibling. The amended AC (L7-D1) wants main "No", sub "+$50 for a refundable rate here, free to cancel until Feb 18", and on the Plan page "Non-refundable" with the same sub |
@@ -31,8 +31,7 @@ _PM · 2026-11-19 · Spec §2.8 R40–R43, AC84–AC90 · Build notes `docs/buil
 ## Handoff
 - Status: done
 - Produced: `docs/reviews/loop-6-pm.md`
-- Decisions I made: Loop 6 is accepted against the spec as built. AC86 stays open until a browser check at 400 px. AC85 (i) and AC89 fail the copy amended after the build, with the fixes queued (L7-D3, L7-D1).
+- Decisions I made: Loop 6 is accepted against the spec as built, and AC86 is closed by the PL's live check. AC85 (i) and AC89 fail the copy amended after the build, with the fixes queued (L7-D3, L7-D1).
 - Decisions I need: none.
 - Next:
-  - PL: click through the Book panel at 400 px on the deployed rev to close AC86.
   - Engineer B, after the date panel: L7-D1 and L7-D3, then update the AC85 (i) and AC89 tests.

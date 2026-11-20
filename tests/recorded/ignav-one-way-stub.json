@@ -1,0 +1,113 @@
+{
+ "_note": "HAND-MADE stub for Ignav POST /api/fares/one-way (docs/one-way: same fields as round-trip, no return_date). Assumed response: the round-trip itinerary shape with `outbound` only (VERIFY on the first live run). Keyed by origin>destination code; Loop 7, AC96.",
+ "SEA>LIS": {
+  "observed_at": "2026-11-16T17:00:00Z",
+  "itineraries": [
+   {
+    "price": {
+     "amount": 1040,
+     "currency": "USD",
+     "status": "verified"
+    },
+    "cabin_class": "economy",
+    "has_mixed_carriers": false,
+    "ignav_id": "ow-ua-sea-lis",
+    "outbound": {
+     "carrier": "United Airlines",
+     "segments": [
+      {
+       "marketing_carrier_code": "UA",
+       "flight_number": "1288",
+       "departure_airport": "SEA",
+       "departure_timezone": "America/Los_Angeles",
+       "departure_time_utc": "2027-03-03T15:05:00Z",
+       "arrival_airport": "EWR",
+       "arrival_timezone": "America/New_York",
+       "arrival_time_utc": "2027-03-03T20:30:00Z"
+      },
+      {
+       "marketing_carrier_code": "UA",
+       "flight_number": "64",
+       "departure_airport": "EWR",
+       "departure_timezone": "America/New_York",
+       "departure_time_utc": "2027-03-04T00:45:00Z",
+       "arrival_airport": "LIS",
+       "arrival_timezone": "Europe/Lisbon",
+       "arrival_time_utc": "2027-03-04T08:15:00Z"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "LIS>OPO": {
+  "observed_at": "2026-11-16T17:00:00Z",
+  "itineraries": [
+   {
+    "price": {
+     "amount": 180,
+     "currency": "USD",
+     "status": "verified"
+    },
+    "cabin_class": "economy",
+    "has_mixed_carriers": false,
+    "ignav_id": "ow-tp-lis-opo",
+    "outbound": {
+     "carrier": "TAP Air Portugal",
+     "segments": [
+      {
+       "marketing_carrier_code": "TP",
+       "flight_number": "1940",
+       "departure_airport": "LIS",
+       "departure_timezone": "Europe/Lisbon",
+       "departure_time_utc": "2027-03-07T09:00:00Z",
+       "arrival_airport": "OPO",
+       "arrival_timezone": "Europe/Lisbon",
+       "arrival_time_utc": "2027-03-07T09:55:00Z"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "OPO>SEA": {
+  "observed_at": "2026-11-16T17:00:00Z",
+  "itineraries": [
+   {
+    "price": {
+     "amount": 1120,
+     "currency": "USD",
+     "status": "verified"
+    },
+    "cabin_class": "economy",
+    "has_mixed_carriers": false,
+    "ignav_id": "ow-ua-opo-sea",
+    "outbound": {
+     "carrier": "United Airlines",
+     "segments": [
+      {
+       "marketing_carrier_code": "UA",
+       "flight_number": "69",
+       "departure_airport": "OPO",
+       "departure_timezone": "Europe/Lisbon",
+       "departure_time_utc": "2027-03-10T11:00:00Z",
+       "arrival_airport": "EWR",
+       "arrival_timezone": "America/New_York",
+       "arrival_time_utc": "2027-03-10T19:20:00Z"
+      },
+      {
+       "marketing_carrier_code": "UA",
+       "flight_number": "1987",
+       "departure_airport": "EWR",
+       "departure_timezone": "America/New_York",
+       "departure_time_utc": "2027-03-10T22:30:00Z",
+       "arrival_airport": "SEA",
+       "arrival_timezone": "America/Los_Angeles",
+       "arrival_time_utc": "2027-03-11T04:40:00Z"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

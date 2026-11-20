@@ -18,6 +18,8 @@
 
 import { runCuration, configWithRelaxations } from '../src/curation/engine.js';
 import { searchNote } from '../src/curation/present.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight, stayWindow } from '../src/curation/normalize.js';
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
@@ -58,6 +60,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 
 /** The engine result as JSON for the page: functions dropped, stays per window kept for swaps. */
 export function serializeResult(result: any) {
+  if (result.multi) return result; // Loop 7: a 2-city result has no functions to drop
   const staysByWindow: Record<string, any[]> = {};
   for (const f of result.flights) {
     const k = f.stay_window.key;
@@ -80,6 +83,14 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
   };
 
   // 0. Cost guard: the daily search cap.
+  // Loop 7 (R49): a 2-city search needs one Ignav call per leg; stop before any call if they don't fit today.
+  if (isMultiCity(brief) && !sources.sample) {
+    const legs = brief.between[0].mode === 'flight' ? 3 : 2;
+    if ((await budget.callsLeft('ignav')) < legs) {
+      emit({ type: 'blocked', reason: 'provider_cap', message: `Itinera has reached today's flight-search limit. A two-city trip needs ${legs} flight searches; try again tomorrow.` });
+      return;
+    }
+  }
   const gate = await budget.startSearch();
   if (!gate.ok) {
     emit({ type: 'blocked', reason: gate.reason!, message: BLOCKED_TEXT[gate.reason!] || 'Searches are paused.' });
@@ -92,6 +103,8 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall } as any,
   };
+
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, deps, ctx, runId, started, log, emit);
 
   const work = async () => {
     // 1. Flights.
@@ -201,6 +214,103 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     await store.finishRun(runId, {
       status: 'done', ms: now() - started,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
+    });
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
+  } catch (e: any) {
+    await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
+    emit({ type: 'error', run_id: runId, message: String(e.message || e) });
+  }
+}
+
+// ============================================================================
+// Loop 7: a 2-city search (spec R49, R52). One one-way flight search per leg,
+// one stay search per city window, then src/curation/multi.js. Behind
+// ITINERA_MULTI_CITY: validateBrief refuses a 2-city brief while it is off.
+//
+// Calls per search (the build notes state them): Ignav 3 (2 with no flight
+// between the cities); LiteAPI ≤ 2 windows per city × (hotel list + rates
+// [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
+// ============================================================================
+async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void): Promise<void> {
+  const now = deps.now || Date.now;
+  const { settings, store, sources, data } = deps;
+  const dates = multiCityDates(brief)!;
+  const legs = multiLegs(brief, dates);
+  const mode = brief.between[0].mode;
+  const work = async () => {
+    // 1. Flights, one leg at a time (each call through the cost guard inside the source).
+    if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
+    const legRaws: any[][] = [];
+    for (const leg of legs) {
+      emit({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
+      const t = now();
+      try {
+        legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
+      } catch (e: any) {
+        const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
+        await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
+        emit({ type: 'step', step: 'flights', status: 'failed', note });
+        throw new Error(note);
+      }
+    }
+    // 2. Stays per city and window: city 1 from the out leg's landing days to the change day;
+    //    city 2 from the between leg's landing days (or the change day) to the end day.
+    const landings = (raws: any[]) => raws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean);
+    const windowsFor = (raws: any[], checkOut: string, fixedIn?: string) => {
+      const counts = new Map<string, { w: StayWindow; n: number }>();
+      const add = (checkIn: string) => {
+        const nights = Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000);
+        if (nights < 1) return;
+        const key = `${checkIn}>${checkOut}`;
+        const c = counts.get(key) || { w: { check_in: checkIn, check_out: checkOut, nights, key }, n: 0 };
+        c.n += 1;
+        counts.set(key, c);
+      };
+      if (fixedIn) add(fixedIn);
+      else for (const f of landings(raws) as any[]) add(f.directions[f.directions.length - 1].arr.slice(0, 10));
+      return [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key)).slice(0, settings.limits.stayWindowsPerSearch).map((c) => c.w);
+    };
+    const [c1, c2] = brief.cities.map((c: any) => c.value);
+    const plan = [
+      { city: c1, windows: windowsFor(legRaws[0], dates.change) },
+      { city: c2, windows: mode === 'flight' ? windowsFor(legRaws[1], dates.end) : windowsFor([], dates.end, dates.change) },
+    ];
+    const cache = new Map<string, any[]>();
+    const failed: string[] = [];
+    emit({ type: 'step', step: 'stays', status: 'running', source: sources.stays.name });
+    for (const p of plan) {
+      const cb = cityBrief(brief, p.city, data.places);
+      await Promise.all(p.windows.map(async (w) => {
+        try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); } catch { failed.push(`${p.city}|${w.key}`); }
+      }));
+    }
+    const triedAll = plan.every((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));
+    if (triedAll) throw new Error(`${sources.stays.name} didn't respond.`);
+
+    // 3. Curation per part (code, no LLM).
+    const t = now();
+    const result: any = runMultiCuration({
+      brief, config, airports: data.airports, places: data.places, now: ctx.now, dates,
+      legs: legs.map((l, i) => ({ ...l, raws: legRaws[i] })),
+      cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
+      maxWindows: settings.limits.stayWindowsPerSearch,
+    });
+    // R52: each flight leg and each city's stay windows in the run record.
+    for (const part of result.parts) {
+      if (part.type === 'leg') await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: part.looked, passed: part.passed, calls: sources.sample ? 0 : 1, details: { from: part.from, to: part.to, date: part.date } });
+      else await log({ step: 'stays_city', status: 'done', ms: 0, source: sources.stays.name, looked: part.looked, passed: part.passed, details: { city: part.city, windows: plan.find((p) => p.city === part.city)!.windows.map((w) => w.key), failed: failed.filter((k) => k.startsWith(`${part.city}|`)).map((k) => k.split('|')[1]) } });
+    }
+    await log({ step: 'plans', status: 'done', ms: now() - t, passed: result.plans.length });
+    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });
+    emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed });
+    emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
+    return result;
+  };
+  try {
+    const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
+    await store.finishRun(runId, {
+      status: 'done', ms: now() - started,
+      plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),
     });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {

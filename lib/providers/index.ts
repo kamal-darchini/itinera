@@ -34,6 +34,8 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
 
   const flights = s.flightSearchSource === 'ignav' ? ignavFlights(s.keys.ignav!) : travelpayoutsFlights(s.keys.travelpayouts!);
   const liveCheck = s.flightSearchSource === 'travelpayouts' && s.keys.ignav ? ignavLiveCheck(s.keys.ignav) : null;
+  // Loop 7: a 2-city trip searches one-way legs; Ignav does them even when Travelpayouts is the round-trip source.
+  if (!flights.searchOneWay && s.keys.ignav) flights.searchOneWay = ignavFlights(s.keys.ignav).searchOneWay;
   return {
     flights,
     stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays),

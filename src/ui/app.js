@@ -14,7 +14,7 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, BETWEEN_OPTIONS, finishBrief } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
@@ -125,7 +125,7 @@ function briefChips(b) {
     chips.push({ id: 'route', text: route, mark });
     const hop = isMultiCity(b) && b.between && b.between[0];
     if (hop && hop.mode) {
-      const how = { flight: 'flight', ground: 'train or bus', self: 'you arrange it' }[hop.mode];
+      const how = { flight: 'flight', ground: 'train or bus (not searched)', self: 'you arrange it' }[hop.mode]; // multi-city.md §A1
       chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark });
     }
   }
@@ -245,7 +245,7 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
   } else if (id === 'between') {
     // Loop 7a: how to travel between the two cities (Kamal, #52).
-    for (const o of BETWEEN_OPTIONS) items.push({ label: o.label, current: Boolean(b.between && b.between[0] && b.between[0].mode === o.value), apply: (x) => setBriefField(x, 'between', o.value, places) });
+    for (const o of betweenOptions(b)) items.push({ label: o.label, current: Boolean(b.between && b.between[0] && b.between[0].mode === o.value), apply: (x) => setBriefField(x, 'between', o.value, places) });
   } else if (id === 'hotel_class') {
     const hc = b.toggles.hotel_class;
     const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);

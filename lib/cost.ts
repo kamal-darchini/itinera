@@ -68,6 +68,13 @@ export class Budget {
     return r.ok ? { ok: true } : { ok: false, reason: 'provider_cap' };
   }
 
+  /** Calls left today for a provider (read only; Loop 7 checks a 2-city search fits before its first call). */
+  async callsLeft(provider: Provider): Promise<number> {
+    if (!this.paidEnabled) return 0;
+    const used = await this.store.getCounter(`calls_${provider}_${dayKey(this.clock())}`);
+    return Math.max(0, this.settings.limits.callsPerDay[provider] - used);
+  }
+
   /** Reserve the worst-case cost of one LLM call. Returns the reservation (micro-USD) or a refusal. */
   async reserveLlm(worstUsd: number): Promise<Decision & { reserved?: number }> {
     if (!this.paidEnabled) return { ok: false, reason: 'kill_switch' };

@@ -33,6 +33,15 @@ You own **how it works**: architecture, code, tests, reliability, and technical 
 - **Write build notes** in `docs/build-notes/<feature>.md`: what was built, how to run and test it, known issues, and what you'd do next.
 - Log architecture decisions in `docs/decisions.md`.
 
+# Understanding what the traveler means: templates and Claude, not hard rules (decisions #57, #58)
+Kamal's words: "avoid hard ruling. make template what you want and ask the Haiku model to parse for you."
+- **Don't hand-code rules that interpret the traveler's words.** That means no new regexes, keyword lists or fixed number maps for things like "walkable", "luxury", "late February" or "if possible".
+- **Instead, write a template:** a JSON schema of the fields you need, each with a short description and the allowed values. Let the Claude intake (Haiku, `lib/intake/haiku.ts`) fill it from the text. Put the meaning in the field description and the system prompt (e.g. "max_walk_min: how many minutes on foot the traveler would accept to the main sights; 'very walkable' ≈ 10"), not in code.
+- **Keep the template within the API limits** (`tests/phase1/schema-limits.test.ts`): ≤12 union types, ≤24 optional properties. Use plain types with "" or -1 for "not said", never nullable unions.
+- **Validate what comes back** (`lib/validate.ts`): types and ranges only. Show every interpretation to the traveler so they can change it.
+- The keyword reader (`src/intake/parse.js`) is the fallback for when Claude is unavailable. Keep it simple, and don't grow it to match Claude.
+- Hard limits stay in code only for facts and safety: prices, availability, source labels, cost caps.
+
 # Never
 
 - Make anything public, deploy to an external host, or use Kamal's accounts or keys without his explicit go-ahead.

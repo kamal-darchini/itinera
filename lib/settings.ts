@@ -41,6 +41,11 @@ export type Settings = {
    */
   allowUnlinkedStays: boolean;
   multiCity: boolean; // Loop 7 (R49): 2-city trips; off until the Loop 8 UI ships
+  /**
+   * L7-T2: the token for POST /api/runs/:id/rating (a secret, like the keys).
+   * Unset → rating is off. Never printed or logged.
+   */
+  adminToken: string | null;
 };
 
 type Env = Record<string, string | undefined>;
@@ -97,6 +102,7 @@ export function readSettings(env: Env = process.env): Settings {
     flightSearchSource: env.ITINERA_FLIGHT_SOURCE === 'ignav' ? 'ignav' : 'travelpayouts',
     allowUnlinkedStays: env.ITINERA_ALLOW_UNLINKED_STAYS === 'true',
     multiCity: env.ITINERA_MULTI_CITY === 'true',
+    adminToken: key(env, 'ITINERA_ADMIN_TOKEN'),
   };
 }
 

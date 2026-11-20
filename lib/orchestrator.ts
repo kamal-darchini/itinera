@@ -29,6 +29,7 @@ import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
+import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string }
@@ -70,11 +71,12 @@ export function serializeResult(result: any) {
   return { ...rest, stays_by_window: staysByWindow };
 }
 
-export async function runSearch(brief: any, opts: { relaxations?: string[] }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
+export async function runSearch(brief: any, opts: { relaxations?: string[]; intakeId?: string }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
   const now = deps.now || Date.now;
   const runId = (deps.newId || (() => crypto.randomUUID()))();
   const started = now();
-  const { settings, budget, store, sources, data } = deps;
+  const { settings, budget, sources, data } = deps;
+  let store = deps.store;
   const steps: RunStep[] = [];
   const log = async (s: Omit<RunStep, 'at'>) => {
     const step = { ...s, at: new Date(now()).toISOString() };
@@ -98,13 +100,19 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
   }
 
   const config = configWithRelaxations(data.config, opts.relaxations || []);
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0 });
+  // L7-T2 run log (lib/run-log.ts): the arm and its propensity, a per-run
+  // meter on the cost guard, and the intake reading the page links to.
+  const rl = pickTeamConfig();
+  const meter = meterBudget(budget);
+  const intake = await linkedIntake(store, opts.intakeId);
+  store = withRunCost(deps.store, meter, intake, () => now() - started);
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   const ctx: SourceContext = {
-    budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
+    budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall } as any,
   };
 
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, deps, ctx, runId, started, log, emit);
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit);
 
   const work = async () => {
     // 1. Flights.
@@ -214,6 +222,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     await store.finishRun(runId, {
       status: 'done', ms: now() - started,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
+      summary: runSummary(result, brief),
     });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {
@@ -311,6 +320,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     await store.finishRun(runId, {
       status: 'done', ms: now() - started,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),
+      summary: runSummary(result, brief),
     });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
   } catch (e: any) {

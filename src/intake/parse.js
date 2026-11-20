@@ -100,6 +100,75 @@ export function findUnknownPlaces(text, places) {
   const DEST = `(?:\\b(?:[Tt]o|[Ii]n|[Vv]isit(?:ing)?|and|then|plus)|&|→|->)\\s+(?:then\\s+)?${NAME}`;
   for (const m of text.matchAll(new RegExp(DEST, 'gu'))) add(m[1], 'destination');
   // The first role found wins: "from X" is checked first, so X stays an origin.
+  // PM-4: the same places typed in lower case ("lisbon and rome").
+  for (const p of findLowercasePlaces(text, places, known)) {
+    if (!found.some((f) => f.name.toLowerCase() === p.name.toLowerCase())) found.push(p);
+  }
+  return found;
+}
+
+// ---- Lower-case places (PM-4) ------------------------------------------------------
+
+// Words that often follow "lisbon and …" or "… to" but are not places. A
+// lower-case word only counts as a place when it sits next to a city we know
+// ("lisbon and rome", "to rome and lisbon", "seattle to rome", "from rome to
+// lisbon") and none of its words is in this list.
+const NOT_PLACE_WORDS = new Set(`
+a an the my our your his her their its this that these those some any all both each
+i we me us you he she they it him them myself ourselves
+and or but then plus also maybe perhaps possibly probably either
+to from for in on at of by with without around about near nearby under over into onto
+back return returning home stay stays staying spend spending
+see do eat drink relax rest explore visit visiting tour shop love like want need would will can could should
+fly flying flight flights hotel hotels room rooms stay airbnb apartment
+day days night nights week weeks weekend weekends month months year trip trips side day-trip daytrip
+wife husband partner girlfriend boyfriend kids kid children child family friends friend baby parents mom dad
+nonstop direct walkable walking cheap budget luxury nice good great beautiful best nearby surroundings surrounding area areas region coast beach beaches countryside
+economy business premium first class coach
+one two three four five six seven eight nine ten
+early mid late next last please thanks
+`.trim().split(/\s+/));
+
+const titleCase = (s) => s.replace(/(^|[\s-])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase());
+
+/**
+ * PM-4: places the traveler typed in lower case that the city table doesn't
+ * know, next to a city it does know. Returns [{ name, role }], names in Title Case.
+ * `known` is the set of lower-case city names, aliases and neighborhoods.
+ */
+export function findLowercasePlaces(text, places, known) {
+  const lower = text.toLowerCase().replace(/[’']/g, "'");
+  const knownCities = [];
+  for (const c of Object.values(places.cities)) knownCities.push(c.name.toLowerCase(), ...(c.aliases || []));
+  knownCities.push(...Object.keys(places.ambiguous));
+  const CITY = `(?:${knownCities.sort((a, b) => b.length - a.length).map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`;
+  const WORDS = "([a-z][a-z'-]{2,}(?:\\s+[a-z][a-z'-]{2,}){0,2})";
+  const AND = "\\s*,?\\s*(?:and|&|then|plus|\\+)\\s+(?:then\\s+)?(?:on\\s+)?(?:to\\s+)?";
+  const months = new Set([...MONTH_NAMES, ...MONTH_SHORT, 'sept'].map((m) => m.toLowerCase()));
+  const notPlaces = new Set([...NOT_PLACES].map((w) => w.toLowerCase()));
+  const found = [];
+  const add = (raw, role) => {
+    // Stop at the first word that isn't a place word: "rome for 10 nights" → "rome".
+    const words = [];
+    for (const w of raw.split(/\s+/)) {
+      if (NOT_PLACE_WORDS.has(w) || months.has(w) || notPlaces.has(w) || /\d/.test(w)) break;
+      words.push(w);
+    }
+    const name = words.join(' ');
+    if (!name || known.has(name) || knownCities.some((k) => name === k || name.startsWith(k + ' '))) return;
+    if (!found.some((f) => f.name.toLowerCase() === name)) found.push({ name: titleCase(name), role });
+  };
+  // "lisbon and rome", "lisbon then rome", "lisbon & rome"
+  for (const m of lower.matchAll(new RegExp(`\\b${CITY}${AND}${WORDS}`, 'g'))) add(m[1], 'destination');
+  // "to rome and lisbon", "visit rome then lisbon"
+  for (const m of lower.matchAll(new RegExp(`\\b(?:to|in|visit|visiting)\\s+${WORDS}${AND}${CITY}\\b`, 'g'))) {
+    const words = m[1].split(/\s+/);
+    add(words[words.length - 1], 'destination'); // the word right before "and"
+  }
+  // "from rome to lisbon": an origin we don't have
+  for (const m of lower.matchAll(new RegExp(`\\bfrom\\s+${WORDS}\\s+(?:to|→|->)\\s+${CITY}\\b`, 'g'))) add(m[1], 'origin');
+  // "seattle to rome": a sole destination we don't have
+  for (const m of lower.matchAll(new RegExp(`\\b${CITY}\\s+(?:to|→|->)\\s+${WORDS}`, 'g'))) add(m[1], 'destination');
   return found;
 }
 
@@ -424,6 +493,9 @@ export function parseTrip(text, places, today) {
   if (adults) { t.adults = toNumber(adults[1]); t.mark = 'read'; }
   else if (group) { t.adults = toNumber(group[1]); t.mark = 'read'; }
   else if (/\b(just me|solo|alone|by myself)\b/.test(lower)) { t.adults = 1; t.mark = 'read'; }
+  // PM-3: "for 2", "for two" … "for six" = that many adults, when no children are named
+  // ("for 2 nights", "for 2-star", "for 2,500" and "for 2 to 3" are not people).
+  else if (!kids && !family && forParty(lower)) { t.adults = forParty(lower); t.mark = 'read'; }
   else if (/with my (wife|husband|partner|girlfriend|boyfriend)/.test(lower)) { t.adults = 2; t.mark = 'inferred'; }
   // "a 9 year old", "our 7-year-old": ages given without the word "child" (T3).
   const yearOlds = [...lower.matchAll(/\b(\d{1,2})[- ]years?[- ]olds?\b/g)].map((m) => Number(m[1])).filter((a) => a <= 17);
@@ -516,13 +588,31 @@ function listWords(items) {
   return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/**
+ * D-5: what the "Checked bag for each traveler" switch shows. It is on when the
+ * traveler asked, or when we assume a bag because the trip is 7 nights or more
+ * (spec F5) and they haven't turned it off by hand ({ on: false, mark: 'set' }).
+ */
+export function checkedBagsSwitch(brief) {
+  const t = brief.toggles.checked_bags;
+  const assumed = !t.on && t.mark !== 'set' && (brief.dates.nights || 0) >= 7;
+  return { on: t.on || assumed, assumed, state: t.on ? 'On' : assumed ? 'On · assumed for a week or more' : 'Off' };
+}
+
+/** PM-3: "for two" / "for 3" → 3, or null. Only 2–6: one is "just me", more is past R4. */
+export function forParty(lower) {
+  const m = /\bfor\s+(2|3|4|5|6|two|three|four|five|six)\b(?!\s*(?:[,.]\d|-?\s*(?:nights?|days?|weeks?|months?|hours?|hrs?|h\b|stars?|★|beds?|bedrooms?|rooms?|k\b|\$|usd|dollars?|grand|bags?|stops?|(?:-|–|to|or)\s*\d|(?:to|or)\s+(?:three|four|five|six|seven|eight|nine|ten)\b)))/.exec(lower);
+  return m ? toNumber(m[1]) : null;
+}
+
 /** Recompute questions and limits after any change. */
 export function finishBrief(brief, places) {
   // Briefs made before Loop 1 (or by tests) have no class toggle or wishes yet.
   if (!brief.toggles.hotel_class) brief.toggles.hotel_class = defaultHotelClass();
   if (!Array.isArray(brief.wishes)) brief.wishes = [];
-  // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
-  const checked = brief.toggles.checked_bags.on || (brief.dates.nights || 0) >= 7;
+  // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5),
+  // unless the traveler turned the checked-bag switch off by hand (D-5).
+  const checked = checkedBagsSwitch(brief).on;
   brief.bags = {
     value: checked ? 'Carry-on + checked bag each' : 'Carry-on each',
     mark: brief.toggles.checked_bags.on ? brief.toggles.checked_bags.mark : 'default',

@@ -44,6 +44,15 @@ export function classText(stay) {
   return known(stay.stars) ? `${stay.stars}★ (as listed on ${stay.source})` : 'Class not listed';
 }
 
+/**
+ * D-3: the same label split for narrow table cells: main "4★", sub "as listed
+ * on LiteAPI" (a small grey subline), so the cell doesn't wrap to 3 lines on a
+ * phone. "Class not listed" stays one line. The source is still shown.
+ */
+export function classCell(stay) {
+  return known(stay.stars) ? { main: `${stay.stars}★`, sub: `as listed on ${stay.source}` } : { main: 'Class not listed', sub: '' };
+}
+
 /** Short class for the More comfort "why" cell: "5★", or "class not listed". */
 const shortClass = (stars) => (known(stars) ? `${stars}★` : 'class not listed');
 const score10 = (n) => (Number.isFinite(n) ? `${n.toFixed(1)}/10` : 'no score');
@@ -177,7 +186,7 @@ export function comparisonTable(plans, ctx) {
       return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'stay', label: 'Stay', cells: cell((p) => ({ main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
-    { id: 'class', label: 'Hotel class', cells: cell((p) => ({ main: classText(p.stay), muted: !known(p.stay.stars) })) },
+    { id: 'class', label: 'Hotel class', cells: cell((p) => ({ ...classCell(p.stay), muted: !known(p.stay.stars) })) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
@@ -246,6 +255,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     tag,
     stay: { main: offer.name, sub: offer.type },
     class: classText(offer),
+    class_cell: classCell(offer), // D-3: what the Stay table shows
     area: offer.area,
     to_anchor: { main: anchorText, sub: known(offer.terrain_note) ? offer.terrain_note : '' },
     reviews: reviewText(offer),

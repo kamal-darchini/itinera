@@ -11,7 +11,15 @@ checks: no console errors or page errors; the Lisbon plans show the spec's
 numbers; changing the flight or stay updates the total; links open in a new
 tab on the sample sites; no "package"/"bundle" text; no page-wide horizontal
 overflow on a phone. Prints one line per check and exits 1 on any failure.
-Needs: playwright for Python and a Chrome/Chromium binary.
+Needs: playwright for Python and a Chrome/Chromium binary (Google Chrome on a
+Mac is found too; otherwise Playwright's own Chromium is used).
+
+Updated in loop 3 (D-25) to the loop-1 copy ("Lowest price", "Three ways to
+go.", "See this plan →", "Swap in …") and the 2-tap flow: the answer to the
+last question starts the search, and a brief with nothing to ask, guess or
+flag (Osaka) goes straight to it. Also checks the loop-3 items (PM-3, PM-4,
+D-3, D-4, D-5). Copy owned by the loop-2 build (the R20 "why only N" suffix)
+is checked by its prefix only.
 """
 import pathlib
 import re
@@ -24,7 +32,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = sys.argv[sys.argv.index("--url") + 1] if "--url" in sys.argv else (ROOT / "dist" / "itinera-prototype.html").as_uri()
 ORIGIN = re.match(r"(https?://[^/]+)", PAGE).group(1) if PAGE.startswith("http") else "file:"
 SHOTS = pathlib.Path(sys.argv[sys.argv.index("--shots") + 1]) if "--shots" in sys.argv else None
-CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROME = (shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+          or (MAC_CHROME if pathlib.Path(MAC_CHROME).exists() else None))
 
 results = []
 
@@ -41,16 +51,25 @@ def shot(page, name):
 
 
 def start(page, starter):
+    """Home → a sample sentence → "Plan it →". Lands on Check your trip, or straight on the search."""
     page.goto(PAGE)
     page.get_by_role("button", name=starter).click()
     page.get_by_role("button", name="Plan it →").click()
-    page.wait_for_selector("h2:has-text('Got it'), h2:has-text(\"Here's your trip\")")
+    page.wait_for_url(re.compile(r"#/(trip|search|plans)$"), timeout=8000)
+    page.wait_for_selector("main h2")
 
 
-def find_plans(page):
-    page.get_by_role("button", name="Find plans →").click()
+def wait_plans(page):
+    """The search runs by itself after the last answer (loop-1 flow); wait for the Plans page."""
     page.wait_for_url(re.compile(r"#/plans$"), timeout=8000)
     page.wait_for_selector("main h2")
+    page.wait_for_timeout(300)
+
+
+def answer(page, label):
+    """Tap a question answer; the last answer starts the search (tap 2 of 2)."""
+    page.get_by_role("button", name=label).click()
+    wait_plans(page)
 
 
 def comparison_totals(page):
@@ -61,7 +80,7 @@ def run(width):
     tag = f"[{width}px]"
     errors = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"]) if CHROME else p.chromium.launch()
         ctx = browser.new_context(viewport={"width": width, "height": 900})
         page = ctx.new_page()
         page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text} @ {m.location.get('url', '')}") if m.type == "error" else None)
@@ -74,14 +93,15 @@ def run(width):
         page.goto(PAGE)
         shot(page, f"{width}-1-home")
         start(page, "Seattle to Lisbon, early October →")
-        check(f"{tag} Lisbon read-back asks one question", page.locator("main h2").inner_text() == "Got it. One quick question.")
+        check(f"{tag} Lisbon read-back asks one question", page.locator("main h2").inner_text() == "One thing to check.")
         chips = page.locator(".heard .chip").all_inner_texts()
         check(f"{tag} chips show route, guesses and defaults", any("Seattle → Lisbon" in c for c in chips) and any("Prefer no overnight flights" in c for c in chips), str(chips))
         shot(page, f"{width}-2-trip")
-        page.get_by_role("button", name="Oct 4 – 11").click()
-        check(f"{tag} answering the question gives Here's your trip.", page.locator("main h2").inner_text() == "Here's your trip.")
-        find_plans(page)
-        check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three good ways to go.")
+        answer(page, "Oct 4 – 11")
+        check(f"{tag} 2 taps: answering the week starts the search", page.url.endswith("#/plans"))
+        check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three ways to go.")
+        names = page.locator("table.cmp thead th.pc").all_inner_texts()
+        check(f"{tag} plan names: Lowest price, Fastest, Best located", names == ["Lowest price", "Fastest", "Best located"], str(names))
         check(f"{tag} D-16: '16 h 00 m back' in the comparison", "14 h 05 m out · 16 h 00 m back" in page.locator("table.cmp").inner_text())
         totals = comparison_totals(page)
         check(f"{tag} Lisbon totals $2,492 / $2,598 / $2,900 (stay Oct 5 – 11)", totals == ["$2,492", "$2,598", "$2,900"], str(totals))
@@ -91,7 +111,21 @@ def run(width):
         check(f"{tag} prices labeled sample", "Sample data" in body)
         shot(page, f"{width}-3-plans")
 
-        page.get_by_role("link", name="Open plan").first.click()
+        if width <= 640:
+            hint, table = page.locator("#cmpHint"), page.locator("#cmpScroll")
+            check(f"{tag} D-4: swipe hint visible directly above the comparison",
+                  hint.is_visible() and hint.bounding_box()["y"] < table.bounding_box()["y"])
+            check(f"{tag} D-4: right-edge fade while the table can scroll", "more" in (table.get_attribute("class") or ""))
+            table.evaluate("e => { e.scrollLeft = e.scrollWidth; e.dispatchEvent(new Event('scroll')); }")
+            page.wait_for_timeout(100)
+            check(f"{tag} D-4: no fade at the end of the table", "more" not in (table.get_attribute("class") or ""))
+        else:
+            check(f"{tag} D-4: no swipe hint when the table fits", not page.locator("#cmpHint").is_visible())
+        cls_cell = page.locator("table.cmp tr", has=page.locator("th", has_text="Hotel class")).locator("td").nth(2)
+        check(f"{tag} D-3: class cell '4★' with the source as a subline",
+              cls_cell.inner_text().split("\n")[0] == "4★" and cls_cell.locator("small").inner_text() == "as listed on StaySite", cls_cell.inner_text())
+
+        page.get_by_role("link", name="See this plan →").first.click()
         page.wait_for_selector("#tot")
         check(f"{tag} plan total $2,492", page.locator("#tot").inner_text() == "$2,492")
         meta = page.locator(".pbody .meta").inner_text()
@@ -110,19 +144,22 @@ def run(width):
         check(f"{tag} D-02: source cell has a Sample tag, no per-row 'Sample link'",
               src.locator(".stag").count() == 1 and "Sample link" not in page.locator(".panel").inner_text())
         check(f"{tag} journey table has 7 rows", page.locator("table.itin tbody tr").count() == 7)
-        page.get_by_role("button", name="Show the Fastest plan's flight").click()
+        page.get_by_role("button", name="Swap in the Fastest plan's flight").click()
         page.locator("#fT [data-choose]").first.click()
         check(f"{tag} choosing the Fastest flight updates total to $2,598", page.locator("#tot").inner_text() == "$2,598")
         check(f"{tag} D-03: header becomes 'Your plan' after a swap", page.locator(".ph span").first.inner_text() == "Your plan")
-        check(f"{tag} change note", page.locator("#chg").inner_text() == "+$106 vs. Cheapest good · the other part is unchanged", page.locator("#chg").inner_text())
+        check(f"{tag} change note", page.locator("#chg").inner_text() == "+$106 vs. Lowest price · the other part is unchanged", page.locator("#chg").inner_text())
         check(f"{tag} flight is now Air Canada, stay unchanged",
               "Air Canada" in page.locator("#fT tbody.cur").inner_text() and "Casa Graça" in page.locator("#hT tbody.cur").inner_text())
-        page.get_by_role("button", name="Show the Best located plan's stay").click()
+        page.get_by_role("button", name="Swap in the Best located plan's stay").click()
         page.locator("#hT [data-choose]").first.click()
         check(f"{tag} choosing the Best located stay updates total to $3,006", page.locator("#tot").inner_text() == "$3,006")
-        check(f"{tag} both parts changed: no 'other part is unchanged'", page.locator("#chg").inner_text() == "+$514 vs. Cheapest good", page.locator("#chg").inner_text())
+        check(f"{tag} both parts changed: no 'other part is unchanged'", page.locator("#chg").inner_text() == "+$514 vs. Lowest price", page.locator("#chg").inner_text())
         toggle = page.locator('[data-alts="fT"]').inner_text()
-        check(f"{tag} D-04: toggle reads 'Show other plans' flight' when rows come from 2 plans", toggle == "Show other plans' flight", toggle)
+        check(f"{tag} D-04: toggle reads 'Swap in another plan's flight' when rows come from 2 plans", toggle == "Swap in another plan's flight", toggle)
+        stay_class = page.locator("#hT tbody.cur td").nth(1)
+        check(f"{tag} D-3: Stay table class cell '4★' + 'as listed on StaySite'",
+              stay_class.inner_text().split("\n")[0] == "4★" and stay_class.locator("small").inner_text() == "as listed on StaySite", stay_class.inner_text())
         book_text = page.locator("#book").inner_text()
         check(f"{tag} AC32: Book row says Second, for Oct 5 – 11", "Second, for Oct 5 – 11" in book_text)
         page.get_by_role("button", name="Book →").click()
@@ -143,17 +180,26 @@ def run(width):
         page.go_back()
         page.wait_for_url(re.compile(r"#/plans$"))
         check(f"{tag} D-14: the swap announcement is cleared on leaving the plan", page.locator("#announce").inner_text() == "")
-        check(f"{tag} Back returns to the plans", page.locator("main h2").inner_text() == "Three good ways to go.")
+        check(f"{tag} Back returns to the plans", page.locator("main h2").inner_text() == "Three ways to go.")
 
         # --- AC28b: traveler sets No overnight flights → no plans + relaxation ---
+        # The week answer starts the search, so set the switch first.
         page.goto(PAGE + "#/")
         start(page, "Seattle to Lisbon, early October →")
-        page.get_by_role("button", name="Oct 4 – 11").click()
         page.get_by_role("button", name="More options").click()
         sw = page.locator('[data-switch="no_overnight"]')
         sw.click()  # inferred on → set off
         page.locator('[data-switch="no_overnight"]').click()  # set on: now a hard choice
-        find_plans(page)
+        bags = page.locator(".switch", has=page.locator('[data-switch="checked_bags"]'))
+        check(f"{tag} D-5: a week-long trip shows Checked bag On, assumed",
+              bags.locator(".st").inner_text() == "On · assumed for a week or more"
+              and page.locator('[data-switch="checked_bags"]').get_attribute("aria-checked") == "true", bags.inner_text())
+        page.locator('[data-switch="checked_bags"]').click()
+        defaults = page.locator("[data-defaults]").inner_text()
+        check(f"{tag} D-5: switching it off → Off, and the Assumed chip drops the checked bag",
+              bags.locator(".st").inner_text() == "Off" and "checked bag" not in defaults, defaults)
+        page.locator('[data-switch="checked_bags"]').click()  # back on, as before
+        answer(page, "Oct 4 – 11")
         body = page.locator("main").inner_text()
         check(f"{tag} AC28b: set toggle → no plan, blocking named",
               "No plan passes every check." in body and "No overnight flights ruled out every flight." in body, body[:200])
@@ -163,15 +209,17 @@ def run(width):
         start(page, "Denver to Mexico City, solo →")
         check(f"{tag} Denver asks which week in March", "Which week in March?" in page.locator("main").inner_text())
         page.locator(".q .seg button").first.click()
-        find_plans(page)
+        wait_plans(page)
         body = page.locator("main").inner_text()
-        check(f"{tag} Denver: one good way to go, $724", page.locator("main h2").inner_text() == "One good way to go." and comparison_totals(page) == ["$724"], str(comparison_totals(page)))
-        check(f"{tag} Denver: fewer-plans notes", "No faster flight saves 2 hours or more." in body)
-        check(f"{tag} D-08: no-budget copy", "No stay is 10 minutes closer for up to 30% more." in body and "within your budget" not in body)
+        check(f"{tag} Denver: two ways to go, Lowest price $724 + More comfort $854",
+              page.locator("main h2").inner_text() == "Two ways to go." and comparison_totals(page) == ["$724", "$854"], str(comparison_totals(page)))
+        # The end of this R20 line is the loop-2 build's copy (D-2); only its start is checked here.
+        check(f"{tag} Denver: one 'why only 2' line", "Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer" in body)
+        check(f"{tag} D-08: no-budget copy", "within your budget" not in body)
 
         # --- Boston → Osaka: no plan, relax, three plans ------------------------
         start(page, "Boston to Osaka, family of four →")
-        find_plans(page)
+        wait_plans(page)  # nothing to ask, guess or flag: straight to the search (1 tap)
         body = page.locator("main").inner_text()
         check(f"{tag} Osaka: Nonstop only ruled out every flight", "Nonstop only ruled out every flight." in body)
         shot(page, f"{width}-5-noplan")
@@ -200,6 +248,15 @@ def run(width):
         body = page.locator("main").inner_text()
         check(f"{tag} PM-1: 'Lisbon and Rome' → not supported yet, with what we read",
               "Itinera can plan one destination" in body and "We read 2 destinations: Lisbon and Rome." in body and page.locator("#find").is_disabled(), body[:300])
+        page.goto(PAGE + "#/")
+        page.locator("#t1").fill("from seattle, a week in lisbon and rome in early october for two")
+        page.get_by_role("button", name="Plan it →").click()
+        page.wait_for_selector("main h2")
+        body = page.locator("main").inner_text()
+        check(f"{tag} PM-4: lower-case 'lisbon and rome' → not supported yet, both named",
+              "Itinera can plan one destination" in body and "We read 2 destinations: Lisbon and Rome." in body, body[:300])
+        check(f"{tag} PM-3: 'for two' → 2 adults, no travelers question",
+              "2 adults" in page.locator(".heard").inner_text() and "How many travelers?" not in body)
         start(page, "Seattle to Lisbon, early October →")
         page.locator("[data-defaults]").click()
         check(f"{tag} D-10: the defaults chip opens More options", page.locator("#moreBox").is_visible() and page.locator("#more").get_attribute("aria-expanded") == "true")
@@ -242,11 +299,10 @@ def run(width):
         if width <= 640:
             page.goto(PAGE)
             start(page, "Seattle to Lisbon, early October →")
-            page.get_by_role("button", name="Oct 4 – 11").click()
-            find_plans(page)
+            answer(page, "Oct 4 – 11")
             over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check(f"{tag} no page-wide horizontal scroll on plans", over <= 1, f"overflow {over}px")
-            page.get_by_role("link", name="Open plan").first.click()
+            page.get_by_role("link", name="See this plan →").first.click()
             page.wait_for_selector("#tot")
             over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check(f"{tag} no page-wide horizontal scroll on plan", over <= 1, f"overflow {over}px")

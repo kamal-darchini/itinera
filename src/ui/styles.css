@@ -351,3 +351,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .ext::after,.ul::after,.edit::after,.starts button::after,.how summary::after,.brk summary::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
   #undo{margin-left:4px}
 }
+/* Loop 3 (D-4): on phones the swipe hint sits right above the plan comparison,
+   and the table fades at its right edge while there is more to scroll. */
+.hint.above{text-align:right;margin:14px 0 -6px}
+.scroller.lpin.more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}

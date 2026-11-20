@@ -17,6 +17,8 @@ The PL runs the team in repeated iterations and reports to Kamal **after every 3
 - T3: "Boston to Osaka in April, 2 adults and a 9 year old, 10 nights, nonstop if possible"
 
 ## Scorecard (per iteration)
+- **Intake source is "claude" on every test trip.** A keyword fallback means the AI reader is broken; treat it as a P0. (Missed in loops 4–5: the reader failed with HTTP 400 for two deploys.)
+- **Click through the whole flow in the browser on the deployed build** (Home → Check your trip with an edit → Find plans → Plans → Plan) before calling a deploy good. API calls alone don't catch dead buttons.
 - Options shown per test trip (the target is 3 real choices when the data allows).
 - Brief fidelity: every request in the text is either captured or flagged as not supported. Nothing is silently dropped.
 - Flow: screens and taps from typing to seeing plans; anything a new user would get stuck on.

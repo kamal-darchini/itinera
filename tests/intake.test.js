@@ -50,12 +50,11 @@ test('AC3: editing a field or toggle marks it as traveler-set', () => {
   assert.deepEqual([d.dates.nights, d.dates.mark, d.questions.length], [7, 'set', 0]);
 });
 
-// Loop 7a (decision #52): 2 known cities are now a 2-city trip; 3 stay "not supported yet".
-test('AC4: 8 travelers, or 3 destinations → not supported yet, with the v0 limits', () => {
+test('AC4: 8 travelers, or 2 destinations → not supported yet, with the v0 limits', () => {
   const many = parseTrip('Lisbon from Seattle, Mar 12–16, 8 adults', places, TODAY);
   assert.equal(many.unsupported, 'travelers');
-  const three = parseTrip('Lisbon, Porto and Paris from Seattle, Mar 12–16, 2 adults', places, TODAY);
-  assert.equal(three.unsupported, 'destinations');
+  const two = parseTrip('Lisbon and Porto from Seattle, Mar 12–16, 2 adults', places, TODAY);
+  assert.equal(two.unsupported, 'destinations');
   const ok = parseTrip('Lisbon from Seattle, Mar 12–16, 2 adults', places, TODAY);
   assert.equal(ok.unsupported, null);
 });
@@ -72,26 +71,26 @@ test('Intake reads the design sample sentence: origin, destination, a week, 2 ad
   assert.equal(b.anchor.value, 'Chiado');
 });
 
-test('PM-1 (AC4): "Lisbon and Vienna" is not silently read as Lisbon only → not supported yet, and the brief says what it read', () => {
-  for (const text of ['Lisbon and Vienna from Seattle, Mar 12–16, 2 adults', 'Lisbon then Madrid from Seattle, Mar 12–16, 2 adults']) {
+test('PM-1 (AC4): "Lisbon and Rome" is not silently read as Lisbon only → not supported yet, and the brief says what it read', () => {
+  for (const text of ['Lisbon and Rome from Seattle, Mar 12–16, 2 adults', 'Lisbon then Madrid from Seattle, Mar 12–16, 2 adults']) {
     const b = parseTrip(text, places, TODAY);
     assert.equal(b.destination.value, 'lisbon');
     assert.equal(b.unsupported, 'destinations', text);
-    assert.match(b.notes.join(' '), /^We read 2 destinations: Lisbon and (Vienna|Madrid)\.$/);
+    assert.match(b.notes.join(' '), /^We read 2 destinations: Lisbon and (Rome|Madrid)\.$/);
   }
 });
 
 test('PM-1: an unknown sole destination or origin is named and asked about, never dropped', () => {
-  const to = parseTrip('Seattle to Vienna, Mar 12–16, 2 adults', places, TODAY);
+  const to = parseTrip('Seattle to Rome, Mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([to.origin.value, to.destination.value], ['seattle', null]);
   assert.deepEqual(to.questions.map((q) => q.id), ['destination']);
-  assert.match(to.notes[0], /We don't have Vienna in this prototype yet/);
+  assert.match(to.notes[0], /We don't have Rome in this prototype yet/);
   // Picking a destination answers the note.
   assert.deepEqual(setBriefField(to, 'destination', 'lisbon', places).notes, []);
 
-  const from = parseTrip('From Vienna to Lisbon, Mar 12–16, 2 adults', places, TODAY);
+  const from = parseTrip('From Rome to Lisbon, Mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([from.origin.value, from.destination.value], [null, 'lisbon']);
-  assert.match(from.notes[0], /We don't have Vienna as a starting point/);
+  assert.match(from.notes[0], /We don't have Rome as a starting point/);
 });
 
 test('PM-1: months, neighborhoods, countries and known cities are not read as extra places', () => {

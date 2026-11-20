@@ -3,18 +3,19 @@
 _Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
 
 ## Status (pick up here)
-- **PAUSED 2026-11-19 ~23:30 PT (Kamal: tokens limited). Read this block first.**
-  - **Live:** Cloud Run traffic is pinned to **rev 00023** (`itinera-00023-h5v`) = `integration` f83a967. It has the AI reader working, the date panel, walkable (R61), the flight timeline (R62), and loops 1–7c. To unpin later: `gcloud run services update-traffic itinera --region us-west1 --to-latest`.
-  - **Why pinned:** main@94f941f and later include Loop 10's `prefs` template. Claude rejects it ("compiled grammar is too large"), so every reading falls back to keywords. **Don't deploy main until that's fixed.** Engineer A's fix is **053aec7, on main** (300/300 pass). The schema is 4,903 chars, 90 enum values and 58 props, all under rev 00023's 5,538 / 122 / 59, and a guard test holds those ceilings. It is not yet confirmed with a real Claude call. Also add a guard test on schema size (enum count, properties, length) under rev 00023's numbers, then deploy as a no-traffic canary and make one real `/api/trips` call before switching traffic.
-  - **Safe branch, not live:** `safe` @ 500821c = rev 00023 + D's R62 follow-ups (b276b52) + C's R61-F1 walk preset menu (a3070ef). 287/287 pass, and the intake schema is unchanged from 00023. Deploy it as the next live build. It went up as a 0%-traffic revision; check `/api/trips` returns source=claude on it, then send traffic to it.
-  - **Built, waiting to merge (worktree branches):**
-    - B: loop 8, multi-city screens (`worktree-agent-a6a606cb6b98522f0` @ 5dfa031; needs the Loop 10 fix first because it is based on main).
-    - D: R53 copy fixes (`worktree-agent-a46ff7f0c09b0aece` @ be8e082; based on main).
-    - C: L7-T2 RL run-log fields, **done** (`worktree-agent-a96f32b2cdd47950f` @ bcbcbc3, on top of R61-F1 a3070ef; 290/290). Its rating API stays off until Kamal OKs the Secret Manager secret `ITINERA_ADMIN_TOKEN`. B still needs to send `intake_id` in `/api/search`.
-    - A: Loop 10 pref chips in `app.js` and `reapplySet` prefs (not started; after loop 8 merges).
-  - **Top priority next (decision #59): AI-composed pages and flow.** Designer: the block library (hero, compare-table, cards, timeline, day-by-day, walk map, questions, notes, plus the required blocks). PM: spec the layout-plan contract, validation, fallback and a trial switch. Engineers: renderer plus one Haiku call. Order: canary of 053aec7 → deploy `safe` + B/D/C branches → #59 track in parallel with multi-city R59.
-  - **Then:** R59, turning multi-city on (`ITINERA_MULTI_CITY=true`) with a live 2-city check: confirm Claude fills the nights split and the hop, and that the Ignav one-way response shape (marked VERIFY) works.
-  - **Waiting on Kamal:** Q13 (trains/buses: PL recommends not now) and Q17 (AI judge of fit, about $0.001–0.003 per search: PL recommends a trial behind a switch).
+- **2026-11-20, live: rev 00026 (main @ this commit).** It includes:
+  - everything built so far (loops 1–8, R53, R60–R62, L7-T2 run log, Loop 10 backend, the grammar fix);
+  - the AI reader confirmed with real calls on a no-traffic canary, then traffic switched; 329/329 tests pass;
+  - multi-city still off (`ITINERA_MULTI_CITY=false`).
+  - **Next, in order:**
+    1. **#59 AI-composed pages and flow** (top priority).
+    2. Loop 10 pref chips in `app.js` (the backend is live; the chips aren't drawn yet).
+    3. R59: multi-city on, plus a live 2-city check (Claude fills the nights split and the hop; the Ignav one-way shape is marked VERIFY).
+  - **Backlog notes:**
+    - the dead-end headline should name the actual cause ("connections too short") instead of the generic F3 label;
+    - B: send `intake_id` in `/api/search`;
+    - the rating API needs Kamal's OK for the `ITINERA_ADMIN_TOKEN` secret.
+  - Kamal's port-8080 proxy token had expired (401); restart it before trying.
   - **Process lessons:**
     - Live checks must confirm intake source=claude. That caught both reader outages.
     - In the shared tree, commit only named paths.

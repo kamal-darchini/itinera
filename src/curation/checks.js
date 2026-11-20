@@ -54,6 +54,25 @@ export const STAY_WISHES = ['breakfast', 'separate_beds', 'parking', 'pets', 'cr
 /** Plain words for a wish, as the traveler would say it. */
 export const WISH_NAMES = { breakfast: 'breakfast', separate_beds: 'separate beds', parking: 'parking', pets: 'pets', crib: 'crib', accessibility: 'accessibility', kitchen: 'kitchen', ac: 'A/C' };
 export const wishName = (w) => WISH_NAMES[w] || w;
+/**
+ * R53 (L7-D5, copy-loop-6-7.md §E1): three forms per wish, so each sentence
+ * reads right: noun ("says no to pets"), confirm ("confirms pets are allowed"),
+ * if ("don't say if they allow pets"). "Have pets" read as the hotel's own animals.
+ */
+export const WISH_FORMS = {
+  breakfast: { noun: 'breakfast', confirm: 'breakfast is included', if: 'breakfast is included' },
+  separate_beds: { noun: 'separate beds', confirm: 'separate beds', if: 'there are separate beds' },
+  parking: { noun: 'parking', confirm: 'parking', if: 'they have parking' },
+  pets: { noun: 'pets', confirm: 'pets are allowed', if: 'they allow pets' },
+  crib: { noun: 'a crib', confirm: 'a crib', if: 'they have a crib' },
+  accessibility: { noun: 'step-free access', confirm: 'step-free access', if: 'they have step-free access' },
+  kitchen: { noun: 'a kitchen', confirm: 'a kitchen', if: 'they have a kitchen' },
+  ac: { noun: 'A/C', confirm: 'A/C', if: 'they have A/C' },
+};
+const wishForm = (w, form) => (WISH_FORMS[w] ? WISH_FORMS[w][form] : form === 'if' ? `they have ${wishName(w)}` : wishName(w));
+export const wishNoun = (w) => wishForm(w, 'noun');
+export const wishConfirm = (w) => wishForm(w, 'confirm');
+export const wishIf = (w) => wishForm(w, 'if');
 
 /** Is one must-have item soft? The whole toggle soft (inferred or "if possible"), or that item said softly (R25). */
 export function softWish(t, item) {
@@ -94,8 +113,9 @@ export function f3Cause(f, cfg) {
 }
 export const F3_CAUSE_ORDER = ['tickets_unstated', 'separate_tickets', 'airport_change', 'too_short', 'too_long'];
 export const F3_CAUSE_NAMES = {
-  tickets_unstated: 'may be separate tickets (mixed airlines)',
-  separate_tickets: 'separate tickets',
+  // R53 (L7-D6): "on" makes the count a number of flights, not of tickets.
+  tickets_unstated: 'may be on separate tickets (mixed airlines)',
+  separate_tickets: 'on separate tickets',
   airport_change: 'airport change',
   too_short: 'too short',
   too_long: 'over 5 h',
@@ -314,7 +334,7 @@ export function checkLabel(id, cfg, brief, kind) {
     T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
   if (id.startsWith('T_no:')) return `Stays: no ${wishName(id.slice(5))}`;
-  if (id.startsWith('T_unstated:')) return `Stays: the source doesn't say if they have ${wishName(id.slice(11))}`;
+  if (id.startsWith('T_unstated:')) return `Stays: the source doesn't say if ${wishIf(id.slice(11))}`;
   return labels[id] || id;
 }
 
@@ -352,7 +372,8 @@ export function checkShortName(id, cfg, brief) {
 
     T_hotel_class: `Hotel class ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★ or more`,
   };
-  if (id.startsWith('T_no:') || id.startsWith('T_unstated:')) return `Requiring ${wishName(id.split(':')[1])}`;
+  // R53: never "Requiring pets" (read as the stays requiring them); blockingSentence words these itself.
+  if (id.startsWith('T_no:') || id.startsWith('T_unstated:')) return `Must have ${wishNoun(id.split(':')[1])}`;
   return names[id] || checkLabel(id, cfg, brief).replace(/^(Flights|Stays): /, '');
 }
 

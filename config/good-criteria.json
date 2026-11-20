@@ -78,7 +78,7 @@
     { "id": "walkable_off", "applies_to": "stay", "set_toggle_value": { "toggle": "walkable", "value": { "transit_ok": true } }, "label": "Allow stays up to 30 min by transit from {anchor}" },
     { "id": "free_cancel_off", "applies_to": "stay", "turn_off_toggle": "free_cancellation_only", "label": "Allow non-refundable stays" },
     { "id": "separate_beds_off", "applies_to": "stay", "turn_off_toggle": "separate_beds", "label": "Any bed setup" },
-    { "id": "unstated", "applies_to": "stay", "per_wish": "unstated", "label": "Include stays that don't say if they have {wish}" },
+    { "id": "unstated", "applies_to": "stay", "per_wish": "unstated", "label": "Include stays that don't say if {wish_if}" },
     { "id": "drop_wish", "applies_to": "stay", "per_wish": "drop", "label": "Don't require {wish}" },
     { "id": "hotel_class_lower", "applies_to": "stay", "lower_toggle": "hotel_class", "label": "Allow {stars}★ and up" },
     { "id": "hotel_class_off", "applies_to": "stay", "turn_off_toggle": "hotel_class", "label": "Any hotel class" },

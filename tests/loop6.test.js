@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   bookPanel, flightSummaryLines, whyText, BOOK_LEAD, BOOK_PANEL_NOTE, comparisonTable, stayTable, refundableAtSameHotel,
-  fewerLine, CHILD_AS_ADULT_TEXT,
+  fewerLine,
 } from '../src/curation/present.js';
 import { normalizeStay } from '../src/curation/normalize.js';
 import { bannedWords } from '../src/curation/labels.js';
@@ -132,7 +132,7 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   assert.deepEqual([e.link, e.no_link], [null, 'No booking link (test mode)']);
   assert.deepEqual(panel(fl({ directions: [base.flight.directions[0]] })).rows[0].what.subs, ['Out Mon Oct 4']);
   assert.ok(panel(st({ unconfirmed: ['pets'] })).rows[1].what.subs.includes('Ask Casa Graça about pets before you book.'));
-  assert.ok(panel(fl({ children_as_adults: true })).rows[0].saw.subs.includes(CHILD_AS_ADULT_TEXT));
+  assert.ok(panel(fl({ children_as_adults: true })).rows[0].saw.subs.includes("We priced your child at the adult fare. The airline's child fare may be lower; check on the site.")); // R53 (L7-D7)
   // L7-D3: its own sub line under the link.
   assert.equal(panel(st({ room: { ...base.stay.room, rooms: 2 } })).rows[1].hint2, "Choose 2 rooms on the site; the link doesn't set the room count.");
   assert.equal(panel(st({ room: { ...base.stay.room, rooms: 3 } })).rows[1].hint2, "Choose 3 rooms on the site; the link doesn't set the room count.");

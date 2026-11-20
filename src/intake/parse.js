@@ -88,7 +88,11 @@ export function findUnknownPlaces(text, places) {
   const isKnown = (name) => known.has(name.toLowerCase()) || NOT_PLACES.has(name) || NOT_PLACES.has(name.split(/\s+/)[0]);
   const found = [];
   const add = (raw, role) => {
-    const name = raw.replace(/^(?:From|To|In|Visit|Visiting|And|Then)\s+/, ''); // "From Rome" → "Rome"
+    const full = raw.replace(/^(?:From|To|In|Visit|Visiting|And|Then)\s+/, ''); // "From Rome" → "Rome"
+    // L7-1: stop at a month or day name, so "Lisbon March 3-10" is Lisbon, not "Lisbon March".
+    const words = [];
+    for (const w of full.split(/\s+/)) { if (NOT_PLACES.has(w) || /^(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?$/.test(w)) break; words.push(w); }
+    const name = words.join(' ');
     if (name && !isKnown(name) && !found.some((f) => f.name === name)) found.push({ name, role });
   };
   const knownAfterTo = (rest) => [...known].some((k) => rest.toLowerCase().startsWith(k));

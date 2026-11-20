@@ -40,7 +40,7 @@ test('#71: LiteAPI main_photo, thumbnail and hotelDescription reach the stay (no
     assert.match(n.photo.main, /^https:\/\//);
     assert.doesNotMatch(n.description, /[<>]/, 'no tags left');
     const x = stayExtras(n);
-    assert.deepEqual([x.photo.credit, x.photo.sample, x.dates.in, x.dates.out], ['LiteAPI', false, 'Thu Feb 25', 'Sat Feb 27']);
+    assert.deepEqual([x.photo.credit, x.photo.sample, x.dates!.in, x.dates!.out], ['LiteAPI', false, 'Thu Feb 25', 'Sat Feb 27']);
   }
 });
 

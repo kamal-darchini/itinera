@@ -389,7 +389,7 @@ export function stayWindowFailedText(note) {
 }
 
 /** L4-D13: a Searching step that finished with nothing passing. */
-export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would work.";
+export const ZERO_PASSED_TEXT = "None passed. Next we'll show why, and any change that would work."; // R38, L7-D2: no promise of a fix
 
 /** PM-10 copy (Engineer draft; Designer to review). */
 export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
@@ -496,6 +496,15 @@ export function noteText(note, brief) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'soft_aside': return softAsideText(note, brief);
+    // Loop 7 (multi-city), copy from docs/design/multi-city.md §A.
+    case 'multi_one_way': return `Priced as ${note.count} one-way flights. One ticket for the whole trip can cost less; we didn't search for one.`;
+    case 'multi_between': return note.mode === 'self'
+      ? `You get from ${note.from} to ${note.to} on ${fmtDay(note.date)} on your own. This plan has no transport that day.`
+      : `You take a train or bus from ${note.from} to ${note.to} on ${fmtDay(note.date)}. We don't search those yet, so this plan has no transport that day.`;
+    case 'soft_aside_leg': return note.toggle === 'nonstop_only'
+      ? `No nonstop flights from ${note.from} to ${note.to} for your dates; showing flights with 1 stop.`
+      : `No flights from ${note.from} to ${note.to} with ${(TOGGLE_NAMES[note.toggle] || note.toggle).toLowerCase()} for your dates; showing ones without it.`;
+    case 'city_note': return `${note.city}: ${noteText(note.note, { ...brief, anchor: { value: note.anchor } })}`;
     case 'stay_shorter': return `You land on ${fmtDay(note.land)}, so the stay is ${note.nights} night${note.nights === 1 ? '' : 's'} (${fmtDateRange(note.land, note.out)}).`;
     case 'stay_window_failed': return stayWindowFailedText(note);
     case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
@@ -581,6 +590,8 @@ function fewerPhrase(f, config, brief) {
  * closer within your budget." Empty with 3 plans or with none (R8 applies).
  */
 export function fewerLine(result, config, brief) {
+  // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
+  if (result.multi) return result.plans.length ? "Fastest, Best located and More comfort aren't built for two-city trips yet." : '';
   const n = result.plans.length;
   if (n === 0 || n >= 3) return '';
   const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;
@@ -594,6 +605,13 @@ export function fewerLine(result, config, brief) {
 
 /** Designer loop-1 §3.4: "<F> of <f> flights and <S> of <s> places to stay passed every check." */
 export function countsLine(result) {
+  if (result.multi && result.parts) {
+    // Loop 7 (multi-city.md §A4): per flight and per city.
+    const legs = result.parts.filter((p) => p.type === 'leg');
+    const cities = result.parts.filter((p) => p.type === 'city');
+    const legName = (p, i) => (i === legs.length - 1 ? 'home' : `to ${p.toName || p.to}`);
+    return `Flights that passed: ${legs.map((p, i) => `${p.passed} of ${p.looked} ${legName(p, i)}`).join(', ')}. Stays: ${cities.map((p) => `${p.passed} of ${p.looked} in ${p.cityName || p.city}`).join(', ')}.`;
+  }
   const c = result.counts;
   return `${c.flights.passed} of ${c.flights.looked} flights and ${c.stays.passed} of ${c.stays.looked} places to stay passed every check.`;
 }
@@ -641,11 +659,13 @@ export function deadEndLine(result) {
   const d = result && result.dead_end;
   if (!d) return '';
   const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
+  // Loop 7 (R51): the part of a 2-city trip, after "we found".
+  const where = d.part ? (d.part.city ? ` in ${d.part.city}` : ` from ${d.part.from} to ${d.part.to}`) : '';
   const verb = d.count === 1 ? 'fails' : 'fail';
   const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
   // R25: the airport advice is for flights only; stays end with a stay-wish hint.
   const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
-  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. ${next}`;
+  return `No one-tap change finds a plan. The ${d.count} ${noun} we found${where} ${verb}: ${fails}. ${next}`;
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
@@ -707,6 +727,9 @@ export function nearFlightsTable(result, ctx) {
 /** R8: "Nonstop only ruled out every flight." (design §8). */
 export function blockingSentence(blocking) {
   if (!blocking) return '';
+  // Loop 7 (R51): a 2-city trip names the part that blocks.
+  if (blocking.part && blocking.kind === 'stay') return `No stay in ${blocking.part.city} passed our checks.`;
+  if (blocking.part) return `${blocking.name} ruled out every flight from ${blocking.part.from} to ${blocking.part.to}.`;
   return `${blocking.name} ruled out every ${blocking.kind}.`;
 }
 

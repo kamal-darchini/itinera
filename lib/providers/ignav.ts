@@ -22,7 +22,7 @@
 import { fetchJson } from '../http.ts';
 import { utcToLocal } from '../time.ts';
 import { BudgetRefused } from './types.ts';
-import type { FlightSource, LiveCheck, Brief, SourceContext, RawFlight } from './types.ts';
+import type { FlightSource, LiveCheck, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
 
 const BASE = 'https://ignav.com/api/fares';
 
@@ -70,6 +70,17 @@ export function ignavRequest(brief: Brief, places: any) {
     max_stops: 1, // F1 already requires ≤ 1 stop; asking for more would only cost time
     cabin_class: brief.cabin?.value || 'economy', // AC34
   };
+}
+
+/**
+ * Loop 7 (multi-city, R49): one leg as a one-way search, POST /api/fares/one-way
+ * (docs/one-way: the same fields as round-trip, without return_date). The legs
+ * are city keys; metro codes and traveler types as for a round trip.
+ */
+export function ignavOneWayRequest(brief: Brief, leg: FlightLeg, places: any) {
+  const req: any = ignavRequest({ ...brief, origin: { value: leg.from }, destination: { value: leg.to }, dates: { ...brief.dates, start: leg.date } }, places);
+  delete req.return_date;
+  return req;
 }
 
 /** One Ignav leg → our direction (segments with local time + offset). */
@@ -120,13 +131,13 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
   };
 }
 
-async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext) {
+async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg) {
   const ok = await ctx.budget.allowCall('ignav');
   if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
-  const body = await fetchJson(ctx.fetch, `${BASE}/round-trip`, {
+  const body = await fetchJson(ctx.fetch, `${BASE}/${leg ? 'one-way' : 'round-trip'}`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify(ignavRequest(brief, ctx.data.places)),
+    body: JSON.stringify(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)),
   }, ctx.timeoutMs);
   if (!body || !Array.isArray(body.itineraries)) throw new Error('Ignav: unexpected response');
   if (body.itineraries.some((i: any) => i.price && i.price.currency && i.price.currency !== 'USD')) throw new Error('Ignav: prices not in USD');
@@ -143,6 +154,14 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
     const req = ignavRequest(brief, ctx.data.places);
     console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date} adults=${req.adults} children=${req.children ?? 0}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
+    return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
+  },
+  // Loop 7: one call per leg; the response has the same itineraries, outbound only (VERIFY on the first live run).
+  async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext) {
+    const body = await roundTrip(apiKey, brief, ctx, leg);
+    const observed = body.observed_at || new Date(ctx.now).toISOString();
+    const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
+    console.log(`[ignav] one-way ${leg.from}→${leg.to} ${leg.date}: itineraries=${body.itineraries.length} kept=${kept.length}`);
     return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
   },
 });

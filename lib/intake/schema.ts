@@ -39,9 +39,16 @@ export const LOOP4_RULES = [
 const multiCitySchema = (cities: string[]) => ({
   type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
   properties: {
-    cities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: { city: { type: 'string', enum: cities }, nights: { type: 'integer' } } } }, // nights -1 = not said
-    between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'] },
-    between_said: { type: 'string' }, // "" = not said
+    // Decision #58: the meaning lives in these descriptions, not in code.
+    cities: {
+      type: 'array', description: 'Every destination city of a trip that visits more than one, in the order the traveler will visit them (the first is destination.city). Empty for a one-city trip.',
+      items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: {
+        city: { type: 'string', enum: cities },
+        nights: { type: 'integer', description: 'Nights in this city if the traveler said or clearly implied them ("4 nights in Lisbon and 3 in Porto", "Lisbon (4 nights)"); -1 if not said.' },
+      } },
+    },
+    between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'], description: 'How they get from one city to the next, only if the text says it: flight ("fly to Porto", "a flight between them"), ground (train, bus, drive, car), self ("we\'ll make our own way"). "none" when not said: never guess.' },
+    between_said: { type: 'string', description: 'The words that said how, as written; "" if not said.' },
   },
 });
 export const MULTI_CITY_RULES = [

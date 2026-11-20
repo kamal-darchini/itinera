@@ -78,8 +78,9 @@ function common(fx, kind, now) {
 }
 
 /** One fixture flight → raw flight offer on the brief's dates. */
-export function datedFlight(fx, brief, airports, sources, now) {
-  const bases = [brief.dates.start, brief.dates.end];
+export function datedFlight(fx, brief, airports, sources, now, legBases = null) {
+  // Day 0 per direction: the trip's start and end; a one-way leg passes its own date (Loop 7).
+  const bases = legBases || [brief.dates.start, brief.dates.end];
   const directions = fx.directions.map((d, i) => ({
     layovers: d.layovers,
     segments: d.segments.map((s) => {
@@ -144,6 +145,22 @@ export function datedStay(fx, brief, sources, now, win) {
     check_in: fx.check_in,
     check_out: fx.check_out,
   };
+}
+
+/**
+ * Loop 7 (multi-city, R49): the sample one-way flights for one leg
+ * ({ from, to, date } with city keys), dated on the leg's day.
+ */
+export function searchSampleOneWay(brief, leg, offers, airports, now) {
+  const list = (offers.one_way || {})[`${leg.from}>${leg.to}`] || [];
+  return list.map((fx) => datedFlight(fx, brief, airports, offers.sources, now, [leg.date]));
+}
+
+/** Sample stays for one city and window: its round-trip route's stays, else `city_stays` (Loop 7). */
+export function sampleCityStays(brief, city, win, offers, now) {
+  const route = Object.entries(offers.routes).find(([k]) => k.endsWith(`>${city}`));
+  const list = route ? route[1].stays : (offers.city_stays || {})[city] || [];
+  return list.map((fx) => datedStay(fx, brief, offers.sources, now, win));
 }
 
 /**

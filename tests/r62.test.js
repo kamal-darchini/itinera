@@ -121,9 +121,11 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   const ft = flightTable(plan, result.plans, c);
   assert.ok(ft.timeline.directions.length >= 1);
   assert.ok(ft.current.fare.main && ft.current.bags.main && ft.current.source.main);
-  // Page order: summary (R42) → timeline → facts → "Flights from your other plans" with Choose.
+  // Page order: timeline → facts → "Flights from your other plans" with Choose.
   const flightSect = app.slice(app.indexOf('<h4>Flight</h4>'), app.indexOf('<h4>Stay</h4>'));
-  const order = ['class="fsum"', 'timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
+  // Polish 1 (P1-7): no separate phone summary; the timeline is the summary.
+  assert.doesNotMatch(flightSect, /class="fsum"/);
+  const order = ['timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
   const at = order.map((x) => flightSect.indexOf(x));
   assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((x, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((x, y) => x - y), at);
@@ -181,10 +183,11 @@ test('#65: the stay is a grouped fact sheet with every fact and honesty label of
   const { result, ctx: c } = runSample(LISBON_TEXT, LISBON_DATES);
   const st = stayTable(result.plans[0], result.plans, c);
   const groups = stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]);
-  assert.deepEqual(groups.map((g) => g.group), ['Hotel', 'Location', 'Room', 'Cancellation', 'Price']);
+  assert.deepEqual(groups.map((g) => g.group), ['Hotel', 'Location', 'Room and cancellation', 'Price']); // Polish 1 (P1-6)
   const labels = groups.flatMap((g) => g.items.map((x) => x.label));
-  // Same facts as the old column heads, in the fact sheet's order.
-  assert.deepEqual([...labels].sort(), [...st.headers].sort());
+  // Same facts as the old column heads (Polish 1 renames two: Stay -> Name, Cancellation -> Free cancellation).
+  const RENAMED = { Name: 'Stay', 'Free cancellation': 'Cancellation' };
+  assert.deepEqual(labels.map((l) => RENAMED[l] || l).sort(), [...st.headers].sort());
   const flat = JSON.stringify(groups);
   for (const v of [st.current.to_anchor.sub, st.current.class_cell.sub, st.current.source.main, st.current.source.sub, st.current.total.sub].filter(Boolean)) assert.ok(flat.includes(JSON.stringify(v).slice(1, -1)), v);
   assert.match(st.current.to_anchor.sub, /our estimate/);

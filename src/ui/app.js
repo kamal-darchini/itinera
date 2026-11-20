@@ -20,15 +20,15 @@ import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
-  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText, staySubline,
+  blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
-import { fmtMoney, fmtDateRange, addDays } from '../curation/time.js';
+import { fmtMoney, fmtDateRange, addDays, fmtTime } from '../curation/time.js';
 import {
-  multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiFlightSummary, multiStayRows,
+  multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
@@ -716,6 +716,14 @@ function switchState(b, k) {
   return { on, state: on ? 'On' : 'Off' };
 }
 
+// Polish 1 (P1-14): the control says what a tap does, with a chevron that turns.
+const moreLabel = (open) => `${open ? 'Fewer options' : 'More options'}<span class="chev" aria-hidden="true"></span>`;
+function setMore(open) {
+  const btn = document.getElementById('more');
+  btn.setAttribute('aria-expanded', String(open));
+  btn.innerHTML = moreLabel(open);
+}
+
 function renderTrip(refocusChip) {
   clearTimers();
   if (!S.brief) { location.hash = '#/'; return; }
@@ -744,17 +752,19 @@ function renderTrip(refocusChip) {
       ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1 && BACKEND.canSearch(b).ok)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
       ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
+      <p class="morerow"><button class="small ul morebtn" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">${moreLabel(moreOpen)}</button></p>
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
         const t = switchState(b, k);
         const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
-        return `<div class="switch"><span>${esc(name)}</span><span class="st">${esc(t.state)}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
+        const extra = t.assumed ? 'assumed for a week or more' : '';
+        return `<div class="switch"><span class="sw-l">${esc(name)}${extra ? `<span class="st">${esc(extra)}</span>` : ''}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
       }).join('')}
         <div class="switch"><label for="classSel">Hotel class</label><select id="classSel" data-class="1">${classOptions(b)}</select></div>
       </div></div>
-      <div class="sheetfoot">
-        <button class="small ash ul" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">More options</button>
-        <span>${n ? '' : `${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button>`}</span>
-      </div>
+      ${n ? '' : `<div class="sheetfoot">
+        <span></span>
+        <span>${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button></span>
+      </div>`}
     </div>
   </div>`;
   if (keptBox) swapAroundTextBox(html, keptBox); else app().innerHTML = html;
@@ -765,7 +775,7 @@ function renderTrip(refocusChip) {
   if (defaults) defaults.addEventListener('click', () => {
     const box = document.getElementById('moreBox');
     box.hidden = false;
-    document.getElementById('more').setAttribute('aria-expanded', 'true');
+    setMore(true);
     box.querySelector('[data-switch]').focus();
   });
   if (refocusChip) { const c = document.querySelector(`[data-chip="${refocusChip}"]`); if (c) c.focus(); }
@@ -841,10 +851,10 @@ function renderTrip(refocusChip) {
   }
   }
 
-  document.getElementById('more').addEventListener('click', (e) => {
+  document.getElementById('more').addEventListener('click', () => {
     const box = document.getElementById('moreBox');
     box.hidden = !box.hidden;
-    e.target.setAttribute('aria-expanded', String(!box.hidden));
+    setMore(!box.hidden);
   });
   app().querySelectorAll('[data-switch]').forEach((sw) => sw.addEventListener('click', () => {
     const k = sw.dataset.switch;
@@ -1249,7 +1259,8 @@ function renderPlans() {
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
-      </table>` : `<p class="note">${esc(dead || 'No one-tap change finds a plan. Edit the trip to try other dates or places.')}</p>`}
+      </table>` : `<p class="note">${esc(dead || "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again.")}</p>
+      <p class="acts deadacts"><a class="btn" href="#/trip">Edit trip →</a></p>`}
       ${nearFlightsHtml(nearFlightsTable(r, { brief: b, config: S.config, now: S.now, sample: S.sample }))}
       ${howHtml(r)}
     </div></div>`;
@@ -1268,7 +1279,7 @@ function renderPlans() {
   // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
   // block (R20), notes, the table, the totals note, How we picked.
   const notes = (r.multi ? multiNotesOrder(r.notes) : r.notes).filter((n) => n.code !== 'over_budget');
-  const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
+  const noteLine = (n) => `<p class="small${noteInfo(n)}"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
   const why = fewerLine(r, S.config, b);
   const whyBlock = why ? `<div class="whyfew" role="note">
       <p class="lead">${esc(why)}</p>
@@ -1318,16 +1329,23 @@ function renderPlans() {
  * R31 (Designer L4-D4): "Flights that passed" / "Closest flights" on the no-plan
  * page. Supporting information after "Try this": links say "View on …", never "Book".
  */
+// Polish 1 (P1-9): terra means "the one" or "this costs you something"; notes that
+// only inform get an ash dot.
+const INFO_NOTES = new Set(['multi_one_way', 'multi_between', 'stay_shorter', 'repicked']);
+const noteInfo = (n) => (INFO_NOTES.has(n.code === 'city_note' && n.note ? n.note.code : n.code) ? ' info' : '');
+
 function nearFlightsHtml(t) {
   if (!t) return '';
   const closest = t.variant === 'closest';
-  const cell = (c, l) => `<td data-l="${esc(l)}">${esc(c.main)}${sub(c.sub)}</td>`;
+  // P1-19: nothing breaks inside a time or a duration.
+  const nwSub = (t) => (t ? `<small>${esc(t).replace(/(\d+ h \d+ m|\d+:\d\d [ap]m)/g, '<span class="nw">$1</span>')}</small>` : '');
+  const cell = (c, l) => `<td data-l="${esc(l)}"><span class="nw">${esc(c.main)}</span>${nwSub(c.sub)}</td>`;
   return `<section class="nearfl" aria-labelledby="nearH">
     <h3 id="nearH">${esc(t.head)}</h3>
     <p class="ash">${esc(t.sub)}</p>
     <table class="tbl stack"><caption class="sr">${esc(t.head)}</caption>
-      <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col"><span class="sr">Link</span></th></tr></thead>
-      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="r" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
+      <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col" class="go"><span class="sr">Link</span></th></tr></thead>
+      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="go" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
     </table>
     ${t.more ? `<p class="fine">${esc(t.more)}</p>` : ''}
   </section>`;
@@ -1434,8 +1452,8 @@ function flightAltHtml(body, n) {
  */
 function lineHtml(items, label) {
   const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
-  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `${esc(x.dur)} flight` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
-  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
+  const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `<span class="nw">${esc(x.dur)} flight</span>` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
+  const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num nw">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
   return `<ol class="tline" aria-label="${esc(label)}">${items.map((x) => (x.kind === 'node' ? node(x) : x.kind === 'seg' ? seg(x) : gap(x))).join('')}</ol>`;
 }
 
@@ -1519,7 +1537,7 @@ function renderMultiPlan(key) {
         <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
         <p class="pwhy">${esc(multiWhy(plan, b, places, DATA.airports))}</p>
-        ${notes.map((x) => `<p class="small" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
+        ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
@@ -1531,7 +1549,6 @@ function renderMultiPlan(key) {
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
-          <div class="fsum">${multiFlightSummary(plan, b, places, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
           <div class="tl">${flights.map(flightGroup).join('')}</div>
         </div>
 
@@ -1548,7 +1565,7 @@ function renderMultiPlan(key) {
       </div>
 
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <p class="lead">${esc(book.lead)}</p>
+        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flights first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
           <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
@@ -1562,12 +1579,27 @@ function renderMultiPlan(key) {
       </div>
     </div>
   </div>`;
-  document.getElementById('bookBtn').addEventListener('click', (e) => {
-    S.bookOpen = !S.bookOpen;
-    document.getElementById('book').classList.toggle('open', S.bookOpen);
-    e.target.setAttribute('aria-expanded', String(S.bookOpen));
-    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
-  });
+  wireBook();
+}
+
+// Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
+// screen wherever the reader is; focus moves into it and Esc closes it.
+function wireBook() {
+  const btn = document.getElementById('bookBtn');
+  const drawer = document.getElementById('book');
+  const panel = drawer.closest('.panel');
+  const setOpen = (open, focus) => {
+    S.bookOpen = open;
+    panel.style.setProperty('--pbar-h', `${document.querySelector('.pbar').offsetHeight}px`);
+    drawer.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? 'Close' : 'Book →';
+    if (!focus) return;
+    if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
+  };
+  if (S.bookOpen) setOpen(true, false);
+  btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
+  drawer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); } });
 }
 
 function renderPlan(key) {
@@ -1613,8 +1645,7 @@ function renderPlan(key) {
         </div>`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
-          ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
-          <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+          ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           ${timelineHtml(ft.timeline)}
           ${flightFactsHtml(ft.current, n)}
           ${ft.others.length ? `<div class="fother">
@@ -1648,7 +1679,7 @@ function renderPlan(key) {
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <p class="lead">${esc(book.lead)}</p>
+        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
           <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
@@ -1680,12 +1711,7 @@ function renderPlan(key) {
     const diff = next.delta === 0 ? '' : `, ${next.delta > 0 ? 'plus' : 'minus'} ${fmtMoney(Math.abs(next.delta))}`;
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
-  document.getElementById('bookBtn').addEventListener('click', (e) => {
-    S.bookOpen = !S.bookOpen;
-    document.getElementById('book').classList.toggle('open', S.bookOpen);
-    e.target.setAttribute('aria-expanded', String(S.bookOpen));
-    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
-  });
+  wireBook();
 }
 
 // ---- Static pages ----------------------------------------------------------------------
@@ -1703,7 +1729,7 @@ function renderHow() {
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
       ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket. ${SEPARATE_TICKETS_TEXT}`],
-      ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
+      ['Sensible hours', `Departs at or after ${fmtTime(fc.F4_earliest_departure)}; doesn't land between midnight and ${fmtTime(fc.F4_earliest_arrival)}`],
       ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
     ])}
     <h4>A good stay</h4>${t('Stay checks', [

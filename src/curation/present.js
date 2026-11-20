@@ -607,9 +607,12 @@ export function stayTable(plan, plans, ctx) {
  * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
  */
 export function stayFacts(row, anchorLabel, priceLabel) {
+  // Polish 1 (P1-6): four groups that fill a 2 x 2 grid; labels don't repeat their group.
+  const c = row.cancellation;
+  const freeCancel = c === 'Non-refundable' ? 'No' : c === 'Free cancellation' ? 'Yes' : c.replace(/^Free until /, 'Until ');
   return [
     { group: 'Hotel', items: [
-      { label: 'Stay', main: row.stay.main, sub: row.stay.sub },
+      { label: 'Name', main: row.stay.main, sub: row.stay.sub },
       { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
       { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
     ] },
@@ -617,8 +620,10 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Area', main: row.area, sub: '' },
       { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
     ] },
-    { group: 'Room', items: [{ label: 'Room and beds', main: row.room.main, sub: row.room.sub }] },
-    { group: 'Cancellation', items: [{ label: 'Cancellation', main: row.cancellation, sub: row.cancellation_sub || '' }] },
+    { group: 'Room and cancellation', items: [
+      { label: 'Room and beds', main: row.room.main, sub: row.room.sub },
+      { label: 'Free cancellation', main: freeCancel, sub: row.cancellation_sub || '' },
+    ] },
     { group: 'Price', items: [
       { label: priceLabel, main: row.total.main, sub: row.total.sub },
       { label: 'Price checked', source: row.source },
@@ -923,21 +928,19 @@ export function howWePicked(result, brief) {
 }
 
 /**
- * R23: when no one-tap change finds a plan, one line instead of the table:
- * "No one-tap change finds a plan. The 1 flight we found fails: risky
- * connection (1), leaves or lands at night (1). Try other dates or a nearby airport."
+ * R23: when no one-tap change finds a plan, one line instead of the table.
+ * Polish 1 (P1-3): the blocking sentence above it already names the check, so
+ * this line just says what to do: "Nothing we found fits every check. Change
+ * the dates, the airport or a preference and we'll search again."
+ * R25: the airport advice is for flights only; stays name a stay wish instead.
  */
 export function deadEndLine(result) {
   const d = result && result.dead_end;
   if (!d) return '';
-  const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
   // Loop 7 (R51): the part of a 2-city trip, after "we found".
   const where = d.part ? (d.part.city ? ` in ${d.part.city}` : ` from ${d.part.from} to ${d.part.to}`) : '';
-  const verb = d.count === 1 ? 'fails' : 'fail';
-  const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
-  // R25: the airport advice is for flights only; stays end with a stay-wish hint.
-  const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
-  return `No one-tap change finds a plan. The ${d.count} ${noun} we found${where} ${verb}: ${fails}. ${next}`;
+  const next = d.kind === 'flight' ? 'Change the dates, the airport or a preference' : 'Change the dates or a stay wish';
+  return `Nothing we found${where} fits every check. ${next} and we'll search again.`;
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------

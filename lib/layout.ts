@@ -21,8 +21,8 @@ import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
 import { OPTION_KEYS } from '../src/curation/options.js';
 
-export const LAYOUT_TIMEOUT_MS = 10000; // live: Haiku took >4 s (rev 00027); a search already takes ~20 s
-export const LAYOUT_MAX_TOKENS = 1500; // live: 600 cut the reply (rev 00028)
+export const LAYOUT_TIMEOUT_MS = 15000; // non-blocking since Polish 3 (plans are sent first)
+export const LAYOUT_MAX_TOKENS = 3000; // live: 1500 cut off once alternatives + caveats were added (rev 00042)
 
 const list = (ids: string[], description: string) => ({ type: 'array', description, items: { type: 'string', enum: ids } });
 

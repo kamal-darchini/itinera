@@ -76,7 +76,7 @@ done
 # `--update-env-vars`, which changes only the keys it names and keeps the rest.
 # ITINERA_MULTI_CITY is now one of Kamal's switches (on since 2026-11-20): a redeploy keeps it as set.
 IMAGE_ENV="ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1"
-SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS ITINERA_AI_LAYOUT)
+SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS ITINERA_AI_LAYOUT ITINERA_MULTI_CITY)
 
 # Value of one env var on the live service, or empty if not set.
 env_value() {

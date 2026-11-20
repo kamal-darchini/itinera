@@ -9,7 +9,7 @@ import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } fr
 import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
-import { wishName } from './checks.js';
+import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
 import { prefLines } from './prefs.js';
 
 // ---- Small text helpers ----------------------------------------------------
@@ -125,7 +125,7 @@ export function planWarnings(plan, opts = {}) {
   // R25: a wish the source doesn't state, let in by the traveler or the fallback.
   for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
   // PM-10: children searched and priced as adults (Ignav's child search is thin).
-  if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT);
+  if (f.children_as_adults) w.push(childAsAdultShort(Number.isFinite(opts.children) ? opts.children : 1));
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
   // fact. Measured against the default rules (opts.config = the PM's config,
   // not the relaxed copy), so these can't appear in a plan built on the defaults.
@@ -304,7 +304,7 @@ export function comparisonTable(plans, ctx) {
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
-    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief) }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
       if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
@@ -537,10 +537,18 @@ export function stayWindowFailedText(note) {
 }
 
 /** L4-D13: a Searching step that finished with nothing passing. */
+/** R53 (L7-D6): How we pick, Connections row: why separate tickets are left out. */
+export const SEPARATE_TICKETS_TEXT = "Separate tickets: if the first flight is late, the second airline doesn't have to rebook you, so we leave these out.";
 export const ZERO_PASSED_TEXT = "None passed. Next we'll show why, and any change that would work."; // R38, L7-D2: no promise of a fix
 
 /** PM-10 copy (Engineer draft; Designer to review). */
-export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
+// R53 (L7-D7, §E5): a short form for Good to know, the full sentence in the Book panel.
+export const CHILD_AS_ADULT_TEXT = 'Child priced as an adult (may cost less)';
+export const childAsAdultShort = (children) => (children > 1 ? 'Children priced as adults (may cost less)' : CHILD_AS_ADULT_TEXT);
+export const childAsAdultFull = (children) => (children > 1
+  ? `We priced your ${children} children at the adult fare. The airline's child fares may be lower; check on the site.`
+  : "We priced your child at the adult fare. The airline's child fare may be lower; check on the site.");
+const childCount = (brief) => (brief && brief.travelers && Array.isArray(brief.travelers.children) ? brief.travelers.children.length : 1);
 
 /** R25 copy (PM draft; Designer to review). */
 const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
@@ -597,7 +605,7 @@ export function bookPanel(plan, ctx) {
       {
         step: '1 · Flight',
         what: { main: `${offerAirline(f)} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
-        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [childAsAdultFull(childCount(ctx.brief))] : [])] },
         link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
       },
       {
@@ -656,7 +664,7 @@ export function noteText(note, brief) {
     case 'city_note': return `${note.city}: ${noteText(note.note, { ...brief, anchor: { value: note.anchor } })}`;
     case 'stay_shorter': return `You land on ${fmtDay(note.land)}, so the stay is ${note.nights} night${note.nights === 1 ? '' : 's'} (${fmtDateRange(note.land, note.out)}).`;
     case 'stay_window_failed': return stayWindowFailedText(note);
-    case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
+    case 'unstated_ok': return `No stay confirms ${wishConfirm(note.wish)} for your dates; showing stays that don't say.`; // R53 (E4)
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
@@ -698,7 +706,7 @@ export function searchNote(result, kind) {
     free_cancellation_only: 'No free-cancellation stays; looking at non-refundable ones too.',
     hotel_class: 'No stays of that hotel class; looking at all classes.',
   };
-  const wishShort = (n) => (n.startsWith('unstated:') ? `No stay confirms ${wishName(n.slice(9))}; including stays that don't say.`
+  const wishShort = (n) => (n.startsWith('unstated:') ? `No stay confirms ${wishConfirm(n.slice(9))}; including stays that don't say.`
     : n.startsWith('must_haves:') ? `No stays with ${wishName(n.slice(11))}; looking without it.` : null);
   return names.map((n) => short[n] || wishShort(n) || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
 }
@@ -795,7 +803,7 @@ export function howWePicked(result, brief) {
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
     rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief)
-      : t.startsWith('unstated:') ? `${capFirst(wishName(t.slice(9)))}: stays that don't say were let in (no stay confirms it).`
+      : t.startsWith('unstated:') ? `No stay confirms ${wishConfirm(t.slice(9))}, so we included stays that don't say.` // R53 (E4)
       : t.startsWith('must_haves:') ? `${capFirst(wishName(t.slice(11)))} if possible was relaxed: no stay has it.`
       : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
@@ -880,6 +888,11 @@ export function nearFlightsTable(result, ctx) {
 export function blockingSentence(blocking) {
   if (!blocking) return '';
   // Loop 7 (R51): a 2-city trip names the part that blocks.
+  const wish = blocking.check || '';
+  const inCity = blocking.part && blocking.part.city ? ` in ${blocking.part.city}` : '';
+  // R53 (L7-D5, §E2): a stay wish says whether the stays said nothing or said no (2-city: "in Porto").
+  if (blocking.kind === 'stay' && wish.startsWith('T_unstated:')) return `No stay we found${inCity} confirms ${wishConfirm(wish.slice(11))}.`;
+  if (blocking.kind === 'stay' && wish.startsWith('T_no:')) return `Every stay we found${inCity} says no to ${wishNoun(wish.slice(5))}.`;
   if (blocking.part && blocking.kind === 'stay') return `No stay in ${blocking.part.city} passed our checks.`;
   if (blocking.part) return `${blocking.name} ruled out every flight from ${blocking.part.from} to ${blocking.part.to}.`;
   return `${blocking.name} ruled out every ${blocking.kind}.`;
@@ -912,7 +925,7 @@ const RELAXED_TEXT = {
 /** The note after "Try this", without the Undo control the page adds. */
 export function relaxedNote(ids, brief) {
   const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
-  const dyn = (id) => (id.startsWith('unstated:') ? `stays that don't say if they have ${wishName(id.slice(9))}` : id.startsWith('drop:') ? `${wishName(id.slice(5))} not required` : null);
+  const dyn = (id) => (id.startsWith('unstated:') ? `stays that don't say if ${wishIf(id.slice(9))}` : id.startsWith('drop:') ? `${wishName(id.slice(5))} not required` : null);
   const walk = brief.toggles.walkable && Number.isFinite(brief.toggles.walkable.max_walk_min) ? String(brief.toggles.walkable.max_walk_min) : '30';
   const parts = ids.map((id) => (RELAXED_TEXT[id] || dyn(id) || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars).replace('{walk}', walk));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';

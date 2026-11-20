@@ -20,7 +20,7 @@ import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calenda
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, flightSummaryLines, whyText, staySubline,
-  fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
+  fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
@@ -1497,7 +1497,7 @@ function renderHow() {
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
-      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket`],
+      ['Safe connections', `${fc.F3_min_layover_domestic_min} min to ${fc.F3_max_layover_min / 60} h (${fc.F3_min_layover_international_or_terminal_change_min} min with immigration or a terminal change), same airport, one ticket. ${SEPARATE_TICKETS_TEXT}`],
       ['Sensible hours', `Departs at or after ${fc.F4_earliest_departure}; doesn't land between midnight and ${fc.F4_earliest_arrival}`],
       ['Honest price', `Fare incl. taxes known; bags added (1 carry-on each, a checked bag each from ${fc.F5_checked_bag_from_nights} nights), estimated if the source doesn't say`],
     ])}

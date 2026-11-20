@@ -26,7 +26,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
 
@@ -118,10 +118,10 @@ export function countDrops(offers, kind, config, brief) {
 
 /**
  * The How we picked label for one check. Two Loop 4 refinements:
- *   F3 is split by cause (R28): "Flights: risky connection: 3 may be separate
+ *   F3 is split by cause (R28): "Flights: risky connection: 3 may be on separate
  *   tickets (mixed airlines), 1 airport change, 1 too short, 2 over 5 h".
  *   A wish the source doesn't state names the source (R25): "Stays: LiteAPI
- *   doesn't say if they have pets".
+ *   doesn't say if they allow pets".
  */
 function dropLabel(id, offers, config, brief, kind) {
   if (id === 'F3') {
@@ -132,7 +132,7 @@ function dropLabel(id, offers, config, brief, kind) {
   if (id.startsWith('T_unstated:')) {
     const sources = [...new Set(offers.map((o) => o.source))];
     const who = sources.length === 1 ? sources[0] : 'The source';
-    return `Stays: ${who} doesn't say if they have ${wishName(id.slice(11))}`;
+    return `Stays: ${who} doesn't say if ${wishIf(id.slice(11))}`;
   }
   return checkLabel(id, config, brief, kind);
 }
@@ -221,7 +221,7 @@ export function relaxStep(r, brief, config, suspended) {
     return { brief: { ...brief, toggles: { ...brief.toggles, [name]: { ...t, ...value } } }, config, label: r.label, apply: { set_toggle: name, value }, touches: name, prefer: r.prefer || 0 };
   }
   if (r.allow_unstated) {
-    // R25 / §9 Q9: "Include stays that don't say if they have <wish>": not stated passes, "no" still fails.
+    // R25 / §9 Q9: "Include stays that don't say if <wish_if>": not stated passes, "no" still fails.
     const name = r.toggle;
     const t = brief.toggles[name];
     const allowed = t.unstated_ok || [];
@@ -242,7 +242,7 @@ export function relaxStep(r, brief, config, suspended) {
 
 /**
  * Config relaxations marked `per_wish` become one row per required stay wish
- * (R25): "Include stays that don't say if they have pets", "Don't require pets".
+ * (R25): "Include stays that don't say if they allow pets", "Don't require pets".
  */
 export function expandPerWish(relaxations, brief, suspended) {
   const out = [];
@@ -254,7 +254,7 @@ export function expandPerWish(relaxations, brief, suspended) {
     const mh = brief.toggles.must_haves;
     if (mh && mh.on && !suspended.has('must_haves')) for (const i of mh.items || []) if (!suspended.has(`must_haves:${i}`)) wishes.push({ wish: i, toggle: 'must_haves' });
     for (const { wish, toggle } of wishes) {
-      const label = r.label.replace('{wish}', wishName(wish));
+      const label = r.label.replace('{wish_if}', wishIf(wish)).replace('{wish}', wishName(wish)); // R53: "if they allow pets"
       if (r.per_wish === 'unstated') out.push({ id: `unstated:${wish}`, applies_to: 'stay', label, allow_unstated: wish, toggle });
       if (r.per_wish === 'drop' && toggle === 'must_haves') out.push({ id: `drop:${wish}`, applies_to: 'stay', label, drop_wish: wish });
     }

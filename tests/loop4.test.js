@@ -25,9 +25,9 @@ test('AC56: pets hard and not stated by any stay → no plans, the honest count,
   const flights = [nonstop('F1'), nonstop('F2', '2027-03-12T11:00', '2027-03-12T19:30', { fare: { adult: 350 } })];
   const r = curate(b, flights, stays);
   assert.equal(r.plans.length, 0);
-  assert.deepEqual(howWePicked(r, b).rows.find((x) => /pets/.test(x.check)), { check: "Stays: LiteAPI doesn't say if they have pets", dropped: 2 });
+  assert.deepEqual(howWePicked(r, b).rows.find((x) => /pets/.test(x.check)), { check: "Stays: LiteAPI doesn't say if they allow pets", dropped: 2 });
   const rows = relaxationRows(r.relaxations);
-  const inc = rows.find((x) => x.try === "Include stays that don't say if they have pets");
+  const inc = rows.find((x) => x.try === "Include stays that don't say if they allow pets");
   assert.ok(inc && Number(inc.plans) >= 1 && /^\$/.test(inc.from));
   assert.ok(rows.some((x) => x.try === "Don't require pets"));
   assert.doesNotMatch(allWords(r, b), /missing a must-have/);
@@ -54,7 +54,7 @@ test('AC57: (a) "a kitchen would be nice", no stay states it → plans, the note
   const flights = [nonstop('F1')];
   const a = curate(b, flights, [stay('A', 100, { kitchen: 'unknown' }), stay('B', 120, { kitchen: 'unknown' })]);
   assert.ok(a.plans.length >= 1);
-  assert.equal(noteText(a.notes[0], b), "No stay confirms kitchen for your dates; showing stays that don't say.");
+  assert.equal(noteText(a.notes[0], b), "No stay confirms a kitchen for your dates; showing stays that don't say.");
   assert.ok(planWarnings(a.plans[0]).includes('Kitchen not confirmed: ask the hotel'));
 
   const y = curate(b, flights, [stay('A', 100, { kitchen: 'unknown' }), stay('K', 150, { kitchen: 'yes' })]);
@@ -79,7 +79,7 @@ test('AC58: Separate beds hard; twin (yes) $700, double (no) $500, not stated $4
   const second = curate(b, [nonstop('F1')], [dbl, ns]);
   assert.equal(second.plans.length, 0);
   const rows = relaxationRows(second.relaxations);
-  assert.deepEqual(rows.find((x) => x.try === "Include stays that don't say if they have separate beds"), { id: 'unstated:separate_beds', try: "Include stays that don't say if they have separate beds", plans: '1', from: '$1,050', apply: { set_toggle: 'separate_beds', value: { unstated_ok: ['separate_beds'] } } });
+  assert.deepEqual(rows.find((x) => x.try === "Include stays that don't say if there are separate beds"), { id: 'unstated:separate_beds', try: "Include stays that don't say if there are separate beds", plans: '1', from: '$1,050', apply: { set_toggle: 'separate_beds', value: { unstated_ok: ['separate_beds'] } } });
   assert.ok(rows.some((x) => x.try === 'Any bed setup'));
   // Applied: built on the not-stated stay, never the double.
   const after = setBriefField(b, 'toggle:separate_beds', { unstated_ok: ['separate_beds'] }, places);
@@ -146,7 +146,7 @@ test('AC63: How we picked splits F3 by cause; counts add up to 7; relaxations ar
   const r = curate(makeBrief(), flights, [rawStay('s')]);
   assert.ok(r.flights.every((f) => f.failures[0] === 'F3'), JSON.stringify(r.flights.map((f) => f.failures)));
   const row = howWePicked(r).rows.find((x) => x.check.startsWith('Flights: risky connection'));
-  assert.deepEqual(row, { check: 'Flights: risky connection: 3 may be separate tickets (mixed airlines), 1 airport change, 1 too short, 2 over 5 h', dropped: 7 });
+  assert.deepEqual(row, { check: 'Flights: risky connection: 3 may be on separate tickets (mixed airlines), 1 airport change, 1 too short, 2 over 5 h', dropped: 7 });
   assert.equal(r.blocking.check, 'F3');
   assert.ok(r.relaxations.every((x) => ['f3_360', 'f4_off'].some((id) => (x.ids || [x.id]).includes(id))));
 });

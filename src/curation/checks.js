@@ -16,6 +16,24 @@ export function toggleOn(brief, name, suspended) {
   return Boolean(t && t.on) && !(suspended && suspended.has(name));
 }
 
+/**
+ * R61 + decision #57: the walk limit for this trip, in minutes on foot. The
+ * brief may carry its own (toggles.walkable.max_walk_min, set by the intake
+ * or a one-tap row); otherwise the config default. A set-aside soft wish
+ * widens only to the fallback walk, never to "30 min by any means".
+ */
+export function walkLimit(brief, cfg, suspended) {
+  const t = brief.toggles.walkable || {};
+  const own = Number.isFinite(t.max_walk_min) && t.max_walk_min > 0 ? t.max_walk_min : cfg.toggles.walkable_max_walk_min;
+  return suspended && suspended.has('walkable') ? walkCeiling(own, cfg) : own;
+}
+
+/** The fallback ceiling: 2 × the trip's walk limit, at most 45 min (15 → 30, "very walkable" 10 → 20). */
+export function walkCeiling(limit, cfg) {
+  const t = cfg.toggles;
+  return Math.max(limit, Math.min(Math.round(limit * (t.walkable_fallback_ratio || 2)), t.walkable_fallback_max_min || 45));
+}
+
 /** Toggles that filter flights / stays, in spec §3.3 table order (the R22 set-aside order). */
 export const FLIGHT_TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before'];
 export const STAY_TOGGLES = ['walkable', 'free_cancellation_only', 'separate_beds', 'must_haves', 'hotel_class'];
@@ -219,8 +237,18 @@ export function stayFailures(s, ctx) {
   // Remember the assumption so the page can say so (decision #39).
   s.bathroom_assumed = bathroomAssumed(s, cfg);
 
-  if (toggleOn(brief, 'walkable', suspended)) {
-    if (!known(s.walk_min) || s.walk_min > cfg.toggles.walkable_max_walk_min) fails.push('T_walkable');
+  // R61 "walkable means walkable": measured on foot only, against this trip's
+  // limit. A soft or guessed wish set aside (R22) only widens to the fallback
+  // walk; "Allow stays up to 30 min by transit" (transit_ok) lets S1 decide,
+  // and the stay is then marked not walkable. Either way the page shows the walk.
+  const wk = brief.toggles.walkable;
+  s.walk_shown = Boolean(wk && wk.on) && known(s.walk_min);
+  s.not_walkable = false;
+  if (wk && wk.on) {
+    const limit = walkLimit(brief, cfg, suspended);
+    const walks = known(s.walk_min) && s.walk_min <= limit;
+    if (!walks && wk.transit_ok) s.not_walkable = true;
+    else if (!walks) fails.push('T_walkable');
   }
   if (toggleOn(brief, 'free_cancellation_only', suspended) && !s.cancellation.free) fails.push('T_free_cancel');
 
@@ -280,7 +308,7 @@ export function checkLabel(id, cfg, brief, kind) {
     S2: `Stays: rated under ${sc.S2_min_score_out_of_10.toFixed(1)}, or fewer than ${sc.S2_min_reviews} reviews`,
     S3: "Stays: doesn't fit the party",
     S4: 'Stays: shared or unknown bathroom',
-    T_walkable: `Stays: more than ${cfg.toggles.walkable_max_walk_min} min walk from ${anchor}`,
+    T_walkable: `Stays: more than ${walkLimit(brief, cfg)} min walk from ${anchor}`,
     T_free_cancel: 'Stays: no free cancellation',
 
     T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,

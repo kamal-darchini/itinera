@@ -80,6 +80,7 @@ export function checkPrefs(raw, { config, places, cityKey, anchorName, source = 
   if (!raw || typeof raw !== 'object') return { prefs, notes };
   const quote = (k) => (typeof raw[k] === 'string' ? raw[k].trim().slice(0, 40) : '');
   for (const [key, s] of Object.entries(PREF_SPEC)) {
+    if (key === 'walk_max_min') continue; // R61 (Engineer C) reads the walk onto the Walkable toggle
     const v = raw[key];
     const said = quote(s.said);
     if (v === null || v === undefined || v === false || v === '' || !said) continue; // not said (R63)
@@ -183,7 +184,9 @@ export function prefChips(brief) {
   const chips = [];
   const add = (id, text, pref) => chips.push({ id: `pref:${id}`, text: `${text} ${reasonText(pref)}`, mark: pref.source === 'set' ? 'set' : 'inferred', key: id });
   const anchor = brief.anchor && brief.anchor.value;
-  if (p.walk_max_min) add('walk_max_min', `Walk to ${anchor} · up to ${p.walk_max_min.value} min`, p.walk_max_min);
+  // R61: the walk limit lives on the Walkable toggle (max_walk_min, said).
+  const w = brief.toggles && brief.toggles.walkable;
+  if (w && w.on && w.max_walk_min && w.said) add('walk_max_min', `Walk to ${anchor} · up to ${w.max_walk_min} min`, { said: w.said, source: w.mark === 'set' ? 'set' : brief.reader === 'keywords' ? 'keywords' : 'claude' });
   if (p.area) add('area', `Near ${p.area.name}`, p.area);
   if (p.stay_max_min) add('stay_max_min', `Within ${p.stay_max_min.value} min of ${anchor}`, p.stay_max_min);
   if (p.journey_ratio) add('journey_ratio', `Journeys up to ${p.journey_ratio.value}× the fastest`, p.journey_ratio);

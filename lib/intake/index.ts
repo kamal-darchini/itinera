@@ -163,6 +163,17 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     separate_beds: toggle(tg.separate_beds),
     walkable: toggle(r.anchor?.walkable),
   };
+  // R61 (decisions #57, #58): the trip's own walk limit and the words behind
+  // it, shown on the chip. Not said → the config default applies downstream.
+  // A reading without prefs (older recordings) changes nothing.
+  if (r.prefs !== undefined) {
+    const p = r.prefs;
+    if (!p || typeof p !== 'object') throw new Error('bad prefs');
+    if (p.walk_max_min !== null && !isInt(p.walk_max_min, 5, 45)) throw new Error('bad prefs');
+    if (p.walk_said !== null && typeof p.walk_said !== 'string') throw new Error('bad prefs');
+    if (b.toggles.walkable.on && p.walk_max_min !== null) b.toggles.walkable.max_walk_min = p.walk_max_min;
+    if (b.toggles.walkable.on && p.walk_said && p.walk_said.trim()) b.toggles.walkable.said = p.walk_said.trim().slice(0, 40);
+  }
   // Hotel class (Loop 1, R16). A reading without it (older recordings) keeps the keyword parser's.
   if (r.hotel_class !== undefined) {
     const hc = r.hotel_class;

@@ -41,6 +41,11 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
     // R22: soft or hard, if said; anything else is refused.
     if (g.strength !== undefined && g.strength !== 'soft' && g.strength !== 'hard') fail(`bad toggle ${k}`);
   }
+  // R61: the trip's walk limit and the words behind it; types and ranges only.
+  const wk = b.toggles.walkable;
+  if (wk.max_walk_min !== undefined && !(Number.isInteger(wk.max_walk_min) && wk.max_walk_min >= 5 && wk.max_walk_min <= 45)) fail('bad toggle walkable');
+  if (wk.transit_ok !== undefined && typeof wk.transit_ok !== 'boolean') fail('bad toggle walkable');
+  if (wk.said !== undefined && (typeof wk.said !== 'string' || wk.said.length > 40)) fail('bad toggle walkable');
   for (const k of ['depart_after', 'arrive_before']) if (!/^\d{2}:\d{2}$/.test(b.toggles[k].value)) fail(`bad ${k}`);
   if (!Array.isArray(b.toggles.must_haves.items) || b.toggles.must_haves.items.some((i: any) => !MUST.has(i))) fail('bad must-haves');
   // Loop 4 (R25): soft items must be among the items; "not stated is fine" only for known wishes.

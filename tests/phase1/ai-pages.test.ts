@@ -142,7 +142,7 @@ test('AP4: an error from the API → no layout (today\'s page); the run log says
 });
 
 test('AP4: a reply slower than the timeout → source "default", reason "timeout", and the reservation is released (the call is not billed)', async () => {
-  assert.equal(LAYOUT_TIMEOUT_MS, 4000);
+  assert.equal(LAYOUT_TIMEOUT_MS, 10000);
   const settings = liveSettings();
   const { budget } = budgetFor(settings);
   const slow = fakeFetch([{ match: () => true, respond: (_u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))) }]);

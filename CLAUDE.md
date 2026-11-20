@@ -18,6 +18,12 @@ Kamal's words: "make a system that improves the system continuously and just rep
 ## Default way of working: up to 2 engineers in parallel (decision #46)
 Kamal's words: "always use more than 1 (up to 2) software engineer agents, if you want to." Plan two iterations at a time when the work splits cleanly. Engineer A builds on `main`; Engineer B builds in a git worktree (Agent `isolation: "worktree"`). The PL merges B into `main`, runs all tests and the build, then deploys and live-tests. Details: `agents/ORCHESTRATION.md` § Parallel engineers.
 
+**Always-on pipeline (decision #47).** Kamal's words: "always have next iterations (working with PM and designer) and as soon as one swe agent is finished, pass new instruction to it. I want 24/7, 2 swe agents building."
+- Keep 2 engineers busy at all times. The PM and Designer always have the **next 1–2 iterations** specified and designed ahead of the engineers.
+- The moment an engineer hands back, the PL checks, merges and ships its work, then sends that **same engineer** its next brief right away.
+- If the queue is empty, start the PM and Designer on the next iteration first.
+- The loop limits still apply (`agents/improvement-loop.md`): items that need Kamal (new feature areas such as multi-city, anything public, new cost) are specified but wait for his OK. Engineers get other work meanwhile.
+
 ## Running on Kamal's Mac
 - Google Cloud project `itinera-514907`, region `us-west1`, Cloud Run service `itinera` (private).
 - Deploy: `I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh` (Kamal has approved deploys and live testing, decisions #38).

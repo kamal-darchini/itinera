@@ -29,7 +29,7 @@ The PL may run **up to 2 Software Engineer agents at once**, each on its own ite
 - **Engineer A** works on `main`. **Engineer B** works in its own git worktree on a branch, so they never edit the same checkout.
 - The PL splits the work so the two touch different files where possible, and tells each one what the other is changing.
 - **Merge:** when both are done, the PL merges B's branch into `main` (fixing small conflicts itself, or sending bigger ones back to the engineer who made them). It then runs all tests both ways and `npx next build` before any deploy.
-- Use 2 only when there are two independent pieces of work. One engineer is fine for a single small build.
+- **Always-on pipeline (decision #47):** both engineers stay busy. The PM and Designer keep the next 1–2 iterations ready, and a finished engineer gets its next brief as soon as its work is merged.
 
 ## Handoff format (every agent, every time)
 

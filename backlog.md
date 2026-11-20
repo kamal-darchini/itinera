@@ -1,13 +1,13 @@
 # Itinera backlog
 
-_Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-), `docs/reviews/loop-1-pm.md`, `docs/design/loop-2.md` (D-1…D-6, B1–B3), `docs/design/loops-4-5.md` (L4-D1…D13), `docs/design/copy-loop-6-7.md` (L7-D1…D7, IDs assigned by the PM in section order A–E), `docs/design/multi-city.md` (L8-D1…D5). Updated 2026-11-19 (round 4 P0s R4-1/R4-2, decision #56; R3-3 ACs; Loop 6 reviewed)._
+_Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-), `docs/reviews/loop-1-pm.md`, `docs/design/loop-2.md` (D-1…D-6, B1–B3), `docs/design/loops-4-5.md` (L4-D1…D13), `docs/design/copy-loop-6-7.md` (L7-D1…D7, IDs assigned by the PM in section order A–E), `docs/design/multi-city.md` (L8-D1…D5). Updated 2026-11-19 (R60–R62 accepted on rev 00023; walk chip presets; AC124 per #58)._
 
 ## Summary
 - **P0s now, Kamal rounds 3–4 (decisions #55, #56):**
   - R3-1 (Claude intake 400) and R3-2 (Find plans): **done**, live-checked by the PL on rev 00020.
-  - R3-3 date panel, Engineer B: spec R60, AC112–AC123. The reading part is on `main` (`06b064b`).
-  - R4-1 "walkable" means walkable, Engineer C: R61, AC124–AC126b. Per #57, 15 / 30 min are defaults, and the Claude intake sets `walk_max_min`.
-  - R4-2 Plan page flight timeline, Engineer C: R62, AC127–AC129.
+  - **R3-3 date panel (R60), R4-1 walkable (R61), R4-2 flight timeline (R62): live on rev 00023 and accepted** (`docs/reviews/r60-r62-pm.md`).
+    - Still open: AC121 and AC129, two 400 px measurements and a 1280 px look by the PL.
+    - AC124 passes in part: 4 recorded Claude readings are still to add (R61-F1).
   - Live checks need intake source = claude and a full click-through.
 - **Loop 6 accepted** (`docs/reviews/loop-6-pm.md`, on `integration`):
   - **7 of 7 pass** (AC86 passed in the PL's 400 px live check, rev 00020).
@@ -24,9 +24,6 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | User | Size | Owner | Loop | Why P0 |
 |---|---|---|---|---|---|---|
-| R4-1 | **"Walkable" means walkable** (Kamal round 4, decision #56: "I said walkable hotel, but the hotel is 17min ride to city center"). Today "walkable hotel" is read as a guess, and its fallback allows 30 min by any means. Fix: plain "walkable" is read hard; walkable is measured only on foot (fallback ≤ 2× the walk limit, never transit); the R8 rows say walk vs transit; plans show walking time. The 15 / 30 min are defaults: the Claude intake sets `walk_max_min` from the words (decision #57). [R61; AC124–AC126b](docs/specs/plan-a-trip.md) | Traveler | S–M | SWE (Engineer C) | P0, in build | The traveler's explicit wish was quietly broken |
-| R4-2 | **Plan page flight table as a timeline** (Kamal round 4, #56): per direction, rows Depart → Arrive at the connection → Layover → Depart → Arrive, each with its day, time and airport; price, bags, label and link under it; other plans' flights stay below with Choose. [R62; AC127–AC129](docs/specs/plan-a-trip.md) | Traveler | M | SWE (Engineer C; Designer to confirm visuals) | P0, in build | Kamal: "flight table is not user friendly" |
-| R3-3 | **Date picker:** one range calendar instead of two, and week options across a stated rough window ("late February"). Design [`docs/design/dates-fix.md`](docs/design/dates-fix.md) D1–D15; [R60; AC112–AC123](docs/specs/plan-a-trip.md) (decision #55). The intake part (window as real dates, both readers) is on `main`, `06b064b` | Traveler | M | SWE (Engineer B) | P0, next for B; before Loop 8 | Kamal: dates are hard to set and rough dates are ignored |
 | L5-0 | **Plan table reads top to bottom** (Kamal, decision #51, rev 00017): one row order (total → why → flight → bags → stay → class → reviews → cancellation → good to know → prices checked), "See this plan" in a footer row, Per person inside Total, "Flight price: / Stay price:" wording, Plan page "Price checked" headers. [Spec R36; AC78–AC80](docs/specs/plan-a-trip.md), [design](docs/design/plan-table-fix.md) | Traveler | S–M | SWE (Engineer B) | **5, first** | Kamal: the main comparison reads as mixed up |
 | L7-1 | **Bug: "Seattle to Lisbon March 3-10" is refused as 2 destinations.** A city + month with no comma ("Lisbon March", "Osaka April") becomes a second place, so no search runs (PM probe, `docs/reviews/loop-4-pm.md`). [R44; AC91](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **7, first** (or a hotfix if the PL prefers) | A common phrasing gets no search at all (R1, R4) |
 | L6-1 | **Bug: the Home sample sentence becomes the traveler's text.** Placeholder-only animation. [R35; AC75–AC77](docs/specs/plan-a-trip.md) | Traveler | S | SWE (Engineer B) | **5 (hotfix)**, in build | The first screen misreads the trip (R1) |
@@ -36,6 +33,8 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | User | Size | Owner | Loop |
 |---|---|---|---|---|---|
+| R61-F1 | R61 follow-ups (Engineer C): (1) 4 recorded Claude readings for AC124 (a), (b), (d), (e); (2) drop the old prompt line saying walkable is "read/inferred if they want to walk there", which contradicts the R61 line; (3) the walk chip menu with preset limits, no stepper (PM decision; [AC126c](docs/specs/plan-a-trip.md); Designer confirms the copy) | Traveler | S | SWE (Engineer C) | next |
+| R60-F1 | PL measurements: the date panel at 400 px (`scrollWidth` = 400, calendar open) and at 1280 px (two months); the Plan page timeline at 400 px. They close AC121 and AC129 | Traveler | S | PL | next live check |
 | L7-3 | **Multi-city phase 1, backend** (decision #52): 2 cities in order with nights each. How to travel between them is asked unless said (flight / train or bus / ourselves), never assumed. One one-way Ignav search per flight leg (3, or 2 without a flight between) and a stay search per city. Per-part checks and soft fallback; the Lowest price plan; R8 names the part. Behind `ITINERA_MULTI_CITY`, off. Cost: Ignav 3 calls, LiteAPI ≤ 8 per search; caps unchanged. Mode name `ground` (PL). Copy: `docs/design/multi-city.md` §A. [R46–R52; AC93–AC100](docs/specs/plan-a-trip.md) | Traveler | L | SWE | **7** |
 | L7-2 | **F2 one-tap row:** "Allow journeys up to 2× the fastest", alone and in R24 pairs. Live T3 (rev 00018): 24 itineraries, 0 pass, 15 fail F2. The default stays 1.5× (§9 Q14, #54). AC92's over-2× flight is 28 h 40 m (Engineer C's catch); bump the config `version`. [R45; AC92](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **7** |
 | L4-D3 | Book panel says what happens. [R40; AC84–AC86](docs/specs/plan-a-trip.md). **Accepted** (`docs/reviews/loop-6-pm.md`; AC86 passed live, rev 00020); AC85 (i) copy is L7-D3 | Traveler | M | — | 6 |
@@ -68,6 +67,7 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | User | Owner | Loop |
 |---|---|---|---|---|
+| — | The server's `validateBrief` drops `anchor.said`, so the run log loses the traveler's words for the place (R61 note; Loop 10 R68 will need it) | Builders | SWE | 10 |
 | L4-D9 | Bags at $0 estimated → "Carry-on only, $0 (our estimate)", no "Fare excl. bags" (PM rule: $0 = carry-on only on a full-service carrier, no checked bag assumed). [R33; AC71a](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
 | L4-D10 | Fare cell: hide "Fare $X" when it equals the main amount. [AC71c](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
 | L4-D11 | "Free day near …" singular. [AC71d](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
@@ -95,6 +95,9 @@ _Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = n
 
 | ID | Title | Fixed in |
 |---|---|---|
+| R3-3 | Date panel: weeks across the rough window, one range calendar (R60, AC112–AC123) | `79077eb`, rev 00021/00023; `docs/reviews/r60-r62-pm.md` (AC121 400/1280 px measure open) |
+| R4-1 | "Walkable" means walkable (R61, AC124–AC126b) | `0a2b9e1`, rev 00023; accepted (AC124 part: R61-F1) |
+| R4-2 | Plan page flight timeline (R62, AC127–AC129) | `c42805e`, rev 00023; accepted (AC129 400 px measure open) |
 | R3-1 | Claude intake HTTP 400 (schema over 16 unions) (decision #55) | `85d1039`; PL live check rev 00020 passed |
 | R3-2 | "Find plans" stays put after a re-read (decision #55) | `76568f7`; PL live check rev 00020 passed |
 | L4-1 … L4-5 | Loop 4: stay wishes the source can't confirm, rooms, times and budgets, honest F3 reasons, address (R25–R29) | `1fd9165`; accepted in `docs/reviews/loop-4-pm.md` (10/10) |

@@ -44,8 +44,8 @@ test('L7-T2: a live-shaped run records rl, cost by source, empty critic and rati
   assert.equal(th.flight_checks.F2_max_journey_ratio, 1.5);
   assert.deepEqual(th.relaxations, []);
   const s: any = run.summary;
-  assert.equal(s.plans_shown, 2);
-  assert.deepEqual(s.plan_keys, ['cheapest', 'fastest']);
+  assert.equal(s.plans_shown, 3); // decision #65
+  assert.deepEqual(s.plan_keys, ['cheapest', 'fastest', 'free_cancel']);
   assert.ok(s.dropped.some((d: any) => d.check === 'F3_unknown' && d.count === 1));
   assert.ok(s.dropped.some((d: any) => d.check === 'S4' && d.count === 4));
   assert.equal(s.estimated_bags.flights >= 1, true);

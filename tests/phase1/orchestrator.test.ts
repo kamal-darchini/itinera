@@ -28,6 +28,7 @@ test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay windo
   assert.deepEqual(result.plans.map((p: any) => [p.label, p.flight.source, p.stay.name, p.total]), [
     ['Lowest price', 'Ignav', 'Hotel Chiado Test', 3008],
     ['Fastest', 'Ignav', 'Hotel Chiado Test', 3090],
+    ['Free cancellation', 'Ignav', 'Rossio Aparthotel', 3060], // decision #65
   ]);
   assert.deepEqual([result.plans[0].stay.check_in_date, result.plans[0].stay.nights], ['2027-10-05', 6]);
   const drops = Object.fromEntries(result.dropped.map((d: any) => [d.check, d.count]));

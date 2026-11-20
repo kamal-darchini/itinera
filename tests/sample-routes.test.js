@@ -41,9 +41,12 @@ test('Seattle → Lisbon: the cheaper and faster flights are dropped for a state
 // Loop 1: the sample stays now list a class, so Denver gains a More comfort
 // plan (4★ Condesa Park vs the unlisted Casa Roma), and one R20 line replaces
 // the two separate "fewer plans" notes.
-test('Denver → Mexico City: Lowest price + More comfort, with one "why only 2" line', () => {
+test('Denver → Mexico City: Lowest price + More comfort + (decision #65) a Best located near miss that says what it misses', () => {
   const { brief, result } = runSample(MEXICO_TEXT, MEXICO_DATES);
-  assert.deepEqual(plansOf(result), [['Lowest price', 'mex-y4', 'mex-casa-roma', 724], ['More comfort', 'mex-y4', 'mex-condesa-park', 854]]);
+  assert.deepEqual(plansOf(result), [['Lowest price', 'mex-y4', 'mex-casa-roma', 724], ['More comfort', 'mex-y4', 'mex-condesa-park', 854], ['Best located', 'mex-y4', 'mex-roma-loft', 694]]);
+  assert.ok(result.plans[2].misses.length === 1 && result.plans[2].caveats.length >= 1, 'a near miss names the check it misses');
+  assert.equal(fewerLine(result, config, brief), '');
+  result.plans.length = 2; result.fewer = [{ key: 'fastest', code: 'no_faster' }, { key: 'best_located', code: 'no_closer' }]; // the R20 line, as when only 2 show
   assert.equal(titleFor(2), 'Two ways to go.');
   assert.equal(titleFor(1), 'One plan passed every check.');
   assert.deepEqual(result.notes, []); // no separate per-type notes any more

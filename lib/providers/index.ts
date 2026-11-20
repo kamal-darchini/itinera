@@ -20,6 +20,8 @@ export type Sources = {
   flights: FlightSource;
   stays: StaySource;
   liveCheck: LiveCheck | null;
+  // Decision #65: the better-cabin search (Ignav only: Travelpayouts has no cabin). Null on sample data.
+  upgrade?: FlightSource | null;
   sample: boolean;
   why: string; // shown in /api/health and the run trace
 };
@@ -40,6 +42,7 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
     flights,
     stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays),
     liveCheck,
+    upgrade: s.keys.ignav ? (flights.name === 'Ignav' ? flights : ignavFlights(s.keys.ignav)) : null,
     sample: false,
     why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,
   };

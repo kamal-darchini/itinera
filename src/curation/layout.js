@@ -104,12 +104,26 @@ export function checkLayout(raw, summary) {
     if (line.length > WHY_MAX_CHARS || numbersIn(line).some((n) => !allowed.has(n))) { dropped.push(`why_lines:${key}`); continue; }
     why[key] = line;
   }
+  // Decision #65: the 2 alternatives, only keys of options in the summary; caveat lines checked like why lines.
+  const alternatives = [];
+  for (const k of Array.isArray(raw.alternatives) ? raw.alternatives : []) {
+    if (k === 'cheapest' || !keys.has(k) || alternatives.includes(k)) { dropped.push(`alternatives:${String(k).slice(0, 30)}`); continue; }
+    if (alternatives.length < 2) alternatives.push(k);
+  }
+  const caveats = {};
+  for (const w of Array.isArray(raw.why_lines) ? raw.why_lines : []) {
+    const key = w && w.plan;
+    const line = w && typeof w.caveat === 'string' ? w.caveat.trim().replace(/\s+/g, ' ') : '';
+    if (!line || !keys.has(key) || key in caveats) continue;
+    if (line.length > WHY_MAX_CHARS || numbersIn(line).some((n) => !allowed.has(n))) { dropped.push(`caveat:${key}`); continue; }
+    caveats[key] = line;
+  }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats },
     dropped,
   };
 }

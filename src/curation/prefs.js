@@ -27,6 +27,8 @@ export const PREF_SPEC = {
   any_hour: { said: 'times_said', bool: true },
   checked_bag: { said: 'bags_said', choice: ['yes', 'no'] },
   area: { said: 'area_said', area: true },
+  // Decision #65: open to paying for a better cabin (one extra flight search, #64). Not a threshold.
+  upgrade_interest: { said: 'upgrade_said', bool: true },
 };
 export const PREF_KEYS = Object.keys(PREF_SPEC);
 
@@ -193,6 +195,7 @@ export function prefChips(brief) {
   if (p.max_layover_min) add('max_layover_min', `Connections up to ${hours(p.max_layover_min.value)}`, p.max_layover_min);
   if (p.max_stops) add('max_stops', p.max_stops.value === 0 ? 'Nonstop only' : `Up to ${p.max_stops.value} stop${p.max_stops.value === 1 ? '' : 's'}`, p.max_stops);
   if (p.any_hour) add('any_hour', 'Flights at any hour', p.any_hour);
+  if (p.upgrade_interest) add('upgrade_interest', 'Also show a better cabin', p.upgrade_interest);
   if (p.min_review) add('min_review', `Reviews ${p.min_review.value.toFixed(1)} or more`, p.min_review);
   if (p.checked_bag) add('checked_bag', p.checked_bag.value === 'no' ? 'Carry-on only' : 'A checked bag each', p.checked_bag);
   const hc = brief.toggles && brief.toggles.hotel_class;
@@ -224,6 +227,7 @@ export function prefMenuItems(key, brief, config, places) {
   const s = PREF_SPEC[key];
   if (!s) return [];
   const anchor = brief.anchor && brief.anchor.value;
+  if (key === 'upgrade_interest') return [{ label: 'Also show a better cabin', value: true, current: cur === true }, { label: 'Economy only', value: null, current: cur !== true }];
   if (s.bool) return [{ label: 'Flights at any hour', value: true, current: cur === true }, { label: 'Our usual flight hours', value: null, current: cur !== true }];
   if (s.choice) return [{ label: 'Carry-on only', value: 'no', current: cur === 'no' }, { label: 'A checked bag each', value: 'yes', current: cur === 'yes' }, { label: 'Our usual bags', value: null, current: cur === null }];
   if (s.area) {

@@ -108,8 +108,8 @@ test('AC38b: the same with the class set by the traveler → no plans; R8 offers
   assert.equal(r.blocking.check, 'T_hotel_class');
   const rows = relaxationRows(r.relaxations);
   const byLabel = Object.fromEntries(rows.map((x) => [x.try, [x.plans, x.from]]));
-  assert.deepEqual(byLabel['Allow 3★ and up'], ['1', '$1,200']);
-  assert.deepEqual(byLabel['Any hotel class'], ['1', '$1,200']);
+  assert.deepEqual(byLabel['Allow 3★ and up'], ['2', '$1,200']); // decision #65: the other stay is the next lowest price
+  assert.deepEqual(byLabel['Any hotel class'], ['2', '$1,200']);
   const lower = r.relaxations.find((x) => x.id === 'hotel_class_lower');
   assert.deepEqual(lower.apply, { set_toggle: 'hotel_class', value: { min_stars: 3 } });
   // Applied the way the page does it: the toggle stays on, one step lower.
@@ -159,10 +159,12 @@ test('AC41: no More comfort plan in each case, and the R20 line says why', () =>
   assert.match(c.line, /over your budget by \$200/);
   // The same end to end: the over-budget line is shown on the total, and no alternative.
   const over = curate(withBudget(800), [nonstop('f'), nonstop('g', '2027-03-12T09:00', '2027-03-12T17:00', { fare: { adult: 320 } })], [rawStay('a'), stayAt('b', 5, 150)]);
-  assert.deepEqual([over.plans.length, over.over_budget], [1, 200]);
+  // Decision #65: the alternatives are still shown, each saying it is over the budget too.
+  assert.deepEqual([over.plans.length, over.over_budget], [3, 200]);
+  assert.ok(over.plans.slice(1).every((p) => p.caveats.some((c) => /over your budget$/.test(c))));
   const total = comparisonTable(over.plans, { brief: withBudget(800), airports, config, now: NOW, sample: true, overBudget: over.over_budget }).rows.find((r) => r.id === 'total');
   assert.equal(total.cells[0].sub2, 'Over your budget by $200'); // plan table fix: its own sub line under "$X each"
-  assert.equal(fewerLine(over, config), 'Only 1 plan: it is over your budget by $200, so no other plan fits within it.');
+  assert.equal(fewerLine({ plans: [over.plans[0]], fewer: [{ key: 'all', code: 'over_budget', amount: 200 }] }, config), 'Only 1 plan: it is over your budget by $200, so no other plan fits within it.');
   // (d) no stay lists a class, and none rates ≥ 0.5 higher
   assert.match(line(withBudget(4000), [L('L1', 700, 20, null, 8.6), L('L5', 800, 20, null, 8.8)]).line, /no stay lists its hotel class\.$/);
 });
@@ -207,10 +209,13 @@ function t1Fixture() {
   return { brief: dated, result: curate(dated, flights, stays) };
 }
 
-test('AC44a: T1-shaped fixture → 2 plans (Lowest price, More comfort) and exactly one line naming the two missing types', () => {
+test('AC44a: T1-shaped fixture → Lowest price, More comfort, and (decision #65) a Fastest that says it is only 30 min faster; no "why fewer" line', () => {
   const { brief: b, result } = t1Fixture();
-  assert.deepEqual(result.plans.map((p) => [p.label, p.stay.id]), [['Lowest price', 'l4'], ['More comfort', 'l5']]);
-  assert.equal(fewerLine(result, config, b), 'Only 2 plans: no flight is 2 h faster, and no stay is 10 min closer to Chiado within your budget.'); // + "to <anchor>" (AC44d)
+  assert.deepEqual(result.plans.map((p) => [p.label, p.stay.id]), [['Lowest price', 'l4'], ['More comfort', 'l5'], ['Fastest', 'l4']]);
+  assert.deepEqual(result.plans.map((p) => p.caveats || []), [[], [], ['Only 30 m faster, both ways combined']]);
+  assert.equal(fewerLine(result, config, b), '');
+  // The strict picker still names the two types that miss our usual rules (R20, used when fewer than 3 show).
+  assert.deepEqual(result.fewer, []);
   // The old separate notes are gone: nothing else repeats a reason.
   const notes = result.notes.map((n) => noteText(n, b)).join(' ');
   assert.doesNotMatch(notes, /No faster flight|No stay is 10 minutes closer/);
@@ -227,8 +232,9 @@ test('AC44b: any run with 3 plans → no "why fewer" line', () => {
 test('AC44c: only Cheapest good with a budget stay → one line naming all three reasons; no separate per-type notes', () => {
   const b = brief(hotelClass({ mark: 'read', budget: true }));
   const r = curate(b, [nonstop('f')], [rawStay('a'), rawStay('b', { price: { nightly: 110, taxes_total: 0, fees_per_night: 0 } })]);
-  assert.equal(r.plans.length, 1);
-  assert.equal(fewerLine(r, config, b), 'Only 1 plan: no flight is 2 h faster, no stay is 10 min closer to Chiado, and you asked for a budget stay.'); // Loop 2 wording
+  // Decision #65: the other stay is shown as the next lowest price; the R20 line names the rest.
+  assert.deepEqual(r.plans.map((p) => [p.key, p.label]), [['cheapest', 'Lowest price'], ['other_1', 'Next lowest price']]);
+  assert.equal(fewerLine(r, config, b), 'Only 2 plans: no flight is 2 h faster, no stay is 10 min closer to Chiado, and you asked for a budget stay.'); // Loop 2 wording
   assert.ok(!r.notes.some((n) => ['no_faster', 'no_closer'].includes(n.code)));
 });
 
@@ -276,7 +282,7 @@ test('AC46: a sample run with More comfort meets AC18, AC19, AC29, AC31; it is o
   }
   // R11: its stay is offered as a swap from the Lowest price plan.
   const opts = swapOptions(result.plans[0], result.plans, 'stay', result.staysFor);
-  assert.deepEqual(opts.map((o) => [o.offer.id, o.in_plans]), [['mex-condesa-park', ['More comfort']]]);
+  assert.deepEqual(opts.map((o) => [o.offer.id, o.in_plans]), [['mex-condesa-park', ['More comfort']], ['mex-roma-loft', ['Best located']]]);
   // No price is changed or estimated by the new rules.
   assert.equal(comfort.total, comfort.flight.total + comfort.stay.total);
   assert.equal(comfort.stay.price_type, 'cached');

@@ -184,10 +184,9 @@ test('AC89 (L7-D1): hotel H non-refundable $500 and refundable $550 → "No", su
   assert.equal(cancel(nodl).sub, '+$50 for a refundable rate here');
   const alone = run([H('h-low', 500, false)]);
   assert.equal(cancel(alone).main, 'No');
-  // Same plans, totals and R20 line as without the $550 offer.
+  // Same Lowest price as without the $550 offer; decision #65 adds it as a Free cancellation alternative.
   const shape = (x) => x.r.plans.map((p) => [p.key, p.flight.id, p.stay.id, p.total]);
-  assert.deepEqual(shape(both), shape(alone));
-  assert.equal(fewerLine(both.r, config, both.ctx.brief), fewerLine(alone.r, config, alone.ctx.brief));
+  assert.deepEqual(shape(both), [...shape(alone), ['free_cancel', 'f', 'h-rfn', 1150]]);
 });
 
 test('AC90: (a) the refundable offer fails a check still on; (b) only another hotel; (c)/(d) the plan stay is refundable; (e) another window; no hotel_id → plain', () => {

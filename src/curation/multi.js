@@ -21,6 +21,8 @@ import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, FL
 import { blockingCheck, countDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
+import { isNearMiss, missCaveat } from './options.js';
+import { fmtDuration, fmtMoney } from './time.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
 
@@ -100,7 +102,7 @@ function evaluateCity(input, city, windows) {
     for (const w of windows) {
       const list = (input.cityStays(city, w) || []).map((r) => normalizeStay(r, brief, w));
       for (const s of list) s.failures = stayFailures(s, { config, brief, now, suspended: susp });
-      byWindow.set(w.key, { window: w, stays: list, good: list.filter((s) => s.failures.length === 0) });
+      byWindow.set(w.key, { window: w, stays: list, good: list.filter((s) => s.failures.length === 0), near: list.filter((s) => isNearMiss(s, brief)) });
     }
     return [...byWindow.values()].some((x) => x.good.length > 0);
   };
@@ -120,6 +122,7 @@ function evaluateCity(input, city, windows) {
     stays: all.flatMap((x) => x.stays),
     good: all.flatMap((x) => x.good),
     goodFor: (w) => (byWindow.get(w.key) || { good: [] }).good,
+    nearFor: (w) => (byWindow.get(w.key) || { near: [] }).near,
   };
 }
 
@@ -157,7 +160,105 @@ function lowestPrice(legs, cities, dates, mode) {
   }
   const f3 = shortlist(home)[0] || null;
   if (!p1 || !p2 || !f3) return null;
-  return { flights: [p1.flight, p2.flight, f3].filter(Boolean), stays: [p1.stay, p2.stay], total: p1.total + p2.total + f3.total };
+  return { flights: [p1.flight, p2.flight, f3].filter(Boolean), stays: [p1.stay, p2.stay], total: p1.total + p2.total + f3.total, parts: [p1, p2], home: f3 };
+}
+
+// ---- Decision #65: alternatives for a 2-city trip ---------------------------
+// The same idea as one city (options.js), from the per-part offers already
+// found (no new calls): a better-hotel version (per city), a fewer-stops or
+// faster flight set, then best located to fill. Offers that miss one
+// preference check may appear here, never in Lowest price, with a caveat.
+
+const starsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
+const scoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
+const comfortOrder = (a, b) => starsOf(b) - starsOf(a) || scoreOf(b) - scoreOf(a) || a.total - b.total;
+const windowOf = (s) => legWindow(s.check_in_date, s.check_out_date);
+
+/** Build the 2 alternatives to Lowest price; each { key, label, flights, stays, total, caveats, misses, gain }. */
+function multiAlternatives(pick, legs, cities, dates, mode, brief, config, places) {
+  const budget = (brief.budget && brief.budget.amount) || null;
+  const cityName = (c) => places.cities[c.city].name;
+  const make = (key, label, flights, stays, gain, extraCaveats = []) => {
+    const total = flights.reduce((n, f) => n + f.total, 0) + stays.reduce((n, s) => n + s.total, 0);
+    const misses = [];
+    const caveats = [...extraCaveats];
+    for (const f of flights) for (const id of f.failures || []) { misses.push(id); caveats.push(missCaveat(id, f, brief, config)); }
+    stays.forEach((s, i) => { for (const id of s.failures || []) { misses.push(id); caveats.push(`${cityName(cities[i])} stay: ${missCaveat(id, s, cities[i].brief, config)}`); } });
+    if (budget && total > budget) caveats.push(`${fmtMoney(total - budget)} over your budget`);
+    return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !(budget && total > budget) };
+  };
+  const pool = (c, w) => [c.goodFor(w), c.nearFor(w)];
+  const best = (lists, rank) => { for (const l of lists) { const x = [...l].sort(rank)[0]; if (x) return x; } return null; };
+  const out = [];
+
+  // 1. Better hotel: per city, the most comfortable stay for the same dates.
+  {
+    const stays = pick.stays.map((base, i) => {
+      const s = best(pool(cities[i], windowOf(base)).map((l) => l.filter((x) => comfortOrder(x, base) < 0 && (starsOf(x) > starsOf(base) || scoreOf(x) > scoreOf(base)))), comfortOrder);
+      return s || base;
+    });
+    if (stays.some((s, i) => s.id !== pick.stays[i].id)) {
+      const gain = stays.map((s, i) => (s.id === pick.stays[i].id ? null : `${cityName(cities[i])} ${Number.isFinite(s.stars) ? `${s.stars}★, ` : ''}${scoreOf(s) >= 0 ? `${s.review.score10.toFixed(1)}/10` : ''}`.replace(/, $/, ''))).filter(Boolean).join(' · ');
+      out.push(make('more_comfort', 'More comfort', pick.flights, stays, gain));
+    }
+  }
+
+  // 2. Fewer stops, else faster: per flight leg, the fewest stops then the shortest journey;
+  //    each city keeps its stay when the new flight lands the same day (else the cheapest there).
+  {
+    const flightRank = (a, b) => a.stops_max - b.stops_max || a.journey_total_min - b.journey_total_min || a.total - b.total;
+    const flightLegs = legs.filter((l) => l.good.length || l.flights.length);
+    const chosen = flightLegs.map((l, i) => {
+      const base = pick.flights[i];
+      const fits = (f) => i === flightLegs.length - 1 || landing(f) === landing(base); // keep each city's dates
+      return best([l.good.filter(fits), l.flights.filter((f) => isNearMiss(f, brief) && fits(f))], flightRank) || base;
+    });
+    if (chosen.some((f, i) => f.id !== pick.flights[i].id)) {
+      const stopsSaved = pick.flights.reduce((n, f) => n + f.stops_max, 0) - chosen.reduce((n, f) => n + f.stops_max, 0);
+      const minSaved = pick.flights.reduce((n, f) => n + f.journey_total_min, 0) - chosen.reduce((n, f) => n + f.journey_total_min, 0);
+      if (stopsSaved > 0 || minSaved > 0) {
+        const fewer = stopsSaved > 0;
+        const gain = fewer ? `${stopsSaved} fewer stop${stopsSaved === 1 ? '' : 's'}${minSaved > 0 ? `, ${fmtDuration(minSaved)} less travel` : ''}` : `${fmtDuration(minSaved)} less travel`;
+        const extra = !fewer && minSaved < config.plans.fastest_min_saving_min ? [`Only ${fmtDuration(minSaved)} faster in all`] : [];
+        out.push(make(fewer ? 'fewer_stops' : 'fastest', fewer ? 'Fewer stops' : 'Fastest', chosen, pick.stays, gain, extra));
+      }
+    }
+  }
+
+  // 3. Best located (fills the list): per city, the closest stay for the same dates.
+  if (out.length < 2) {
+    const stays = pick.stays.map((base, i) => best(pool(cities[i], windowOf(base)).map((l) => l.filter((x) => x.minutes_to_anchor < base.minutes_to_anchor)), (a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total) || base);
+    const key = (p) => p.stays.map((s) => s.id).join('|');
+    if (stays.some((s, i) => s.id !== pick.stays[i].id) && !out.some((p) => key(p) === stays.map((s) => s.id).join('|') && p.flights === pick.flights)) {
+      const gain = stays.map((s, i) => (s.id === pick.stays[i].id ? null : `${cityName(cities[i])} ${pick.stays[i].minutes_to_anchor - s.minutes_to_anchor} min closer`)).filter(Boolean).join(' · ');
+      out.push(make('best_located', 'Best located', pick.flights, stays, gain));
+    }
+  }
+  // 4. Runner-ups (fill): Lowest price with the next cheaper stay in one city, or the next flight home.
+  const sig = (p) => `${p.flights.map((f) => f.id).join(',')}|${p.stays.map((s) => s.id).join(',')}`;
+  const seen = new Set([sig(pick), ...out.map(sig)]);
+  const runners = [];
+  pick.stays.forEach((base, i) => {
+    for (const s of [...cities[i].goodFor(windowOf(base))].sort((a, b) => a.total - b.total)) {
+      if (s.id === base.id) continue;
+      const stays = pick.stays.map((x, j) => (j === i ? s : x));
+      runners.push(make('other', 'Next lowest price', pick.flights, stays, `the next lowest total, another stay in ${cityName(cities[i])}`));
+      break;
+    }
+  });
+  const home = legs[legs.length - 1];
+  const nextHome = [...home.good].sort((a, b) => a.total - b.total).find((f) => f.id !== pick.flights[pick.flights.length - 1].id);
+  if (nextHome) runners.push(make('other', 'Next lowest price', [...pick.flights.slice(0, -1), nextHome], pick.stays, 'the next lowest total, another flight home'));
+  runners.sort((a, b) => a.total - b.total);
+  for (const r of runners) {
+    if (out.length >= 2) break;
+    if (seen.has(sig(r))) continue;
+    seen.add(sig(r));
+    r.key = `other_${out.length + 1}`;
+    r.runner_up = true;
+    out.push(r);
+  }
+  return out.slice(0, 2);
 }
 
 /** Stay windows each city needs, from its inbound flights' landing days (≤ maxWindows, most common first). */
@@ -205,9 +306,10 @@ export function runMultiCuration(input) {
     plans.push({
       key: 'cheapest', label: 'Lowest price', multi: true,
       flights: pick.flights, stays: pick.stays, total: pick.total,
-      per_person: Math.round(pick.total / partySize(brief)), delta: 0,
+      per_person: Math.round(pick.total / partySize(brief)), delta: 0, caveats: [], misses: [],
     });
     notes.push({ code: 'multi_one_way', count: pick.flights.length });
+    plans.push(...multiAlternatives(pick, legs, [city1, city2], input.dates, mode, brief, config, places));
   }
 
   const parts = [
@@ -219,8 +321,8 @@ export function runMultiCuration(input) {
     config_version: config.version,
     plans,
     notes,
-    // R20 for 2 cities: the other plan types aren't built yet (multi-city.md §A4).
-    fewer: plans.length ? [{ code: 'multi_later' }] : [],
+    // R20 for 2 cities: decision #65 builds up to 2 alternatives; fewer only when no other set differs.
+    fewer: plans.length && plans.length < 3 ? [{ code: 'multi_later' }] : [],
     qualified: [],
     over_budget: brief.budget && brief.budget.amount && pick && pick.total > brief.budget.amount ? pick.total - brief.budget.amount : 0,
     parts,

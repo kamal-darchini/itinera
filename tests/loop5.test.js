@@ -51,7 +51,7 @@ test('AC65: Fastest "Other flight, same stay" and Best located "Same flight, oth
 
 test('AC66: T1-shaped (Lowest price and More comfort share the flight) → "Same flight, other stay"; Flight and Bags read "Same…"', () => {
   const { result, ctx } = runSample(MEXICO_TEXT, MEXICO_DATES);
-  assert.deepEqual(result.plans.map((p) => p.key), ['cheapest', 'more_comfort']);
+  assert.deepEqual(result.plans.map((p) => p.key), ['cheapest', 'more_comfort', 'best_located']); // decision #65: a third plan, with its caveat
   const t = comparisonTable(result.plans, ctx);
   assert.equal(t.columns[1].sub, 'Same flight, other stay');
   assert.equal(row(t, 'flight').cells[1].main, 'Same flight');

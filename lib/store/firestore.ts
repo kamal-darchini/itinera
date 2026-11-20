@@ -5,12 +5,13 @@
 //   runs/{runId}              run record without steps
 //   runs/{runId}/steps/{n}    one document per step (the trace)
 //   run_results/{runId}       the result the traveler saw, as one JSON string (share link)
+//   run_results/brief_{key}   { key, run_id, checked_at }: the same brief within 3 h reuses that run (roadmap #1)
 //
 // Counters use a transaction, so a cap can't be overshot by two requests at
 // once. Firestore free tier: 50k reads / 20k writes a day; one search writes
 // about 8 documents.
 
-import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot } from './types.ts';
+import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry } from './types.ts';
 
 /** The small slice of the Firestore client this store uses (lets tests pass a fake). */
 export type FirestoreLike = {
@@ -91,6 +92,17 @@ export class FirestoreStore implements Store {
   async getResult(runId: string): Promise<ResultSnapshot | null> {
     const snap = await this.db.doc(`run_results/${runId}`).get();
     return snap.exists ? (snap.data() as ResultSnapshot) : null;
+  }
+
+  // Roadmap #1: a pointer per brief key, in the same collection (no new resource, no index).
+  async saveBriefCache(entry: BriefCacheEntry): Promise<void> {
+    await this.db.doc(`run_results/brief_${entry.key}`).set(clean(entry));
+  }
+
+  async getBriefCache(key: string): Promise<BriefCacheEntry | null> {
+    if (!/^[0-9a-f]{64}$/.test(key)) return null;
+    const snap = await this.db.doc(`run_results/brief_${key}`).get();
+    return snap.exists ? (snap.data() as BriefCacheEntry) : null;
   }
 }
 

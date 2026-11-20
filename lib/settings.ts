@@ -29,6 +29,8 @@ export type Settings = {
     stayWindowsPerSearch: number;
     /** Hotels sent in one LiteAPI rates call. */
     hotelsPerRatesCall: number;
+    /** Roadmap #1: minutes a finished live search is reused for the same brief (0 = off). */
+    resultCacheMin: number;
   };
   timeouts: { providerMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
@@ -86,6 +88,7 @@ export function readSettings(env: Env = process.env): Settings {
       },
       stayWindowsPerSearch: num(env, 'ITINERA_STAY_WINDOWS_PER_SEARCH', 2),
       hotelsPerRatesCall: num(env, 'ITINERA_HOTELS_PER_RATES_CALL', 50),
+      resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),

@@ -61,7 +61,8 @@ export function remoteBackend({ sample, data }) {
     async search(brief, opts, onProgress) {
       // Decision #59: `?layout=ai` on the page asks for the AI layout even with the switch off (the PL's live checks).
       const ai = typeof location !== 'undefined' && new URLSearchParams(location.search).get('layout') === 'ai';
-      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}) });
+      // Roadmap #1: fresh skips the saved result of the same search ("Check prices again").
+      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}), ...(opts.fresh ? { fresh: true } : {}) });
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -80,7 +81,7 @@ export function remoteBackend({ sample, data }) {
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
             if (opts.onLayout) readLayout(reader, decoder, buf, opts.onLayout);
-            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null };
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null };
           }
         }
         if (done) throw new Error('The search ended without a result.');

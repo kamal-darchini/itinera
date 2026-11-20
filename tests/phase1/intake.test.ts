@@ -43,7 +43,7 @@ test('Intake falls back to the keyword parser: kill switch off, no key, cap reac
     ['invalid city', liveSettings(), { match: () => true, respond: () => {
       const b = recorded('anthropic-intake.json');
       const reading = JSON.parse(b.content[1].text);
-      reading.destination.city = 'atlantis';
+      reading.travelers = { adults: 99, children_ages: [], mark: 'read' }; // P0: an unknown city is now an other place, not an invalid reading
       return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(reading) }] } };
     } }],
   ];

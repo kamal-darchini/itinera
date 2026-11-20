@@ -30,6 +30,31 @@ export const AI_UNAVAILABLE_NOTE = 'Read by keywords (our AI reader was unavaila
  * schema.ts) because the API caps union types. Turn them back into null, so
  * applyReading() checks one shape. Readings that already use null pass through.
  */
+/** P0: [{name, value, said}] → { walk_max_min, walk_said, … } (null = not said). Unknown names are dropped. */
+const num = (v: string) => (v === '' ? null : Number(v));
+const LIST_TO_FIELDS: Record<string, [string, string, (v: string) => any]> = {
+  walk: ['walk_max_min', 'walk_said', num], stay: ['stay_max_min', 'stay_said', num], area: ['area', 'area_said', (v) => v || null],
+  stops: ['max_stops', 'stops_said', num], journey: ['journey_ratio', 'journey_said', num], layover: ['max_layover_min', 'layover_said', num],
+  any_hour: ['any_hour', 'times_said', (v) => v === 'true'], reviews: ['min_review', 'review_said', num],
+  checked_bag: ['checked_bag', 'bags_said', (v) => v || null], short_connections: ['short_connections', 'short_connections_said', () => null],
+};
+export function prefsFromList(list: any[]): any {
+  const out: any = {};
+  for (const [, [field, said]] of Object.entries(LIST_TO_FIELDS)) { out[field] = null; out[said] = null; }
+  out.any_hour = false;
+  for (const item of list) {
+    const m = item && LIST_TO_FIELDS[item.name];
+    if (!m) continue;
+    const [field, saidField, parse] = m;
+    const said = typeof item.said === 'string' ? item.said : '';
+    out[saidField] = said || null;
+    const v = parse(typeof item.value === 'string' ? item.value.trim() : String(item.value ?? ''));
+    out[field] = v;
+  }
+  delete out.short_connections;
+  return out;
+}
+
 export function fromWire(r: any): any {
   if (!r || typeof r !== 'object') return r;
   const x = structuredClone(r);
@@ -44,8 +69,11 @@ export function fromWire(r: any): any {
   at(x.anchor, 'said');
   at(x.hotel_class, 'min_stars'); at(x.hotel_class, 'said');
   if (x.loop4) { at(x.loop4.depart_after, 'time'); at(x.loop4.arrive_before, 'time'); at(x.loop4, 'budget_said'); }
-  if (x.prefs && typeof x.prefs === 'object') for (const k of Object.keys(x.prefs)) if (typeof x.prefs[k] !== 'boolean') at(x.prefs, k);
+  if (Array.isArray(x.prefs)) x.prefs = prefsFromList(x.prefs); // P0: the list form back to the object the code reads
+  else if (x.prefs && typeof x.prefs === 'object') for (const k of Object.keys(x.prefs)) if (typeof x.prefs[k] !== 'boolean') at(x.prefs, k);
   if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) at(c, 'nights'); }
+  // Places as plain strings: "none" / "" = not said.
+  for (const part of ['origin', 'destination']) if (x[part]) { at(x[part], 'city'); if (part === 'destination') at(x[part], 'ambiguous'); }
   return x;
 }
 
@@ -85,10 +113,28 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
 export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any } = {}): any {
   const cities = places.cities;
-  const okCity = (c: unknown) => c === null || (typeof c === 'string' && c in cities);
   if (!r || typeof r !== 'object') throw new Error('not an object');
-  if (!okCity(r.origin?.city) || !okCity(r.destination?.city)) throw new Error('unknown city key');
-  if (r.destination.ambiguous !== null && !(r.destination.ambiguous in places.ambiguous)) throw new Error('bad ambiguous key');
+  // P0: places are plain strings now (no per-city enum in the grammar). Resolve a key, name or
+  // alias to our city key; a place we don't have goes to other_places (PM-1: never dropped).
+  r = structuredClone(r);
+  const resolve = (v: unknown) => {
+    if (v === null || v === undefined) return null;
+    const t = String(v).trim().toLowerCase();
+    if (t in cities) return t;
+    const hit = Object.entries(cities).find(([, c]: any) => c.name.toLowerCase() === t || (c.aliases || []).includes(t));
+    return hit ? hit[0] : undefined;
+  };
+  r.other_places = Array.isArray(r.other_places) ? r.other_places : [];
+  for (const [part, role] of [['origin', 'origin'], ['destination', 'destination']] as const) {
+    if (!r[part]) continue;
+    const k = resolve(r[part].city);
+    if (k === undefined) { r.other_places.push({ name: String(r[part].city).slice(0, 40), role }); r[part].city = null; } else r[part].city = k;
+  }
+  if (r.destination && r.destination.ambiguous !== null && r.destination.ambiguous !== undefined) {
+    const amb = String(r.destination.ambiguous).toLowerCase();
+    r.destination.ambiguous = amb in places.ambiguous ? amb : null;
+  }
+  if (r.multi_city && Array.isArray(r.multi_city.cities)) r.multi_city.cities = r.multi_city.cities.map((c: any) => ({ ...c, city: resolve(c && c.city) ?? c?.city }));
 
   const b = structuredClone(base);
   let windowFellBack = false;
@@ -182,8 +228,8 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     if (typeof hc.budget !== 'boolean' || (hc.budget && hc.min_stars !== null)) throw new Error('bad hotel class');
     b.toggles.hotel_class = hc.budget ? { ...defaultHotelClass(), mark: 'read', budget: true }
       : hc.min_stars !== null ? {
-        on: true, mark: mark(hc.mark), min_stars: hc.min_stars, budget: false,
-        ...(hc.soft === true ? { strength: 'soft' } : {}),
+        on: true, mark: hc.mark === 'soft' ? 'read' : mark(hc.mark), min_stars: hc.min_stars, budget: false,
+        ...(hc.soft === true || hc.mark === 'soft' ? { strength: 'soft' } : {}),
         ...(typeof hc.said === 'string' && hc.said.trim() ? { said: hc.said.trim().slice(0, 30) } : {}),
       }
       : defaultHotelClass();
@@ -275,7 +321,7 @@ export function applyMultiCityReading(b: any, r: any, places: any) {
     anchor: { value: places.cities[c.city].anchor || places.cities[c.city].name, mark: 'default' },
   }));
   if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities[0].nights + cities[1].nights;
-  const said = typeof mc.between_said === 'string' ? mc.between_said.trim().slice(0, 60) : null;
+  const said = typeof mc.between_said === 'string' && mc.between_said.trim() ? mc.between_said.trim().slice(0, 60) : null; // P0: no longer in the schema
   b.between = [mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }];
 }
 

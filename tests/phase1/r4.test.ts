@@ -28,11 +28,11 @@ const TEXT = 'From Seattle, a week in Lisbon in early October for two, hotel clo
 
 test('R61: the template asks for prefs.walk_max_min and prefs.walk_said (plain, required), with the "very walkable" ≈ 10 example', () => {
   const req = buildRequest('x', TODAY, data.places, liveSettings());
-  const prefs = req.output_config.format.schema.properties.prefs;
-  assert.ok(['walk_max_min', 'walk_said'].every((k) => prefs.required.includes(k))); // Loop 10 (R63) adds the other prefs
-  assert.deepEqual([prefs.properties.walk_max_min.type, prefs.properties.walk_said.type], ['integer', 'string']);
-  assert.match(req.system, /prefs\.walk_max_min:.*"very walkable" ≈ 10/);
-  assert.match(req.system, /-1 if they say nothing about walking/);
+  // P0 (rev 00024): prefs is a list of {name, value, said}; "walk" is one of its names.
+  const prefs: any = req.output_config.format.schema.properties.prefs;
+  assert.ok(prefs.items.properties.name.enum.includes('walk'));
+  assert.deepEqual([prefs.items.properties.value.type, prefs.items.properties.said.type], ['string', 'string']);
+  assert.match(req.system, /walk: minutes on foot from the stay they would accept \("very walkable" ≈ 10/);
 });
 
 test('AC124/AC126b (Claude reading): "very walkable" read hard with walk_max_min 10 → the brief carries the limit and the quote', async () => {

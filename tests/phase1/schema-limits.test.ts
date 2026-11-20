@@ -88,3 +88,70 @@ test('P0: an Anthropic HTTP 400 logs the API error type and message (no headers,
   assert.match(line, /invalid_request_error Too many union-typed parameters/);
   assert.doesNotMatch(logged.join('\n'), /test-anthropic|x-api-key/i);
 });
+
+// ---- P0 (rev 00024): "The compiled grammar is too large" ------------------------------
+// Rev 00024 (Loop 10 part 1: 19 fixed prefs properties, city enums ×3) was
+// refused by the API. Rev 00023 was the last schema that worked live:
+//   serialized 5,538 chars · 122 enum values · 59 properties · 15 objects.
+// Every number must stay UNDER those, so the grammar is smaller than the
+// largest one we know works. Raise a ceiling only after a live call proves it.
+const LAST_WORKING = { len: 5538, enumValues: 122, props: 59, objects: 15 };
+
+function grammarSize(schema: any) {
+  let enumValues = 0;
+  let props = 0;
+  let objects = 0;
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(walk); return; }
+    if (Array.isArray(n.enum)) enumValues += n.enum.length;
+    if (n.properties) { props += Object.keys(n.properties).length; objects += 1; }
+    for (const [k, v] of Object.entries(n)) if (k !== 'enum') walk(v);
+  };
+  walk(schema);
+  return { len: JSON.stringify(schema).length, enumValues, props, objects };
+}
+
+test('P0 grammar guard: the schema we send is smaller than rev 00023\'s (the last one the API accepted) on every count', () => {
+  const sent = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema;
+  const g = grammarSize(sent);
+  assert.ok(g.len < LAST_WORKING.len, `serialized ${g.len} ≥ ${LAST_WORKING.len}`);
+  assert.ok(g.enumValues < LAST_WORKING.enumValues, `${g.enumValues} enum values ≥ ${LAST_WORKING.enumValues}`);
+  assert.ok(g.props < LAST_WORKING.props, `${g.props} properties ≥ ${LAST_WORKING.props}`);
+  assert.ok(g.objects <= LAST_WORKING.objects, `${g.objects} objects > ${LAST_WORKING.objects}`);
+  // No enum grows with the city list: places are plain strings checked on the server.
+  const cityCount = Object.keys(data.places.cities).length;
+  const big: number[] = [];
+  const scan = (n: any) => { if (n && typeof n === 'object') { if (Array.isArray(n.enum) && n.enum.length >= cityCount) big.push(n.enum.length); Object.values(n).forEach(scan); } };
+  scan(sent);
+  assert.deepEqual(big, []);
+});
+
+test('P0: the prefs list and plain-string places map back to the brief as before', async () => {
+  const { prefsFromList } = await import('../../lib/intake/index.ts');
+  const p = prefsFromList([{ name: 'layover', value: '480', said: 'long layovers are fine' }, { name: 'any_hour', value: 'true', said: 'red-eyes are fine' }, { name: 'area', value: 'Alfama', said: 'near Alfama' }, { name: 'nope', value: '1', said: 'x' }]);
+  assert.deepEqual([p.max_layover_min, p.layover_said, p.any_hour, p.area, p.walk_max_min, p.walk_said], [480, 'long layovers are fine', true, 'Alfama', null, null]);
+  const settings = liveSettings();
+  const { budget } = budgetFor(settings);
+  const route = { match: () => true, respond: () => {
+    const b = recorded('anthropic-intake.json');
+    const r = JSON.parse(b.content[1].text);
+    r.origin.city = 'Seattle'; // a name, not a key
+    r.destination.city = 'lisbon';
+    r.other_places = [];
+    r.prefs = [{ name: 'layover', value: '480', said: 'long layovers are fine' }];
+    return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
+  } };
+  const out = await readTrip('from seattle, a week in lisbon', TODAY, { settings, budget, fetch: fakeFetch([route]).fn as any, places: data.places });
+  assert.deepEqual([out.source, out.brief.origin.value, out.brief.prefs.max_layover_min.value], ['claude', 'seattle', 480]);
+  // A place we don't have is named, never dropped (PM-1).
+  const route2 = { match: () => true, respond: () => {
+    const b = recorded('anthropic-intake.json');
+    const r = JSON.parse(b.content[1].text);
+    r.other_places = [];
+    r.destination.city = 'Atlantis';
+    return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
+  } };
+  const at = await readTrip('seattle to atlantis', TODAY, { settings, budget: budgetFor(settings).budget, fetch: fakeFetch([route2]).fn as any, places: data.places });
+  assert.ok(at.brief.notes.some((n: string) => /Atlantis/.test(n)), at.brief.notes.join(' | '));
+});

@@ -34,9 +34,11 @@ async function read(text: string, change: (r: any) => void, settings = liveSetti
 }
 
 test('AC130: prefs is plain and required (no union, no optional property); a reading with nothing said sets no prefs', async () => {
-  const p = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema.properties.prefs;
-  assert.deepEqual(p.required.slice().sort(), Object.keys(p.properties).sort());
-  assert.ok(Object.values(p.properties).every((v: any) => typeof v.type === 'string'));
+  // P0 (rev 00024): a short list of {name, value, said}, all required, plain types.
+  const p: any = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema.properties.prefs;
+  assert.equal(p.type, 'array');
+  assert.deepEqual(p.items.required, ['name', 'value', 'said']);
+  assert.ok(Object.values(p.items.properties).every((v: any) => typeof v.type === 'string'));
   const r = await read('from seattle, a week in lisbon in early october', () => {});
   assert.deepEqual([r.source, r.brief.prefs, r.brief.reader], ['claude', {}, 'claude']);
 });

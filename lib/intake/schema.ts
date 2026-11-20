@@ -36,52 +36,43 @@ export const LOOP4_RULES = [
 ];
 
 // ---- Loop 7a: multi-city (decision #52) -----------------------------------------
-const multiCitySchema = (cities: string[]) => ({
-  type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
+const multiCitySchema = (_cities: string[]) => ({
+  type: 'object', additionalProperties: false, required: ['cities', 'between_mode'],
   properties: {
     // Decision #58: the meaning lives in these descriptions, not in code.
     cities: {
       type: 'array', description: 'Every destination city of a trip that visits more than one, in the order the traveler will visit them (the first is destination.city). Empty for a one-city trip.',
       items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: {
-        city: { type: 'string', enum: cities },
+        city: { type: 'string' },
         nights: { type: 'integer', description: 'Nights in this city if the traveler said or clearly implied them ("4 nights in Lisbon and 3 in Porto", "Lisbon (4 nights)"); -1 if not said.' },
       } },
     },
     between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'], description: 'How they get from one city to the next, only if the text says it: flight ("fly to Porto", "a flight between them"), ground (train, bus, drive, car), self ("we\'ll make our own way"). "none" when not said: never guess.' },
-    between_said: { type: 'string', description: 'The words that said how, as written; "" if not said.' },
   },
 });
 export const MULTI_CITY_RULES = [
   '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city from the list below, in visiting order, the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list. A destination not in the list still goes in other_places.',
-  '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess. between_said = those words as written, or null.',
+  '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess.',
 ];
 
 // ---- Loop 10 (R63, decisions #57/#58): the traveler's own limits ---------------
-// Plain types only: -1 / "" / false = not said. Each value comes with the words it came from.
-const n = (d: string) => ({ type: 'integer', description: d });
-const q = { type: 'string' }; // the traveler's words (≤ 40 chars) or ""
+// P0 (rev 00024, "compiled grammar is too large"): prefs is a short LIST of
+// {name, value, said} instead of 19 fixed properties, so the grammar stays small.
+// fromWire() (lib/intake/index.ts) turns it back into the object the code reads.
+// Only prefs the traveler spoke to are listed; value is text ("10", "1.25",
+// "true", "alfama", "no"), parsed and bounded on the server.
+export const PREF_NAMES = ['walk', 'stay', 'area', 'stops', 'journey', 'layover', 'any_hour', 'reviews', 'checked_bag', 'short_connections'];
 const PREFS_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  required: ['walk_max_min', 'walk_said', 'stay_max_min', 'stay_said', 'area', 'area_said', 'max_stops', 'stops_said', 'journey_ratio', 'journey_said',
-    'max_layover_min', 'layover_said', 'any_hour', 'times_said', 'min_review', 'review_said', 'checked_bag', 'bags_said', 'short_connections_said'],
-  properties: {
-    // R61 (Engineer C): the walk limit; the walk check lives in checks.js (walkLimit).
-    walk_max_min: n('Minutes on foot from the stay the traveler would accept; -1 if not said.'), walk_said: q,
-    stay_max_min: n('max min stay→center'), stay_said: q,
-    area: { type: 'string', description: 'a listed area to stay near' }, area_said: q,
-    max_stops: n('max stops'), stops_said: q,
-    journey_ratio: { type: 'number', description: 'max journey × fastest' }, journey_said: q,
-    max_layover_min: n('max connection min'), layover_said: q,
-    any_hour: { type: 'boolean', description: 'any hour ok' }, times_said: q,
-    min_review: { type: 'number', description: 'min review /10' }, review_said: q,
-    checked_bag: { type: 'string', enum: ['', 'yes', 'no'], description: 'no = carry-on only' }, bags_said: q,
-    short_connections_said: q,
+  type: 'array',
+  items: {
+    type: 'object', additionalProperties: false, required: ['name', 'value', 'said'],
+    properties: { name: { type: 'string', enum: PREF_NAMES }, value: { type: 'string' }, said: { type: 'string' } },
   },
 };
 export const PREFS_RULES = [
-  '- prefs.walk_max_min: how many minutes on foot from the stay the traveler would accept to where they want to be: "very walkable" ≈ 10, "walkable" or "within walking distance" ≈ 15, "happy to walk 20 min" = 20; between 5 and 45; -1 if they say nothing about walking. prefs.walk_said = their words about walking as written ("very walkable"), or "".',
+  '- prefs: one item per limit the traveler spoke to, {name, value, said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value "").',
   '- anchor.walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.said.',
-  '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps. Each pref needs its *_said quote, else -1/""/false. short_connections_said: connections under 60 min asked.',
+  '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps.',
 ];
 
 export function readingSchema(places: any) {
@@ -95,10 +86,10 @@ export function readingSchema(places: any) {
     additionalProperties: false,
     required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city', 'prefs'],
     properties: {
-      origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: orNone(cities), mark: MARK } },
+      origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: str, mark: MARK } }, // a city key below, or "none"
       destination: {
         type: 'object', additionalProperties: false, required: ['city', 'ambiguous', 'mark'],
-        properties: { city: orNone(cities), ambiguous: orNone(Object.keys(places.ambiguous)), mark: MARK },
+        properties: { city: str, ambiguous: str, mark: MARK }, // city key / ambiguous key, or "none"
       },
       other_places: {
         type: 'array',
@@ -128,10 +119,10 @@ export function readingSchema(places: any) {
       must_haves: { type: 'array', items: { type: 'string', enum: ['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast'] } },
       // Loop 1 (R16): the stay's class. min_stars null = no class asked; budget true = a cheap/basic stay.
       hotel_class: {
-        type: 'object', additionalProperties: false, required: ['min_stars', 'budget', 'mark', 'soft', 'said'],
+        type: 'object', additionalProperties: false, required: ['min_stars', 'budget', 'mark', 'said'],
         properties: {
-          min_stars: { type: 'integer', enum: [-1, 1, 2, 3, 4, 5] }, budget: { type: 'boolean' }, mark: MARK,
-          soft: { type: 'boolean' }, said: str,
+          min_stars: { type: 'integer', enum: [-1, 1, 2, 3, 4, 5] }, budget: { type: 'boolean' }, mark: { type: 'string', enum: ['read', 'soft', 'inferred', 'default'] },
+          said: str,
         },
       },
       // Loop 1 (R17): wishes no other field covers, quoted as written ("boutique", "quiet").
@@ -163,7 +154,7 @@ export function systemPrompt(places: any, today: string): string {
     '- travelers: "for two" / "for 2" … "for six" (not "for 2 nights") = that many adults, mark "read", unless children are named.',
     '- budget_usd: the total budget in US dollars if stated, else null.',
     '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
-    '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". soft true when said softly ("ideally a 4-star hotel"). said = the traveler\'s word for the class ("luxury", "5-star"), or null. Read obvious typos ("Hatel" = hotel).',
+    '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". mark "soft" when said softly ("ideally a 4-star hotel"). said = the traveler\'s word for the class ("luxury", "5-star"), or null. Read obvious typos ("Hatel" = hotel).',
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
     ...LOOP4_RULES,
     ...MULTI_CITY_RULES,

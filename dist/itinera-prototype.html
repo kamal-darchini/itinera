@@ -393,6 +393,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
   /* L4-D3: the stacked Book table is about 700 px tall at 400 px; show it whole. */
   .book.open{max-height:900px}
 }
+/* P0 (rev 00019): the lead line when Find plans needs one more answer first. */
+.q .onemore{font-size:14px;color:var(--terra);font-weight:500;margin:0 0 6px}
 
 </style>
 </head>
@@ -4327,7 +4329,7 @@ function renderTrip(refocusChip) {
   box.addEventListener('compositionend', () => { clearTimeout(idle); idle = setTimeout(rereadNow, 800); });
   function rereadNow() {
     const old = document.getElementById('t2');
-    if (!old) return;
+    if (!old || old.value === S.text) return; // already read (Find plans takes pending words itself)
     const keep = { start: old.selectionStart, end: old.selectionEnd, dir: old.selectionDirection, scroll: old.scrollTop, focused: document.activeElement === old };
     S.text = old.value;
     S.brief = rereadKeepingSet(S.text, S.brief);
@@ -4371,7 +4373,7 @@ function findPlans() {
   // Words typed in the last 800 ms aren't re-read yet: take them now.
   const box = document.querySelector('.compose #t2');
   if (box && box.value !== S.text) { S.text = box.value; S.brief = rereadKeepingSet(S.text, S.brief); }
-  if (!tripStatus(S.brief).ok) { if (box) renderTrip(); return; }
+  if (!tripStatus(S.brief).ok) { if (box) { renderTrip(); showOneMore(); } return; }
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
@@ -4387,24 +4389,89 @@ async function readThenSearch() {
   const token = ++readToken;
   const find = document.getElementById('find');
   if (find) { find.disabled = true; find.textContent = 'Reading your trip…'; }
-  const before = S.brief;
-  try {
-    const r = await readForSearch({ text: S.text, lastRead: S.readText, brief: S.brief, backend: BACKEND, places: DATA.places, today: todayLocal() });
-    if (token !== readToken) return;
-    S.brief = r.brief;
-    if (r.read) S.intakeNote = r.note;
-  } catch {
-    if (token !== readToken) return; // keep the keyword brief; the search still runs
-  }
+  const r = await briefForSearch({ text: S.text, lastRead: S.readText, brief: S.brief, backend: BACKEND, places: DATA.places, today: todayLocal() });
+  if (token !== readToken) return; // a newer search or read took over
+  S.brief = r.brief;
+  if (r.read) S.intakeNote = r.note;
   S.readText = S.text;
-  // Something new to answer or to see (a question, a limit, a wish we can't check): show it first.
-  const newWish = (S.brief.wishes || []).some((w) => !(before.wishes || []).includes(w));
-  if (!tripStatus(S.brief).ok || newWish) {
-    if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
-    announce('We read your edit again. Check it, then find plans.');
+  // P0 (Kamal, rev 00019): never silent. Only a genuinely new question or limit stops the search,
+  // and then the page says so, scrolls to it and focuses it.
+  if (!tripStatus(S.brief).ok) {
+    if (location.hash !== '#/trip') { location.hash = '#/trip'; return; }
+    renderTrip();
+    showOneMore();
     return;
   }
   startSearch();
+}
+
+/** Point at what the re-read needs before the search can start: a lead line, scroll, focus. */
+function showOneMore() {
+  const q = app().querySelector('.q');
+  const target = q || app().querySelector('#find') || app().querySelector('h2');
+  if (q) q.insertAdjacentHTML('afterbegin', `<p class="onemore">${esc(ONE_MORE_TEXT)}</p>`);
+  target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  const focusable = q ? q.querySelector('button, input, select') : null;
+  (focusable || target).focus({ preventScroll: true });
+  announce(`${ONE_MORE_TEXT} ${q ? q.innerText.replace(ONE_MORE_TEXT, '').trim().split('\n')[0] : ''}`.trim());
+}
+
+const ONE_MORE_TEXT = 'One more thing before we search:';
+
+/** P0: how long Find plans waits for the backend re-read before searching with the current brief. */
+const REREAD_TIMEOUT_MS = 3000;
+
+/**
+ * P0 (Kamal, rev 00019) on top of R34: the brief to search with.
+ *  1. Values set by hand survive (reapplySet), and a field the old brief
+ *     already had is never asked again just because the new reader didn't
+ *     catch it (keepAnswered): the keyword fallback can't read every date form.
+ *  2. Anything genuinely new (a different place or month in the text, a limit)
+ *     comes back as questions/unsupported, so the page can point at it.
+ *  3. A failed or slow (> timeoutMs) read searches with the current brief.
+ * Returns { brief, read, note, fallback }.
+ */
+async function briefForSearch({ text, lastRead, brief, backend, places, today, timeoutMs = REREAD_TIMEOUT_MS }) {
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs); });
+  try {
+    const r = await Promise.race([readForSearch({ text, lastRead, brief, backend, places, today }), slow]);
+    if (r.timedOut) return { brief, read: false, note: null, fallback: 'slow' };
+    return { ...r, brief: r.read ? keepAnswered(r.brief, brief, places) : r.brief, fallback: null };
+  } catch {
+    return { brief, read: false, note: null, fallback: 'failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A question in the new reading for a field the old brief already had an
+ * answer to is not re-asked, unless the new text says something different
+ * about it (another month, a place we can't match, children's ages missing).
+ */
+function keepAnswered(b, old, places) {
+  const ids = new Set(b.questions.map((q) => q.id));
+  const oldIds = new Set((old.questions || []).map((q) => q.id));
+  const next = JSON.parse(JSON.stringify(b));
+  let changed = false;
+  const fresh = (id) => ids.has(id) && !oldIds.has(id);
+  if (fresh('dates') && old.dates.start) {
+    // A window in another month is a real change; the same month (or no date words) is the old answer.
+    const w = b.dates.window;
+    const oldMonth = Number(old.dates.start.slice(5, 7)) - 1;
+    if (!w || w.month === oldMonth) { next.dates = old.dates; changed = true; }
+  }
+  if (fresh('travelers') && old.travelers.adults) { next.travelers = old.travelers; changed = true; }
+  // Children's ages answered before, for the same number of children.
+  if (fresh('child_ages') && !old.travelers.ages_missing && old.travelers.children.length === b.travelers.children.length) { next.travelers = old.travelers; changed = true; }
+  if (fresh('origin') && old.origin.value && !next.origin.value && !(b.unknown_places || []).some((u) => u.role === 'origin')) { next.origin = old.origin; changed = true; }
+  if (fresh('destination') && old.destination.value && !b.destination.value && !b.destination.ambiguous && !(b.unknown_places || []).some((u) => u.role === 'destination')) {
+    next.destination = old.destination;
+    next.anchor = old.anchor;
+    changed = true;
+  }
+  return changed ? finishBrief(next, places) : b;
 }
 
 /** Re-apply every field and toggle the traveler set by hand (mark 'set') from `old` onto a fresh reading. */

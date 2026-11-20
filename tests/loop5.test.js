@@ -44,8 +44,9 @@ test('AC65: Fastest "Other flight, same stay" and Best located "Same flight, oth
   assert.equal(row(t, 'stay').cells[2].main, 'Hotel Rua Nova');
   for (const r of t.rows) assert.ok(!r.cells[0].same, r.id);
   for (const id of FULL_ROWS) for (const c of row(t, id).cells) assert.ok(!c.same && c.main && !/^Same/.test(c.main), id);
-  // Screen readers hear "Same as Lowest price".
-  assert.match(read('src/ui/app.js'), /if \(c\.same\) return `<td class="ash same">\$\{esc\(c\.main\)\}<span class="sr"> as Lowest price<\/span>/);
+  // Screen readers hear "Same as Lowest price" (Polish 5: "as Closest" when the first plan is Closest).
+  assert.match(read('src/ui/app.js'), /if \(c\.same\) return `<td class="ash same">\$\{esc\(c\.main\)\}<span class="sr"> as \$\{esc\(baseLabel\)\}<\/span>/);
+  assert.match(read('src/ui/app.js'), /function cmpCell\(row, c, baseLabel = 'Lowest price'\)/);
   assert.equal(whyText(result.plans[1], ctx.brief, airports), '+$106: 4 h 15 m less travel, both ways combined');
 });
 

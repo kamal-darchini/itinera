@@ -14,7 +14,7 @@ import { partySize } from './normalize.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
-  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras,
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
@@ -39,6 +39,7 @@ const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched'
 
 /** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
 export function multiWhy(plan, brief, places, airports) {
+  if (plan.closest) return closestWhy(plan); // decision #65: nothing passes every check
   // Decision #65: an alternative says what it gives for the difference ("+$640: Lisbon 5★, 9.2/10").
   if (plan.key !== 'cheapest' && plan.gain) return `${plan.delta < 0 ? '−' : '+'}${fmtMoney(Math.abs(plan.delta))}: ${plan.gain}`;
   const { legs, cities } = multiParts(plan, brief, places);
@@ -137,7 +138,8 @@ export function multiComparisonTable(plans, ctx) {
     }
     rows.push({ id: `flight:${i}`, label: l.label, cells: cell((p) => {
       const f = P(p).legs[i].flight;
-      return { main: `${f.airline}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
+      const air = directionAirline(f.directions[0]); // Polish 5: "Mixed airlines" when the segments differ, as 1-city
+      return { main: `${air.charAt(0).toUpperCase()}${air.slice(1)}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
     }) });
   });
   rows.push({ id: 'bags', label: 'Bags', cells: cell((p) => {
@@ -161,7 +163,7 @@ export function multiComparisonTable(plans, ctx) {
     const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
     return { colon: true, text: 'No', sub: refundableText(refund) };
   }) });
-  rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = multiWarnings(p, brief, places); return { main: w.length ? w.join(' · ') : 'None', muted: w.length === 0 }; }) });
+  rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = multiWarnings(p, brief, places); return { main: w.length ? joinItems(w, ' · ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) });
   rows.push({ id: 'prices', label: 'Prices checked', cells: cell((p) => {
     const parts = P(p);
     const fl = parts.flights.map((l) => l.flight);
@@ -187,7 +189,8 @@ export function multiDiffers(p, base) {
 
 /** R56: "Each plan is three flights and two stays. Lowest price first." */
 export function multiPlansSub(plan) {
-  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. Lowest price first.`;
+  // Decision #65: closest plans are ordered by what they miss, then price.
+  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. ${plan.closest ? 'Closest first.' : 'Lowest price first.'}`;
 }
 
 /** R56: notes in order: the one-way pricing note (once), the no-transport note, then the rest. */
@@ -254,6 +257,7 @@ export function multiStayRows(plan, brief, places, ctx) {
     const mins = known(s.minutes_to_anchor) ? stayDistanceText(s, cities[i].anchor) : 'Unknown';
     return {
       id: s.id, city: cities[i].name, anchor: cities[i].anchor,
+      ...stayExtras(s), // decision #71: photo, description, check-in and check-out
       stay: { main: `${cities[i].name} · ${s.name}`, sub: s.type },
       class_cell: classCell(s),
       area: s.area,

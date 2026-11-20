@@ -193,6 +193,31 @@ export function planWarnings(plan, opts = {}) {
 /** "+$82" or "−$30": the difference from Lowest price (decision #65: a near miss can cost less). */
 const signedDelta = (d) => `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`;
 
+/**
+ * Decision #65: the why line of a closest plan (1- and 2-city). The first plan
+ * misses the fewest checks, not always the lowest total, so it never says "Lowest".
+ */
+/** Join "Good to know" items; a sentence's own full stop is dropped before the separator. */
+export const joinItems = (items, sep) => items.map((x, i) => (i < items.length - 1 ? x.replace(/\.$/, '') : x)).join(sep);
+
+/**
+ * Polish 5: a plan's caveats lead "Good to know" on their own line (cav), the
+ * rest follows (rest). A closest-mode column whose caveats match the first
+ * column's says "Same" instead of repeating them (R30, cavSame).
+ */
+export function caveatSplit(plan, items, first, i) {
+  const n = plan.caveat_line ? 1 : (plan.caveats || []).length;
+  if (!n) return {};
+  const same = i > 0 && plan.closest && first && JSON.stringify(first.caveats || []) === JSON.stringify(plan.caveats || []) && !plan.caveat_line && !first.caveat_line;
+  return { cav: items.slice(0, n), rest: items.slice(n), cavSame: Boolean(same), base: first ? first.label : '' };
+}
+
+export function closestWhy(plan) {
+  const n = plan.caveats.length;
+  if (plan.key === 'cheapest') return `Comes closest: it misses ${n} check${n === 1 ? '' : 's'}.`;
+  return `${signedDelta(plan.delta)}: also close, ${n} caveat${n === 1 ? '' : 's'}`;
+}
+
 /** "Why this one" (spec §4): one fact plus a price. */
 export function whyText(plan, brief, airports) {
   // R30: the saving is out plus back, which travelers read as one way unless told.
@@ -212,8 +237,7 @@ export function whyText(plan, brief, airports) {
   if (plan.key === 'upgrade') return `${signedDelta(plan.delta)}: ${CABIN_NAMES[plan.cabin] || 'a better cabin'} both ways`;
   if (plan.key === 'nonstop') return `${signedDelta(plan.delta)}: nonstop both ways`;
   if (plan.key === 'free_cancel') return `${signedDelta(plan.delta)}: free cancellation on the stay`;
-  if (plan.closest && plan.key === 'cheapest') return `Lowest total of the closest plans; it misses ${plan.caveats.length} check${plan.caveats.length === 1 ? '' : 's'}.`;
-  if (plan.closest) return `${signedDelta(plan.delta)}: also close, ${plan.caveats.length} caveat${plan.caveats.length === 1 ? '' : 's'}`;
+  if (plan.closest) return closestWhy(plan);
   if (plan.runner_up) return `${signedDelta(plan.delta)}: the next lowest total, ${plan.flight.id === plan.base_flight_id ? 'another stay' : plan.stay.id === plan.base_stay_id ? 'another flight' : 'another flight and stay'}`;
   const gives = [];
   const out = plan.flight.directions[0];
@@ -335,7 +359,7 @@ export function comparisonTable(plans, ctx) {
       // The offer's own airline(s), from every segment: "mixed airlines" when they differ (R62 follow-up).
       const airline = offerAirline(p.flight);
       if (same(p, 'flight')) return { main: 'Same flight', sub: `${airline}, ${stops}`, same: true };
-      return { main: `${airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
+      return { main: `${airline.charAt(0).toUpperCase()}${airline.slice(1)}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
       main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
@@ -347,7 +371,7 @@ export function comparisonTable(plans, ctx) {
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
-    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? joinItems(w, ', ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
       if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
@@ -584,6 +608,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
   return {
     id: offer.id,
     tag,
+    ...stayExtras(offer),
     // R61: with Walkable on, the stay leads with the walk ("Hotel · 9 min walk to Chiado").
     stay: { main: offer.name, sub: offer.walk_shown ? `${offer.type} · ${shown.min} min walk to ${ctx.brief.anchor.value}` : offer.type },
     class: classText(offer),
@@ -622,12 +647,13 @@ export function stayTable(plan, plans, ctx) {
  * Item = { label, main, sub } or { label, source } (rendered as the price-checked cell).
  */
 export function stayFacts(row, anchorLabel, priceLabel) {
-  // Polish 1 (P1-6): four groups that fill a 2 x 2 grid; labels don't repeat their group.
+  // Decision #71 (round 6): five columns side by side, Ratings · Location · Room · Cancellation · Price.
+  // The hotel's name heads the stay (with its photo), so it is not a fact here.
   const c = row.cancellation;
   const freeCancel = c === 'Non-refundable' ? 'No' : c === 'Free cancellation' ? 'Yes' : c.replace(/^Free until /, 'Until ');
+  const d = row.dates;
   return [
-    { group: 'Hotel', items: [
-      { label: 'Name', main: row.stay.main, sub: row.stay.sub },
+    { group: 'Ratings', items: [
       { label: 'Hotel class', main: row.class_cell.main, sub: row.class_cell.sub },
       { label: 'Reviews', main: row.reviews.main, sub: row.reviews.sub },
     ] },
@@ -635,8 +661,12 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Area', main: row.area, sub: '' },
       { label: anchorLabel, main: row.to_anchor.main, sub: row.to_anchor.sub },
     ] },
-    { group: 'Room and cancellation', items: [
+    { group: 'Room', items: [
       { label: 'Room and beds', main: row.room.main, sub: row.room.sub },
+      // Decision #71: the check-in and check-out days moved here from the Journey.
+      ...(d ? [{ label: 'Check-in', main: d.in, sub: d.in_sub }, { label: 'Check-out', main: d.out, sub: d.out_sub }] : []),
+    ] },
+    { group: 'Cancellation', items: [
       { label: 'Free cancellation', main: freeCancel, sub: row.cancellation_sub || '' },
     ] },
     { group: 'Price', items: [
@@ -644,6 +674,35 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Price checked', source: row.source },
     ] },
   ];
+}
+
+/**
+ * Decision #71: what the stay header and the "Photos and details" pop-up need:
+ * the name and type, the source's photo (https URLs only, from normalize.js;
+ * sample stays draw a placeholder), the hotel's own description as plain text,
+ * and the check-in and check-out days with the hotel's times when it gives them.
+ */
+export function stayExtras(s) {
+  const ph = s.photo || {};
+  return {
+    name: s.name,
+    type: known(s.type) ? s.type : '',
+    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample) },
+    description: known(s.description) ? s.description : '',
+    dates: s.check_in_date ? {
+      in: fmtDay(s.check_in_date), in_sub: known(s.check_in) ? `from ${fmtTime(s.check_in)}` : '',
+      out: fmtDay(s.check_out_date), out_sub: known(s.check_out) ? `by ${fmtTime(s.check_out)}` : '',
+    } : null,
+  };
+}
+
+/** Decision #71: the description shortened at a word near `max` chars, with whether there is more. */
+export function shortDescription(text, max = 600) {
+  const t = String(text || '');
+  if (t.length <= max) return { short: t, more: false };
+  const cut = t.slice(0, max);
+  const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
+  return { short: `${cut.slice(0, at > max * 0.6 ? at : max).replace(/[\s,;:.]+$/, '')}…`, more: true };
 }
 
 // ---- Breakdown and Book ----------------------------------------------------
@@ -880,6 +939,7 @@ function fewerPhrase(f, config, brief) {
  */
 export function fewerLine(result, config, brief) {
   config = result.effective_config || config; // Loop 10 (R65): the run's own thresholds
+  if (result.closest) return CLOSEST_HEADER; // decision #65: nothing passes every check (1- and 2-city)
   // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
   if (result.multi) return result.plans.length && result.plans.length < 3 ? `Only ${result.plans.length} plan${result.plans.length === 1 ? '' : 's'}: no other flight or stay set differs from Lowest price.` : '';
   if (result.closest) return CLOSEST_HEADER; // decision #65: nothing passes every check

@@ -37,6 +37,29 @@ function makeWindow(checkIn, checkOut) {
   return { check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` };
 }
 
+/** Decision #71: a photo URL the page may show: https only (no data:, javascript: or http:), else missing. */
+const photoUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s"'<>()]+$/.test(u) ? u : MISSING);
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+/**
+ * Decision #71: the hotel's description (HTML from the source) as plain text.
+ * Paragraphs and line breaks become new lines, every tag is dropped, entities
+ * are decoded and spaces collapsed. The page escapes it again when it shows it.
+ */
+export function plainText(html) {
+  if (typeof html !== 'string') return '';
+  const text = html
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\s*(br|\/p|\/li|\/h\d|\/div)\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e) => {
+      if (ENTITIES[e.toLowerCase()] !== undefined) return ENTITIES[e.toLowerCase()];
+      const n = e[0] === '#' ? (e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : NaN;
+      return Number.isFinite(n) && n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+    });
+  return text.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n').slice(0, 4000);
+}
+
 function orMissing(v) {
   return known(v) ? v : MISSING;
 }
@@ -288,5 +311,13 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     wish_states: wishStates(raw),
     check_in: orMissing(raw.check_in),
     check_out: orMissing(raw.check_out),
+    // Decision #71: the hotel's photo (https only) and its own description as plain text.
+    photo: {
+      main: photoUrl(raw.photo && raw.photo.main),
+      thumb: photoUrl(raw.photo && (raw.photo.thumb || raw.photo.main)),
+      credit: orMissing(raw.photo && raw.photo.credit),
+      sample: Boolean(raw.photo && raw.photo.sample),
+    },
+    description: plainText(raw.description) || MISSING,
   };
 }

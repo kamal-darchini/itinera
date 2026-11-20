@@ -21,7 +21,7 @@ import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, FL
 import { blockingCheck, countDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
-import { isNearMiss, missCaveat } from './options.js';
+import { isNearMiss, missCaveat, closestFlightOk } from './options.js';
 import { fmtDuration, fmtMoney } from './time.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
@@ -261,6 +261,80 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
   return out.slice(0, 2);
 }
 
+// ---- Decision #65: nothing passes every check (2 cities) -----------------------
+// The same narrow rules as one city (options.js buildClosest): a flight may miss
+// only a long journey (F2, up to the widest "Allow journeys" row), night hours
+// (F4) or mixed airlines with no stated ticketing; every stay must pass. Built
+// from the per-part offers already found (no new calls). Each caveat names its
+// part ("Flight home: mixed airlines, ...").
+
+const CLOSE_PER_LEG = 5; // per flight leg: the fewest failures, then the cheapest
+const CLOSE_STAYS = 2; // per city window: the cheapest stays that pass
+const failCount = (xs) => xs.reduce((n, x) => n + (x.failures || []).length, 0);
+const byTotal = (a, b) => a.total - b.total;
+
+/** "Mixed airlines, possibly ..." -> "Flight home: mixed airlines, possibly ...". */
+export const partCaveat = (part, line) => `${part}: ${line.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`;
+
+/** Each flight leg's flights closest mode may show (passing ones too), the fewest failures first. */
+function closestPerLeg(legs, config) {
+  return legs.map((l) => l.flights.filter((f) => closestFlightOk(f, config))
+    .sort((a, b) => (a.failures || []).length - (b.failures || []).length || byTotal(a, b)).slice(0, CLOSE_PER_LEG));
+}
+
+/** Up to 3 closest 2-city plans, or [] when a part has no usable offer (the R51 dead end stays). */
+function multiClosest(legs, cities, dates, mode, brief, config, places) {
+  const name = (k) => places.cities[k].name;
+  const legLabel = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${name(l.to)}`);
+  const usable = closestPerLeg(legs, config);
+  if (usable.some((u) => !u.length)) return [];
+  const [city1, city2] = cities;
+  const between = mode === 'flight';
+  const mids = between ? usable[1] : [null];
+  const staysFor = (city, w) => (w.nights < 1 ? [] : [...city.goodFor(w)].sort(byTotal).slice(0, CLOSE_STAYS));
+  const combos = [];
+  for (const o of usable[0]) {
+    const s1 = staysFor(city1, legWindow(landing(o), dates.change));
+    for (const m of mids) {
+      const s2 = staysFor(city2, legWindow(m ? landing(m) : dates.change, dates.end));
+      for (const h of usable[usable.length - 1]) {
+        const flights = [o, m, h].filter(Boolean);
+        for (const a of s1) for (const c of s2) {
+          combos.push({ flights, stays: [a, c], fails: failCount(flights), total: flights.reduce((n, f) => n + f.total, 0) + a.total + c.total });
+        }
+      }
+    }
+  }
+  combos.sort((a, b) => a.fails - b.fails || a.total - b.total);
+  const fsig = (x) => x.flights.map((f) => f.id).join(',');
+  const sig = (x) => `${fsig(x)}|${x.stays.map((s) => s.id).join(',')}`;
+  const budget = (brief.budget && brief.budget.amount) || null;
+  const plans = [];
+  // Other flights first (the flights are what failed), then other stays.
+  for (const pass of [true, false]) {
+    for (const c of combos) {
+      if (plans.length >= 3) break;
+      if (plans.some((p) => sig(p) === sig(c)) || (pass && plans.some((p) => fsig(p) === fsig(c)))) continue;
+      const misses = [];
+      const caveats = [];
+      c.flights.forEach((f, i) => {
+        for (const id of f.failures || []) { misses.push(id); caveats.push(partCaveat(legLabel(legs[i]), missCaveat(id, f, brief, config))); }
+      });
+      if (budget && c.total > budget) caveats.push(`${fmtMoney(c.total - budget)} over your budget`);
+      const first = plans.length === 0;
+      plans.push({
+        key: first ? 'cheapest' : `close_${plans.length + 1}`,
+        label: first ? 'Closest' : 'Also close', // never "Lowest price" here: a later option can cost less
+        multi: true, closest: true, runner_up: !first,
+        flights: c.flights, stays: c.stays, total: c.total, per_person: Math.round(c.total / partySize(brief)),
+        caveats: [...new Set(caveats)], misses, meets: false,
+      });
+    }
+  }
+  for (const p of plans) p.delta = p.total - plans[0].total;
+  return plans;
+}
+
 /** Stay windows each city needs, from its inbound flights' landing days (≤ maxWindows, most common first). */
 export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
   if (fixedIn) return [legWindow(fixedIn, checkOut)];
@@ -291,8 +365,10 @@ export function runMultiCuration(input) {
   const between = mode === 'flight' ? legs[1] : null;
   const maxW = input.maxWindows || 2;
   const [c1, c2] = brief.cities.map((c) => c.value);
-  const city1 = evaluateCity(input, c1, cityWindows(out.good, input.dates.change, maxW));
-  const city2 = evaluateCity(input, c2, between ? cityWindows(between.good, input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
+  // Decision #65: a leg with no passing flight takes its stay windows from the flights closest mode may show.
+  const inbound = (l) => (l.good.length || input.skipRelaxations ? l.good : l.flights.filter((f) => closestFlightOk(f, config)));
+  const city1 = evaluateCity(input, c1, cityWindows(inbound(out), input.dates.change, maxW));
+  const city2 = evaluateCity(input, c2, between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
   const pick = lowestPrice(legs, [city1, city2], input.dates, mode);
 
   const name = (k) => places.cities[k].name;
@@ -311,6 +387,13 @@ export function runMultiCuration(input) {
     notes.push({ code: 'multi_one_way', count: pick.flights.length });
     plans.push(...multiAlternatives(pick, legs, [city1, city2], input.dates, mode, brief, config, places));
   }
+  // Decision #65: nothing passes every check -> up to 3 closest plans (not inside relaxation trials:
+  // they count plans that pass). The blocking part and the "Try this" rows are still computed below.
+  let closest = false;
+  if (!pick && !input.skipRelaxations) {
+    const near = multiClosest(legs, [city1, city2], input.dates, mode, brief, config, places);
+    if (near.length) { plans.push(...near); closest = true; notes.push({ code: 'multi_one_way', count: near[0].flights.length }); }
+  }
 
   const parts = [
     ...legs.map((l) => ({ type: 'leg', key: l.key, from: l.from, to: l.to, toName: name(l.to), date: l.date, looked: l.flights.length, passed: l.good.length })),
@@ -321,8 +404,9 @@ export function runMultiCuration(input) {
     config_version: config.version,
     plans,
     notes,
+    closest,
     // R20 for 2 cities: decision #65 builds up to 2 alternatives; fewer only when no other set differs.
-    fewer: plans.length && plans.length < 3 ? [{ code: 'multi_later' }] : [],
+    fewer: plans.length && plans.length < 3 && !closest ? [{ code: 'multi_later' }] : [],
     qualified: [],
     over_budget: brief.budget && brief.budget.amount && pick && pick.total > brief.budget.amount ? pick.total - brief.budget.amount : 0,
     parts,
@@ -344,8 +428,8 @@ export function runMultiCuration(input) {
     effective_config: config, // Loop 10 (R65, R68)
   };
 
-  // R51: no plan → name the first part with no good option, in trip order.
-  if (!plans.length) {
+  // R51: no plan (or only closest plans) → name the first part with no good option, in trip order.
+  if (!plans.length || closest) {
     const order = [
       { kind: 'flight', part: out, label: { from: name(out.from), to: name(out.to) } },
       { kind: 'stay', part: city1, label: { city: name(c1) } },
@@ -361,7 +445,7 @@ export function runMultiCuration(input) {
       result.blocking = { ...(check || { kind: first.kind, check: null, name: '', label: '' }), kind: first.kind, part: first.label };
       if (!input.skipRelaxations) {
         result.relaxations = findMultiRelaxations(input, result.blocking, first.part.suspended);
-        if (!result.relaxations.length) result.dead_end = { ...deadEnd(offers, first.kind, config, b), part: first.label };
+        if (!result.relaxations.length && !closest) result.dead_end = { ...deadEnd(offers, first.kind, config, b), part: first.label };
       }
     }
   }

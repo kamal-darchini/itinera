@@ -37,7 +37,8 @@ export const NEAR_MISS_CHECKS = ['F1', 'F2', 'F4', 'S1', 'S2', ...Object.keys(TO
 
 /** F3 counts as a preference only for mixed airlines with no stated ticketing (never too short, airport change, separate tickets). */
 const softCheck = (id, offer) => NEAR_MISS_CHECKS.includes(id) || (id === 'F3' && offer.f3_mixed_only === true);
-export const MIXED_AIRLINES_CAVEAT = 'Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking.';
+// Polish 5: calm, not alarming; the same facts (may be separate tickets, a missed connection isn't covered).
+export const MIXED_AIRLINES_CAVEAT = 'Mixed airlines, possibly on separate tickets. If one flight runs late, the next may not wait, so confirm with the airline before booking.';
 
 /** An offer that misses exactly one preference check (a toggle said firmly, strength 'hard', never counts). */
 export function isNearMiss(offer, brief) {
@@ -272,6 +273,8 @@ const withinRatio = (f, r) => f.directions.every((d, i) => !Number.isFinite((f.f
 const maxJourneyRatio = (config) => Math.max(config.flight_checks.F2_max_journey_ratio,
   ...(config.relaxations || []).map((r) => (r.set && r.set['flight_checks.F2_max_journey_ratio']) || 0));
 const softness = (o) => (o.failures || []).length;
+/** A flight closest mode may show (passing flights count too); shared with the 2-city build (multi.js). */
+export const closestFlightOk = (f, config) => CLOSEST_FLIGHT(f, maxJourneyRatio(config));
 
 export const CLOSEST_HEADER = 'No plan passes every check. These come closest; each says what it misses.';
 

@@ -146,6 +146,9 @@ export function datedStay(fx, brief, sources, now, win) {
     amenities: fx.amenities,
     check_in: fx.check_in,
     check_out: fx.check_out,
+    // Decision #71: sample stays have no photo (the page draws a placeholder) and a sample description.
+    photo: { main: null, thumb: null, credit: 'Sample placeholder', sample: true },
+    description: fx.description || `${fx.name} is a sample ${String(fx.type || 'hotel').toLowerCase()} in ${fx.area}. With live data, this is the hotel's own description, from LiteAPI.`,
   };
 }
 

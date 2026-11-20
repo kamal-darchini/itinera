@@ -111,7 +111,9 @@ test('Bug fix (R62): the plan subline names the hotel, not its street', () => {
   const stay = { name: 'My Story Hotel Tejo', area: 'Rua dos Condes de Monsanto 2', nights: 6, check_in_date: '2027-02-21', check_out_date: '2027-02-27' };
   assert.equal(staySubline(stay), '6 nights at My Story Hotel Tejo, Feb 21 – 27');
   assert.equal(staySubline({ ...stay, nights: 1, check_out_date: '2027-02-22' }), '1 night at My Story Hotel Tejo, Feb 21 – 22');
-  assert.match(app, /\$\{esc\(travelersText\(b\)\)\} · \$\{esc\(staySubline\(plan\.stay\)\)\}/);
+  // Polish 4 (P4-2): the header is now the trip strip; its Stay cell names the hotel, never its area.
+  assert.match(app, /\{ dt: 'Stay', dd: plan\.stay\.name, small: st\.sub \|\| '' \}/);
+  assert.doesNotMatch(app, /stay\.area/);
   assert.doesNotMatch(app, /nights in \$\{esc\(plan\.stay\.area\)\}/);
 });
 

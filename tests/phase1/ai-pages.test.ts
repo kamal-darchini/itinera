@@ -111,7 +111,8 @@ test('AP2: the request override `layout: "ai"` asks for it with the switch off (
 test('AP2: rows render in the plan\'s order, unlisted rows under "More details"; Total and Prices checked always present; emphasis and why lines applied', () => {
   const { layout } = checkLayout(STAY_LED, { plans: [{ key: 'cheapest', total: 3008 }, { key: 'fastest', total: 3090 }] });
   const out = layoutRows(ROWS, layout, ['cheapest', 'fastest']);
-  assert.deepEqual(out.rows.map((r: any) => r.id), ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
+  // Decision #68 (P4-3): Total stays first; the AI orders the rest.
+  assert.deepEqual(out.rows.map((r: any) => r.id), ['total', 'stay', 'class', 'reviews', 'flight', 'prices']);
   assert.deepEqual(out.more.map((r: any) => r.id), ['why', 'bags', 'cancel', 'warnings']);
   assert.deepEqual(out.rows.filter((r: any) => r.emph).map((r: any) => r.id), ['stay', 'class'], 'walk highlights the Stay row');
   assert.deepEqual(out.more[0].cells.map((c: any) => c.main), ['The lowest total, $3,008, with a stay near the center', 'Shorter flights for $3,090']);
@@ -124,7 +125,9 @@ test('AP2: rows render in the plan\'s order, unlisted rows under "More details";
     ['total', 'stay:0', 'stay:1', 'flight:0', 'flight:1', 'prices']);
   // Sections: the plan's order, Plan page parts never hidden.
   assert.deepEqual(layoutSections(layout, 'plans_page'), ['lead', 'compare_table', 'notes', 'how_we_picked']);
-  assert.deepEqual(layoutSections({ plan_page: ['flight_timeline'] }, 'plan_page'), ['flight_timeline', 'breakdown', 'book', 'why', 'journey', 'stays']);
+  // Decision #68 (P4-3): Journey leads the Plan page (after the why line under the title).
+  assert.deepEqual(layoutSections({ plan_page: ['flight_timeline'] }, 'plan_page'), ['why', 'journey', 'flight_timeline', 'breakdown', 'book', 'stays']);
+  assert.deepEqual(layoutSections({ plan_page: ['stays', 'journey', 'flight_timeline'] }, 'plan_page'), ['why', 'journey', 'stays', 'flight_timeline', 'breakdown', 'book']);
 });
 
 // ---- AP3 -------------------------------------------------------------------------

@@ -44,6 +44,7 @@ export function journeyRows(plan, brief, config, airports) {
   rows.push({
     day: fmtDay(localDate(leave)),
     time: fmtTime(leave),
+    icon: 'leave',
     text: `Leave home. ${ground} min to ${out.from}, ${bufferH} h before ${intl ? 'an international' : 'a domestic'} flight.`,
   });
 
@@ -51,7 +52,7 @@ export function journeyRows(plan, brief, config, airports) {
     const text = i === 0
       ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.`
       : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.`;
-    rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text });
+    rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), icon: i === 0 ? 'depart' : 'connect', text });
   });
 
   // Our transfer estimate when the source gives one; otherwise say we don't know, and don't assume a taxi (rev 00023 review).
@@ -66,6 +67,7 @@ export function journeyRows(plan, brief, config, airports) {
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),
+    icon: 'arrive',
     text: `Land in ${cityOf(out.to, airports)}. ${toStay}${checkIn}`,
   });
 
@@ -85,16 +87,17 @@ export function journeyRows(plan, brief, config, airports) {
         time: '—',
         text: `Free ${oneDay ? 'day' : 'days'} near ${anchor}, ${how}${terrain}.`,
         free: true,
+        icon: 'free',
       });
     }
     const transferMin = known(stay.airport_transfer_min) ? stay.airport_transfer_min : 0;
     const leaveStay = minusMinutes(back.dep, (intl ? config.journey.airport_buffer_international_min : config.journey.airport_buffer_domestic_min) + transferMin);
-    rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), text: 'Check out and leave for the airport.' });
+    rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), icon: 'leave', text: 'Check out and leave for the airport.' });
 
     const nos = back.segments.map((s) => s.flight_no).join(' · ');
     const path = [back.segments[0].from, ...back.segments.map((s) => s.to)].join(' → ');
     const landDay = localDate(back.arr) !== localDate(back.dep) ? ` on ${fmtDay(localDate(back.arr))}` : '';
-    rows.push({ day: fmtDay(localDate(back.dep)), time: fmtTime(back.dep), text: `${nos} ${path}, lands ${fmtTime(back.arr)}${landDay}.` });
+    rows.push({ day: fmtDay(localDate(back.dep)), time: fmtTime(back.dep), icon: 'depart', text: `${nos} ${path}, lands ${fmtTime(back.arr)}${landDay}.` });
   }
   return rows;
 }

@@ -198,3 +198,22 @@ test('AC111: with the switch off, a 2-city text gets AC4\'s result and the local
   assert.equal(isMultiCity((await on.read(TEXT, TODAY)).brief), true);
   assert.equal(on.canSearch(brief('flight')).ok, true);
 });
+
+test('Polish 4 (P4-5): 2-city column heads say what differs from Lowest price; identical bags read "Same"', () => {
+  const a = run('flight');
+  const plans = a.result.plans;
+  const t = multiComparisonTable(plans, a.ctx);
+  assert.equal(t.columns[0].sub, '');
+  const ids = (xs) => xs.map((x) => x.id).join('|');
+  assert.ok(plans.length > 1);
+  plans.slice(1).forEach((p, i) => {
+    const f = ids(p.flights) !== ids(plans[0].flights);
+    const s = ids(p.stays) !== ids(plans[0].stays);
+    assert.equal(t.columns[i + 1].sub, f && s ? 'Other flights and stays' : f ? 'Other flights, same stays' : s ? 'Same flights, other stays' : '');
+  });
+  const bags = row(t, 'bags').cells;
+  bags.slice(1).forEach((c) => {
+    if (c.same) assert.deepEqual([c.main, c.sub], ['Same', '']);
+    else assert.notEqual(`${c.main}|${c.sub}`, `${bags[0].main}|${bags[0].sub}`);
+  });
+});

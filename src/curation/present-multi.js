@@ -149,6 +149,9 @@ export function multiComparisonTable(plans, ctx) {
     const each = parts.map((l) => `${l.short} ${fmtMoney(l.flight.bags.total)}${!allEst && l.flight.bags.status === 'estimated' ? ' (our estimate)' : ''}`).join(' · ');
     return { main: fmtMoney(total), sub: allEst ? `Our estimate: ${each}` : each };
   }) });
+  // Polish 4 (P4-5): a column whose bags read exactly like Lowest price's says "Same", as the 1-city row does.
+  const bagsRow = rows[rows.length - 1];
+  bagsRow.cells = bagsRow.cells.map((c, i) => (i > 0 && c.main === bagsRow.cells[0].main && c.sub === bagsRow.cells[0].sub ? { main: 'Same', sub: '', same: true } : c));
   base.cities.forEach((c, i) => rows.push({ id: `stay:${i}`, label: `Stay in ${c.name}`, cells: cell((p) => ({ main: p.stays[i].name, sub: stayDistanceText(p.stays[i], c.anchor) })) }));
   const perCity = (fn) => cell((p) => ({ lines: base.cities.map((c, i) => ({ lead: c.name, ...fn(p.stays[i], i) })) }));
   rows.push({ id: 'class', label: 'Hotel class', cells: perCity((s) => ({ text: classCell(s).main, muted: !known(s.stars) })) });
@@ -168,7 +171,18 @@ export function multiComparisonTable(plans, ctx) {
       ...mcPriceLines(p.stays, parts.cities.map((c) => `${c.name} stay`), 'stay', ctx).map((text) => ({ text, muted: true })),
     ] };
   }) });
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: '' })), rows };
+  return { columns: plans.map((p, i) => ({ key: p.key, label: p.label, sub: i === 0 ? '' : multiDiffers(p, plans[0]) })), rows };
+}
+
+/** Polish 4 (P4-5): what a 2-city column changes against Lowest price, like the 1-city heads. */
+export function multiDiffers(p, base) {
+  const ids = (xs) => xs.map((x) => x.id).join('|');
+  const otherFlights = ids(p.flights) !== ids(base.flights);
+  const otherStays = ids(p.stays) !== ids(base.stays);
+  if (otherFlights && otherStays) return 'Other flights and stays';
+  if (otherFlights) return 'Other flights, same stays';
+  if (otherStays) return 'Same flights, other stays';
+  return '';
 }
 
 /** R56: "Each plan is three flights and two stays. Lowest price first." */
@@ -283,30 +297,30 @@ export function multiJourneyRows(plan, brief, config, airports, places) {
   const intl = (d) => Boolean(airports[d.from] && airports[d.to] && airports[d.from].country !== airports[d.to].country);
   const buffer = (d) => (intl(d) ? config.journey.airport_buffer_international_min : config.journey.airport_buffer_domestic_min);
   const leave = leaveHomeTime(out.dep, intl(out), ground, config);
-  rows.push({ day: fmtDay(localDate(leave)), time: fmtTime(leave), text: `Leave home. ${ground} min to ${out.from}, ${buffer(out) / 60} h before ${intl(out) ? 'an international' : 'a domestic'} flight.` });
-  out.segments.forEach((s, i) => rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text: i === 0 ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.` : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.` }));
+  rows.push({ day: fmtDay(localDate(leave)), time: fmtTime(leave), icon: 'leave', text: `Leave home. ${ground} min to ${out.from}, ${buffer(out) / 60} h before ${intl(out) ? 'an international' : 'a domestic'} flight.` });
+  out.segments.forEach((s, i) => rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), icon: i === 0 ? 'depart' : 'connect', text: i === 0 ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.` : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.` }));
   const [s1, s2] = plan.stays;
-  rows.push({ day: fmtDay(localDate(out.arr)), time: fmtTime(out.arr), text: `Land in ${cities[0].name}. Check in at ${s1.name} · ${s1.nights} night${s1.nights === 1 ? '' : 's'}.` });
+  rows.push({ day: fmtDay(localDate(out.arr)), time: fmtTime(out.arr), icon: 'arrive', text: `Land in ${cities[0].name}. Check in at ${s1.name} · ${s1.nights} night${s1.nights === 1 ? '' : 's'}.` });
   const free = (from, to, i, s) => {
     if (from > to) return;
     const how = s.anchor_mode === 'walk' ? `about ${s.minutes_to_anchor} min walk` : `about ${s.minutes_to_anchor} min by transit`;
-    rows.push({ day: from === to ? fmtDay(from) : fmtDateRange(from, to), time: '—', text: `Free ${from === to ? 'day' : 'days'} near ${cities[i].anchor}, ${how}.`, free: true });
+    rows.push({ day: from === to ? fmtDay(from) : fmtDateRange(from, to), time: '—', text: `Free ${from === to ? 'day' : 'days'} near ${cities[i].anchor}, ${how}.`, free: true, icon: 'free' });
   };
   const change = s1.check_out_date;
   free(addDays(localDate(out.arr), 1), addDays(change, -1), 0, s1);
   const hop = legs[1];
   if (hop.flight) {
     const d = hop.flight.directions[0];
-    rows.push({ day: fmtDay(localDate(d.dep)), time: fmtTime(d.dep), text: `Check out of ${s1.name}. Fly ${d.segments.map((x) => x.flight_no).join(' · ')} to ${cities[1].name} (${fmtDuration(d.journey_min)}). Check in at ${s2.name}.` });
+    rows.push({ day: fmtDay(localDate(d.dep)), time: fmtTime(d.dep), icon: 'depart', text: `Check out of ${s1.name}. Fly ${d.segments.map((x) => x.flight_no).join(' · ')} to ${cities[1].name} (${fmtDuration(d.journey_min)}). Check in at ${s2.name}.` });
   } else {
-    rows.push({ day: fmtDay(change), time: '—', text: `Check out of ${s1.name}. Get to ${cities[1].name} on your own (not in this plan). Check in at ${s2.name}.` });
+    rows.push({ day: fmtDay(change), time: '—', icon: 'stay', text: `Check out of ${s1.name}. Get to ${cities[1].name} on your own (not in this plan). Check in at ${s2.name}.` });
   }
   const home = legs[2].flight.directions[0];
   free(addDays(s2.check_in_date, 1), addDays(localDate(home.dep), -1), 1, s2);
   const leaveStay = minusMinutes(home.dep, buffer(home));
-  rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), text: `Check out of ${s2.name} and leave for the airport.` });
+  rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), icon: 'leave', text: `Check out of ${s2.name} and leave for the airport.` });
   const path = [home.segments[0].from, ...home.segments.map((s) => s.to)].join(' → ');
-  rows.push({ day: fmtDay(localDate(home.dep)), time: fmtTime(home.dep), text: `${home.segments.map((s) => s.flight_no).join(' · ')} ${path}, lands ${fmtTime(home.arr)}${localDate(home.arr) !== localDate(home.dep) ? ` on ${fmtDay(localDate(home.arr))}` : ''}.` });
+  rows.push({ day: fmtDay(localDate(home.dep)), time: fmtTime(home.dep), icon: 'depart', text: `${home.segments.map((s) => s.flight_no).join(' · ')} ${path}, lands ${fmtTime(home.arr)}${localDate(home.arr) !== localDate(home.dep) ? ` on ${fmtDay(localDate(home.arr))}` : ''}.` });
   return rows;
 }
 

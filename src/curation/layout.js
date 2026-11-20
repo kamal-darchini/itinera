@@ -151,6 +151,8 @@ export function layoutRows(rows, layout, planKeys = []) {
     }
     return out;
   };
+  // Decision #68 (P4-3): the AI orders every row but the anchor: Total stays first.
+  if (order.includes('total')) order.splice(order.indexOf('total'), 1), order.unshift('total');
   const listed = order.flatMap((id) => rows.filter((r) => baseId(r.id) === id));
   const more = rows.filter((r) => !order.includes(baseId(r.id)));
   return { rows: listed.map(dress), more: more.map(dress) };
@@ -161,6 +163,10 @@ export function layoutSections(layout, page) {
   if (!layout || !Array.isArray(layout[page])) return page === 'plans_page' ? DEFAULTS.plans_page.filter((id) => id !== 'lead') : DEFAULTS[page];
   const listed = layout[page].filter((id) => LAYOUT_LIBRARY[page].includes(id) && !(LAYOUT_DROPPED[page] || []).includes(id));
   const order = withRequired(listed, DEFAULTS[page], REQUIRED[page]);
+  if (page !== 'plan_page') return order;
   // Plan page: unlisted sections keep their usual place after the listed ones.
-  return page === 'plan_page' ? [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))] : order;
+  const all = [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))];
+  // Decision #68 (P4-3): the journey is the plan's spine, so it leads (after the why line under the title).
+  const pinned = ['why', 'journey'].filter((id) => all.includes(id));
+  return [...pinned, ...all.filter((id) => !pinned.includes(id))];
 }

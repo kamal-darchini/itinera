@@ -812,6 +812,58 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (max-width:640px){.tripbar.stale{padding:var(--s-4)}.phacts{gap:var(--s-4)}}
 @media (prefers-reduced-motion:reduce){.copied{transition:none}}
 
+/* ==== Polish 4 (docs/design/polish-4.md) ==== */
+/* P4-2 · The trip at a glance under each Plan title. */
+.tripstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s-5);margin-top:var(--s-5);padding:var(--s-4) 0;border-top:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.tripstrip dt{font-size:var(--fs-micro);color:var(--ash)}
+.tripstrip dd{margin:var(--s-1) 0 0;font-size:var(--fs-body);font-variant-numeric:tabular-nums}
+.tripstrip dd small{display:block;font-size:var(--fs-meta);color:var(--ash)}
+.tripstrip + .r13{margin-top:var(--s-4)}
+@media (max-width:640px){.tripstrip{grid-template-columns:1fr 1fr;row-gap:var(--s-4)}}
+/* P4-6 · Phone edges line up with the header and the rail (16 px). */
+@media (max-width:640px){.stage{padding:var(--s-5) var(--s-4) var(--s-7)}}
+/* P4-7 · The desktop rail reads as a quiet summary list; phones keep the pill row. */
+@media (min-width:981px){
+  .rail .words{font-size:var(--fs-body);line-height:var(--lh-body);font-weight:400;color:var(--ash)}
+  .rail .heard{display:block}
+  .rail .heard .chip,.rail .heard .chip.said,.rail .heard .chip.guess,.rail .heard .chip.def,[data-theme="dark"] .rail .heard .chip.guess{display:flex;justify-content:flex-start;align-items:baseline;gap:var(--s-2);width:100%;
+    background:none;box-shadow:none;border-radius:0;padding:var(--s-2) 0;border-bottom:1px solid var(--mist);text-align:left;font-size:var(--fs-ui);color:var(--ink)}
+  .rail .heard .chip.def{color:var(--ash)}
+  .rail .heard .chip.guess::after{color:var(--ash);font-size:var(--fs-micro);flex:none;margin-left:auto}
+  .rail .heard .chip:hover{background:var(--tint)}
+}
+/* P4-8 · Closest flights use the full width; no cell breaks inside. */
+.nearfl{max-width:none}
+.nearfl td[data-l="Misses"],.nearfl td.r{white-space:nowrap}
+/* P4-9 · The Book drawer opens on a title; links sit left; steps are a numbered ring. */
+.book .bookh{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin-top:var(--s-2)}
+.book th.r,.book td.r{text-align:left}
+.bstep{display:inline-flex;align-items:center;gap:var(--s-2);white-space:nowrap}
+.bstep .ring{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink);font:500 12px/1 var(--f);font-variant-numeric:tabular-nums;margin-right:var(--s-1)}
+@media (max-width:640px){.book .stack td{padding:var(--s-1) 0}}
+/* P4-10 · Six ash glyphs, Journey rows and Book steps only. */
+.ico{width:16px;height:16px;flex:none;color:var(--ash);vertical-align:-3px;margin-right:var(--s-2)}
+.itin td.head .ico{margin-right:10px}
+/* P4-11 · Print or save a plan: the plan, the journey, both booking steps; no chrome. */
+.ph{flex-wrap:wrap;gap:var(--s-2) var(--s-5)}
+.phacts{flex-wrap:wrap;justify-content:flex-end}
+.printlink{font-size:var(--fs-meta);color:var(--ash)}
+.printlink:hover{color:var(--ink)}
+@media (max-width:640px){.printlink{display:none}}
+@media print{
+  :root,:root[data-theme="dark"],[data-theme="dark"]{--bg:white;--sheet:white;--sheet-2:white;--ink:black;--ash:dimgray;--mist:lightgray;--line-strong:silver}
+  body{background:white;color:black}
+  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.printlink,.copyrow,.pstale .ul,.foot{display:none!important}
+  .planview{display:block}
+  .pbar{position:static;border-top:1px solid black}
+  .book,.book.open,.book.multi.open{position:static;max-height:none!important;overflow:visible;display:block;box-shadow:none;border:0}
+  .panel{box-shadow:none;border-radius:0}
+  details.brk{display:block}
+  section,.sect,.tline,tr,.tripstrip{break-inside:avoid}
+  .panel a.ext{white-space:normal}
+  .panel a.ext::after{content:" " attr(href);font-size:10px;color:dimgray;word-break:break-all}
+}
+
 </style>
 </head>
 <body>
@@ -3060,6 +3112,19 @@ function timelineLine(d, offer, ctx) {
  * R62 bug fix: the plan subline names the hotel, not its street:
  * "6 nights at My Story Hotel Tejo, Feb 21 – 27".
  */
+const PARTY_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** Polish 4 (P4-1): the plan bar's line under the total. One traveler: "for one", no "each". */
+function partyTotalLine(n, perPerson) {
+  const who = PARTY_WORDS[n] || String(n);
+  return n === 1 ? `for ${who}` : `for ${who} · ${fmtMoney(perPerson)} each`;
+}
+
+/** Polish 4 (P4-4): the Plans lead without the stutter ("Lowest price: Lowest total. …" → "Lowest price · …"). */
+function leadParts(label, why) {
+  return { label, text: String(why || '').replace(/^Lowest total[.:]\s*/, '') };
+}
+
 function staySubline(stay) {
   return `${stay.nights} night${stay.nights === 1 ? '' : 's'} at ${stay.name}, ${fmtDateRange(stay.check_in_date, stay.check_out_date)}`;
 }
@@ -3676,6 +3741,7 @@ function journeyRows(plan, brief, config, airports) {
   rows.push({
     day: fmtDay(localDate(leave)),
     time: fmtTime(leave),
+    icon: 'leave',
     text: `Leave home. ${ground} min to ${out.from}, ${bufferH} h before ${intl ? 'an international' : 'a domestic'} flight.`,
   });
 
@@ -3683,7 +3749,7 @@ function journeyRows(plan, brief, config, airports) {
     const text = i === 0
       ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.`
       : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.`;
-    rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text });
+    rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), icon: i === 0 ? 'depart' : 'connect', text });
   });
 
   // Our transfer estimate when the source gives one; otherwise say we don't know, and don't assume a taxi (rev 00023 review).
@@ -3698,6 +3764,7 @@ function journeyRows(plan, brief, config, airports) {
   rows.push({
     day: fmtDay(localDate(out.arr)),
     time: fmtTime(out.arr),
+    icon: 'arrive',
     text: `Land in ${cityOf(out.to, airports)}. ${toStay}${checkIn}`,
   });
 
@@ -3717,16 +3784,17 @@ function journeyRows(plan, brief, config, airports) {
         time: '—',
         text: `Free ${oneDay ? 'day' : 'days'} near ${anchor}, ${how}${terrain}.`,
         free: true,
+        icon: 'free',
       });
     }
     const transferMin = known(stay.airport_transfer_min) ? stay.airport_transfer_min : 0;
     const leaveStay = minusMinutes(back.dep, (intl ? config.journey.airport_buffer_international_min : config.journey.airport_buffer_domestic_min) + transferMin);
-    rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), text: 'Check out and leave for the airport.' });
+    rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), icon: 'leave', text: 'Check out and leave for the airport.' });
 
     const nos = back.segments.map((s) => s.flight_no).join(' · ');
     const path = [back.segments[0].from, ...back.segments.map((s) => s.to)].join(' → ');
     const landDay = localDate(back.arr) !== localDate(back.dep) ? ` on ${fmtDay(localDate(back.arr))}` : '';
-    rows.push({ day: fmtDay(localDate(back.dep)), time: fmtTime(back.dep), text: `${nos} ${path}, lands ${fmtTime(back.arr)}${landDay}.` });
+    rows.push({ day: fmtDay(localDate(back.dep)), time: fmtTime(back.dep), icon: 'depart', text: `${nos} ${path}, lands ${fmtTime(back.arr)}${landDay}.` });
   }
   return rows;
 }
@@ -3874,6 +3942,9 @@ function multiComparisonTable(plans, ctx) {
     const each = parts.map((l) => `${l.short} ${fmtMoney(l.flight.bags.total)}${!allEst && l.flight.bags.status === 'estimated' ? ' (our estimate)' : ''}`).join(' · ');
     return { main: fmtMoney(total), sub: allEst ? `Our estimate: ${each}` : each };
   }) });
+  // Polish 4 (P4-5): a column whose bags read exactly like Lowest price's says "Same", as the 1-city row does.
+  const bagsRow = rows[rows.length - 1];
+  bagsRow.cells = bagsRow.cells.map((c, i) => (i > 0 && c.main === bagsRow.cells[0].main && c.sub === bagsRow.cells[0].sub ? { main: 'Same', sub: '', same: true } : c));
   base.cities.forEach((c, i) => rows.push({ id: `stay:${i}`, label: `Stay in ${c.name}`, cells: cell((p) => ({ main: p.stays[i].name, sub: stayDistanceText(p.stays[i], c.anchor) })) }));
   const perCity = (fn) => cell((p) => ({ lines: base.cities.map((c, i) => ({ lead: c.name, ...fn(p.stays[i], i) })) }));
   rows.push({ id: 'class', label: 'Hotel class', cells: perCity((s) => ({ text: classCell(s).main, muted: !known(s.stars) })) });
@@ -3893,7 +3964,18 @@ function multiComparisonTable(plans, ctx) {
       ...mcPriceLines(p.stays, parts.cities.map((c) => `${c.name} stay`), 'stay', ctx).map((text) => ({ text, muted: true })),
     ] };
   }) });
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: '' })), rows };
+  return { columns: plans.map((p, i) => ({ key: p.key, label: p.label, sub: i === 0 ? '' : multiDiffers(p, plans[0]) })), rows };
+}
+
+/** Polish 4 (P4-5): what a 2-city column changes against Lowest price, like the 1-city heads. */
+function multiDiffers(p, base) {
+  const ids = (xs) => xs.map((x) => x.id).join('|');
+  const otherFlights = ids(p.flights) !== ids(base.flights);
+  const otherStays = ids(p.stays) !== ids(base.stays);
+  if (otherFlights && otherStays) return 'Other flights and stays';
+  if (otherFlights) return 'Other flights, same stays';
+  if (otherStays) return 'Same flights, other stays';
+  return '';
 }
 
 /** R56: "Each plan is three flights and two stays. Lowest price first." */
@@ -4008,30 +4090,30 @@ function multiJourneyRows(plan, brief, config, airports, places) {
   const intl = (d) => Boolean(airports[d.from] && airports[d.to] && airports[d.from].country !== airports[d.to].country);
   const buffer = (d) => (intl(d) ? config.journey.airport_buffer_international_min : config.journey.airport_buffer_domestic_min);
   const leave = leaveHomeTime(out.dep, intl(out), ground, config);
-  rows.push({ day: fmtDay(localDate(leave)), time: fmtTime(leave), text: `Leave home. ${ground} min to ${out.from}, ${buffer(out) / 60} h before ${intl(out) ? 'an international' : 'a domestic'} flight.` });
-  out.segments.forEach((s, i) => rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text: i === 0 ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.` : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.` }));
+  rows.push({ day: fmtDay(localDate(leave)), time: fmtTime(leave), icon: 'leave', text: `Leave home. ${ground} min to ${out.from}, ${buffer(out) / 60} h before ${intl(out) ? 'an international' : 'a domestic'} flight.` });
+  out.segments.forEach((s, i) => rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), icon: i === 0 ? 'depart' : 'connect', text: i === 0 ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.` : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.` }));
   const [s1, s2] = plan.stays;
-  rows.push({ day: fmtDay(localDate(out.arr)), time: fmtTime(out.arr), text: `Land in ${cities[0].name}. Check in at ${s1.name} · ${s1.nights} night${s1.nights === 1 ? '' : 's'}.` });
+  rows.push({ day: fmtDay(localDate(out.arr)), time: fmtTime(out.arr), icon: 'arrive', text: `Land in ${cities[0].name}. Check in at ${s1.name} · ${s1.nights} night${s1.nights === 1 ? '' : 's'}.` });
   const free = (from, to, i, s) => {
     if (from > to) return;
     const how = s.anchor_mode === 'walk' ? `about ${s.minutes_to_anchor} min walk` : `about ${s.minutes_to_anchor} min by transit`;
-    rows.push({ day: from === to ? fmtDay(from) : fmtDateRange(from, to), time: '—', text: `Free ${from === to ? 'day' : 'days'} near ${cities[i].anchor}, ${how}.`, free: true });
+    rows.push({ day: from === to ? fmtDay(from) : fmtDateRange(from, to), time: '—', text: `Free ${from === to ? 'day' : 'days'} near ${cities[i].anchor}, ${how}.`, free: true, icon: 'free' });
   };
   const change = s1.check_out_date;
   free(addDays(localDate(out.arr), 1), addDays(change, -1), 0, s1);
   const hop = legs[1];
   if (hop.flight) {
     const d = hop.flight.directions[0];
-    rows.push({ day: fmtDay(localDate(d.dep)), time: fmtTime(d.dep), text: `Check out of ${s1.name}. Fly ${d.segments.map((x) => x.flight_no).join(' · ')} to ${cities[1].name} (${fmtDuration(d.journey_min)}). Check in at ${s2.name}.` });
+    rows.push({ day: fmtDay(localDate(d.dep)), time: fmtTime(d.dep), icon: 'depart', text: `Check out of ${s1.name}. Fly ${d.segments.map((x) => x.flight_no).join(' · ')} to ${cities[1].name} (${fmtDuration(d.journey_min)}). Check in at ${s2.name}.` });
   } else {
-    rows.push({ day: fmtDay(change), time: '—', text: `Check out of ${s1.name}. Get to ${cities[1].name} on your own (not in this plan). Check in at ${s2.name}.` });
+    rows.push({ day: fmtDay(change), time: '—', icon: 'stay', text: `Check out of ${s1.name}. Get to ${cities[1].name} on your own (not in this plan). Check in at ${s2.name}.` });
   }
   const home = legs[2].flight.directions[0];
   free(addDays(s2.check_in_date, 1), addDays(localDate(home.dep), -1), 1, s2);
   const leaveStay = minusMinutes(home.dep, buffer(home));
-  rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), text: `Check out of ${s2.name} and leave for the airport.` });
+  rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), icon: 'leave', text: `Check out of ${s2.name} and leave for the airport.` });
   const path = [home.segments[0].from, ...home.segments.map((s) => s.to)].join(' → ');
-  rows.push({ day: fmtDay(localDate(home.dep)), time: fmtTime(home.dep), text: `${home.segments.map((s) => s.flight_no).join(' · ')} ${path}, lands ${fmtTime(home.arr)}${localDate(home.arr) !== localDate(home.dep) ? ` on ${fmtDay(localDate(home.arr))}` : ''}.` });
+  rows.push({ day: fmtDay(localDate(home.dep)), time: fmtTime(home.dep), icon: 'depart', text: `${home.segments.map((s) => s.flight_no).join(' · ')} ${path}, lands ${fmtTime(home.arr)}${localDate(home.arr) !== localDate(home.dep) ? ` on ${fmtDay(localDate(home.arr))}` : ''}.` });
   return rows;
 }
 
@@ -4285,6 +4367,8 @@ function layoutRows(rows, layout, planKeys = []) {
     }
     return out;
   };
+  // Decision #68 (P4-3): the AI orders every row but the anchor: Total stays first.
+  if (order.includes('total')) order.splice(order.indexOf('total'), 1), order.unshift('total');
   const listed = order.flatMap((id) => rows.filter((r) => baseId(r.id) === id));
   const more = rows.filter((r) => !order.includes(baseId(r.id)));
   return { rows: listed.map(dress), more: more.map(dress) };
@@ -4295,8 +4379,12 @@ function layoutSections(layout, page) {
   if (!layout || !Array.isArray(layout[page])) return page === 'plans_page' ? DEFAULTS.plans_page.filter((id) => id !== 'lead') : DEFAULTS[page];
   const listed = layout[page].filter((id) => LAYOUT_LIBRARY[page].includes(id) && !(LAYOUT_DROPPED[page] || []).includes(id));
   const order = withRequired(listed, DEFAULTS[page], REQUIRED[page]);
+  if (page !== 'plan_page') return order;
   // Plan page: unlisted sections keep their usual place after the listed ones.
-  return page === 'plan_page' ? [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))] : order;
+  const all = [...order, ...DEFAULTS.plan_page.filter((id) => !order.includes(id))];
+  // Decision #68 (P4-3): the journey is the plan's spine, so it leads (after the why line under the title).
+  const pinned = ['why', 'journey'].filter((id) => all.includes(id));
+  return [...pinned, ...all.filter((id) => !pinned.includes(id))];
 }
 
 // ---- src/curation/engine.js ------------------------------------------------
@@ -8187,6 +8275,72 @@ function moreRowsHtml(headRow, bodyRows) {
     </details>`;
 }
 
+// ---- Polish 4: trip strip, glyphs, Book steps ------------------------------------------
+
+/** P4-2: "Seattle → Lisbon · Oct 1 – 8 · 2 adults. Each plan is one flight and one stay, lowest price first." */
+function plansContext(r) {
+  const b = S.brief;
+  const who = travelersText(b);
+  if (r.multi) {
+    const t = multiPlanHeader(r.plans[0], b, DATA.places, who).title;
+    return `${t}${who ? ` · ${who}` : ''}. ${multiPlansSub(r.plans[0])}`;
+  }
+  const ctxLine = [`${cityName(b.origin.value)} → ${cityName(b.destination.value)}`, fmtDateRange(b.dates.start, b.dates.end), who].filter(Boolean).join(' · ');
+  return `${ctxLine}. Each plan is one flight and one stay, lowest price first.`;
+}
+
+/** P4-2: When / Who / Stay / Getting there, from the same helpers the comparison uses (no new data). */
+function stripCells(plan, b, c) {
+  const cmp = comparisonTable([plan], c);
+  const cell = (id) => (cmp.rows.find((x) => x.id === id) || { cells: [{}] }).cells[0];
+  const fl = cell('flight');
+  const st = cell('stay');
+  const nights = plan.stay.nights;
+  return [
+    { dt: 'When', dd: fmtDateRange(b.dates.start, b.dates.end), small: `${nights} night${nights === 1 ? '' : 's'} at the stay` },
+    { dt: 'Who', dd: travelersText(b) || '' },
+    // R62: never the stay's `area` (live sources put a street address there).
+    { dt: 'Stay', dd: plan.stay.name, small: st.sub || '' },
+    { dt: 'Getting there', dd: fl.main || '', small: fl.sub || '' },
+  ];
+}
+
+/** P4-2, 2-city: "Stays: Lisbon 3 nights · Porto 3 nights", "Flights: 3 one-way flights". */
+function multiStripCells(plan, b, stays) {
+  const nights = plan.stays.reduce((s, x) => s + x.nights, 0);
+  const airlines = [...new Set(plan.flights.map((f) => f.airline))].join(', ');
+  return [
+    { dt: 'When', dd: fmtDateRange(b.dates.start, b.dates.end), small: `${nights} nights` },
+    { dt: 'Who', dd: travelersText(b) || '' },
+    { dt: 'Stays', dd: plan.stays.map((s, i) => `${stays[i].city} ${s.nights} night${s.nights === 1 ? '' : 's'}`).join(' · '), small: plan.stays.map((s) => s.name).join(' · ') },
+    { dt: 'Flights', dd: `${plan.flights.length} one-way flights`, small: airlines },
+  ];
+}
+
+function tripStripHtml(cells) {
+  return `<dl class="tripstrip">${cells.map((x) => `<div><dt>${esc(x.dt)}</dt><dd>${nwText(x.dd)}${x.small ? `<small>${nwText(x.small)}</small>` : ''}</dd></div>`).join('')}</dl>`;
+}
+
+// P4-10: six glyphs, 16 px, 1.5 px stroke, currentColor (ash). Journey rows and Book steps only.
+const ICONS = {
+  depart: '<path d="M2 14h12"/><path d="M3.2 10.6l8.9-4.3a1.2 1.2 0 0 1 1.1 2.1l-8.7 4.2-2.6-1.4z"/><path d="M6.9 8.8 5.8 4.7l1.3-.6 2.9 3.2"/>',
+  arrive: '<path d="M2 14h12"/><path d="M2.6 5.6l9.3 3.8a1.2 1.2 0 0 1-.8 2.2L2.4 8.4z"/><path d="M6.8 7.2l2.3-3.6 1.4.5-.8 4.3"/>',
+  connect: '<path d="M2.5 5h10M10 2.5 12.5 5 10 7.5"/><path d="M13.5 11h-10M6 8.5 3.5 11 6 13.5"/>',
+  stay: '<path d="M2 3.5V13M14 13V9.5a2 2 0 0 0-2-2H7.5v3"/><path d="M2 10.5h12"/><circle cx="4.6" cy="8.4" r="1.2"/>',
+  free: '<circle cx="8" cy="8" r="2.75"/><path d="M8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>',
+  leave: '<path d="M2.5 14.5h11"/><path d="M4.5 14.5v-12h7v12"/><circle cx="9.4" cy="8.6" r=".7" fill="currentColor" stroke="none"/>',
+};
+function icon(name) {
+  return ICONS[name] ? `<svg class="ico" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name]}</svg>` : '';
+}
+
+/** P4-9: "1 · Flight" → a numbered ink ring, the glyph, then the part. */
+function bookStepHtml(step) {
+  const m = /^(\d+) · (.+)$/.exec(step);
+  if (!m) return esc(step);
+  return `<span class="bstep"><span class="ring" aria-hidden="true">${m[1]}</span><span class="sr">Step ${m[1]}: </span>${icon(/^Stay/.test(m[2]) ? 'stay' : 'depart')}${esc(m[2])}</span>`;
+}
+
 // ---- Share link -----------------------------------------------------------------------
 // A quiet "Copy link" on Plans and Plan; on a reopened trip, when its prices were
 // checked and a primary "Check prices again" (one new search, same brief).
@@ -8206,7 +8360,7 @@ function tripBarHtml() {
 }
 
 function planHeadActs(key) {
-  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}<a class="small ash ul" href="${plansHash(S.runId)}">Back to plans</a></span>`;
+  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button><a class="small ash ul backlink" href="${plansHash(S.runId)}">Back to plans</a></span>`;
 }
 
 function planStaleHtml() {
@@ -8229,7 +8383,8 @@ function wireShare() {
       out.hideTimer = setTimeout(() => out.classList.remove('on'), 2400);
       return;
     }
-    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch(); }
+    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch(); return; }
+    if (t && t.closest('[data-print]')) window.print(); // Polish 4 (P4-11): the print styles keep the plan, drop the chrome
   });
 }
 
@@ -8336,7 +8491,7 @@ function renderPlans() {
   // Polish 3: 2-city plans get the layout too, so the lead falls back to the 2-city why line.
   const lead = L ? L.why_lines[keys[0]] || (r.multi ? multiWhy(r.plans[0], b, DATA.places, DATA.airports) : whyText(r.plans[0], b, DATA.airports)) : '';
   const sections = {
-    lead: `<div class="whyfew"><p class="lead">${esc(r.plans[0].label)}: ${esc(lead)}</p></div>`,
+    lead: (() => { const lp = leadParts(r.plans[0].label, lead); return `<div class="whyfew"><p class="lead"><span class="ash">${esc(lp.label)} ·</span> ${esc(lp.text)}</p></div>`; })(),
     notes: `${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>`,
     compare_table: `<p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
@@ -8351,7 +8506,7 @@ function renderPlans() {
   };
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
+    <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
     ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
   </div></div>`;
@@ -8386,7 +8541,7 @@ function nearFlightsHtml(t) {
     <p class="ash">${esc(t.sub)}</p>
     <table class="tbl stack"><caption class="sr">${esc(t.head)}</caption>
       <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col" class="go"><span class="sr">Link</span></th></tr></thead>
-      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="go" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
+      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${x.flight.sub ? `<small>${x.flight.sub.split(' · ').map((f) => `<span class="nw">${esc(f)}</span>`).join(' · ')}</small>` : ''}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="go" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
     </table>
     ${t.more ? `<p class="fine">${esc(t.more)}</p>` : ''}
   </section>`;
@@ -8580,7 +8735,7 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
-        <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
+        ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
@@ -8589,7 +8744,7 @@ function renderMultiPlan(key) {
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${icon(j.icon)}${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>
 
@@ -8611,16 +8766,17 @@ function renderMultiPlan(key) {
       </div>
 
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+        <h3 class="bookh">Book in ${book.rows.length} steps</h3>
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flights first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${bookStepHtml(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         ${book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
       </div>
     </div>
@@ -8686,7 +8842,7 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Journey</h4></div>
           <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
             <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
-            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
+            <tbody>${journey.map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${icon(j.icon)}${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${nwText(j.text)}</td></tr>`).join('')}</tbody>
           </table>
         </div>`,
     flight_timeline: `<div class="sect">
@@ -8719,21 +8875,22 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        <p class="meta">${esc(travelersText(b))} · ${esc(staySubline(plan.stay))}</p>
+        ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+        <h3 class="bookh">Book in ${book.rows.length} steps</h3>
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${bookStepHtml(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
       </div>
     </div>

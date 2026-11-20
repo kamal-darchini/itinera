@@ -539,6 +539,19 @@ export function timelineLine(d, offer, ctx) {
  * R62 bug fix: the plan subline names the hotel, not its street:
  * "6 nights at My Story Hotel Tejo, Feb 21 – 27".
  */
+const PARTY_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** Polish 4 (P4-1): the plan bar's line under the total. One traveler: "for one", no "each". */
+export function partyTotalLine(n, perPerson) {
+  const who = PARTY_WORDS[n] || String(n);
+  return n === 1 ? `for ${who}` : `for ${who} · ${fmtMoney(perPerson)} each`;
+}
+
+/** Polish 4 (P4-4): the Plans lead without the stutter ("Lowest price: Lowest total. …" → "Lowest price · …"). */
+export function leadParts(label, why) {
+  return { label, text: String(why || '').replace(/^Lowest total[.:]\s*/, '') };
+}
+
 export function staySubline(stay) {
   return `${stay.nights} night${stay.nights === 1 ? '' : 's'} at ${stay.name}, ${fmtDateRange(stay.check_in_date, stay.check_out_date)}`;
 }

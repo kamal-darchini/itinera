@@ -72,8 +72,8 @@ test('AC18 (copy): "why this one" follows the spec patterns', () => {
   const { result, ctx } = lisbon();
   const whys = result.plans.map((p) => whyText(p, ctx.brief, airports));
   assert.deepEqual(whys, [
-    'Lowest total. Trade-off: 1 stop, 4 h 15 m in Newark; 14 min walk to Chiado.', // Designer loop-1 copy
-    '+$106: 4 h 15 m less travel',
+    'Lowest total. Trade-off: 1 stop, 4 h 15 m in Newark; about 14 min walk to Chiado.', // Designer loop-1 copy; Loop 5 "about" (R33)
+    '+$106: 4 h 15 m less travel, both ways combined', // Loop 5 (R30)
     '+$408: 10 min closer to Chiado',
   ]);
 });
@@ -86,9 +86,9 @@ test('AC19: price labels match §4; "may have changed" on the old live quote and
   const fresh = { kind: 'flight', source: 'Ignav', price_type: 'live_quote', retrieved_at: at(12) };
 
   const l = priceLabel(live, NOW, config);
-  assert.equal(l.full, 'Live check on Ignav, 2 h ago · may have changed');
+  assert.equal(l.full, 'Checked live on Ignav, 2 h ago · may have changed');
   assert.equal(l.may_have_changed, true);
-  assert.equal(priceLabel(fresh, NOW, config).full, 'Live check on Ignav, 12 min ago');
+  assert.equal(priceLabel(fresh, NOW, config).full, 'Checked live on Ignav, 12 min ago');
   const c = priceLabel(cached, NOW, config);
   assert.equal(c.full, 'Seen on Aviasales 6 h ago — not a quote, may have changed');
   assert.equal(priceLabel(est, NOW, config).full, 'Itinera estimate — not a live price');
@@ -149,7 +149,7 @@ test('R10: the journey table is built from the plan data only', () => {
     ['Mon Oct 4', '7:05 am', 'UA 1288 SEA → EWR, lands 3:30 pm.'],
     ['Mon Oct 4', '7:45 pm', 'UA 64 EWR → LIS, after 4 h 15 m to connect.'],
     ['Tue Oct 5', '8:15 am', 'Land in Lisbon. Taxi to Casa Graça, about 25 min (estimate). Check-in from 2:00 pm · 6 nights.'],
-    ['Oct 6 – 10', '—', 'Free days near Chiado, 14 minutes on foot, uphill on the way back.'],
+    ['Oct 6 – 10', '—', 'Free days near Chiado, about 14 min walk, uphill on the way back.'],
     ['Mon Oct 11', '7:15 am', 'Check out and leave for the airport.'],
     ['Mon Oct 11', '10:40 am', 'UA 65 · UA 2131 LIS → EWR → SEA, lands 7:50 pm.'],
   ]);
@@ -188,14 +188,14 @@ test('AC29: plans, flights and stays each appear in their R14 table with every m
   const { result, ctx } = lisbon();
   const cmp = comparisonTable(result.plans, ctx);
   assert.deepEqual(cmp.columns.map((c) => c.label), ['Lowest price', 'Fastest', 'Best located']);
-  // Designer loop-1 §3.4: decision rows first, then details; R21 adds Hotel class.
-  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'why', 'prices', 'per_person', 'flight', 'stay', 'class', 'reviews', 'cancel', 'bags', 'warnings']);
-  assert.equal(cmp.detailsFrom, 'per_person');
+  // Plan table fix (decision #51): one reading order, cost → why → flight → stay → watch → prices checked.
+  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'why', 'flight', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices']);
+  assert.equal(cmp.detailsFrom, undefined);
   assert.equal(cmp.rows.find((r) => r.id === 'warnings').label, 'Good to know');
-  assert.equal(cmp.rows.find((r) => r.id === 'prices').label, 'Price source');
+  assert.equal(cmp.rows.find((r) => r.id === 'prices').label, 'Prices checked'); // Loop 5 (R32)
   for (const r of cmp.rows) for (const c of r.cells) assert.ok(c.main, `comparison ${r.id} empty`);
   assert.deepEqual(cmp.rows[0].cells.map((c) => c.main), ['$2,492', '$2,598', '$2,900']);
-  assert.deepEqual(cmp.rows.find((r) => r.id === 'per_person').cells.map((c) => c.main), ['$1,246', '$1,299', '$1,450']);
+  assert.deepEqual(cmp.rows[0].cells.map((c) => c.sub), ['$1,246 each', '$1,299 each', '$1,450 each']); // Per person joins the Total
 
   const ft = flightTable(result.plans[0], result.plans, ctx);
   for (const body of [ft.current, ...ft.others]) {
@@ -259,7 +259,7 @@ test('Phase 0 (D-02, D-15): source cells are a Sample tag + the simulated label 
   assert.deepEqual([st.current.source.sample, st.current.source.main], [true, 'Seen on StaySite 2 h ago']);
   const prices = comparisonTable(result.plans, ctx).rows.find((r) => r.id === 'prices');
   assert.ok(prices.cells.every((c) => c.main === 'Sample data'));
-  assert.equal(prices.cells[1].sub, 'Simulates: flight live-checked 12 min ago · stay seen 2 h ago');
+  assert.equal(prices.cells[1].sub, 'As if: flight checked live 12 min ago, stay seen 2 h ago');
   for (const c of prices.cells) assert.doesNotMatch(c.sub, /:.*:/); // no double colon
 });
 

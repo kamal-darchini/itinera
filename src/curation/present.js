@@ -5,7 +5,8 @@
 // and the UI stays a thin renderer.
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin } from './time.js';
-import { priceLabel, viewLink, bookLink, SAMPLE_LABEL } from './labels.js';
+import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine } from './labels.js';
+import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName } from './checks.js';
@@ -19,14 +20,28 @@ export function stopsText(dir, airports) {
   return { main: `${dir.stops} · ${city}`, sub: fmtDuration(l.minutes) };
 }
 
+/** Loop 5 (R33, L4-D7): minutes to the anchor are our map estimate, so they read "about". */
 export function stayDistanceText(stay, anchor) {
   if (!known(stay.minutes_to_anchor)) return 'Distance unknown';
   return stay.anchor_mode === 'walk'
-    ? `${stay.minutes_to_anchor} min walk to ${anchor}`
-    : `${stay.minutes_to_anchor} min by transit to ${anchor}`;
+    ? `about ${stay.minutes_to_anchor} min walk to ${anchor}`
+    : `about ${stay.minutes_to_anchor} min by transit to ${anchor}`;
 }
 
+/** A terrain note worth showing ("steep climb"); a note that only says "estimate" is covered by "our estimate". */
+export function terrainNote(stay) {
+  return known(stay.terrain_note) && !/estimate/i.test(stay.terrain_note) ? stay.terrain_note : '';
+}
+
+/** How we pick, "Time to your place" row (R33). Mirrors lib/geo.ts. */
+export const TIME_TO_PLACE_TEXT = 'Our estimate from the map: straight-line distance × 1.3 at walking pace (4.8 km/h); transit adds 8 min for the walk to the stop and the wait. Not from the hotel.';
+
+/** Loop 5 (R33, L4-D9): bags we estimate at $0 (carry-on only on a full-service carrier). */
+export const isZeroBagEstimate = (flight) => flight.bags.status === 'estimated' && flight.bags.total === 0;
+export const ZERO_BAGS_TEXT = 'Carry-on only, $0 (our estimate)';
+
 export function bagsText(flight) {
+  if (isZeroBagEstimate(flight)) return { main: ZERO_BAGS_TEXT, sub: '' };
   if (flight.bags.status === 'estimated') return { main: `${fmtMoney(flight.bags.total)} estimated`, sub: 'Fare excl. bags' };
   return { main: fmtMoney(flight.bags.total), sub: 'From the airline' };
 }
@@ -88,7 +103,7 @@ export function planWarnings(plan, opts = {}) {
       if (timeOfDayMin(d.arr) < clockToMin(fc.F4_earliest_arrival)) w.push(`Lands in ${city(d.to)} at ${d.arr.slice(11, 16)}`);
     }
   }
-  if (f.bags.status === 'estimated') w.push('Fare excl. bags');
+  if (f.bags.status === 'estimated' && !isZeroBagEstimate(f)) w.push('Fare excl. bags'); // R33: not at $0
   if (!s.fees_known) w.push('Excl. possible local fees');
   if (!s.cancellation.free) w.push('Non-refundable');
   if (f.directions.some((d) => timeOfDayMin(d.arr) >= 22 * 60)) w.push('Lands after 10 pm');
@@ -99,7 +114,8 @@ export function planWarnings(plan, opts = {}) {
 
 /** "Why this one" (spec §4): one fact plus a price. */
 export function whyText(plan, brief, airports) {
-  if (plan.key === 'fastest') return `+${fmtMoney(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel`;
+  // R30: the saving is out plus back, which travelers read as one way unless told.
+  if (plan.key === 'fastest') return `+${fmtMoney(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
   if (plan.key === 'best_located') return `+${fmtMoney(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
   if (plan.key === 'more_comfort') {
     // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
@@ -139,21 +155,35 @@ export function freshness(offer, ctx, compact) {
   return compact ? { main: label.compact, sub: '', label, sample } : { main: label.main, sub: label.sub, label, sample };
 }
 
-/** Short lower-case phrase for the comparison table: "flight seen 3 h ago", "flight live-checked 12 min ago". */
+/** Short lower-case phrase for "As if: …" in sample mode: "flight seen 3 h ago", "flight checked live 12 min ago" (R32). */
 function shortFreshness(offer, ctx) {
-  const l = priceLabel(offer, ctx.now, ctx.config);
-  const kind = offer.kind === 'flight' ? 'flight' : 'stay';
-  const age = l.compact.replace(/^.*?(\d+ (?:min|h|days)) ago$/, '$1');
-  if (l.type === 'live_quote') return `${kind} live-checked ${age} ago`;
-  if (l.type === 'cached') return `${kind} seen ${age} ago`;
-  return `${kind}: Itinera estimate`;
+  return priceLabel(offer, ctx.now, ctx.config).short;
+}
+
+/** R32: the key line under the comparison, for the price types on the page. */
+export function comparisonKeyLine(plans, ctx) {
+  return priceKeyLine(plans.flatMap((p) => [priceLabel(p.flight, ctx.now, ctx.config).type, priceLabel(p.stay, ctx.now, ctx.config).type]));
+}
+
+/**
+ * R30 (L4-D2): what an alternative changes against Lowest price (plans[0]),
+ * as its column header sub-line. Empty for Lowest price itself.
+ */
+export function differsText(plan, base) {
+  if (plan === base) return '';
+  const flight = plan.flight.id !== base.flight.id;
+  const stay = plan.stay.id !== base.stay.id;
+  if (flight && stay) return 'Other flight and stay';
+  if (flight) return 'Other flight, same stay';
+  if (stay) return 'Same flight, other stay';
+  return '';
 }
 
 // ---- Plan comparison (one column per plan) --------------------------------
 
 /**
  * ctx = { brief, config, airports, now, sample, priceChanges }
- * Returns { columns: [{ key, label }], rows: [{ id, label, cells: [{ main, sub, old }] }] }
+ * Returns { columns: [{ key, label, sub }], rows: [{ id, label, cells: [{ main, sub, sub2, old, same }] }] }
  */
 export function comparisonTable(plans, ctx) {
   const { brief, airports } = ctx;
@@ -163,38 +193,49 @@ export function comparisonTable(plans, ctx) {
   // "Overnight flight" only tells plans apart when some plan has a daytime flight.
   const isOvernight = (p) => p.flight.directions.some((d) => d.overnight);
   const hideOvernight = Boolean(ctx.overnightFallback) || plans.every(isOvernight);
+  // R30 (L4-D2): a Details cell for a part an alternative shares with Lowest price reads "Same…" in ash.
+  const base = plans[0];
+  const same = (p, part) => p !== base && p[part].id === base[part].id;
+  const sameOr = (p, part, full) => (same(p, part) ? { main: 'Same', sub: '', same: true } : full());
 
-  // Two groups (Designer loop-1 §3.4): the decision rows first (total, why,
-  // price source), so a phone sees them without scrolling; the page puts the
-  // "See this plan" buttons and a "Details" sub-head after `detailsFrom`.
+  // Plan table fix (Designer `plan-table-fix.md`, decision #51): one table read
+  // top to bottom: cost → why → the flight → the stay → what to watch → when we
+  // checked prices. The page puts the "See this plan" buttons in a footer row.
+  const pricePart = (offer, whose) => freshness(offer, ctx, true).main.replace(/^(Flight|Stay):/, `${whose} price:`);
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
       const c = changed.get(p.flight.id);
       return {
         main: fmtMoney(p.total),
-        sub: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
+        sub: n > 1 ? `${fmtMoney(p.per_person)} each` : '',
+        sub2: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
         old: c ? fmtMoney(p.total - (c.after - c.before)) : '',
       };
     }) },
     { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports) })) },
-    { id: 'prices', label: 'Price source', cells: cell((p) => {
-      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
-      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
-    }) },
-    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
+      if (same(p, 'flight')) return { main: 'Same flight', sub: `${p.flight.airline}, ${stops}`, same: true };
       return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
-    { id: 'stay', label: 'Stay', cells: cell((p) => ({ main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
-    { id: 'class', label: 'Hotel class', cells: cell((p) => ({ ...classCell(p.stay), muted: !known(p.stay.stars) })) },
-    { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
-    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
-    { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
+    { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
+      main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
+    }))) },
+    { id: 'stay', label: 'Stay', cells: cell((p) => (same(p, 'stay')
+      ? { main: 'Same stay', sub: p.stay.name, same: true }
+      : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
+    { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
+    { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
+    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' }))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
+    { id: 'prices', label: 'Prices checked', cells: cell((p) => {
+      if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
+      return { main: pricePart(p.flight, 'Flight'), sub: pricePart(p.stay, 'Stay') };
+    }) },
   ];
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows, detailsFrom: 'per_person' };
+  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: differsText(p, plans[0]) })), rows };
 }
 
 // ---- Flight and stay tables ------------------------------------------------
@@ -224,7 +265,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     source: { main: fresh.main, sub: fresh.sub, link, sample: fresh.sample },
     fare: {
       main: fmtMoney(offer.total),
-      sub: `Fare ${fmtMoney(offer.fare_total)}`,
+      // L4-D10: no "Fare $X" line when it repeats the amount above it.
+      sub: fmtMoney(offer.fare_total) === fmtMoney(offer.total) ? '' : `Fare ${fmtMoney(offer.fare_total)}`,
       old: priceChange ? fmtMoney(priceChange.before) : '',
       delta: delta === null ? '' : `${delta >= 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. current`,
       choosable,
@@ -271,7 +313,8 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     class: classText(offer),
     class_cell: classCell(offer), // D-3: what the Stay table shows
     area: offer.area,
-    to_anchor: { main: anchorText, sub: known(offer.terrain_note) ? offer.terrain_note : '' },
+    // R33: our estimate, said where the minutes are (L4-D7).
+    to_anchor: { main: anchorText, sub: known(offer.minutes_to_anchor) ? ['our estimate', terrainNote(offer)].filter(Boolean).join(' · ') : '' },
     reviews: reviewText(offer),
     room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
@@ -297,7 +340,7 @@ export function stayTable(plan, plans, ctx) {
 export function breakdownRows(plan) {
   return [
     { item: 'Flights, fare incl. taxes', amount: fmtMoney(plan.flight.fare_total) },
-    { item: 'Bags', amount: plan.flight.bags.status === 'estimated' ? `${fmtMoney(plan.flight.bags.total)} estimated` : fmtMoney(plan.flight.bags.total) },
+    { item: 'Bags', amount: isZeroBagEstimate(plan.flight) ? ZERO_BAGS_TEXT : plan.flight.bags.status === 'estimated' ? `${fmtMoney(plan.flight.bags.total)} estimated` : fmtMoney(plan.flight.bags.total) },
     { item: `Stay, ${plan.stay.nights} nights incl. taxes`, amount: fmtMoney(plan.stay.total) + (plan.stay.fees_known ? '' : ' (excl. possible local fees)') },
     { item: 'Transfers, food, activities', amount: 'Not included' },
   ];
@@ -500,6 +543,63 @@ export function deadEndLine(result) {
   // R25: the airport advice is for flights only; stays end with a stay-wish hint.
   const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
   return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. ${next}`;
+}
+
+// ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
+
+const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+
+/** "Wed Feb 24, 7:05 am" / "lands Thu Feb 25, 8:15 am · 17 h 10 m" for one direction. */
+function dirCell(d) {
+  const sameDay = localDate(d.arr) === localDate(d.dep);
+  return {
+    main: `${fmtDay(localDate(d.dep))}, ${fmtTime(d.dep)}`,
+    sub: `lands ${sameDay ? '' : `${fmtDay(localDate(d.arr))}, `}${fmtTime(d.arr)} · ${fmtDuration(d.journey_min)}`,
+  };
+}
+
+/**
+ * R31 (Designer L4-D4): on the no-plan page, what we did find.
+ *   stays blocked, flights passed → "Flights that passed", cheapest 3
+ *   flights blocked               → "Closest flights", fewest failed checks then cheapest, with "Misses"
+ * Never says "Book": these aren't plans. Null when there are plans or no flights.
+ * ctx = { brief, config, now, sample }
+ */
+export function nearFlightsTable(result, ctx) {
+  if (!result || result.plans.length > 0) return null;
+  const flights = result.flights || [];
+  if (!flights.length) return null;
+  const passed = flights.filter((f) => f.failures.length === 0);
+  const blockedByFlights = result.blocking ? result.blocking.kind === 'flight' : passed.length === 0;
+  const pool = blockedByFlights ? [...flights] : passed;
+  if (!pool.length) return null;
+  pool.sort((a, b) => (blockedByFlights ? a.failures.length - b.failures.length : 0) || a.total - b.total);
+  const n = partySize(ctx.brief);
+  const rows = pool.slice(0, 3).map((f) => {
+    const [out, back] = f.directions;
+    const stops = f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`;
+    const label = priceLabel(f, ctx.now, ctx.config);
+    return {
+      id: f.id,
+      flight: { main: `${f.airline} · ${stops}`, sub: f.directions.flatMap((d) => d.segments.map((s) => s.flight_no)).join(' · ') },
+      out: dirCell(out),
+      back: back ? dirCell(back) : { main: 'One way', sub: '' },
+      misses: blockedByFlights ? [...new Set(f.failures.map((id) => capFirst(failName(id, ctx.config, ctx.brief))))].join(' · ') : '',
+      fare: { main: fmtMoney(f.total), sub: ctx.sample ? 'Sample data' : label.full },
+      link: viewLink(f),
+    };
+  });
+  const head = blockedByFlights ? 'Closest flights' : 'Flights that passed';
+  return {
+    variant: blockedByFlights ? 'closest' : 'passed',
+    head,
+    sub: blockedByFlights
+      ? 'No flight passed every check. These came closest; each row says what it misses.'
+      : "These flights passed every check. No place to stay did, so they aren't a plan yet.",
+    fare_head: `Fare for ${n}`,
+    rows,
+    more: pool.length > 3 ? `${blockedByFlights ? 'Closest' : 'Cheapest'} 3 of ${pool.length} shown.` : '',
+  };
 }
 
 /** R8: "Nonstop only ruled out every flight." (design §8). */

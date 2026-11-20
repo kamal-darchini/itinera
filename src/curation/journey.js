@@ -70,12 +70,14 @@ export function journeyRows(plan, brief, config, airports) {
     const firstFree = addDays(localDate(out.arr), 1);
     const lastFree = addDays(localDate(back.dep), -1);
     if (firstFree <= lastFree) {
-      const how = stay.anchor_mode === 'walk' ? `${stay.walk_min} minutes on foot` : `${stay.minutes_to_anchor} minutes by transit`;
-      const terrain = known(stay.terrain_note) ? `, ${stay.terrain_note.toLowerCase()}` : '';
+      // R33: the minutes are our estimate ("about"); one free day is "Free day" (L4-D7, L4-D11).
+      const how = stay.anchor_mode === 'walk' ? `about ${stay.minutes_to_anchor} min walk` : `about ${stay.minutes_to_anchor} min by transit`;
+      const terrain = known(stay.terrain_note) && !/estimate/i.test(stay.terrain_note) ? `, ${stay.terrain_note.toLowerCase()}` : '';
+      const oneDay = firstFree === lastFree;
       rows.push({
-        day: firstFree === lastFree ? fmtDay(firstFree) : fmtDateRange(firstFree, lastFree),
+        day: oneDay ? fmtDay(firstFree) : fmtDateRange(firstFree, lastFree),
         time: '—',
-        text: `Free days near ${anchor}, ${how}${terrain}.`,
+        text: `Free ${oneDay ? 'day' : 'days'} near ${anchor}, ${how}${terrain}.`,
         free: true,
       });
     }

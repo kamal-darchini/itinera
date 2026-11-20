@@ -20,6 +20,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT,
+  comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT,
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -410,9 +411,11 @@ async function submitHome() {
     const read = await BACKEND.read(S.text, todayLocal());
     S.brief = read.brief;
     S.intakeNote = read.note || '';
+    S.readText = S.text; // R34: the text the backend reader last read
   } catch {
     S.brief = parseTrip(S.text, DATA.places, todayLocal());
     S.intakeNote = '';
+    S.readText = null;
   }
   S.config = DATA.config;
   S.relaxed = [];
@@ -492,6 +495,12 @@ function switchState(b, k) {
 function renderTrip(refocusChip) {
   clearTimers();
   if (!S.brief) { location.hash = '#/'; return; }
+  // R34 (L5-1): a redraw of Check your trip keeps the text box itself, so the
+  // caret, selection, scroll and Cmd/Ctrl+Z history survive, and a control the
+  // traveler moved to keeps focus.
+  const keptBox = document.querySelector('.compose #t2');
+  if (keptBox) S.text = keptBox.value;
+  const refocus = refocusChip ? null : focusSelector(document.activeElement);
   const b = S.brief;
   const n = b.questions.length;
   const status = tripStatus(b);
@@ -499,7 +508,7 @@ function renderTrip(refocusChip) {
   const can = BACKEND.canSearch(b);
   const routeNote = !b.unsupported && !n && !can.ok && can.note ? `<p class="note">${esc(can.note)}</p>` : '';
   const moreOpen = document.getElementById('more') && document.getElementById('more').getAttribute('aria-expanded') === 'true';
-  app().innerHTML = `
+  const html = `
   <div class="compose">
     <h2 tabindex="-1">${esc(title)}</h2>
     <div class="sheetbox">
@@ -524,6 +533,8 @@ function renderTrip(refocusChip) {
       </div>
     </div>
   </div>`;
+  if (keptBox) swapAroundTextBox(html, keptBox); else app().innerHTML = html;
+  if (refocus) { const el = app().querySelector(refocus); if (el) el.focus({ preventScroll: true }); }
 
   document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
   const defaults = app().querySelector('[data-defaults]');
@@ -566,6 +577,8 @@ function renderTrip(refocusChip) {
   // carried over; otherwise focus puts the cursor back at the start (PM-5).
   let idle = null;
   const box = document.getElementById('t2');
+  if (!box.dataset.wired) {
+  box.dataset.wired = '1'; // wired once: the same box is kept across redraws
   box.addEventListener('input', (e) => {
     clearTimeout(idle);
     if (e.isComposing) return; // mid-character (IME): wait for compositionend
@@ -584,6 +597,7 @@ function renderTrip(refocusChip) {
     t.focus({ preventScroll: true });
     t.setSelectionRange(keep.start, keep.end, keep.dir || 'none');
     t.scrollTop = keep.scroll;
+  }
   }
 
   document.getElementById('more').addEventListener('click', (e) => {
@@ -614,11 +628,88 @@ function renderTrip(refocusChip) {
 /** A fresh search from the brief: relaxations from "Try this" end here
  *  (toggle relaxations already show as switches the traveler can see). */
 function findPlans() {
-  if (!tripStatus(S.brief).ok) return;
+  // Words typed in the last 800 ms aren't re-read yet: take them now.
+  const box = document.querySelector('.compose #t2');
+  if (box && box.value !== S.text) { S.text = box.value; S.brief = rereadKeepingSet(S.text, S.brief); }
+  if (!tripStatus(S.brief).ok) { if (box) renderTrip(); return; }
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
+  // R34 (L5-1, decision #49): the text changed since the backend last read it,
+  // so read it once more (Claude in live mode, keywords in sample mode).
+  if (S.text !== S.readText) { readThenSearch(); return; }
   startSearch();
+}
+
+let readToken = 0;
+
+async function readThenSearch() {
+  const token = ++readToken;
+  const find = document.getElementById('find');
+  if (find) { find.disabled = true; find.textContent = 'Reading your trip…'; }
+  const before = S.brief;
+  try {
+    const r = await readForSearch({ text: S.text, lastRead: S.readText, brief: S.brief, backend: BACKEND, places: DATA.places, today: todayLocal() });
+    if (token !== readToken) return;
+    S.brief = r.brief;
+    if (r.read) S.intakeNote = r.note;
+  } catch {
+    if (token !== readToken) return; // keep the keyword brief; the search still runs
+  }
+  S.readText = S.text;
+  // Something new to answer or to see (a question, a limit, a wish we can't check): show it first.
+  const newWish = (S.brief.wishes || []).some((w) => !(before.wishes || []).includes(w));
+  if (!tripStatus(S.brief).ok || newWish) {
+    if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
+    announce('We read your edit again. Check it, then find plans.');
+    return;
+  }
+  startSearch();
+}
+
+/** Re-apply every field and toggle the traveler set by hand (mark 'set') from `old` onto a fresh reading. */
+export function reapplySet(b, old, places) {
+  const keep = {
+    origin: () => old.origin.value,
+    destination: () => old.destination.value,
+    dates: () => ({ start: old.dates.start, end: old.dates.end }),
+    travelers: () => ({ adults: old.travelers.adults, children: old.travelers.children }),
+    budget: () => old.budget.amount,
+    anchor: () => old.anchor.value,
+  };
+  for (const [f, v] of Object.entries(keep)) if (old[f] && old[f].mark === 'set') b = setBriefField(b, f, v(), places);
+  for (const [k, t] of Object.entries(old.toggles)) if (t && t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
+  return b;
+}
+
+/**
+ * R34: the brief to search with. When the text changed since the backend last
+ * read it, read it once more through the backend, then re-apply what the
+ * traveler set by hand. Otherwise no call. Returns { brief, read, note }.
+ */
+export async function readForSearch({ text, lastRead, brief, backend, places, today }) {
+  if (text === lastRead) return { brief, read: false, note: null };
+  const r = await backend.read(text, today);
+  return { brief: reapplySet(r.brief, brief, places), read: true, note: r.note || '' };
+}
+
+/** A selector for the focused control on Check your trip (not the text box), so a redraw can give it focus back. */
+export function focusSelector(el) {
+  if (!el || !el.getAttribute || el.id === 't2') return null;
+  const attrs = ['data-chip', 'data-switch', 'data-q', 'data-opt', 'data-city', 'data-defaults', 'data-class', 'id']
+    .filter((a) => el.hasAttribute(a)).map((a) => `[${a}="${String(el.getAttribute(a)).replace(/["\\]/g, '\\$&')}"]`);
+  return attrs.length ? attrs.join('') : null;
+}
+
+/** Put the new Check your trip markup around the kept text box (and its label). */
+function swapAroundTextBox(html, keptBox) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  const compose = keptBox.closest('.compose');
+  const sheet = keptBox.closest('.sheetbox');
+  compose.querySelector('h2').replaceWith(tmp.querySelector('h2'));
+  for (const el of [...sheet.children]) if (el !== keptBox && el.getAttribute('for') !== 't2') el.remove();
+  for (const el of [...tmp.querySelector('.sheetbox').children]) if (el.id !== 't2' && el.getAttribute('for') !== 't2') sheet.appendChild(el);
 }
 
 /** Hotel class choices for More options (Loop 1, R16). */
@@ -629,21 +720,9 @@ function classOptions(b) {
   return opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
 }
 
-/** Re-parse edited text, then re-apply every field the traveler set by hand. */
+/** Re-parse edited text by keywords (free, while typing), then re-apply every field the traveler set by hand. */
 function rereadKeepingSet(text, old) {
-  const places = DATA.places;
-  let b = parseTrip(text, places, todayLocal());
-  const keep = {
-    origin: () => old.origin.value,
-    destination: () => old.destination.value,
-    dates: () => ({ start: old.dates.start, end: old.dates.end }),
-    travelers: () => ({ adults: old.travelers.adults, children: old.travelers.children }),
-    budget: () => old.budget.amount,
-    anchor: () => old.anchor.value,
-  };
-  for (const [f, v] of Object.entries(keep)) if (old[f].mark === 'set') b = setBriefField(b, f, v(), places);
-  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
-  return b;
+  return reapplySet(parseTrip(text, DATA.places, todayLocal()), old, DATA.places);
 }
 
 // ---- 3 · Searching -----------------------------------------------------------------
@@ -788,11 +867,13 @@ function ctx() {
 }
 
 function cmpCell(row, c) {
+  // R30: a part shared with Lowest price reads "Same…" in ash; screen readers hear "Same as Lowest price".
+  if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as Lowest price</span>${sub(c.sub)}</td>`;
   if (row.id === 'total') {
-    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}</td>`;
+    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
   }
   if (row.id === 'reviews') return `<td class="num">${esc(c.main)} <span class="ash">${esc(c.sub)}</span></td>`;
-  const cls = ['per_person', 'bags'].includes(row.id) ? 'num' : c.muted ? 'ash' : '';
+  const cls = row.id === 'bags' ? 'num' : c.muted ? 'ash' : '';
   return `<td class="${cls}">${esc(c.main)}${sub(c.sub)}</td>`;
 }
 
@@ -829,6 +910,7 @@ function renderPlans() {
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
         <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
       </table>` : `<p class="note">${esc(dead || 'No one-tap change finds a plan. Edit the trip to try other dates or places.')}</p>`}
+      ${nearFlightsHtml(nearFlightsTable(r, { brief: b, config: S.config, now: S.now, sample: S.sample }))}
       ${howHtml(r)}
     </div></div>`;
     app().querySelectorAll('[data-relax]').forEach((btn) => btn.addEventListener('click', () => applyRelaxation(r.relaxations[Number(btn.dataset.relax)])));
@@ -847,7 +929,7 @@ function renderPlans() {
       <p class="small">${esc(countsLine(r))}</p>
       <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
     </div>` : '';
-  const split = table.rows.findIndex((row) => row.id === table.detailsFrom);
+  const keyLine = comparisonKeyLine(r.plans, c); // R32
   const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
   const n = r.plans.length;
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
@@ -857,15 +939,12 @@ function renderPlans() {
     <p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
-        <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
-        <tbody>
-          ${table.rows.slice(0, split).map(rowHtml).join('')}
-          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr>
-          <tr class="subh"><th scope="row">Details</th>${r.plans.map(() => '<td></td>').join('')}</tr>
-          ${table.rows.slice(split).map(rowHtml).join('')}
-        </tbody>
+        <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr></thead>
+        <tbody>${table.rows.map(rowHtml).join('')}</tbody>
+        <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
     </div>
+    ${keyLine ? `<p class="fine pricekey">${esc(keyLine)}</p>` : ''}
     <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
     ${howHtml(r)}
   </div></div>`;
@@ -878,6 +957,25 @@ function renderPlans() {
     how.querySelector('summary').focus({ preventScroll: true });
   });
   wireUndo();
+}
+
+/**
+ * R31 (Designer L4-D4): "Flights that passed" / "Closest flights" on the no-plan
+ * page. Supporting information after "Try this": links say "View on …", never "Book".
+ */
+function nearFlightsHtml(t) {
+  if (!t) return '';
+  const closest = t.variant === 'closest';
+  const cell = (c, l) => `<td data-l="${esc(l)}">${esc(c.main)}${sub(c.sub)}</td>`;
+  return `<section class="nearfl" aria-labelledby="nearH">
+    <h3 id="nearH">${esc(t.head)}</h3>
+    <p class="ash">${esc(t.sub)}</p>
+    <table class="tbl stack"><caption class="sr">${esc(t.head)}</caption>
+      <thead><tr><th scope="col">Flight</th><th scope="col">Out</th><th scope="col">Back</th>${closest ? '<th scope="col">Misses</th>' : ''}<th scope="col" class="r">${esc(t.fare_head)}</th><th scope="col"><span class="sr">Link</span></th></tr></thead>
+      <tbody>${t.rows.map((x) => `<tr><td class="head"><span class="strong">${esc(x.flight.main)}</span>${sub(x.flight.sub)}</td>${cell(x.out, 'Out')}${cell(x.back, 'Back')}${closest ? `<td data-l="Misses">${esc(x.misses)}</td>` : ''}<td class="r num" data-l="${esc(t.fare_head)}"><span class="strong">${esc(x.fare.main)}</span>${sub(x.fare.sub)}</td><td class="r" data-l="">${x.link ? link(x.link) : ''}</td></tr>`).join('')}</tbody>
+    </table>
+    ${t.more ? `<p class="fine">${esc(t.more)}</p>` : ''}
+  </section>`;
 }
 
 /** The swipe hint shows only when the comparison is wider than its box (Designer loop-1 §3.4). */
@@ -1115,6 +1213,7 @@ function renderHow() {
     ])}
     <h4>A good stay</h4>${t('Stay checks', [
       ['Location', `At most ${sc.S1_max_minutes_to_anchor} min on foot or by transit to where you want to be`],
+      ['Time to your place', TIME_TO_PLACE_TEXT], // R33 (L4-D7)
       ['Reviews', `At least ${sc.S2_min_score_out_of_10.toFixed(1)} / 10 from at least ${sc.S2_min_reviews} reviews`],
       ['Fits the party', `Sleeps everyone, at most ${sc.S3_max_adults_per_room} adults per room`],
       ['Private', 'A private room with a private bathroom'],
@@ -1127,7 +1226,7 @@ function renderHow() {
       ['More comfort', `The Lowest price flight with the stay that has the most stars (as the source lists them), then the best reviews, if it has more stars or reviews at least ${c.plans.comfort_min_review_gain} higher`],
       ['Cost cap', `Fastest and Best located cost at most ${c.plans.alternative_cost_cap_ratio} × Lowest price and stay within your budget; More comfort ${c.plans.comfort_cap === 'budget' ? `may use your whole budget (without one, at most ${c.plans.alternative_cost_cap_ratio} ×)` : `costs at most ${c.plans.alternative_cost_cap_ratio} × Lowest price, within your budget`}`],
     ])}
-    <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
+    <h4>Prices</h4><p>Every price shows its source, its type and its age: "checked live" (we asked the site during this search), "seen … ago" (a price saved from the site, not a quote; it may have changed), or "our estimate". ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
   </div>`;
 }
 

@@ -1,6 +1,14 @@
 // The JSON the intake model must return (structured outputs: every object
-// closed, every field required; null where it doesn't apply). City fields are
-// enums of the cities we can search, so the model can't invent an airport.
+// closed, every field required). City fields are enums of the cities we can
+// search, so the model can't invent an airport.
+//
+// P0 (2026-11-20): Anthropic structured outputs allow at most 16 union-typed
+// parameters (anyOf / type arrays). Loop 4 took this schema to 18, and every
+// live request failed with HTTP 400. So the schema has NO unions: "not said"
+// is a sentinel instead of null: "none" in an enum, "" for a string, -1 for a
+// number. `fromWire()` (lib/intake/index.ts) turns them back into null before
+// the reading is checked, so the rest of the code is unchanged.
+// tests/phase1/schema-limits.test.ts keeps it under the limits.
 
 const MARK = { type: 'string', enum: ['read', 'inferred', 'default'] };
 // 'soft' = asked for with soft wording ("nonstop if possible"): read, but set aside if nothing passes (R22).
@@ -8,7 +16,7 @@ const TOGGLE = { type: 'string', enum: ['off', 'read', 'soft', 'inferred'] };
 
 // ---- Loop 4 (spec R25–R27) ----------------------------------------------------
 // HH:MM is checked in code (applyLoop4Reading), so the schema needs no regex support.
-const TIME = { anyOf: [{ type: 'string' }, { type: 'null' }] };
+const TIME = { type: 'string' }; // "" = no time
 const LOOP4_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['depart_after', 'arrive_before', 'budget_kind', 'budget_said', 'soft_must_haves'],
@@ -16,7 +24,7 @@ const LOOP4_SCHEMA = {
     depart_after: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
     arrive_before: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
     budget_kind: { type: 'string', enum: ['none', 'total', 'per_person', 'per_night'] },
-    budget_said: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    budget_said: { type: 'string' }, // "" = not said
     soft_must_haves: { type: 'array', items: { type: 'string', enum: ['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast'] } },
   },
 };
@@ -31,9 +39,9 @@ export const LOOP4_RULES = [
 const multiCitySchema = (cities: string[]) => ({
   type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
   properties: {
-    cities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: { city: { type: 'string', enum: cities }, nights: { anyOf: [{ type: 'integer' }, { type: 'null' }] } } } },
+    cities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: { city: { type: 'string', enum: cities }, nights: { type: 'integer' } } } }, // nights -1 = not said
     between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'] },
-    between_said: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    between_said: { type: 'string' }, // "" = not said
   },
 });
 export const MULTI_CITY_RULES = [
@@ -43,16 +51,19 @@ export const MULTI_CITY_RULES = [
 
 export function readingSchema(places: any) {
   const cities = Object.keys(places.cities);
-  const nullable = (t: any) => ({ anyOf: [t, { type: 'null' }] });
+  // "Not said" without a union: enums gain "none", strings use "", numbers -1 (see the top of this file).
+  const orNone = (values: string[]) => ({ type: 'string', enum: [...values, 'none'] });
+  const str = { type: 'string' };
+  const int = { type: 'integer' };
   return {
     type: 'object',
     additionalProperties: false,
     required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city'],
     properties: {
-      origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: nullable({ type: 'string', enum: cities }), mark: MARK } },
+      origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: orNone(cities), mark: MARK } },
       destination: {
         type: 'object', additionalProperties: false, required: ['city', 'ambiguous', 'mark'],
-        properties: { city: nullable({ type: 'string', enum: cities }), ambiguous: nullable({ type: 'string', enum: Object.keys(places.ambiguous) }), mark: MARK },
+        properties: { city: orNone(cities), ambiguous: orNone(Object.keys(places.ambiguous)), mark: MARK },
       },
       other_places: {
         type: 'array',
@@ -61,18 +72,18 @@ export function readingSchema(places: any) {
       dates: {
         type: 'object', additionalProperties: false, required: ['start', 'end', 'nights', 'window_month', 'window_part'],
         properties: {
-          start: nullable({ type: 'string' }), end: nullable({ type: 'string' }), nights: nullable({ type: 'integer' }),
-          window_month: nullable({ type: 'integer' }), window_part: nullable({ type: 'string', enum: ['early', 'mid', 'late'] }),
+          start: str, end: str, nights: int,
+          window_month: int, window_part: orNone(['early', 'mid', 'late']),
         },
       },
       travelers: {
         type: 'object', additionalProperties: false, required: ['adults', 'children_ages', 'mark'],
-        properties: { adults: nullable({ type: 'integer' }), children_ages: { type: 'array', items: nullable({ type: 'integer' }) }, mark: MARK },
+        properties: { adults: int, children_ages: { type: 'array', items: int }, mark: MARK },
       },
-      budget_usd: nullable({ type: 'integer' }),
+      budget_usd: int,
       // AC34: null when the text names no cabin (economy is then our default).
-      cabin: nullable({ type: 'string', enum: ['economy', 'premium_economy', 'business', 'first'] }),
-      anchor: { type: 'object', additionalProperties: false, required: ['said', 'walkable'], properties: { said: nullable({ type: 'string' }), walkable: TOGGLE } },
+      cabin: orNone(['economy', 'premium_economy', 'business', 'first']),
+      anchor: { type: 'object', additionalProperties: false, required: ['said', 'walkable'], properties: { said: str, walkable: TOGGLE } },
       toggles: {
         type: 'object', additionalProperties: false,
         required: ['nonstop_only', 'no_overnight', 'checked_bags', 'free_cancellation_only', 'separate_beds'],
@@ -83,8 +94,8 @@ export function readingSchema(places: any) {
       hotel_class: {
         type: 'object', additionalProperties: false, required: ['min_stars', 'budget', 'mark', 'soft', 'said'],
         properties: {
-          min_stars: nullable({ type: 'integer', enum: [1, 2, 3, 4, 5] }), budget: { type: 'boolean' }, mark: MARK,
-          soft: { type: 'boolean' }, said: nullable({ type: 'string' }),
+          min_stars: { type: 'integer', enum: [-1, 1, 2, 3, 4, 5] }, budget: { type: 'boolean' }, mark: MARK,
+          soft: { type: 'boolean' }, said: str,
         },
       },
       // Loop 1 (R17): wishes no other field covers, quoted as written ("boutique", "quiet").
@@ -102,6 +113,7 @@ export function systemPrompt(places: any, today: string): string {
   return [
     'You read a traveler\'s trip description into a structured brief for Itinera, a travel planner. Today is ' + today + '.',
     'Rules:',
+    '- "Not said" is never null: use "none" for a choice, "" for text and -1 for a number (a child\'s age not given: -1).',
     '- Only report what the text says or clearly implies. Never invent dates, people, budgets or places.',
     '- mark "read" = stated in the text; "inferred" = a reasonable guess from the words (e.g. "with my wife" → 2 adults); "default" = not mentioned.',
     '- origin.city / destination.city must be one of the city keys below, or null. A place the text names that is not in the list goes in other_places with its role, never silently dropped. Every destination beyond the first also goes in other_places (or destination plus other_places).',

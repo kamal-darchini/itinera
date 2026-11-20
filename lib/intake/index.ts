@@ -18,7 +18,34 @@ import { readWithHaiku } from './haiku.ts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null };
+export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null; reason?: string };
+
+/** What the traveler sees when the AI reader can't be used. Never an HTTP code (P0, 2026-11-20). */
+export const AI_UNAVAILABLE_NOTE = 'Read by keywords (our AI reader was unavailable).';
+
+/**
+ * The model's reply uses sentinels for "not said" ("none", "", -1; see
+ * schema.ts) because the API caps union types. Turn them back into null, so
+ * applyReading() checks one shape. Readings that already use null pass through.
+ */
+export function fromWire(r: any): any {
+  if (!r || typeof r !== 'object') return r;
+  const x = structuredClone(r);
+  const none = (v: any) => (v === 'none' || v === '' || v === -1 ? null : v);
+  const at = (o: any, k: string) => { if (o && k in o) o[k] = none(o[k]); };
+  at(x.origin, 'city');
+  at(x.destination, 'city'); at(x.destination, 'ambiguous');
+  for (const k of ['start', 'end', 'nights', 'window_month', 'window_part']) at(x.dates, k);
+  if (x.dates && x.dates.window_month === 0) x.dates.window_month = null;
+  at(x.travelers, 'adults');
+  if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
+  at(x, 'budget_usd'); at(x, 'cabin');
+  at(x.anchor, 'said');
+  at(x.hotel_class, 'min_stars'); at(x.hotel_class, 'said');
+  if (x.loop4) { at(x.loop4.depart_after, 'time'); at(x.loop4.arrive_before, 'time'); at(x.loop4, 'budget_said'); }
+  if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) at(c, 'nights'); }
+  return x;
+}
 
 const isInt = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 const mark = (m: string) => (m === 'read' || m === 'inferred' ? m : 'inferred');
@@ -249,10 +276,14 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
 
   const llm = await readWithHaiku(text, today, deps.places, deps);
-  if (!llm.ok) return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude not used (${llm.reason}); read by keywords.` };
+  if (!llm.ok) {
+    console.warn(`[intake] Claude not used: ${llm.reason}`);
+    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
+  }
   try {
-    return { brief: applyReading(base, llm.reading, deps.places, today, opts), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+    return { brief: applyReading(base, fromWire(llm.reading), deps.places, today, opts), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
   } catch (e: any) {
-    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude's reading failed validation (${e.message}); read by keywords.` };
+    console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
+    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}` };
   }
 }

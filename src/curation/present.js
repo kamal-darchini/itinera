@@ -364,7 +364,6 @@ export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would
 export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
 /** R25 copy (PM draft; Designer to review). */
-const capFirst = (t) => t[0].toUpperCase() + t.slice(1);
 export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 

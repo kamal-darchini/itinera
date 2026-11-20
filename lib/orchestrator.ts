@@ -37,7 +37,7 @@ import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout } from './layout.ts';
 import { saveSnapshot } from './trip.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
-import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
+import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
 
@@ -152,6 +152,7 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
   await store.finishRun(runId, {
     status: 'done', ms: now() - started, result_ms: now() - started,
     plans: (hit.result.plans || []).map((p: any) => ({ key: p.key, total: p.total })),
+    ...criticFields(hit.result, brief, intake),
   });
 }
 
@@ -224,7 +225,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const keep = async (checkedAt: number, kept: boolean) => {
     if (kept && cacheable && cacheKey) await remember(deps.store, cacheKey, runId, checkedAt);
   };
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep });
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake });
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -402,6 +403,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
       summary: runSummary(result, brief),
+      ...criticFields(result, brief, intake),
       ...(layoutLog ? { layout: layoutLog } : {}),
     });
   } catch (e: any) {
@@ -420,7 +422,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
 async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
-  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -532,6 +534,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),
       summary: runSummary(result, brief),
+      ...criticFields(result, brief, reuse.intake || null),
       ...(layoutLog ? { layout: layoutLog } : {}),
     });
   } catch (e: any) {

@@ -74,6 +74,12 @@ export class FirestoreStore implements Store {
     return { ...(snap.data() as RunRecord), steps: steps.docs.map((d: any) => d.data() as RunStep) };
   }
 
+  // Roadmap #8: the newest runs for the report (one read per run, no steps; the single-field index is automatic).
+  async listRuns(limit: number): Promise<RunRecord[]> {
+    const snap = await this.db.collection('runs').orderBy('created_at', 'desc').limit(limit).get();
+    return snap.docs.map((d: any) => ({ ...(d.data() as RunRecord), steps: [] }));
+  }
+
   // L7-T2: intake readings in their own collection (intakes/{id}); the run links to one.
   async recordIntake(rec: IntakeRecord): Promise<void> {
     await this.db.doc(`intakes/${rec.id}`).set(clean(rec));

@@ -142,7 +142,7 @@ test('Report pairs from the store: only finished, live, rated runs with a score;
 });
 
 test('(c) npm run rl:report runs on the recorded runs offline (no store, no network)', () => {
-  const run = (...a: string[]) => spawnSync(process.execPath, ['scripts/rl-report.mjs', ...a], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH || '' } });
+  const run = (...a: string[]) => spawnSync(process.execPath, ['scripts/rl-report.mjs', ...a], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH || '' } as any });
   const r = run('--file', 'tests/recorded/runs-rated.json');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Runs 7 · finished 7 · with a critic score 7 · rated 6 \(1 on sample data, left out\)/);
@@ -163,7 +163,7 @@ test('rl:report scores an old run (no critic) from its inline result, without sa
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'critic-'));
   const file = path.join(dir, 'runs.json');
   fs.writeFileSync(file, JSON.stringify([old]));
-  const r = spawnSync(process.execPath, ['scripts/rl-report.mjs', '--file', file, '--json'], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH || '' } });
+  const r = spawnSync(process.execPath, ['scripts/rl-report.mjs', '--file', file, '--json'], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH || '' } as any });
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   assert.equal(j.pairs[0].critic, run.critic_score);

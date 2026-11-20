@@ -1,6 +1,6 @@
 # Proposal: multi-city trips
 
-_Owner: PM · 2026-11-19 · Status: **proposal, needs Kamal** (a new feature area, so it isn't in Loop 4 or 5; spec §8 lists multi-city as out of scope for v0)._
+_Owner: PM · 2026-11-19 · Status: **approved by Kamal, 2 cities first (decision #52)**. Phase 1 (backend) is spec `plan-a-trip.md` §2.9, R46–R52, Loop 7; later slices are in `backlog.md` (L8-MC, L9-MC, L10-MC). Kamal's rule: when the text doesn't say how to travel between the cities, Itinera asks (R47)._
 
 ## Summary
 - **What:** one trip that visits 2–3 cities in order, for example "Seattle → Lisbon 4 nights → Porto 3 nights → home". Each city gets its own stay. The flights are one-way legs: out, between the cities, and home.

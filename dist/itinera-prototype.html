@@ -2628,7 +2628,8 @@ function buildClosest({ flights, staysIn, brief, config }) {
       if (plans.some((p) => p.flight.id === c.f.id && p.stay.id === c.s.id) || (pass && usedFlights.has(c.f.id))) continue;
       const key = plans.length === 0 ? 'cheapest' : `close_${plans.length + 1}`;
       const plan = makePlan(key, c.f, c.s, brief);
-      if (plans.length) { plan.label = 'Also close'; plan.runner_up = true; plan.base_flight_id = plans[0].flight.id; plan.base_stay_id = plans[0].stay.id; }
+      plan.label = plans.length ? 'Also close' : 'Closest'; // never "Lowest price" here: a later option can cost less
+      if (plans.length) { plan.runner_up = true; plan.base_flight_id = plans[0].flight.id; plan.base_stay_id = plans[0].stay.id; }
       plan.misses = [...c.f.failures, ...c.s.failures];
       plan.caveats = [...new Set(plan.misses.map((id) => missCaveat(id, c.f.failures.includes(id) ? c.f : c.s, brief, config)))];
       if (budget && plan.total > budget) plan.caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);

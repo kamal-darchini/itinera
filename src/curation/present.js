@@ -208,7 +208,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     const st = stopsText(d, airports);
     return {
       airline: offer.airline,
-      numbers: `${d.segments.map((s) => s.flight_no).join(' · ')} · ${i === 0 ? 'Out' : 'Back'}`,
+      // plan-table-fix §5: the direction leads ("Out · TP 202 · UA 65").
+      numbers: `${i === 0 ? 'Out' : 'Back'} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
       arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
       stops: st,
@@ -237,7 +238,18 @@ export function flightTable(plan, plans, ctx) {
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
   const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
-  return { current, others };
+  return { current, others, headers: flightHeaders(ctx) };
+}
+
+/**
+ * Column heads for the Plan page tables (plan-table-fix §5): "Price checked"
+ * (not "Source"), same order as before, so the price stays pinned on the right.
+ */
+export function flightHeaders(ctx) {
+  return ['Flight', 'Depart', 'Arrive', 'Stops', 'Journey', 'Bags', 'Price checked', `Fare for ${partySize(ctx.brief)}`];
+}
+export function stayHeaders(ctx, nights) {
+  return ['Stay', 'Hotel class', 'Area', `To ${ctx.brief.anchor.value}`, 'Reviews', 'Room and beds', 'Cancellation', 'Price checked', `${nights} nights, incl. taxes`];
 }
 
 /** "private bathroom", or "private bathroom (assumed, hotel)" when the source didn't say (decision #39). */
@@ -277,7 +289,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 export function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
-  return { current, others, nights: plan.stay.nights };
+  return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
 
 // ---- Breakdown and Book ----------------------------------------------------

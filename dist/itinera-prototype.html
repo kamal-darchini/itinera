@@ -1694,7 +1694,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     const st = stopsText(d, airports);
     return {
       airline: offer.airline,
-      numbers: `${d.segments.map((s) => s.flight_no).join(' · ')} · ${i === 0 ? 'Out' : 'Back'}`,
+      // plan-table-fix §5: the direction leads ("Out · TP 202 · UA 65").
+      numbers: `${i === 0 ? 'Out' : 'Back'} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
       arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
       stops: st,
@@ -1723,7 +1724,18 @@ function flightTable(plan, plans, ctx) {
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
   const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
-  return { current, others };
+  return { current, others, headers: flightHeaders(ctx) };
+}
+
+/**
+ * Column heads for the Plan page tables (plan-table-fix §5): "Price checked"
+ * (not "Source"), same order as before, so the price stays pinned on the right.
+ */
+function flightHeaders(ctx) {
+  return ['Flight', 'Depart', 'Arrive', 'Stops', 'Journey', 'Bags', 'Price checked', `Fare for ${partySize(ctx.brief)}`];
+}
+function stayHeaders(ctx, nights) {
+  return ['Stay', 'Hotel class', 'Area', `To ${ctx.brief.anchor.value}`, 'Reviews', 'Room and beds', 'Cancellation', 'Price checked', `${nights} nights, incl. taxes`];
 }
 
 /** "private bathroom", or "private bathroom (assumed, hotel)" when the source didn't say (decision #39). */
@@ -1763,7 +1775,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
-  return { current, others, nights: plan.stay.nights };
+  return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
 
 // ---- Breakdown and Book ----------------------------------------------------
@@ -4511,7 +4523,7 @@ function renderPlan(key) {
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr><th scope="col">Flight</th><th scope="col">Depart</th><th scope="col">Arrive</th><th scope="col">Stops</th><th scope="col">Journey</th><th scope="col">Bags</th><th scope="col">Source</th><th scope="col" class="r">Fare for ${n}</th></tr></thead>
+              <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
               ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
             </table>
           </div>
@@ -4522,7 +4534,7 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
+              <thead><tr>${st.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
               ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
             </table>
           </div>

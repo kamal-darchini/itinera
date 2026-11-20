@@ -203,6 +203,16 @@ export function normalizeFlight(raw, brief, config, airports) {
   };
 }
 
+const WISH_KEYS = ['breakfast', 'separate_beds', 'parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac'];
+function wishStates(raw) {
+  const out = {};
+  const amen = raw.amenities || [];
+  for (const w of WISH_KEYS) out[w] = w === 'separate_beds' ? (raw.room && raw.room.separate_beds ? 'yes' : 'no') : amen.includes(w) ? 'yes' : 'no';
+  const given = raw.wish_states || {};
+  for (const w of WISH_KEYS) if (['yes', 'no', 'unknown'].includes(given[w])) out[w] = given[w];
+  return out;
+}
+
 /** Raw stay → normalized stay offer, priced for one stay window (default: the trip dates). */
 export function normalizeStay(raw, brief, win = briefWindow(brief)) {
   const nights = win.nights;
@@ -264,6 +274,10 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
       deadline: orMissing(raw.cancellation && raw.cancellation.deadline),
     },
     amenities: raw.amenities || [],
+    // Stay wishes (R25): yes / no / unknown each. A source that states them
+    // (LiteAPI: board type, room name) sends `wish_states`; sample data gives
+    // full amenity lists, so absent there means "no".
+    wish_states: wishStates(raw),
     check_in: orMissing(raw.check_in),
     check_out: orMissing(raw.check_out),
   };

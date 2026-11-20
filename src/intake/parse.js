@@ -153,6 +153,111 @@ export function findHotelClass(text) {
   return null;
 }
 
+// ---- Loop 4: must-haves per item, times, budget forms, rooms (spec R25–R27) -------
+
+/**
+ * Must-haves, each item with its own strength (R25): said directly ("we need
+ * parking", "kitchen") = read and hard; said softly ("a kitchen would be nice")
+ * or guessed from other words ("with our dog" → pets) = soft. The toggle is
+ * `inferred` only when every item is a guess.
+ */
+export function readMustHaves(lower) {
+  const ITEMS = [
+    ['pets', /\bpets?\b/, /\b(?:dog|cat|puppy)s?\b/],
+    ['parking', /\bparking\b/, /\b(?:rental car|driving|road trip)\b/],
+    ['crib', /\bcrib\b|\bcot\b/, /\b(?:baby|infant|toddler)\b/],
+    ['accessibility', /\b(?:accessible|accessibility|step-free)\b/, /\bwheelchair\b/],
+    ['kitchen', /\bkitchen(?:ette)?\b/, null],
+    ['ac', /(?:\ba\/c\b|\bair[- ]?con\w*)/, null],
+    ['breakfast', /\bbreakfast\b/, null],
+  ];
+  const items = [];
+  const soft = [];
+  let anyRead = false;
+  for (const [item, said, hint] of ITEMS) {
+    if (said.test(lower)) {
+      items.push(item);
+      anyRead = true; // the traveler said it (softly or not), so the toggle is `read`
+      if (saidSoftly(lower, said)) soft.push(item);
+    } else if (hint && hint.test(lower)) {
+      items.push(item);
+      soft.push(item); // a guess is soft (R22)
+    }
+  }
+  if (!items.length) return null;
+  return { on: true, mark: anyRead ? 'read' : 'inferred', items, soft_items: soft };
+}
+
+/** "10am" → "10:00", "6pm" → "18:00", "9" → "09:00". With no am/pm, hours up to `pmUpTo` read as pm. */
+function clockFrom(h, m, ampm, pmUpTo) {
+  let hour = Number(h);
+  if (ampm === 'pm' && hour < 12) hour += 12;
+  else if (ampm === 'am' && hour === 12) hour = 0;
+  else if (!ampm && hour <= pmUpTo) hour += 12;
+  if (hour > 23 || Number(m || 0) > 59) return null;
+  return `${String(hour).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`;
+}
+
+const TIME_RE = '(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?';
+const DEPART_RE = new RegExp(`\\b(?:(?:leave|leaving|depart|departing|fly out|flying out|take off)\\s+(?:after|from)|no flights?\\s+before)\\s+${TIME_RE}\\b`);
+const ARRIVE_RE = new RegExp(`\\b(?:arrive|arriving|land|landing|back|home|get back|return|returning)\\s+(?:before|by)\\s+${TIME_RE}\\b`);
+const MONEY_RE = '\\$\\s?(\\d[\\d,.]*)\\s*(k)?';
+const PER_NIGHT_RE = new RegExp(`${MONEY_RE}\\s*(?:a|per|/)\\s*night\\b|${MONEY_RE}\\s*nightly\\b`);
+const PER_PERSON_RE = new RegExp(`${MONEY_RE}\\s*(?:per person|a person|each|pp|per head|a head)\\b`);
+const moneyOf = (num, k) => Math.round(Number(String(num).replace(/,/g, '')) * (k ? 1000 : 1));
+
+/**
+ * R27 (and R26's "two rooms"), read in place on the brief:
+ *   "leave after 10am", "no flights before 8am" → Depart after 10:00 / 08:00 (read)
+ *   "arrive before 6pm", "back by 6pm"          → Arrive before 18:00 (read)
+ *   "no early flights"                          → Depart after 08:00 (inferred)
+ *   soft wording on either                      → soft (R22)
+ *   "$1,500 per person"                         → budget × travelers (inferred) + a note
+ *   "$300 a night"                              → no trip budget; an R17 note
+ *   "two rooms" for a party that fits one room  → an R17 note
+ */
+export function readTimesAndBudgetForms(text, _lower, brief) {
+  // Same length as `text`, so a match's index also quotes the traveler's own words.
+  const lower = text.toLowerCase().replace(/[’']/g, "'");
+  const tg = brief.toggles;
+  const dep = DEPART_RE.exec(lower);
+  if (dep) {
+    const v = clockFrom(dep[1], dep[2], dep[3], 4);
+    if (v) tg.depart_after = { on: true, mark: 'read', value: v, ...(saidSoftly(lower, DEPART_RE) ? { strength: 'soft' } : {}) };
+  } else if (/\bno early (?:morning )?flights?\b|\bnot too early\b|\bnothing too early\b/.test(lower)) {
+    tg.depart_after = { on: true, mark: 'inferred', value: '08:00' }; // PM assumption, like "hate red-eyes" (§3.3)
+  }
+  const arr = ARRIVE_RE.exec(lower);
+  if (arr) {
+    const v = clockFrom(arr[1], arr[2], arr[3], 9);
+    if (v) tg.arrive_before = { on: true, mark: 'read', value: v, ...(saidSoftly(lower, ARRIVE_RE) ? { strength: 'soft' } : {}) };
+  }
+
+  const night = PER_NIGHT_RE.exec(lower);
+  if (night) {
+    // A nightly price is not a trip budget: never read "$300 a night" as $300 for the trip.
+    const said = text.slice(night.index, night.index + night[0].length).trim();
+    const nightly = night[1] ? moneyOf(night[1], night[2]) : moneyOf(night[3], night[4]);
+    if (brief.budget.amount === nightly) brief.budget = { amount: null, mark: 'default' };
+    if (!brief.wishes.includes(said)) brief.wishes.push(said);
+  }
+  const pp = PER_PERSON_RE.exec(lower);
+  if (pp) {
+    const party = (brief.travelers.adults || 0) + brief.travelers.children.length;
+    const each = moneyOf(pp[1], pp[2]);
+    if (party > 0 && each >= 50) {
+      const said = text.slice(pp.index, pp.index + pp[0].length).trim();
+      brief.budget = { amount: each * party, mark: 'inferred' };
+      brief.notes.push(`We read "${said}" as $${(each * party).toLocaleString('en-US')} for ${party}.`);
+    }
+  }
+  const rooms = /\b(?:two|2|separate)\s+rooms\b/.exec(lower);
+  if (rooms && (brief.travelers.adults || 0) <= 2) {
+    const said = text.slice(rooms.index, rooms.index + rooms[0].length);
+    if (!brief.wishes.includes(said)) brief.wishes.push(said);
+  }
+}
+
 // ---- Soft wishes (Loop 2, spec R22) ---------------------------------------------
 
 const SOFT_WORDS = /\b(?:if possible|ideally|prefer(?:ably|red)?|would be nice|if we can|nice to have)\b/;
@@ -388,16 +493,8 @@ export function parseTrip(text, places, today) {
   if (/checked bags?|check a bag|checking (?:a )?bags?/.test(lower)) tg.checked_bags = { on: true, mark: 'read' };
   if (/free cancell?ation|refundable/.test(lower)) tg.free_cancellation_only = saidSoftly(lower, /free cancell?ation|refundable/) ? softToggle() : { on: true, mark: 'read' };
   if (/separate beds|twin beds|two beds/.test(lower)) tg.separate_beds = saidSoftly(lower, /separate beds|twin beds|two beds/) ? softToggle() : { on: true, mark: 'read' };
-  const must = [];
-  let mustMark = 'read';
-  if (/\b(dog|cat|pet)s?\b/.test(lower)) { must.push('pets'); mustMark = 'inferred'; }
-  if (/\b(parking|rental car|driving)\b/.test(lower)) { must.push('parking'); mustMark = 'inferred'; }
-  if (/\b(crib|baby|infant)\b/.test(lower)) { must.push('crib'); mustMark = 'inferred'; }
-  if (/\b(wheelchair|accessible|accessibility)\b/.test(lower)) { must.push('accessibility'); mustMark = 'inferred'; }
-  if (/\bkitchen\b/.test(lower)) must.push('kitchen');
-  if (/\b(a\/c|air[- ]?con\w*)\b/.test(lower)) must.push('ac');
-  if (/\bbreakfast\b/.test(lower)) must.push('breakfast');
-  if (must.length) tg.must_haves = { on: true, mark: mustMark, items: must };
+  const must = readMustHaves(lower); // Loop 4: each item with its own strength (R25)
+  if (must) tg.must_haves = must;
 
   // --- Hotel class and unchecked wishes (Loop 1, R16–R17) -----------------
   const cls = findHotelClass(text);
@@ -405,6 +502,7 @@ export function parseTrip(text, places, today) {
   if (cls && cls.on && cls.mark === 'read' && saidSoftly(lower, /\b(?:[1-5]|one|two|three|four|five)[\s-]*stars?\b|★/)) cls.strength = 'soft';
   if (cls) tg.hotel_class = cls;
   brief.wishes = findWishes(text, [brief.anchor.said]);
+  readTimesAndBudgetForms(text, lower, brief); // Loop 4 (R26–R27)
 
   return finishBrief(brief, places);
 }

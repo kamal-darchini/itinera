@@ -21,7 +21,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
   fewerLine, countsLine, uncheckedNotes, deadEndLine,
 } from '../curation/present.js';
-import { isSoft } from '../curation/checks.js';
+import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
 import { fmtMoney, fmtDateRange } from '../curation/time.js';
 
@@ -135,7 +135,13 @@ function briefChips(b) {
     const t = tg[k];
     if (t.on) chips.push({ id: `toggle:${k}`, text: isSoft(t) ? TOGGLE_WORDS[k][1] : TOGGLE_WORDS[k][0], mark: t.mark, pref: true });
   }
-  if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
+  // Loop 4 (R25): each must-have says whether it's soft ("kitchen if possible").
+  if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.map((i) => (softWish(tg.must_haves, i) ? `${MUST_WORDS[i] || i} if possible` : MUST_WORDS[i] || i)).join(', ')}`, mark: tg.must_haves.mark, pref: true });
+  // Loop 4 (R27): flight times, naming what is checked (both flights, §3.3).
+  for (const k of ['depart_after', 'arrive_before']) {
+    const t = tg[k];
+    if (t && t.on) chips.push({ id: `toggle:${k}`, text: timeChipText(k, t), mark: t.mark, pref: true });
+  }
   if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
   // Hotel class (Loop 1, R16): same toggle chip pattern; its menu offers Any, 2★–5★, Budget.
   const hc = tg.hotel_class;
@@ -151,6 +157,18 @@ function briefChips(b) {
 }
 
 /** Hard · soft · off wording per toggle (chip text and its menu, Designer loop-2 §B3). */
+/** Loop 4 chip words. "10:00" → "10 am", "18:30" → "6:30 pm". */
+const MUST_WORDS = { ac: 'A/C', pets: 'pets', parking: 'parking', crib: 'crib', accessibility: 'accessibility', kitchen: 'kitchen', breakfast: 'breakfast' };
+function clockWords(v) {
+  const [h, m] = v.split(':').map(Number);
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
+}
+export function timeChipText(k, t, strength) {
+  const soft = strength ? strength === 'soft' : isSoft(t);
+  return `${k === 'depart_after' ? 'Depart after' : 'Arrive before'} ${clockWords(t.value)}${soft ? ' if possible' : ''} (both flights)`;
+}
+
 const TOGGLE_WORDS = {
   nonstop_only: ['Nonstop only', 'Nonstop if possible', 'Any number of stops'],
   no_overnight: ['No overnight flights', 'No overnight flights if possible', 'Overnight flights are fine'],
@@ -227,6 +245,12 @@ function chipMenu(id, b) {
     items.push({ label: 'Budget stay · class not checked', current: hc.budget, apply: set({ on: false, budget: true, strength: 'hard' }) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
+  } else if (id === 'toggle:depart_after' || id === 'toggle:arrive_before') {
+    // Hard · soft · off for a flight time (R22, R27).
+    const t = b.toggles[id.slice(7)];
+    items.push({ label: timeChipText(id.slice(7), t, 'hard'), current: t.on && !isSoft(t), apply: (x) => setBriefField(x, id, { on: true, strength: 'hard' }, places) });
+    items.push({ label: timeChipText(id.slice(7), t, 'soft'), current: t.on && isSoft(t), apply: (x) => setBriefField(x, id, { on: true, strength: 'soft' }, places) });
+    items.push({ label: id === 'toggle:depart_after' ? 'Any departure time' : 'Any arrival time', current: !t.on, apply: (x) => setBriefField(x, id, { on: false }, places) });
   } else if (id.startsWith('toggle:') && TOGGLE_WORDS[id.slice(7)]) {
     // Hard · soft · off (R22): the traveler's pick is kept as chosen.
     const t = b.toggles[id.slice(7)];

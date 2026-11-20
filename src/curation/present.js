@@ -8,6 +8,7 @@ import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRan
 import { priceLabel, viewLink, bookLink, SAMPLE_LABEL } from './labels.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
+import { wishName } from './checks.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -60,6 +61,8 @@ export function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
+  // R25: a wish the source doesn't state, let in by the traveler or the fallback.
+  for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
   // fact. Measured against the default rules (opts.config = the PM's config,
   // not the relaxed copy), so these can't appear in a plan built on the defaults.
@@ -276,13 +279,18 @@ export function breakdownRows(plan) {
   ];
 }
 
-/** Book table (R12, AC27): flight first, one link per part, new tab. */
+/** R25 copy (PM draft; Designer to review). */
+const capFirst = (t) => t[0].toUpperCase() + t.slice(1);
+export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
+export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
+
+/** Book table (R12, AC27): flight first, one link per part, new tab. The stay row adds R25's "Ask … before you book." */
 export function bookRows(plan, brief) {
   const fl = bookLink(plan.flight);
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st, no_link: st ? '' : NO_LINK_TEST_TEXT },
+    { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
 }
 
@@ -301,6 +309,7 @@ export function noteText(note, brief) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'soft_aside': return softAsideText(note, brief);
+    case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
@@ -320,6 +329,7 @@ export const TOGGLE_NAMES = {
  * their §3.3 notes (codes overnight_fallback, class_fallback).
  */
 function softAsideText(note, brief) {
+  if (note.wish) return `No stays with ${wishName(note.wish)} for your dates; showing ones without it.`;
   switch (note.toggle) {
     case 'nonstop_only': return 'No nonstop flights on this route for your dates; showing flights with 1 stop.';
     case 'walkable': return `No stays within a ${note.walk_min} min walk of ${brief.anchor.value} for your dates; showing stays up to ${note.max_min} min away.`;
@@ -341,7 +351,9 @@ export function searchNote(result, kind) {
     free_cancellation_only: 'No free-cancellation stays; looking at non-refundable ones too.',
     hotel_class: 'No stays of that hotel class; looking at all classes.',
   };
-  return names.map((n) => short[n] || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
+  const wishShort = (n) => (n.startsWith('unstated:') ? `No stay confirms ${wishName(n.slice(9))}; including stays that don't say.`
+    : n.startsWith('must_haves:') ? `No stays with ${wishName(n.slice(11))}; looking without it.` : null);
+  return names.map((n) => short[n] || wishShort(n) || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
 }
 
 /** Plain words for a toggle set aside (review D-05, AC38a, R22: "<Toggle> if possible was relaxed: …"). */
@@ -423,7 +435,10 @@ export function howWePicked(result, brief) {
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief)
+      : t.startsWith('unstated:') ? `${capFirst(wishName(t.slice(9)))}: stays that don't say were let in (no stay confirms it).`
+      : t.startsWith('must_haves:') ? `${capFirst(wishName(t.slice(11)))} if possible was relaxed: no stay has it.`
+      : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
@@ -439,7 +454,9 @@ export function deadEndLine(result) {
   const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
   const verb = d.count === 1 ? 'fails' : 'fail';
   const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
-  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. Try other dates or a nearby airport.`;
+  // R25: the airport advice is for flights only; stays end with a stay-wish hint.
+  const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
+  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. ${next}`;
 }
 
 /** R8: "Nonstop only ruled out every flight." (design §8). */
@@ -473,7 +490,8 @@ const RELAXED_TEXT = {
 /** The note after "Try this", without the Undo control the page adds. */
 export function relaxedNote(ids, brief) {
   const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
-  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
+  const dyn = (id) => (id.startsWith('unstated:') ? `stays that don't say if they have ${wishName(id.slice(9))}` : id.startsWith('drop:') ? `${wishName(id.slice(5))} not required` : null);
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || dyn(id) || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 

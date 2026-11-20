@@ -6,13 +6,34 @@ const MARK = { type: 'string', enum: ['read', 'inferred', 'default'] };
 // 'soft' = asked for with soft wording ("nonstop if possible"): read, but set aside if nothing passes (R22).
 const TOGGLE = { type: 'string', enum: ['off', 'read', 'soft', 'inferred'] };
 
+// ---- Loop 4 (spec R25–R27) ----------------------------------------------------
+// HH:MM is checked in code (applyLoop4Reading), so the schema needs no regex support.
+const TIME = { anyOf: [{ type: 'string' }, { type: 'null' }] };
+const LOOP4_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['depart_after', 'arrive_before', 'budget_kind', 'budget_said', 'soft_must_haves'],
+  properties: {
+    depart_after: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
+    arrive_before: { type: 'object', additionalProperties: false, required: ['time', 'strength'], properties: { time: TIME, strength: TOGGLE } },
+    budget_kind: { type: 'string', enum: ['none', 'total', 'per_person', 'per_night'] },
+    budget_said: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+    soft_must_haves: { type: 'array', items: { type: 'string', enum: ['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast'] } },
+  },
+};
+export const LOOP4_RULES = [
+  '- loop4.depart_after / arrive_before: a time the outbound and return flights must leave after / arrive before, as HH:MM 24 h ("leave after 10am" → 10:00, "back by 6pm" → 18:00, "no flights before 8am" → depart_after 08:00). strength as for toggles: "read", "soft" ("ideally leave after 9"), "inferred" ("no early flights" → depart_after 08:00), or "off" with time null.',
+  '- loop4.budget_kind: "total" for a trip budget; "per_person" for "$1,500 per person" / "each" / "pp" (budget_usd = that amount per person, not multiplied); "per_night" for "$300 a night" (budget_usd = null: it is not a trip budget); "none" if no budget. budget_said = the words as written ("$1,500 per person"), or null.',
+  '- loop4.soft_must_haves: the must_haves items said softly ("a kitchen would be nice") or guessed ("with our dog" → pets). Items said plainly ("we need parking") are not listed here.',
+  '- "two rooms" / "separate rooms": an unchecked_wishes item when the party fits one room.',
+];
+
 export function readingSchema(places: any) {
   const cities = Object.keys(places.cities);
   const nullable = (t: any) => ({ anyOf: [t, { type: 'null' }] });
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: nullable({ type: 'string', enum: cities }), mark: MARK } },
       destination: {
@@ -54,6 +75,8 @@ export function readingSchema(places: any) {
       },
       // Loop 1 (R17): wishes no other field covers, quoted as written ("boutique", "quiet").
       unchecked_wishes: { type: 'array', items: { type: 'string' } },
+      // Loop 4 (R25–R27), one block so it merges cleanly: flight times, budget forms, soft must-haves.
+      loop4: LOOP4_SCHEMA,
     },
   };
 }
@@ -74,6 +97,7 @@ export function systemPrompt(places: any, today: string): string {
     '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
     '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". soft true when said softly ("ideally a 4-star hotel"). said = the traveler\'s word for the class ("luxury", "5-star"), or null. Read obvious typos ("Hatel" = hotel).',
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
+    ...LOOP4_RULES,
     'Cities you can use:',
     cities,
   ].join('\n');

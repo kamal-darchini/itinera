@@ -20,7 +20,7 @@ import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
 import { fmtDuration } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
 
-export const LAYOUT_TIMEOUT_MS = 4000;
+export const LAYOUT_TIMEOUT_MS = 10000; // live: Haiku took >4 s (rev 00027); a search already takes ~20 s
 export const LAYOUT_MAX_TOKENS = 600;
 
 const list = (ids: string[], description: string) => ({ type: 'array', description, items: { type: 'string', enum: ids } });

@@ -1,50 +1,69 @@
 # Itinera backlog
 
-_Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-), `docs/reviews/loop-1-pm.md`, `docs/design/loop-2.md` (D-1…D-6, B1–B3). Updated 2026-11-19 (Loop 2)._
+_Owner: PM (only the PM writes this file; see `agents/ORCHESTRATION.md`). P0 = now, P1 = next, P2 = later. Sources: `docs/reviews/phase-0-pm.md` (PM-), `docs/reviews/phase-0-design.md` (D-), `docs/reviews/loop-1-pm.md`, `docs/design/loop-2.md` (D-1…D-6, B1–B3), `docs/design/loops-4-5.md` (L4-D1…D13). Updated 2026-11-19 (Loops 4 and 5 planned)._
 
 ## Summary
-- **Loop 1 accepted** (`docs/reviews/loop-1-pm.md`): 12/12 ACs pass. L1-1, L1-2 and L1-3 moved to Done.
-- **Loop 2 build (PL scope call, one Engineer build):** PM-6 soft wishes, L2-3 (the T3 dead end: no "Try this" rows), D-1, D-2, D-6/B1, B2. They are marked **Loop 2** below. The PL ranked the Designer items and the bug P1 but put them in this build. PM-8 (why Ignav returned 1 flight for T3) is a diagnosis of ≤ 2 live searches, proposed for the same build if the PL agrees.
-- **T3 after loop 2, with today's data:** Nonstop is set aside with a note. The single flight still fails F3 and F4, so R8 offers one pair row, "Allow connections up to 6 h and flights at any hour", which gives 1 plan (AC54 replays it). That needs the PL's OK on spec §9 Q8.
-- **Loop 3 candidates (P2):** D-3, D-4, D-5, D-25 (unless the Engineer finds them trivial).
+- **Loop 2:** on `main`; PM review against AC44d, AC47–AC54 still to do.
+- **Loop 3:** in a branch: PM-3, PM-4, D-3, D-4, D-5, D-25. L4-D1 (the 400 px sideways scroll) went to the loop-2 Engineer.
+- **Loop 4 (backend, intake, curation; spec R25–R29, AC55–AC64):** L4-1 … L4-5. It stops live stays being dropped for data LiteAPI never sends. It gives 3–6 adults enough rooms and reads times and "per person / per night" budgets. F3 reasons get honest labels, and stays show a real address. It needs the PL's OK on §9 Q9. It can start now. It overlaps Loop 3 only in the intake files.
+- **Loop 5 (UI; spec R30–R34, AC65–AC74):** L4-D2, L4-D4, L4-D5, L4-D7, L4-D9, L4-D10, L4-D11, plus L5-1 (an edited trip is re-read by the intake; PM-5 follow-up). It needs the PL's OK on §9 Q10. Start it after Loop 3 merges, because both change `app.js`, `styles.css` and the comparison table.
+- **Next UI loop (6) candidates:** L4-D3 (Book panel), L4-D6, L4-D8, L4-D12, L4-D13, PM-9 (refundable-rate fact, §9 Q11), D-17 … D-24.
+- **PM-5 re-check: the fix holds by code reading.** `rereadNow` in `src/ui/app.js` keeps the selection, direction and scroll across the redraw and waits out IME composition. The home box is never redrawn. It is not yet seen in a browser: the Playwright PM-5 checks run after D-25. The leftover issue (Cmd/Ctrl+Z history lost, focus lost from another control) is L5-1 / AC73.
 
 ## P0 (now)
 
 | ID | Title | User | Size | Owner | Loop | Why P0 |
 |---|---|---|---|---|---|---|
-| PM-6 | **Soft wishes fall back.** "if possible", "ideally", "prefer", "would be nice" on any toggle → `read` + soft. It filters while something passes it, otherwise it's set aside with a "No <wish> <scope>; showing …" note (B3 copy). The chip menu has hard / soft / off. [Spec R22, §3.3; AC47–AC50](docs/specs/plan-a-trip.md) | Traveler | M (PM est.) | SWE (copy: Designer B3) | **Loop 2** | T3 got 0 plans because "nonstop if possible" was read as a hard rule |
-| PM-8 | **Why did Ignav return 1 flight for T3?** BOS→KIX, Apr 10–20, 2 adults + 1 child, ≤ 1 stop (T1: 43, T2: 45). Request fields match Ignav's docs. Check: metro code `OSA` instead of `KIX`, and log the raw itinerary count. If OSA gives more, add a `metro` code to `fixtures/places.json` where one exists. Report the counts | Traveler | S (diagnosis, ≤ 2 live searches, ~$0.004) | SWE | **Loop 2** (PL to confirm) | One flight makes every check a dead end; no spec change fixes thin supply |
-| PM-5 | Editing the trip text made the cursor jump to the start of the box (found by Kamal, 2026-11-18). **Fixed by the Engineer, PM re-check still to do** (not covered by the loop-1 review) | Traveler | S | PM | — | Breaks the main input (R1, R3) |
+| L4-1 | **Stay wishes the source can't confirm.** Live LiteAPI stays have no amenities or bed data, so any must-have or "twin beds" drops every stay, blames the hotel ("missing a must-have") and dead-ends (replayed on T3: 59 of 59). Read breakfast from the board type and twin from the room name; the rest is "not stated", with an R8 row "Include stays that don't say…", a Good to know line and a checklist line. Soft must-haves. Stays-version R23 line. [Spec R25; AC55–AC59](docs/specs/plan-a-trip.md); §9 Q9 | Traveler | M | SWE (copy: Designer) | **Loop 4** | Honesty rule and a silent dead end on common wishes |
+| L4-2 | **Rooms for 3–6 adults.** One room for the whole party fails S3 for every live stay. Ask LiteAPI for ceil(adults ÷ 2) rooms in the same call, price the total, show "2 rooms · …". [R26; AC60](docs/specs/plan-a-trip.md) | Traveler | M | SWE | **Loop 4** | Inside the v0 limits (R4), yet 0 live stays |
+| PM-5 | Cursor jumped to the start when editing the trip text. **Holds by code reading** (see Summary); close when the D-25 Playwright PM-5 checks pass | Traveler | S | PM | 3 (check) | Breaks the main input (R1, R3) |
 
 ## P1 (next)
 
 | ID | Title | User | Size | Owner | Loop |
 |---|---|---|---|---|---|
-| L2-3 | **Bug: T3 dead end.** Blocked by "Nonstop only" and no "Try this" rows, though the only flight also fails F3 and F4. Fix: the blocker is never a set-aside soft wish. Add F3/F4 relaxations ("connections up to 6 h", "flights at any hour") and two-change rows when no single relaxation works. When nothing works, one line names the checks and counts. [Spec R23–R24; AC51–AC54](docs/specs/plan-a-trip.md); R24 needs the PL's OK (§9 Q8) | Traveler | S–M | SWE | **Loop 2** |
-| D-1 | The hotel class chip echoes the traveler's word ("Luxury: 4★ or more", outlined, guessed). The menu gets a head line "Hotel class" and the line "We read "luxury" as 4★ or more." Rename to "Budget stay · class not checked" ([design §A](docs/design/loop-2.md)) | Traveler | S | SWE | **Loop 2** |
-| D-2 | The R20 reason names the place and the dollar cap: "10 min closer to Chiado", and "for under $X" only when the 1.3× cap blocked it ("within your budget" when the budget did). It replaces "for up to 30% more" and absorbs the live T1 wording issue. [Spec R20 "Loop 2 wording", AC44d](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **Loop 2** |
-| D-6 / B1 | Phone rail: a sideways-scrolling 44 px chip row on Searching and Plans, with "Edit trip" beside "Your trip". The nav reads "How we pick · About" and shows on phones ([design §B1](docs/design/loop-2.md)) | Traveler, Builders | S | SWE | **Loop 2** |
-| B2 | 44 px tap targets at ≤ 980 px or on coarse pointers ("Choose", logo, "See this plan", chips, question buttons, menu items, select, switches). **Closes D-13** ([design §B2](docs/design/loop-2.md)) | Traveler | S | SWE | **Loop 2** |
-| PM-4 | Lower-case "lisbon and rome" still reads as Lisbon only, with no "not supported yet". The Phase 1 intake agent must flag or ask about any second place (R1, R4, AC4) | Traveler | ? | SWE | — |
-| PM-7 | Flexible plan type: Cheapest good flight + the cheapest free-cancellation stay, when Cheapest good's stay is non-refundable. Needs a decision #8 extension like Q7 | Traveler | M | SWE | — |
+| L4-3 | **Times and budget forms from the text.** "leave after 10am" / "back by 6pm" → Depart after / Arrive before (both readers; the Claude schema gets the fields). "no early flights" → 08:00 inferred. "$X per person" → × travelers, inferred, with a note. "$X a night" → R17 note, not a $X trip budget. "two rooms" → R17 note. [R27, R26; AC60c, AC61, AC62](docs/specs/plan-a-trip.md) | Traveler | S–M | SWE | **Loop 4** |
+| L4-4 | **Honest F3 reasons** in How we picked: may be separate tickets (mixed airlines) / airport change / too short / over 5 h. T1: 21 of 43 flights were "risky connection" only for mixed carriers. [R28; AC63](docs/specs/plan-a-trip.md) | Traveler, Builders | S | SWE | **Loop 4** |
+| L4-5 | **Stay area from the source address**, never the city name alone (every live stay reads "Lisbon" / "Osaka" today). [R29; AC64](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **Loop 4** |
+| L4-D2 | Show what differs: header sub-lines ("Other flight, same stay"), "Same…" cells, Fastest "both ways combined". [R30; AC65–AC66](docs/specs/plan-a-trip.md), [design](docs/design/loops-4-5.md) | Traveler | S | SWE | **Loop 5** |
+| L4-D4 | No plan: "Flights that passed" / "Closest flights" table. **Closes the P1 "show passing flights when there's no plan".** [R31; AC67–AC68](docs/specs/plan-a-trip.md) | Traveler | M | SWE | **Loop 5** |
+| L4-D5 | Price labels "seen / checked live / our estimate" and a key line; "As if:" in sample mode. [R32; AC69](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **Loop 5** |
+| L4-D7 | Walk/transit times say "about" and "our estimate"; a How we pick row explains them (honesty). [R33; AC70](docs/specs/plan-a-trip.md) | Traveler | S | SWE | **Loop 5** |
+| L5-1 | **An edited trip is re-read by the intake.** In live mode every edit on Check your trip re-reads by keywords only, losing what Claude read. Re-read once through the backend at search. Also keep Cmd/Ctrl+Z history and other controls' focus across the keyword re-read (PM-5 follow-up). [R34; AC72–AC73](docs/specs/plan-a-trip.md); §9 Q10 | Traveler | S–M | SWE | **Loop 5** |
+| L4-D3 | Book panel says what happens: step, what, we saw, link hint, lead and note copy ([design](docs/design/loops-4-5.md) §L4-D3) | Traveler | M | SWE | 6 (candidate) |
+| PM-9 | Free cancellation cell states a fact about the plan's own hotel: "No · refundable at this hotel for +$50" (live T1: +$50 same hotel; T2: all 3 plans non-refundable, a 4★ refundable stay +$10). Spec §9 Q11 (b); needs the PL's OK | Traveler | S | SWE | 6 (candidate) |
+| PM-4 | Lower-case "lisbon and rome" still reads as Lisbon only, with no "not supported yet" (R1, R4, AC4) | Traveler | ? | SWE | **3** (in build) |
+| PM-7 | Flexible plan type: Cheapest good flight + the cheapest free-cancellation stay. Needs a decision #8 extension (Kamal; spec §9 Q11 (a)) | Traveler | M | SWE | — |
+| L2-3, D-1, D-2, D-6/B1, B2, PM-6, PM-8 | Loop 2 items: on `main`; PM review pending (AC44d, AC47–AC54) | Traveler | — | PM | 2 |
+| L4-D1 | Bug: at ≤ 980 px a rail with 4+ chips makes the page 664 px wide at 400 px; `.studio{grid-template-columns:minmax(0,1fr)}` ([design](docs/design/loops-4-5.md) §L4-D1). Checked again in AC74 | Traveler | S | SWE | **2** (fix pass) |
 
 ## P2 (later)
 
 | ID | Title | User | Owner | Loop |
 |---|---|---|---|---|
-| D-3 | Hotel class cell: main line "4★", subline "as listed on LiteAPI" (it wraps to 3 lines on phones today) | Traveler | SWE | 3 |
-| D-4 | Swipe hint directly above the comparison table, plus a 24 px right-edge fade while it can scroll | Traveler | SWE | 3 |
-| D-5 | "Checked bags" switch shows the real state (On · assumed for a week or more); turning it off updates the Assumed chip | Traveler | SWE | 3 |
-| D-25 | `scripts/check_prototype.py` (manual Playwright check) still expects the old copy and the 3-tap flow; update it to the Loop 1/2 copy and flow (Engineer build notes, loop 1) | Builders, Kamal | SWE | 3 |
-| PM-3 | Read "for 2" / "for two" as 2 travelers instead of asking (R2) | Traveler | SWE | — |
-| D-17 | Rail "said" chips have no visible fill | Traveler | SWE | — |
-| D-18 | Hide "Per person" for a party of 1 | Traveler | SWE | — |
-| D-19 | Empty caption on the How we picked table | Builders | SWE | — |
-| D-20 | Date range breaks across lines at 400 px; use non-breaking spaces | Traveler | SWE | — |
-| D-21 | Sticky hover color after tap on phones | Traveler | SWE | — |
-| D-22 | Book links use the accent color | Traveler | SWE | — |
-| D-24 | Empty space under Price breakdown in the plan panel | Traveler | SWE | — |
-| — | Keyword parser: activity wishes ("we love food") aren't flagged as R17 notes (the Claude intake catches them) | Traveler | SWE | — |
+| L4-D9 | Bags at $0 estimated → "Carry-on only, $0 (our estimate)", no "Fare excl. bags" (PM rule: $0 = carry-on only on a full-service carrier, no checked bag assumed). [R33; AC71a](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
+| L4-D10 | Fare cell: hide "Fare $X" when it equals the main amount. [AC71c](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
+| L4-D11 | "Free day near …" singular. [AC71d](docs/specs/plan-a-trip.md) | Traveler | SWE | **5** |
+| L4-D6 | Note when the stay is shorter than the trip (landing day, AC32) | Traveler | SWE | 6 |
+| L4-D8 | Why line on the plan page; hidden after a swap | Traveler | SWE | 6 |
+| L4-D12 | Phone flight summary line above the Flight table (M) | Traveler | SWE | 6 |
+| L4-D13 | Searching: a step with 0 passed says "None passed. Next we'll show changes that would work." | Traveler | SWE | 6 |
+| — | "Stays that passed" when flights block (L4-D4 mirror): later, PM call. Without a flight there's no landing date, so the stay dates would be a guess; the counts line already says how many stays passed | Traveler | SWE | — |
+| — | LiteAPI facility names (`facilityIds` → parking, pets, kitchen, A/C): spec §9 Q12, needs Kamal (new endpoint) | Traveler | SWE | — |
+| D-3 | Hotel class cell: main "4★", subline "as listed on LiteAPI" | Traveler | SWE | **3** |
+| D-4 | Swipe hint above the comparison table, plus a right-edge fade | Traveler | SWE | **3** |
+| D-5 | "Checked bags" switch shows the real state | Traveler | SWE | **3** |
+| D-25 | `scripts/check_prototype.py` updated to the Loop 1/2 copy and flow | Builders, Kamal | SWE | **3** |
+| PM-3 | Read "for 2" / "for two" as 2 travelers (R2) | Traveler | SWE | **3** |
+| D-17 | Rail "said" chips have no visible fill | Traveler | SWE | 6 |
+| D-18 | Hide "Per person" for a party of 1 (live T2 repeats the total) | Traveler | SWE | 6 |
+| D-19 | Empty caption on the How we picked table | Builders | SWE | 6 |
+| D-20 | Date range breaks across lines at 400 px; use non-breaking spaces | Traveler | SWE | 6 |
+| D-21 | Sticky hover color after tap on phones | Traveler | SWE | 6 |
+| D-22 | Book links use the accent color | Traveler | SWE | 6 |
+| D-24 | Empty space under Price breakdown in the plan panel | Traveler | SWE | 6 |
+| — | Keyword parser: activity wishes ("we love food") aren't flagged as R17 notes (the Claude intake catches them; L5-1 keeps the Claude reading after edits) | Traveler | SWE | — |
+| — | Multi-city trips: proposal only, needs Kamal ([proposal](docs/specs/multi-city-proposal.md)) | Traveler | SWE | — |
 
 ## Done
 

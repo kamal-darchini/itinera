@@ -1,6 +1,6 @@
 # Spec: Plan a trip (v0)
 
-_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26 and the Phase 0 review (F3, F4, stay dates); 2026-11-18 for S4 bathroom default and cabin class (decision #39); 2026-11-19 for **Loop 1** (more distinct plans, hotel class, nothing silently dropped: R16–R21, AC35–AC46; decision #42); 2026-11-19 for **Loop 2** (soft "if possible" wishes, R8 dead end, R20 suffix: R22–R24, AC44d, AC47–AC54; review `docs/reviews/loop-1-pm.md`). Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
+_Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for decisions #18–#26 and the Phase 0 review (F3, F4, stay dates); 2026-11-18 for S4 bathroom default and cabin class (decision #39); 2026-11-19 for **Loop 1** (more distinct plans, hotel class, nothing silently dropped: R16–R21, AC35–AC46; decision #42); 2026-11-19 for **Loop 2** (soft "if possible" wishes, R8 dead end, R20 suffix: R22–R24, AC44d, AC47–AC54; review `docs/reviews/loop-1-pm.md`); 2026-11-19 for **Loop 4** (stay wishes the source can't confirm, rooms for bigger parties, times and budget forms from the text, honest F3 reasons, stay address, $0 bags: R25–R29, AC55–AC64) and **Loop 5** (what differs between plans, the no-plan page shows what we found, plain price labels, estimates marked, the edited trip re-read by the intake: R30–R34, AC65–AC74; design `docs/design/loops-4-5.md`). Data sources, price types and build plan: `docs/architecture/v0-architecture.md`. Design: v3 Studio (decision #17)._
 
 ## Summary
 
@@ -10,6 +10,8 @@ _Owner: PM. Status: approved at gate #1 (decision #27); revised 2026-11-15 for d
 - **How plans are picked:** among good options, **Cheapest good** = lowest total trip cost. Up to two alternatives, each changing one part for one reason: **Fastest** (much shorter journey), **Best located** (stay much closer) and, from Loop 1, **More comfort** (a higher-class or better-rated stay, using budget headroom). Fastest and Best located must cost ≤ 30% more; all must stay within the budget.
 - **Loop 1 (2026-11-19):** a normal trip should show up to 3 distinct plans when the data allows; fewer → one plain line says why. Hotel class ("luxury", "4-star", "cheap") is read from the text; any wish we can't check ("boutique") is shown as a note, never silently dropped. Needs Kamal: extending decision #8 (§9 Q7).
 - **Loop 2 (2026-11-19):** a wish said softly ("nonstop if possible", "ideally 4-star") is a preference. It filters when the data allows. When no option passes it, it is set aside with a note and never blocks the search. When nothing passes, R8 never leaves the traveler at a dead end: it can offer flight-threshold and two-change relaxations, or one plain line saying why nothing fits. Needs the PL's OK: §9 Q8.
+- **Loop 4 (backend, intake, curation):** live stays never come back with amenities or bed setup, so today "with our dog", "breakfast" or "twin beds" drops every live stay and blames the hotels ("missing a must-have"). Loop 4 reads what LiteAPI already says (breakfast from the rate's board type, twin beds from the room name) and treats the rest as "not confirmed", with a one-tap way to include those stays. Parties of 3–6 adults get enough rooms. Departure and arrival times, "per person" and "per night" budgets are read from the text instead of being dropped or misread. How we picked says why connections fail. Needs the PL's OK: §9 Q9.
+- **Loop 5 (UI):** the comparison says what each alternative changes and quiets what's the same; the no-plan page shows the flights that passed or came closest; price labels use plain words; every estimate says so; an edited trip is re-read by the same reader that read it first. Needs the PL's OK: §9 Q10.
 - **Honesty:** every price shows its source, its type (`live_quote` / `cached` / `estimate`) and its age. Each plan is one flight + one stay, each booked separately with its own provider; no packages.
 - **Presentation:** options always appear in tables (plan comparison, flights, stays), never prose; each flight/stay row has "View on <source>" to that item's page, or a pre-filled search if the source has no item page.
 - **Decisions:** all gate #1 decisions are made (decision log #18–#27). Kamal is the only user for now; affiliate links are off; each row links only to the source that priced it.
@@ -83,6 +85,103 @@ Why: on rev 00014, T3 ("Boston to Osaka in April, 2 adults and a 9 year old, 10 
   - Not soft in v0: cabin, dates, travelers, places and budget (budget is not a filter, §4). "Prefer" with no matching toggle ("prefer a window seat") is an R17 note.
 - **R23 (Loop 2) R8 never names a soft wish, and never dead-ends silently.** The blocking check is chosen only from checks that are still on, so a set-aside soft toggle is never "the" blocker. When no relaxation (single or pair, R24) gives a plan, R8 shows one line in place of the relaxation table: "No one-tap change finds a plan. The <N> flight(s) we found fail: <check short names, each with its count>. Try other dates or a nearby airport." (Stays: the same with "place(s) to stay".) No new search is run from this line.
 - **R24 (Loop 2) Flight-threshold and two-change relaxations** (needs the PL's OK, §9 Q8). Two new R8 relaxations in `good-criteria.json`: **"Allow connections up to 6 h"** (F3 max 300 → 360 min) and **"Allow flights at any hour"** (F4 off). Defaults are unchanged. If no single relaxation for the blocking kind gives a plan, try pairs of that kind's relaxations. Offer up to 3 pairs that give plans, fewest changes first, then the most plans, then the lowest price. Each pair is one row, e.g. "Allow connections up to 6 h and flights at any hour", with its plan count and starting price. A plan built with a relaxed F3 or F4 says so in Good to know ("5 h 25 min connection in Seoul", "Leaves Osaka at 02:15"), and the applied note reads "Showing plans with connections up to 6 h and flights at any hour · Undo".
+
+### 2.3 Loop 4 additions (2026-11-19): backend, intake, curation
+
+Why, from the rev 00014 live data (`t1`–`t3` runs) and the code:
+- Every live LiteAPI stay has `amenities: []` and `separate_beds: false` (`lib/providers/liteapi.ts`). Replaying T3's 59 live stays with "with our dog" gives 0 plans: all 59 fail "Your must-haves", the page says they are "missing a must-have" (we don't know that), there's no relaxation, and the R23 line tells the traveler to "try a nearby airport". "twin beds, breakfast" does the same. Yet LiteAPI's rates already carry `boardType` ("RO", "BB") and room names like "Standard Twin Room".
+- LiteAPI is asked for one room for the whole party, and S3 allows ≤ 2 adults a room, so any party of 3–6 adults (inside the v0 limits, R4) gets 0 live stays.
+- The keyword parser drops "leave after 10am, back by 6pm" and "two rooms" without a word, reads "max $300 a night" as a $300 trip budget, and reads "a kitchen would be nice" as a hard must-have. The Claude reading has no field for departure or arrival times.
+- T1: 21 of 43 flights fail F3 only because Ignav marks mixed carriers (we treat as "may be separate tickets"), but How we picked calls all F3 drops "risky connection (too short, over 5 h …)". 7 of them have connections that are fine.
+- Every live stay's area is the city name ("Lisbon", "Osaka"), though `/data/hotels` gives a street address.
+
+- **R25 (Loop 4) Stay wishes the source can't confirm.**
+  - Each stay wish (each must-have, and Separate beds) is **yes**, **no** or **not stated** for each stay, from what the source says. LiteAPI, with no new call:
+    - Breakfast: the rate's board type. BB, HB, FB, AI (or a board name with "breakfast") = yes. RO / "Room only" = no. Anything else = not stated.
+    - Separate beds: the room name. "Twin", "2 beds", "two beds", "2 single", "2 double", "two double" = yes. "Double", "King" or "Queen" with no twin/two-beds word = no. Both ("Double or Twin") or neither = not stated.
+    - Parking, pets, crib, accessibility, kitchen, A/C: not stated (until §9 Q12).
+    - Sample fixtures keep their own yes/no data.
+  - The check is as strict as today: a stay passes a wish only on **yes**. How we picked counts the two causes on separate lines: "Stays: no <wish>" (no) and "Stays: LiteAPI doesn't say if they have <wish>" (not stated).
+  - **New R8 relaxation** (§9 Q9) "Include stays that don't say if they have <wish>": not stated passes, no still fails. It is offered (with plan count and price) whenever not-stated stays would give a plan. "Don't require <wish>" (turns the wish off) is added for must-haves too, so "Any bed setup" has a must-have twin.
+  - **Soft and inferred wishes (R22):** the fallback first lets not-stated stays in, and only then sets the wish aside. Set-aside notes keep the R22 pattern. The new first step's note: "No stay confirms <wish> for your dates; showing stays that don't say."
+  - **A plan with a not-stated wish says so:** Good to know "<Wish> not confirmed: ask the hotel", and the Book checklist adds "Ask <stay name> about <wish> before you book."
+  - **R23 line for stays:** ends "Try other dates or change a stay wish." The airport advice is for flights only.
+  - **Intake:** must-haves follow R22 soft wording, per item ("a kitchen would be nice" → kitchen, soft; "we need parking" → parking, hard). Inferred must-haves ("with our dog" → pets) are soft, as today in the keyword parser. The Claude reading gets the same per-item strength.
+- **R26 (Loop 4) Enough rooms for the party.**
+  - The stay search asks for **rooms = ceil(adults ÷ 2)** in the same LiteAPI rates call (one occupancy per room). Children are spread so that no room has more than its share. A stay's price is the total for all rooms.
+  - The room shows as "2 rooms · <room name>" in the Stays table and the plan. S3 is unchanged.
+  - A hotel that returns no offer for the full set of rooms is not shown. Itinera never multiplies one room's price.
+  - "two rooms" / "separate rooms" for a party that fits one room is an R17 note (not supported yet), never silently dropped.
+- **R27 (Loop 4) Times and budget forms from the text** (both readers: keyword parser and Claude reading):
+  - "leave after 10am", "depart after 9", "no flights before 8am" → **Depart after 10:00 / 09:00 / 08:00**, `read`.
+  - "arrive before 6pm", "land by 8pm", "back by 6pm" → **Arrive before 18:00 / 20:00 / 18:00**, `read`.
+  - Soft wording makes either one soft (R22).
+  - The chip names what is checked: "Depart after 10 am (both flights)", "Arrive before 6 pm (both flights)". The toggle applies to both directions today (§3.3).
+  - "no early flights" / "not too early" → Depart after 08:00, `inferred`. This is a PM assumption, like "hate red-eyes" (§3.3).
+  - Budget:
+    - "$X per person" / "each" / "pp" → budget = X × travelers, marked `inferred`, with a note: `We read "$1,500 per person" as $3,000 for 2.`
+    - "$X a night" / "per night" / "nightly" → no trip budget. Instead an R17 note quoting it: `We can't check "$300 a night" yet, so the plans don't take it into account.`
+- **R28 (Loop 4) Honest connection reasons.**
+  - How we picked splits the F3 line into its causes, counting each flight once, under the first cause in this order:
+    1. "may be separate tickets (mixed airlines)": ticketing not stated
+    2. "airport change"
+    3. "connection too short"
+    4. "connection over 5 h"
+  - Example: "Flights: risky connection: 21 may be separate tickets (mixed airlines), 24 over 5 h, 10 too short". Checks and relaxations are unchanged. The F3 total still equals the sum.
+- **R29 (Loop 4) Stay area from the source.** Area = the source's district if given, else its street address (LiteAPI `/data/hotels` `address`, already in the response), else "Address not listed". It is never the city name alone.
+- **Files likely touched (for the PL's overlap check):**
+  - `lib/providers/liteapi.ts`: board type, room name, occupancies, address
+  - `src/curation/normalize.js`, `src/curation/checks.js`: wish states, F3 cause
+  - `src/curation/engine.js`: the new relaxation, soft fallback order, dropped causes
+  - `config/good-criteria.json`: relaxations
+  - `src/intake/parse.js`, `lib/intake/schema.ts`, `lib/intake/index.ts`: times, budget forms, per-item must-have strength. **These overlap with Loop 3's PM-3 and PM-4.**
+  - `src/curation/present.js`: only `planWarnings` (the "not confirmed" line), `deadEndLine`, `bookRows` (the checklist line)
+  - `src/ui/app.js`: only `chipsHtml` and the chip-menu table, for the Depart after / Arrive before chips
+  - `fixtures/*.json`, `tests/loop4.test.js`, `tests/phase1/loop4.test.ts`, `tests/recorded/`
+
+### 2.4 Loop 5 additions (2026-11-19): UI
+
+Why: the Designer's review (`docs/design/loops-4-5.md`, L4-D2 … D11) plus two PM findings:
+- **Editing the trip text throws away the Claude reading.** Live mode reads the first text through the intake (`/api/trips`). But every edit on Check your trip re-reads with the keyword parser only (`rereadKeepingSet` in `src/ui/app.js`), so wishes only Claude caught (R17 notes, lower-case places, "for two") vanish after one edit.
+- **PM-5 re-check:** the cursor fix holds (below), but each re-read replaces the text box, so Cmd/Ctrl+Z history is lost.
+
+- **R30 (Loop 5) Show what differs** (Designer L4-D2, exact copy there).
+  - Each alternative's column header says what it changes against Lowest price: "Other flight, same stay" · "Same flight, other stay" · "Other flight and stay".
+  - Details cells for a part that equals Lowest price's read "Same flight" / "Same stay" / "Same" in ash, announced as "Same as Lowest price". This covers the Flight, Stay, Hotel class, Reviews, Free cancellation and Bags rows.
+  - Total, Why this one, Prices checked, Per person and Good to know are always shown in full.
+  - Fastest's why reads "… less travel, both ways combined".
+- **R31 (Loop 5) The no-plan page shows what we found** (Designer L4-D4; closes the P1 "show passing flights when there's no plan").
+  - Placement: after the R8 rows or the R23 line.
+  - When stays block and flights passed: "Flights that passed", the cheapest 3.
+  - When flights block: "Closest flights", the 3 with the fewest failed checks, then the cheapest, each with "Misses: <check names>".
+  - Columns: Flight, Out, Back, (Misses), Fare for N with its price label, and "View on <source>" (never "Book").
+  - Footer: "Cheapest 3 of N shown." / "Closest 3 of N shown."
+  - Hidden when no flight was found. A "Stays that passed" mirror is out of scope (§8).
+- **R32 (Loop 5) Price labels in plain words** (Designer L4-D5).
+  - Comparison row "Prices checked": "Flight: seen 3 h ago" / "checked live 12 min ago" (+ " · may have changed" when stale) / "our estimate", and the same for Stay.
+  - Sample mode: "Sample data", sub "As if: …".
+  - A key line under the comparison, only for the types on the page.
+  - "Live check on X" becomes "Checked live on X, 12 min ago" everywhere.
+  - §4 still holds: no "available" or "live price" on anything but a `live_quote`.
+- **R33 (Loop 5) Estimates say so** (Designer L4-D7, D9, D10, D11).
+  - Walk and transit minutes read "about 4 min walk to Chiado", and "our estimate" in the Stay table. How we pick gets the "Time to your place" row.
+  - Bags estimated at $0 (carry-on only on a full-service carrier, no checked bag assumed, §3.1) read "Carry-on only, $0 (our estimate)", with no "Fare excl. bags" warning.
+  - Bags estimated above $0 keep "Fare excl. bags".
+  - The fare cell drops a "Fare $X" sub-line equal to its main amount.
+  - "Free day near …" is singular for one day.
+- **R34 (Loop 5) The edited trip is read by the same reader** (needs the PL's OK, §9 Q10).
+  - While the traveler types on Check your trip, chips still update by keywords (free, as today).
+  - When the search starts (Find plans, or the last answer), if the text changed since the last backend read, the brief is read once more through the backend (`BACKEND.read`: the intake in live mode, keywords in sample mode). Fields and toggles set by hand are then re-applied, as today.
+  - The keyword re-read must not replace the text box. The cursor, selection, Cmd/Ctrl+Z history and the focus of any other control the traveler moved to are kept.
+- **Files likely touched:**
+  - `src/curation/present.js`: `comparisonTable`, `shortFreshness`, the fare cell, `journeyRows`, new `nearFlightsTable` (or a new pure module). **The one shared function with Loop 4 is `planWarnings`:** Loop 4 adds the "not confirmed" line, Loop 5 drops "Fare excl. bags" at $0.
+  - `src/curation/labels.js`
+  - `src/ui/app.js`: comparison render, the no-plan branch, the key line, the How we pick row, the trip-screen re-read. Not `chipsHtml`.
+  - `src/ui/styles.css`, `src/ui/template.html`
+  - `scripts/check_prototype.py`
+  - `tests/loop5.test.js`
+  - `failName` is already exported from `src/curation/checks.js`, so `engine.js` needs no change.
+  - **These overlap with Loop 3** (D-3, D-4, D-5, D-25 in the same UI files and comparison table): start Loop 5 after Loop 3 merges.
 
 ## 3. What "good" means
 
@@ -171,6 +270,8 @@ A permanent note says prices and availability aren't guaranteed. "Available", "l
 - **Value:** rating per plan set (1–5); hand-off click-through (primary) and which plan gets it; price change at hand-off.
 - **Loop 1:** plans shown per run (target: 3 when the data allows; scorecard per test trip T1–T3); share of runs with ≥ 2 plans; which alternative types qualified vs were shown; share of good stays with a listed class (if low, the class toggle drops too much); drops under the class check; R17 notes per run and their words (what to support next).
 - **Loop 2:** soft toggles per run and how often each is set aside; runs that reach R8 and which row (single, pair, dead-end line) they get; share of T1–T3 with ≥ 1 plan before and after one relaxation tap.
+- **Loop 4:** per stay wish, the share of live stays with yes / no / not stated (if "not stated" stays near 100%, §9 Q12 is worth it); how often the "don't say" relaxation is offered and tapped; runs with 3+ adults and their stay counts; times and budget forms read per run; F3 drops per cause.
+- **Loop 5:** no-plan runs that show the found-flights section and whether the traveler then taps an R8 row; extra intake reads per run from R34 and their cost (expected ≤ 1 per search, about $0.0005 each).
 
 ## 7. Acceptance criteria
 
@@ -244,6 +345,36 @@ The Engineer supplies fixture offers so every row runs without live data.
 | AC53 | (a) AC51 fixture. (b) A flight that fails only F3 (330 min) | R8 relaxations are built | (a) No single relaxation gives a plan; one pair row "Allow connections up to 6 h and flights at any hour", 1 plan, its price. Applying it shows the plan with "5 h 25 min connection in Seoul" and "Leaves Osaka at 02:15" in Good to know and the applied note with Undo. (b) "Allow connections up to 6 h" alone, no pair rows |
 | AC54 | T3 replay: the rev 00014 Ignav flight and LiteAPI stays for T3 (`tests/recorded/live-t3-bos-kix.json`), brief with Nonstop soft | Plans are built, then R8's first row is applied | ≥ 1 plan; every shown plan passes every check still on; the nonstop note and the relaxed-check warnings are shown |
 
+**Loop 4 (2026-11-19).** Same fixture rule. Provider rows use stubbed `fetch` with recorded or hand-made LiteAPI bodies; no live call.
+
+| # | Given | When | Then |
+|---|---|---|---|
+| AC55 | LiteAPI rates mapped (stub): board RO, BB, HB, none; rooms "Standard Twin Room", "Deluxe King Room", "Classic Double or Twin Room", "Superior Room", "Deluxe, 1 Twin, City View" | Stays are normalized | Breakfast: no, yes, yes, not stated. Separate beds: yes, no, not stated, not stated, not stated ("1 Twin" is one bed). Parking, pets, crib, accessibility, kitchen, A/C: not stated on every stay (R25) |
+| AC56 | AC15 flights; stays L1 and L2 with pets not stated; brief "with our dog", Claude reading pets `read` (hard) | Plans are built, then R8's row is applied | No plans; How we picked "Stays: LiteAPI doesn't say if they have pets (2)"; R8 offers "Include stays that don't say if they have pets", 1+ plans with a price, and "Don't require pets". After applying it: plans, each with "Pets not confirmed: ask the hotel" in Good to know and "Ask <stay> about pets before you book." in the checklist. "missing a must-have" appears nowhere |
+| AC57 | (a) "… a kitchen would be nice": kitchen not stated on every stay. (b) (a) plus one stay with kitchen yes. (c) "… we need parking" | Submitted (keyword parser and a recorded Claude reading), then plans are built | (a) Kitchen soft; plans with the note "No stay confirms kitchen for your dates; showing stays that don't say." and the Good to know line. (b) Only the kitchen-yes stay is used; no note. (c) Parking `read`, hard |
+| AC58 | Separate beds hard; stays: twin (yes) $700, double (no) $500, not stated $450. Then the same without the twin stay | Plans are built | First: only the twin stay. Second: no plans; R8 offers "Include stays that don't say if they have separate beds" (built on the $450 stay, never the double) and "Any bed setup" |
+| AC59 | Every stay fails S2 | Plans are built | R23 line ends "Try other dates or change a stay wish."; no line about an airport |
+| AC60 | (a) 3 adults and a 7-year-old; stub rates return an offer for 2 rooms for hotel H1 and none for H2. (b) 2 adults. (c) "… 2 adults, two rooms" | Stays are searched (stub records the request) and plans built | (a) The request has 2 occupancies, each ≤ 2 adults, the child in one; H1's price is the offer total for both rooms; rooms 2; S3 passes; "2 rooms · <room name>" in the Stays table; H2 is absent. (b) 1 occupancy, as today. (c) An R17 note quoting "two rooms"; search unchanged |
+| AC61 | (a) "… leave after 10am, back by 6pm". (b) "… ideally leave after 9". (c) "… no early flights". (d) Same texts through a recorded Claude reading | Submitted | (a) Depart after 10:00 `read`, Arrive before 18:00 `read`; chips "Depart after 10 am (both flights)", "Arrive before 6 pm (both flights)". (b) Depart after 09:00, soft. (c) Depart after 08:00, `inferred`. (d) The same toggles; none of these phrases is an R17 note |
+| AC62 | (a) "… 2 adults, $1,500 per person". (b) "… max $300 a night". (c) "… under $2,500" | Submitted (both readers) | (a) Budget $3,000, `inferred`, note `We read "$1,500 per person" as $3,000 for 2.`. (b) No budget; the R17 note quoting "$300 a night". (c) $2,500 `read`, as today |
+| AC63 | Flights failing F3: 2 with mixed carriers and fine connections, 1 airport change, 1 with a 45-min domestic connection, 2 with a 6 h connection, 1 with mixed carriers and a 6 h connection | How we picked is shown | One F3 line: "Flights: risky connection: 3 may be separate tickets (mixed airlines), 1 airport change, 1 too short, 2 over 5 h"; counts add up to 7; relaxations unchanged |
+| AC64 | (a) `tests/recorded/real-liteapi-hotels.json` mapped. (b) A hotel with a district. (c) One with neither district nor address | Stays are normalized and shown | (a) Lumen Hotel's area is "20 Rua Sousa Martins". (b) The district. (c) "Address not listed". No area equals the city name alone |
+
+**Loop 5 (2026-11-19).** View-model rows are node tests on `present.js` / `labels.js` (or a new pure module). Page rows run in the Playwright check (`scripts/check_prototype.py`, updated by D-25 in Loop 3) against the local backend with fixtures.
+
+| # | Given | When | Then |
+|---|---|---|---|
+| AC65 | T2-shaped sample: Fastest shares Lowest price's stay; Best located shares its flight | The comparison is shown | Headers: Fastest "Other flight, same stay", Best located "Same flight, other stay", Lowest price none. Fastest's Stay, Hotel class, Reviews, Free cancellation read "Same…". Best located's Flight and Bags read "Same…". Screen-reader text "Same as Lowest price". Total, Why, Prices checked, Per person, Good to know are in full in every column. Fastest's why ends "less travel, both ways combined" (R30) |
+| AC66 | T1-shaped: Lowest price and More comfort share the flight | The comparison is shown | More comfort: "Same flight, other stay"; Flight and Bags "Same…" |
+| AC67 | 7 good flights; every stay fails a check | The no-plan page is shown | After the R8 rows: "Flights that passed", 3 rows cheapest first, each with a price label and "View on <source>"; "Cheapest 3 of 7 shown."; the word "Book" isn't in the section (R31) |
+| AC68 | (a) The Osaka "nonstop only" sample. (b) The T3 replay (1 flight). (c) No flights found | The no-plan page is shown | (a) "Closest flights", 3 rows, each "Misses: Nonstop only". (b) 1 row whose Misses names the F3 and F4 checks; no footer. (c) The section is hidden |
+| AC69 | Offers: `cached` 3 h old, `live_quote` 12 min, `live_quote` 90 min, `estimate`; and a sample run | The comparison is shown | "Prices checked" cells "Flight: seen 3 h ago", "Flight: checked live 12 min ago", "… · may have changed", "Flight: our estimate" (Stay likewise); sample: "Sample data", sub "As if: …". The key line holds only the sentences for types on the page. `bannedWords` finds nothing (R32) |
+| AC70 | Any stay shown | Comparison, Stay table, Journey and How we pick are shown | Times read "about N min walk / by transit to <anchor>"; the Stay table sub says "our estimate"; How we pick has the "Time to your place" row (R33) |
+| AC71 | (a) 3-night trip, full-service carrier, no bag fees from the source. (b) 8 nights, same carrier. (c) A fare with $0 bags. (d) A stay with 1 free day | Plans and plan detail are shown | (a) Bags "Carry-on only, $0 (our estimate)", no "Fare excl. bags". (b) The estimate in $ and "Fare excl. bags". (c) No "Fare $X" sub-line equal to the main amount. (d) "Free day near …" (R33) |
+| AC72 | Stub backend that counts `read` calls and returns a recorded Claude reading with the wish "boutique"; the traveler sets the budget by hand on Check your trip | The traveler edits the text 3 times, then taps Find plans | Exactly 1 extra `read` call, made at Find plans; the brief sent to search has the "boutique" note, the new edit's effect and the hand-set budget. With no edit since the last read: 0 extra calls. Sample mode: no network call (R34) |
+| AC73 | Check your trip, text box focused, the traveler types, then waits for the re-read | The keyword re-read runs | The caret and selection are where they were (the PM-5 checks pass); Cmd/Ctrl+Z undoes the last typing; if the traveler focused a chip during the wait, it keeps focus (R34) |
+| AC74 | Every Loop 5 screen (Plans with 2 and 3 plans, no-plan stays-blocked and flights-blocked) at 400 px and 1280 px | Opened | `scrollWidth` equals the viewport width; every new link has a 44 px target; no console errors |
+
 ## 8. Out of scope (v0)
 
 - Booking and payments (hand-off only); multi-city, more than one stay, > 6 travelers, > 21 nights; rental cars, trains, buses.
@@ -254,6 +385,8 @@ The Engineer supplies fixture offers so every row runs without live data.
 - Weighted comfort scoring; airline reliability, fare flexibility and airport convenience scores. (Loop 1's More comfort orders by stars, then reviews, then price; it is not a weighted score.)
 - Loop 1 cut list: checking "boutique", "quiet", views, rooftop and other unlisted stay wishes (only flagged, R17); amenities from LiteAPI `facilityIds`; a Flexible (free-cancellation) plan type (backlog P1); changing the 2 h / 10 min / 1.3× margins.
 - Loop 2 cut list: ranking by a soft wish when it can be met only in part (no weights, decision #8 style); soft cabin, dates or budget; re-searching other dates or airports from the R8 line; relaxations of three or more checks at once; changing F3/F4 defaults.
+- Loop 4 cut list: new LiteAPI endpoints (facility names, §9 Q12); amenities from free text or photos; an "Arrive before" that applies to one direction only; per-night price caps; booking a chosen number of rooms; changing S3.
+- Loop 5 cut list: the Book panel redesign (L4-D3, next UI loop); the "Stays that passed" mirror when flights block; a re-read on every pause (only once, at search); a Flexible plan type or refundable-rate hint (§9 Q11).
 - RL (decision #3). Visuals (Designer); providers and architecture (Engineer).
 
 ## 9. Open questions
@@ -268,3 +401,7 @@ The Engineer supplies fixture offers so every row runs without live data.
 | Q6 | (Loop 1) What does "luxury" mean? (a) 4★ or more, `inferred`; (b) 5★ only | PL (Kamal may override) | (a): common usage spans 4–5★, a 5★-only check plus walkable can empty the results, and More comfort still surfaces a 5★ when the budget allows; the chip is one tap to 5★ |
 | Q7 | (Loop 1) Extend decision #8 with a third alternative type, More comfort, capped by the budget (not 1.3×) when a budget is given? Options: (a) yes; (b) yes but with the 1.3× cap; (c) no, keep two types | Kamal | (a): it is the only change that gives T1 a second plan with today's data, and spending headroom is what Kamal's question implies. (b) is the fallback: T1 likely still gets a 4★→5★ or better-rated upgrade within $3,374 |
 | Q8 | (Loop 2) R24: add flight-threshold relaxations (connections up to 6 h, any hour) and two-change rows to R8? Options: (a) yes, both; (b) the single relaxations only (T3 still gets no plan); (c) neither, only the R23 line | PL (stands in for gate #1, decision #40) | (a): with today's data it is the only way T3 reaches a plan, defaults stay as they are, the traveler chooses, and the plan says what was relaxed. It follows the existing S1/S2 threshold relaxations |
+| Q9 | (Loop 4) R25: add the R8 rows "Include stays that don't say if they have <wish>" and "Don't require <wish>", and let soft wishes accept not-stated stays before being set aside? Options: (a) yes; (b) treat not stated as yes everywhere, with a warning (like decision #39 for bathrooms); (c) no change (live dead end stays) | PL (decision #40) | (a): a hard wish stays hard until the traveler taps, the plan says what isn't confirmed, and no stay with a stated "no" ever appears. (b) is simpler but would show "pet-friendly" plans nobody checked |
+| Q10 | (Loop 5) R34: one more intake call (Claude Haiku, about $0.0005) when an edited trip is searched. Options: (a) once at search when the text changed; (b) on every pause while typing; (c) never (keywords after any edit, today) | PL (no cap change; within $2/day) | (a): it fixes the silent loss for about $0.0005 per edited search; (b) costs 10× more for chips that keywords already show |
+| Q11 | Free cancellation: live T1's Lowest price stay is non-refundable, but the same hotel is refundable for +$50 (until Feb 18). In T2 all 3 plans are non-refundable, and a 4★ refundable stay costs +$10. Options: (a) PM-7 Flexible plan type (extends decision #8, Kamal); (b) a fact in the Free cancellation cell: "No · refundable at this hotel for +$50" (no new plan or swap); (c) nothing | Kamal for (a); PL for (b) | (b) next UI loop: one true fact about the plan's own hotel, small, no change to #8; (a) later if Kamal wants plans built around flexibility |
+| Q12 | LiteAPI already returns `facilityIds` on each hotel. Turning them into parking, pets, kitchen and A/C needs LiteAPI's facility list (`/data/facilities`), fetched once and saved as a fixture. Options: (a) yes, the PL fetches it once (one data call, expected free; confirm); (b) no | Kamal (decision #35: any new call) | (a) after Loop 4, if the Loop 4 metric shows most must-haves "not stated" |

@@ -9,14 +9,17 @@
 //   - src/ui/backend-remote.js  Phase 1: POST /api/trips, streamed POST /api/search
 // Live chips while typing always use the keyword parser, so typing costs nothing.
 //
-// Screens (one hash route each, so Back works): Home #/ → Your trip #/trip →
+// Screens (one hash route each, so Back works): Home #/ → Check your trip #/trip →
 // Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
+// Check your trip is skipped when there is nothing to ask, guess or flag
+// (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE,
+  fewerLine, countsLine, uncheckedNotes,
 } from '../curation/present.js';
 import { journeyRows } from '../curation/journey.js';
 import { fmtMoney, fmtDateRange } from '../curation/time.js';
@@ -132,11 +135,16 @@ function briefChips(b) {
   if (tg.separate_beds.on) chips.push({ id: 'toggle:separate_beds', text: 'Separate beds', mark: tg.separate_beds.mark, pref: true });
   if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
   if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
+  // Hotel class (Loop 1, R16): same toggle chip pattern; its menu offers Any, 2★–5★, Budget.
+  const hc = tg.hotel_class;
+  if (hc && hc.on) chips.push({ id: 'hotel_class', text: `Hotel ${hc.min_stars}★ or more`, mark: hc.mark, pref: true });
+  else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
   // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
   if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
-  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel : null, b.bags.value.toLowerCase(), 'private bath'].filter(Boolean).join(' · ');
-  chips.push({ id: 'defaults', text: defaultsText[0].toUpperCase() + defaultsText.slice(1), mark: 'default', static: true });
+  const bagsWords = /checked/i.test(b.bags.value) ? '1 carry-on + 1 checked bag each' : '1 carry-on each';
+  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel.toLowerCase() : null, bagsWords, 'private bathroom'].join(' · ').replace(/^ · /, '');
+  chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
 }
 
@@ -185,6 +193,12 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+  } else if (id === 'hotel_class') {
+    const hc = b.toggles.hotel_class;
+    const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);
+    items.push({ label: 'Any hotel class', current: !hc.on && !hc.budget, apply: set({ on: false, budget: false }) });
+    for (const n of [2, 3, 4, 5]) items.push({ label: `${n}★ or more`, current: hc.on && hc.min_stars === n, apply: set({ on: true, min_stars: n, budget: false }) });
+    items.push({ label: 'Budget stay (no class check)', current: hc.budget, apply: set({ on: false, budget: true }) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
   } else if (id.startsWith('toggle:')) {
@@ -257,7 +271,7 @@ function renderHome() {
   app().innerHTML = `
   <div class="home">
     <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
-    <p class="lede">We search flights and hotels across the web and bring back up to three plans worth booking. Cheapest good first.</p>
+    <p class="lede">Describe your trip. We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
       <textarea id="t1" maxlength="1000" placeholder="From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…">${esc(S.text)}</textarea>
@@ -343,12 +357,16 @@ async function submitHome() {
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
+  // Nothing to ask, guess or flag, and searchable: straight to the search (Designer loop-1 §3.2).
+  if (!tripNeedsCheck(S.brief) && BACKEND.canSearch(S.brief).ok) { startSearch(); return; }
   location.hash = '#/trip';
 }
 
-// ---- 2 · Your trip ---------------------------------------------------------------
+// ---- 2 · Check your trip -----------------------------------------------------------
 
-const QUESTION_WORDS = ['', 'One quick question.', 'Two quick questions.', 'Three quick questions.'];
+const QUESTION_WORDS = ['', 'One thing to check.', 'Two things to check.', 'Three things to check.'];
+// The line above the last question's buttons: answering it starts the search (Designer loop-1 §3.2).
+const START_LINES = { choice: "Pick one and we'll start the search.", city: "Pick one and we'll start the search.", dates: "Pick your dates and we'll start the search.", ages: "Add them and we'll start the search." };
 
 function tripStatus(b) {
   if (b.unsupported) return { ok: false, why: 'Not supported yet' };
@@ -358,21 +376,37 @@ function tripStatus(b) {
   return { ok: true, why: '' };
 }
 
-function questionHtml(q, i) {
-  const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}</button>`).join('');
-  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
+/** One question. `last`: answering it starts the search, so its buttons end in "→". */
+function questionHtml(q, i, last) {
+  const arrow = last ? ' →' : '';
+  const lead = !last ? '' : `<p class="small ash qlead">${esc(q.id === 'dates' && q.kind === 'choice' ? "Pick a week and we'll start the search." : START_LINES[q.kind] || '')}</p>`;
+  const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}${arrow}</button>`).join('');
+  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
-    return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}</button>`).join('')}</div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
   }
   if (q.kind === 'dates') {
-    return `<div class="q"><p>${esc(q.text)}</p><div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">Use these dates</button></div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">${last ? 'Find plans →' : 'Use these dates'}</button></div></div>`;
   }
   if (q.kind === 'ages') {
     const inputs = Array.from({ length: q.count }, (_, k) => `<label class="small ash">Child ${k + 1} <input type="number" min="0" max="17" data-age="${k}" style="width:70px"></label>`).join('');
-    return `<div class="q"><p>${esc(q.text)}</p><div class="inline">${inputs}<button class="btn sm ghost" type="button" data-q="${i}" data-ages="1">Save ages</button></div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="inline">${inputs}<button class="btn sm ghost" type="button" data-q="${i}" data-ages="1">${last ? 'Find plans →' : 'Save ages'}</button></div></div>`;
   }
   return '';
+}
+
+/**
+ * "Not used in the search yet" (Designer loop-1 #4, spec R17): every wish we
+ * can't check, quoted, plus the intake agent's own note, shown before the
+ * search so nothing the traveler wrote is dropped unseen.
+ */
+function notUsedHtml(b) {
+  const wishes = uncheckedNotes(b);
+  const intake = S.intakeNote ? `<p class="small ash">${esc(S.intakeNote)}</p>` : '';
+  if (!wishes.length) return intake ? `<div class="notused">${intake}</div>` : '';
+  return `<div class="notused"><p class="small"><span class="dotnote"></span><b>Not used in the search yet.</b> Plans are picked on price, location, reviews and hotel class.</p>
+    ${wishes.map((w) => `<p class="small">${esc(w)}</p>`).join('')}${intake}</div>`;
 }
 
 function redEyeNote(b) {
@@ -394,7 +428,7 @@ function renderTrip(refocusChip) {
   const b = S.brief;
   const n = b.questions.length;
   const status = tripStatus(b);
-  const title = n ? `Got it. ${QUESTION_WORDS[n]}` : "Here's your trip.";
+  const title = n ? QUESTION_WORDS[n] : briefGuesses(b) ? 'Check our guesses, then find plans.' : 'Check your trip, then find plans.';
   const can = BACKEND.canSearch(b);
   const routeNote = !b.unsupported && !n && !can.ok && can.note ? `<p class="note">${esc(can.note)}</p>` : '';
   const moreOpen = document.getElementById('more') && document.getElementById('more').getAttribute('aria-expanded') === 'true';
@@ -405,24 +439,23 @@ function renderTrip(refocusChip) {
       <label for="t2" class="small ash">Your trip, in your words</label>
       <textarea id="t2" maxlength="1000">${esc(S.text)}</textarea>
       <div class="heard" aria-label="What we understood" aria-live="polite">${chipsHtml(b, true)}</div>
+      <p class="small ash chiphelp">Tap anything to change it. An outline means it's our guess.</p>
       <div class="pop" id="pop" role="menu"></div>
-      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map(questionHtml).join('')}
+      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-      ${redEyeNote(b)}${routeNote}
+      ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
         const t = b.toggles[k];
         const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
         return `<div class="switch"><span>${esc(name)}</span><span class="st">${t.on ? 'On' : 'Off'}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
-      }).join('')}</div></div>
+      }).join('')}
+        <div class="switch"><label for="classSel">Hotel class</label><select id="classSel" data-class="1">${classOptions(b)}</select></div>
+      </div></div>
       <div class="sheetfoot">
         <button class="small ash ul" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">More options</button>
-        <span>${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button></span>
+        <span>${n ? '' : `${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button>`}</span>
       </div>
     </div>
-    <aside class="side">
-      <p>How to read the chips</p>
-      <div class="legend"><span><i></i>You said it</span><span><i class="g"></i>We guessed — check it</span><span><i class="d"></i>Our default</span></div>
-    </aside>
   </div>`;
 
   document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
@@ -456,6 +489,8 @@ function renderTrip(refocusChip) {
       if (ages.some((a) => !(a >= 0 && a <= 17) || Number.isNaN(a))) return;
       S.brief = setBriefField(b, 'travelers', { adults: b.travelers.adults, children: ages }, places);
     }
+    // The answer to the last open question starts the search, if nothing else blocks it (Designer loop-1 §3.2).
+    if (b.questions.length === 1 && tripStatus(S.brief).ok) { findPlans(); return; }
     renderTrip();
   }));
 
@@ -496,15 +531,35 @@ function renderTrip(refocusChip) {
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
   }));
-  document.getElementById('find').addEventListener('click', () => {
-    if (!tripStatus(S.brief).ok) return;
-    // A fresh search from the brief: relaxations from "Try this" end here
-    // (toggle relaxations already show as switches the traveler can see).
-    S.config = DATA.config;
-    S.relaxed = [];
-    S.undo = [];
-    startSearch();
+  const classSel = document.getElementById('classSel');
+  classSel.addEventListener('change', () => {
+    const v = classSel.value;
+    const value = v === 'any' ? { on: false, budget: false } : v === 'budget' ? { on: false, budget: true } : { on: true, min_stars: Number(v), budget: false };
+    S.brief = setBriefField(S.brief, 'toggle:hotel_class', value, DATA.places);
+    renderTrip();
+    const again = document.getElementById('classSel');
+    if (again) again.focus();
   });
+  const find = document.getElementById('find');
+  if (find) find.addEventListener('click', findPlans);
+}
+
+/** A fresh search from the brief: relaxations from "Try this" end here
+ *  (toggle relaxations already show as switches the traveler can see). */
+function findPlans() {
+  if (!tripStatus(S.brief).ok) return;
+  S.config = DATA.config;
+  S.relaxed = [];
+  S.undo = [];
+  startSearch();
+}
+
+/** Hotel class choices for More options (Loop 1, R16). */
+function classOptions(b) {
+  const hc = b.toggles.hotel_class;
+  const cur = hc.budget ? 'budget' : hc.on ? String(hc.min_stars) : 'any';
+  const opts = [['any', 'Any'], ['2', '2★ or more'], ['3', '3★ or more'], ['4', '4★ or more'], ['5', '5★ or more'], ['budget', 'Budget stay']];
+  return opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
 }
 
 /** Re-parse edited text, then re-apply every field the traveler set by hand. */
@@ -520,7 +575,7 @@ function rereadKeepingSet(text, old) {
     anchor: () => old.anchor.value,
   };
   for (const [f, v] of Object.entries(keep)) if (old[f].mark === 'set') b = setBriefField(b, f, v(), places);
-  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') b = setBriefField(b, `toggle:${k}`, { on: t.on }, places);
+  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
   return b;
 }
 
@@ -576,15 +631,14 @@ function tripLengthWord(b) {
 function progressRows() {
   const b = S.brief;
   const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
-  const guesses = [b.origin, b.destination, b.travelers, b.anchor].filter((f) => f.mark === 'inferred').length
-    + Object.values(b.toggles).filter((t) => t.on && t.mark === 'inferred').length;
+  const guesses = briefGuesses(b);
   const p = S.progress;
   const plans = p.plans && p.plans.status === 'done' ? (p.plans.passed ? `${p.plans.passed} plan${p.plans.passed === 1 ? '' : 's'}` : 'None pass') : '';
   const rows = [
-    { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} facts, ${guesses} guesses` },
+    { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
     { key: 'flights', name: 'Flights' },
-    p.live_check ? { key: 'live_check', name: 'Live check on the fares' } : null,
-    { key: 'stays', name: `Stays near ${b.anchor.value}` },
+    p.live_check ? { key: 'live_check', name: 'Live price check on flights' } : null,
+    { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
     { key: 'plans', name: 'Build plans', looked: '—', passed: plans },
   ].filter(Boolean);
   return rows.map((r) => {
@@ -610,7 +664,7 @@ function drawProgress() {
     if (next) next.state = 'now';
   }
   body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state]})</span>${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
-    <td class="r num" data-l="Looked at">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
+    <td class="r num" data-l="Checked">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
 }
 
 function renderSearch() {
@@ -633,11 +687,11 @@ function renderSearch() {
   <div class="studio">
     ${railHtml()}
     <div class="stage">
-      <h2 tabindex="-1">Putting your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))} together.</h2>
-      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute. Keep this tab open.'}</p>
+      <h2 tabindex="-1">Finding plans for your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))}.</h2>
+      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.</p>
       <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
         <caption class="sr">Search progress</caption>
-        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Looked at</th><th scope="col" class="r">Passed our checks</th></tr></thead>
+        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Checked</th><th scope="col" class="r">Passed</th></tr></thead>
         <tbody id="progBody"></tbody>
       </table>
       <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
@@ -668,8 +722,8 @@ function cmpCell(row, c) {
 }
 
 function howHtml(r) {
-  const h = howWePicked(r);
-  return `<details class="how"><summary class="ul">How we picked these</summary>
+  const h = howWePicked(r, S.brief);
+  return `<details class="how" id="how"><summary class="ul">How we picked these</summary>
     <p class="small ash" style="margin-top:12px">${h.summary.map(esc).join('<br>')}</p>
     <table class="tbl stack"><caption class="sr">Offers dropped per check</caption>
       <thead><tr><th scope="col">Check</th><th scope="col" class="r">Dropped</th></tr></thead>
@@ -704,28 +758,56 @@ function renderPlans() {
   }
   const c = ctx();
   const table = comparisonTable(r.plans, c);
-  const above = r.notes.filter((n) => n.code === 'overnight_fallback');
-  const below = r.notes.filter((n) => !['overnight_fallback', 'over_budget'].includes(n.code));
+  // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
+  // block (R20), notes, the table, the totals note, How we picked.
+  const notes = r.notes.filter((n) => n.code !== 'over_budget');
   const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
+  const why = fewerLine(r, S.config);
+  const whyBlock = why ? `<div class="whyfew" role="note">
+      <p class="lead">${esc(why)}</p>
+      <p class="small">${esc(countsLine(r))}</p>
+      <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
+    </div>` : '';
+  const split = table.rows.findIndex((row) => row.id === table.detailsFrom);
+  const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const n = r.plans.length;
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-    <h2 tabindex="-1">${esc(titleFor(r.plans.length))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay that pass every check.${r.plans.length > 1 ? ' The alternatives each change one part, for one reason.' : ''}</p>
-    ${relaxedLine}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
-    <div class="scroller lpin" tabindex="0" aria-label="Plan comparison, scrollable">
+    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
+    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay. Lowest price first.</p>
+    ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
+    <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
         <tbody>
-          ${table.rows.map((row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`).join('')}
-          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">Open plan</a></td>`).join('')}</tr>
+          ${table.rows.slice(0, split).map(rowHtml).join('')}
+          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr>
+          <tr class="subh"><th scope="row">Details</th>${r.plans.map(() => '<td></td>').join('')}</tr>
+          ${table.rows.slice(split).map(rowHtml).join('')}
         </tbody>
       </table>
     </div>
-    <p class="hint">Swipe to compare all ${r.plans.length === 3 ? 'three' : 'the'} plans →</p>
-    <div class="notes">${below.map(noteLine).join('')}</div>
+    <p class="hint" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
     ${howHtml(r)}
   </div></div>`;
+  updateSwipeHint();
+  const see = document.getElementById('seeChecks');
+  if (see) see.addEventListener('click', () => {
+    const how = document.getElementById('how');
+    how.open = true;
+    how.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    how.querySelector('summary').focus({ preventScroll: true });
+  });
   wireUndo();
+}
+
+/** The swipe hint shows only when the comparison is wider than its box (Designer loop-1 §3.4). */
+function updateSwipeHint() {
+  const box = document.getElementById('cmpScroll');
+  const hint = document.getElementById('cmpHint');
+  if (!box || !hint) return;
+  const plans = S.result ? S.result.plans.length : 0;
+  hint.style.display = plans > 1 && box.scrollWidth > box.clientWidth + 1 ? 'block' : 'none';
 }
 
 /** Undo the last "Try this": restore the brief and rules from before it and show that result again. */
@@ -752,6 +834,9 @@ function applyRelaxation(x) {
   S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice(), result: S.result, sample: S.sample, now: S.now });
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
+  } else if (x.apply.set_toggle) {
+    // "Allow 3★ and up" (AC38b): the toggle stays on with a lower value.
+    S.brief = setBriefField(S.brief, `toggle:${x.apply.set_toggle}`, x.apply.value, DATA.places);
   } else if (x.apply.set) {
     const copy = JSON.parse(JSON.stringify(S.config));
     for (const [path, value] of Object.entries(x.apply.set)) {
@@ -788,7 +873,7 @@ function flightBodyHtml(body, isCurrent, n) {
 function stayRowHtml(row, isCurrent) {
   return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
-    <td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
+    <td>${esc(row.class)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
     <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
@@ -811,7 +896,7 @@ function renderPlan(key) {
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
     if (!from.length) return '';
-    return from.length === 1 ? `Show the ${from[0]} plan's ${part}` : `Show other plans' ${part}`;
+    return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Swap in another plan's ${part}`;
   };
   const fOther = toggleText('flight');
   const sOther = toggleText('stay');
@@ -820,10 +905,10 @@ function renderPlan(key) {
   const shown = plans.find((p) => p.key === key);
   // D-03: once a part differs from the opened plan, it is no longer that named plan.
   const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
-  const headerColor = headerLabel === 'Cheapest good' ? 'var(--terra)' : 'var(--ink)';
+  const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Cheapest good${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
   app().innerHTML = `
   <div class="planview">
@@ -859,11 +944,11 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr><th scope="col">Stay</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
+              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
               ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
             </table>
           </div>
-          <p class="hint">Swipe the table for rating, room and cancellation →</p>
+          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
         </div>
 
         <details class="brk"><summary class="ul">Price breakdown</summary>
@@ -923,7 +1008,7 @@ function renderHow() {
   const t = (cap, list) => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">Check</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">How it works</h2>
-    <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the cheapest total wins; at most two alternatives each change one part for one reason.</p>
+    <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the lowest total comes first; at most two alternatives each change one part for one reason.</p>
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
@@ -939,10 +1024,11 @@ function renderHow() {
       ['Honest price', 'Rate × nights + taxes + mandatory fees; unknown fees are labeled'],
     ])}
     <h4>The plans</h4>${t('Plan rules', [
-      ['Cheapest good', 'Lowest total trip cost; ties go to the shorter journey'],
-      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
-      ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
-      ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
+      ['Lowest price', 'Lowest total trip cost; ties go to the shorter journey'],
+      ['Fastest', `Shortest journey with the Lowest price stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
+      ['Best located', `Closest stay with the Lowest price flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
+      ['More comfort', `The Lowest price flight with the stay that has the most stars (as the source lists them), then the best reviews, if it has more stars or reviews at least ${c.plans.comfort_min_review_gain} higher`],
+      ['Cost cap', `Fastest and Best located cost at most ${c.plans.alternative_cost_cap_ratio} × Lowest price and stay within your budget; More comfort ${c.plans.comfort_cap === 'budget' ? `may use your whole budget (without one, at most ${c.plans.alternative_cost_cap_ratio} ×)` : `costs at most ${c.plans.alternative_cost_cap_ratio} × Lowest price, within your budget`}`],
     ])}
     <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
   </div>`;
@@ -951,7 +1037,7 @@ function renderHow() {
 function renderAbout() {
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">About</h2>
-    <p>Itinera is a travel concierge that brings back up to three plans worth booking, cheapest good first, and shows exactly why each one made the cut.</p>
+    <p>Itinera is a travel concierge that brings back up to three plans worth booking, lowest price first, and shows exactly why each one made the cut.</p>
     <p>${BACKEND.sample
       ? 'This version runs on hand-made sample data for three routes, to prove the flow and the curation rules. Nothing is booked or paid here, and links go to placeholder sample sites.'
       : 'Flights and stays come from the providers named on each row; each price shows its source and age. Nothing is booked or paid here: each part is booked with its provider.'}</p>
@@ -1000,5 +1086,6 @@ export function startApp(env) {
   S.sample = BACKEND.sample;
   initTheme();
   window.addEventListener('hashchange', route);
+  window.addEventListener('resize', updateSwipeHint);
   route();
 }

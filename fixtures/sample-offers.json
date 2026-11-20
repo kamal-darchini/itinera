@@ -1,5 +1,5 @@
 {
-  "_note": "Phase 0 sample offers. NOT real prices or schedules: plausible, hand-made data so the curation rules can be seen working. Times are local clock times; `dep_day` / `arr_day` count days from the direction's base date (outbound = trip start, return = trip end). Ages are relative to the moment the page runs (`retrieved_min_ago`, `expires_in_min`). Each offer's `_why` says which rule it exercises. `link`: item = the source gives the item's own page; search = only a pre-filled search; none = no link (excluded, AC30c).",
+  "_note": "Phase 0 sample offers. NOT real prices or schedules: plausible, hand-made data so the curation rules can be seen working. Times are local clock times; `dep_day` / `arr_day` count days from the direction's base date (outbound = trip start, return = trip end). Ages are relative to the moment the page runs (`retrieved_min_ago`, `expires_in_min`). Each offer's `_why` says which rule it exercises. Stays carry `stars`: the hotel class as the sample source lists it (null = not listed; spec R21). `link`: item = the source gives the item's own page; search = only a pre-filled search; none = no link (excluded, AC30c).",
 
   "sources": {
     "FareSite": { "host": "faresite.example", "kind": "flight" },
@@ -159,7 +159,7 @@
         {
           "id": "lis-casa-graca", "_why": "Cheapest good stay. 14 min walk, uphill.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Casa Graça", "type": "Guesthouse", "area": "Graça", "lat": 38.7163, "lng": -9.1310,
+          "name": "Casa Graça", "type": "Guesthouse", "stars": null, "area": "Graça", "lat": 38.7163, "lng": -9.1310,
           "to_anchor": { "walk_min": 14, "transit_min": 18 }, "terrain_note": "Uphill on the way back", "airport_transfer_min": 25,
           "review": { "score": 8.8, "scale": 10, "count": 412 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -170,7 +170,7 @@
         {
           "id": "lis-rua-nova", "_why": "Best located: 4 min walk, 10 min closer than Casa Graça.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Hotel Rua Nova", "type": "Boutique hotel", "area": "Chiado", "lat": 38.7108, "lng": -9.1420,
+          "name": "Hotel Rua Nova", "type": "Boutique hotel", "stars": 4, "area": "Chiado", "lat": 38.7108, "lng": -9.1420,
           "to_anchor": { "walk_min": 4, "transit_min": 6 }, "terrain_note": "Flat", "airport_transfer_min": 20,
           "review": { "score": 9.2, "scale": 10, "count": 1180 },
           "room": { "type": "Superior double", "rooms": 1, "sleeps": 2, "beds": "1 king bed", "separate_beds": false, "bathroom": "private" },
@@ -181,7 +181,7 @@
         {
           "id": "lis-ribeira-flats", "_why": "Good, not picked (Rua Nova is closer). Fees unknown: kept, labeled 'excl. possible local fees'. Search link only (AC30b).",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 200, "expires_in_min": 1440, "link": "search",
-          "name": "Ribeira Flats", "type": "Apartment", "area": "Cais do Sodré", "lat": 38.7068, "lng": -9.1446,
+          "name": "Ribeira Flats", "type": "Apartment", "stars": null, "area": "Cais do Sodré", "lat": 38.7068, "lng": -9.1446,
           "to_anchor": { "walk_min": 6, "transit_min": 8 }, "terrain_note": "Flat", "airport_transfer_min": 20,
           "review": { "score": 9.0, "scale": 10, "count": 240 },
           "room": { "type": "One-bedroom apartment", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
@@ -192,7 +192,7 @@
         {
           "id": "lis-pensao-rossio", "_why": "Reviewed 4.2 / 5 (= 8.4 / 10): passes S2 after normalizing (AC12). Good, not picked.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
-          "name": "Pensão Rossio", "type": "Guesthouse", "area": "Baixa", "lat": 38.7139, "lng": -9.1394,
+          "name": "Pensão Rossio", "type": "Guesthouse", "stars": 2, "area": "Baixa", "lat": 38.7139, "lng": -9.1394,
           "to_anchor": { "walk_min": 9, "transit_min": 10 }, "terrain_note": "Flat", "airport_transfer_min": 20,
           "review": { "score": 4.2, "scale": 5, "count": 300 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -203,7 +203,7 @@
         {
           "id": "lis-miradouro", "_why": "Within 30 min, but a 25-minute climb on foot: fails Walkable to Chiado (≤ 15 min walk).",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Miradouro Suites", "type": "Hotel", "area": "Graça", "lat": 38.7180, "lng": -9.1300,
+          "name": "Miradouro Suites", "type": "Hotel", "stars": 3, "area": "Graça", "lat": 38.7180, "lng": -9.1300,
           "to_anchor": { "walk_min": 25, "transit_min": 18 }, "terrain_note": "Steep climb", "airport_transfer_min": 25,
           "review": { "score": 9.1, "scale": 10, "count": 300 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
@@ -214,7 +214,7 @@
         {
           "id": "lis-alfama-rooms", "_why": "Rated 7.9 / 10: fails S2.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Alfama Rooms", "type": "Guesthouse", "area": "Alfama", "lat": 38.7118, "lng": -9.1300,
+          "name": "Alfama Rooms", "type": "Guesthouse", "stars": null, "area": "Alfama", "lat": 38.7118, "lng": -9.1300,
           "to_anchor": { "walk_min": 10, "transit_min": 12 }, "terrain_note": "Hilly", "airport_transfer_min": 25,
           "review": { "score": 7.9, "scale": 10, "count": 520 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -225,7 +225,7 @@
         {
           "id": "lis-bairro-studio", "_why": "Rated 9.4 / 10 but from only 12 reviews: fails S2.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Bairro Alto Studio", "type": "Apartment", "area": "Bairro Alto", "lat": 38.7130, "lng": -9.1460,
+          "name": "Bairro Alto Studio", "type": "Apartment", "stars": null, "area": "Bairro Alto", "lat": 38.7130, "lng": -9.1460,
           "to_anchor": { "walk_min": 7, "transit_min": 9 }, "terrain_note": "Hilly", "airport_transfer_min": 25,
           "review": { "score": 9.4, "scale": 10, "count": 12 },
           "room": { "type": "Studio", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -236,7 +236,7 @@
         {
           "id": "lis-baixa-hostel", "_why": "Private room but a shared bathroom: fails S4.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Baixa Hostel", "type": "Hostel", "area": "Baixa", "lat": 38.7110, "lng": -9.1370,
+          "name": "Baixa Hostel", "type": "Hostel", "stars": null, "area": "Baixa", "lat": 38.7110, "lng": -9.1370,
           "to_anchor": { "walk_min": 5, "transit_min": 7 }, "terrain_note": "Flat", "airport_transfer_min": 20,
           "review": { "score": 9.0, "scale": 10, "count": 2000 },
           "room": { "type": "Private double", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "shared" },
@@ -247,7 +247,7 @@
         {
           "id": "lis-parque-riverside", "_why": "35 min by transit to Chiado: fails S1.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "item",
-          "name": "Parque Riverside Hotel", "type": "Hotel", "area": "Parque das Nações", "lat": 38.7680, "lng": -9.0940,
+          "name": "Parque Riverside Hotel", "type": "Hotel", "stars": 3, "area": "Parque das Nações", "lat": 38.7680, "lng": -9.0940,
           "to_anchor": { "transit_min": 35 }, "airport_transfer_min": 12,
           "review": { "score": 8.6, "scale": 10, "count": 900 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 king bed", "separate_beds": false, "bathroom": "private" },
@@ -258,7 +258,7 @@
         {
           "id": "lis-chiado-terrace", "_why": "Would be the cheapest good stay and the closest, but has no link to its source: excluded (AC30c).",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 120, "expires_in_min": 1440, "link": "none",
-          "name": "Chiado Terrace", "type": "Hotel", "area": "Chiado", "lat": 38.7105, "lng": -9.1425,
+          "name": "Chiado Terrace", "type": "Hotel", "stars": 4, "area": "Chiado", "lat": 38.7105, "lng": -9.1425,
           "to_anchor": { "walk_min": 3, "transit_min": 5 }, "terrain_note": "Flat", "airport_transfer_min": 20,
           "review": { "score": 9.3, "scale": 10, "count": 600 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
@@ -321,7 +321,7 @@
         {
           "id": "mex-casa-roma", "_why": "Cheapest good stay and also the closest good one.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
-          "name": "Casa Roma Norte", "type": "Guesthouse", "area": "Roma Norte", "lat": 19.4180, "lng": -99.1610,
+          "name": "Casa Roma Norte", "type": "Guesthouse", "stars": null, "area": "Roma Norte", "lat": 19.4180, "lng": -99.1610,
           "to_anchor": { "walk_min": 8, "transit_min": 10 }, "terrain_note": "Flat, tree-lined streets", "airport_transfer_min": 35,
           "review": { "score": 9.1, "scale": 10, "count": 320 },
           "room": { "type": "Queen room", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
@@ -332,7 +332,7 @@
         {
           "id": "mex-condesa-park", "_why": "Good but farther and dearer.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
-          "name": "Hotel Condesa Park", "type": "Hotel", "area": "Condesa", "lat": 19.4120, "lng": -99.1720,
+          "name": "Hotel Condesa Park", "type": "Hotel", "stars": 4, "area": "Condesa", "lat": 19.4120, "lng": -99.1720,
           "to_anchor": { "walk_min": 12, "transit_min": 14 }, "terrain_note": "Flat", "airport_transfer_min": 40,
           "review": { "score": 8.7, "scale": 10, "count": 1050 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -343,7 +343,7 @@
         {
           "id": "mex-centro", "_why": "Cheap, but 34 min by transit: fails S1.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
-          "name": "Centro Histórico Hotel", "type": "Hotel", "area": "Centro Histórico", "lat": 19.4326, "lng": -99.1332,
+          "name": "Centro Histórico Hotel", "type": "Hotel", "stars": 3, "area": "Centro Histórico", "lat": 19.4326, "lng": -99.1332,
           "to_anchor": { "transit_min": 34 }, "airport_transfer_min": 25,
           "review": { "score": 8.9, "scale": 10, "count": 2300 },
           "room": { "type": "Double room", "rooms": 1, "sleeps": 2, "beds": "1 double bed", "separate_beds": false, "bathroom": "private" },
@@ -354,7 +354,7 @@
         {
           "id": "mex-roma-loft", "_why": "Closest, but only 40 reviews: fails S2.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 150, "expires_in_min": 1440, "link": "item",
-          "name": "Roma Loft", "type": "Apartment", "area": "Roma Norte", "lat": 19.4170, "lng": -99.1600,
+          "name": "Roma Loft", "type": "Apartment", "stars": null, "area": "Roma Norte", "lat": 19.4170, "lng": -99.1600,
           "to_anchor": { "walk_min": 3, "transit_min": 5 }, "terrain_note": "Flat", "airport_transfer_min": 35,
           "review": { "score": 9.5, "scale": 10, "count": 40 },
           "room": { "type": "Loft", "rooms": 1, "sleeps": 2, "beds": "1 queen bed", "separate_beds": false, "bathroom": "private" },
@@ -417,7 +417,7 @@
         {
           "id": "kix-shinsaibashi", "_why": "Cheapest good stay; a family room for 4.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
-          "name": "Hotel Shinsaibashi", "type": "Hotel", "area": "Shinsaibashi", "lat": 34.6730, "lng": 135.5010,
+          "name": "Hotel Shinsaibashi", "type": "Hotel", "stars": 3, "area": "Shinsaibashi", "lat": 34.6730, "lng": 135.5010,
           "to_anchor": { "walk_min": 12, "transit_min": 15 }, "terrain_note": "Flat", "airport_transfer_min": 50,
           "review": { "score": 8.6, "scale": 10, "count": 2100 },
           "room": { "type": "Family room", "rooms": 1, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
@@ -428,7 +428,7 @@
         {
           "id": "kix-namba-apt", "_why": "Good, but only 4 min closer: not enough for Best located.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
-          "name": "Namba Family Apartment", "type": "Apartment", "area": "Namba", "lat": 34.6650, "lng": 135.5010,
+          "name": "Namba Family Apartment", "type": "Apartment", "stars": null, "area": "Namba", "lat": 34.6650, "lng": 135.5010,
           "to_anchor": { "walk_min": 5, "transit_min": 7 }, "terrain_note": "Flat", "airport_transfer_min": 45,
           "review": { "score": 9.0, "scale": 10, "count": 410 },
           "room": { "type": "Two-bedroom apartment", "rooms": 2, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
@@ -439,7 +439,7 @@
         {
           "id": "kix-dotonbori", "_why": "Best located once flights pass: 1 min walk.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
-          "name": "Dotonbori Riverside Inn", "type": "Hotel", "area": "Dotonbori", "lat": 34.6687, "lng": 135.5013,
+          "name": "Dotonbori Riverside Inn", "type": "Hotel", "stars": 4, "area": "Dotonbori", "lat": 34.6687, "lng": 135.5013,
           "to_anchor": { "walk_min": 1, "transit_min": 3 }, "terrain_note": "Flat", "airport_transfer_min": 45,
           "review": { "score": 9.2, "scale": 10, "count": 880 },
           "room": { "type": "Family suite", "rooms": 1, "sleeps": 4, "beds": "2 double beds", "separate_beds": true, "bathroom": "private" },
@@ -450,7 +450,7 @@
         {
           "id": "kix-umeda", "_why": "Cheap, but sleeps 3: fails S3 for a party of 4.",
           "source": "StaySite", "price_type": "cached", "retrieved_min_ago": 180, "expires_in_min": 1440, "link": "item",
-          "name": "Umeda Tower Hotel", "type": "Hotel", "area": "Umeda", "lat": 34.7025, "lng": 135.4959,
+          "name": "Umeda Tower Hotel", "type": "Hotel", "stars": 4, "area": "Umeda", "lat": 34.7025, "lng": 135.4959,
           "to_anchor": { "transit_min": 14 }, "airport_transfer_min": 60,
           "review": { "score": 8.9, "scale": 10, "count": 1600 },
           "room": { "type": "Triple room", "rooms": 1, "sleeps": 3, "beds": "3 single beds", "separate_beds": true, "bathroom": "private" },

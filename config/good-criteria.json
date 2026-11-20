@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-18.1",
+  "version": "2026-11-19.1",
   "_note": "PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.",
 
   "flight_checks": {
@@ -45,7 +45,11 @@
   "plans": {
     "fastest_min_saving_min": 120,
     "best_located_min_closer_min": 10,
-    "alternative_cost_cap_ratio": 1.3
+    "alternative_cost_cap_ratio": 1.3,
+    "_comfort_note": "More comfort (Loop 1, spec R18, decision #42): the Cheapest good flight + the good stay with the most stars, then the best reviews, then the lower price. comfort_cap 'budget' = within the budget when one is given, else alternative_cost_cap_ratio x Cheapest good (Kamal's Q7 = a); 'ratio' = the same cap as the other alternatives (Q7 = b). Shown only with at least comfort_min_extra_stars more stars, or the same stars and a review score at least comfort_min_review_gain higher (out of 10).",
+    "comfort_cap": "budget",
+    "comfort_min_extra_stars": 1,
+    "comfort_min_review_gain": 0.5
   },
 
   "freshness": {
@@ -67,6 +71,8 @@
     { "id": "walkable_off", "applies_to": "stay", "turn_off_toggle": "walkable", "label": "Stay up to 30 min from {anchor}" },
     { "id": "free_cancel_off", "applies_to": "stay", "turn_off_toggle": "free_cancellation_only", "label": "Allow non-refundable stays" },
     { "id": "separate_beds_off", "applies_to": "stay", "turn_off_toggle": "separate_beds", "label": "Any bed setup" },
+    { "id": "hotel_class_lower", "applies_to": "stay", "lower_toggle": "hotel_class", "label": "Allow {stars}★ and up" },
+    { "id": "hotel_class_off", "applies_to": "stay", "turn_off_toggle": "hotel_class", "label": "Any hotel class" },
     { "id": "s1_45", "applies_to": "stay", "set": { "stay_checks.S1_max_minutes_to_anchor": 45 }, "label": "Stay up to 45 min from {anchor}" },
     { "id": "s2_75", "applies_to": "stay", "set": { "stay_checks.S2_min_score_out_of_10": 7.5 }, "label": "Accept reviews from 7.5 / 10" }
   ]

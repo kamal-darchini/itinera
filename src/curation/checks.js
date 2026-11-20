@@ -157,6 +157,11 @@ export function stayFailures(s, ctx) {
   }
   if (toggleOn(brief, 'free_cancellation_only', suspended) && !s.cancellation.free) fails.push('T_free_cancel');
   if (toggleOn(brief, 'separate_beds', suspended) && !s.room.separate_beds) fails.push('T_separate_beds');
+  // Hotel class N★ or more (Loop 1, spec §3.3): the class must be listed by the source and ≥ N.
+  if (toggleOn(brief, 'hotel_class', suspended)) {
+    const min = brief.toggles.hotel_class.min_stars;
+    if (!known(s.stars) || s.stars < min) fails.push('T_hotel_class');
+  }
   if (toggleOn(brief, 'must_haves', suspended)) {
     const need = brief.toggles.must_haves.items || [];
     if (need.some((item) => !s.amenities.includes(item))) fails.push('T_must_have');
@@ -206,6 +211,7 @@ export function checkLabel(id, cfg, brief, kind) {
     T_free_cancel: 'Stays: no free cancellation',
     T_separate_beds: 'Stays: no separate beds',
     T_must_have: 'Stays: missing a must-have',
+    T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
   return labels[id] || id;
 }
@@ -221,6 +227,7 @@ export function checkShortName(id, cfg, brief) {
     T_free_cancel: 'Free cancellation only',
     T_separate_beds: 'Separate beds',
     T_must_have: 'Your must-haves',
+    T_hotel_class: `Hotel class ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★ or more`,
   };
   return names[id] || checkLabel(id, cfg, brief).replace(/^(Flights|Stays): /, '');
 }

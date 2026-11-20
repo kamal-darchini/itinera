@@ -9,7 +9,10 @@
 //        flight lands to the day the return leaves (spec §4, AC32).
 //      - Overnight fallback: an *inferred* "No overnight flights" that rules
 //        out every flight is suspended, with a note (spec §3.3, AC28a).
-//   3. Pick Cheapest good, Fastest, Best located          (pick.js)
+//      - Hotel class fallback: an *inferred* "Hotel class N★ or more"
+//        that leaves no plan is suspended too, with a note (§3.3, AC38a).
+//   3. Pick Cheapest good + ≤ 2 of Fastest, Best located,
+//      More comfort, and say why any type is missing      (pick.js)
 //   4. Live check on the shortlist (if a live source is given):
 //      apply the new prices once and re-pick (AC20); if the live source
 //      failed, say so and keep the cached prices (AC24).
@@ -159,11 +162,22 @@ export function findRelaxations(input, blocking) {
   const tries = [];
   for (const r of config.relaxations) {
     let next = { ...input, liveCheck: null, skipRelaxations: true };
+    let label = r.label;
+    let apply = null;
     if (r.turn_off_toggle) {
       const t = brief.toggles[r.turn_off_toggle];
       if (!t || !t.on) continue;
       const toggles = { ...brief.toggles, [r.turn_off_toggle]: { ...t, on: false } };
       next = { ...next, brief: { ...brief, toggles } };
+      apply = { turn_off_toggle: r.turn_off_toggle };
+    } else if (r.lower_toggle) {
+      // "Allow 3★ and up" for a 4★ class (AC38b): one step down, never below 1★.
+      const t = brief.toggles[r.lower_toggle];
+      if (!t || !t.on || !(t.min_stars > 1)) continue;
+      const value = { min_stars: t.min_stars - 1 };
+      next = { ...next, brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } } };
+      label = label.replace('{stars}', String(value.min_stars));
+      apply = { set_toggle: r.lower_toggle, value };
     } else if (r.set) {
       next = { ...next, config: withConfig(config, r.set) };
     }
@@ -172,10 +186,10 @@ export function findRelaxations(input, blocking) {
     if (res.plans.length > 0) {
       tries.push({
         id: r.id,
-        label: r.label.replace('{anchor}', brief.anchor.value),
+        label: label.replace('{anchor}', brief.anchor.value),
         plans: res.plans.length,
         from: res.plans[0].total,
-        apply: r.turn_off_toggle ? { turn_off_toggle: r.turn_off_toggle } : { set: r.set },
+        apply: apply || { set: r.set },
       });
     }
   }
@@ -192,7 +206,22 @@ export function findRelaxations(input, blocking) {
 export function runCuration(input) {
   const notes = [];
   let rawFlights = input.flights;
-  let state = evaluate(input, rawFlights, new Set());
+  // Toggles suspended for this run (the inferred fallbacks). Kept across the live-check re-pick.
+  let base = new Set();
+  let state = evaluate(input, rawFlights, base);
+  // Hotel class fallback (spec §3.3, AC38a): same rule as the overnight one,
+  // for an *inferred* class (e.g. "luxury" → 4★). A class the traveler set
+  // stays hard and leads to the R8 relaxations instead.
+  let classFallback = false;
+  const hc = input.brief.toggles.hotel_class;
+  if (state.picked.plans.length === 0 && state.goodFlights.length > 0 && hc && hc.on && hc.mark === 'inferred') {
+    const trial = evaluate(input, rawFlights, new Set(['hotel_class']));
+    if (trial.picked.plans.length > 0) {
+      state = trial;
+      base = new Set(['hotel_class']);
+      classFallback = true;
+    }
+  }
   const priceChanges = [];
   let live = null;
 
@@ -205,7 +234,7 @@ export function runCuration(input) {
       const { updated, changes } = applyLiveQuotes(rawFlights, state, input.liveCheck.quotes || {});
       live = { status: 'ok', source: input.liveCheck.source, checked: changes.length };
       rawFlights = updated;
-      state = evaluate(input, rawFlights, new Set());
+      state = evaluate(input, rawFlights, new Set(base));
       for (const c of changes) {
         const after = state.flights.find((f) => f.id === c.id);
         if (after.total !== c.before_total) priceChanges.push({ id: c.id, before: c.before_total, after: after.total });
@@ -214,9 +243,10 @@ export function runCuration(input) {
     }
   }
 
+  if (classFallback) notes.unshift({ code: 'class_fallback', min_stars: hc.min_stars });
   if (state.overnightFallback) notes.unshift({ code: 'overnight_fallback' });
-  const { plans, fewer, over_budget } = state.picked;
-  for (const f of fewer) notes.push({ code: f, cap_ratio: input.config.plans.alternative_cost_cap_ratio });
+  // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
+  const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
 
   const { config, brief } = input;
@@ -224,10 +254,14 @@ export function runCuration(input) {
     config_version: config.version,
     plans,
     notes,
+    // R20: every plan type not shown and why (empty with 3 plans or none).
+    fewer,
+    qualified,
     over_budget,
     price_changes: priceChanges,
     live,
     overnight_fallback: state.overnightFallback,
+    class_fallback: classFallback,
     suspended_toggles: [...state.suspended],
     counts: {
       flights: { looked: state.flights.length, passed: state.goodFlights.length },

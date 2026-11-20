@@ -72,7 +72,7 @@ test('AC18 (copy): "why this one" follows the spec patterns', () => {
   const { result, ctx } = lisbon();
   const whys = result.plans.map((p) => whyText(p, ctx.brief, airports));
   assert.deepEqual(whys, [
-    'Lowest total that passes every check. Gives up: 1 stop, 4 h 15 m in Newark; 14 min walk to Chiado.',
+    'Lowest total. Trade-off: 1 stop, 4 h 15 m in Newark; 14 min walk to Chiado.', // Designer loop-1 copy
     '+$106: 4 h 15 m less travel',
     '+$408: 10 min closer to Chiado',
   ]);
@@ -186,11 +186,15 @@ test('AC27: a plan with cached prices → two provider links, labeled as searche
 test('AC29: plans, flights and stays each appear in their R14 table with every minimum column', () => {
   const { result, ctx } = lisbon();
   const cmp = comparisonTable(result.plans, ctx);
-  assert.deepEqual(cmp.columns.map((c) => c.label), ['Cheapest good', 'Fastest', 'Best located']);
-  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'per_person', 'why', 'flight', 'stay', 'reviews', 'cancel', 'bags', 'warnings', 'prices']);
+  assert.deepEqual(cmp.columns.map((c) => c.label), ['Lowest price', 'Fastest', 'Best located']);
+  // Designer loop-1 §3.4: decision rows first, then details; R21 adds Hotel class.
+  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'why', 'prices', 'per_person', 'flight', 'stay', 'class', 'reviews', 'cancel', 'bags', 'warnings']);
+  assert.equal(cmp.detailsFrom, 'per_person');
+  assert.equal(cmp.rows.find((r) => r.id === 'warnings').label, 'Good to know');
+  assert.equal(cmp.rows.find((r) => r.id === 'prices').label, 'Price source');
   for (const r of cmp.rows) for (const c of r.cells) assert.ok(c.main, `comparison ${r.id} empty`);
   assert.deepEqual(cmp.rows[0].cells.map((c) => c.main), ['$2,492', '$2,598', '$2,900']);
-  assert.deepEqual(cmp.rows[1].cells.map((c) => c.main), ['$1,246', '$1,299', '$1,450']);
+  assert.deepEqual(cmp.rows.find((r) => r.id === 'per_person').cells.map((c) => c.main), ['$1,246', '$1,299', '$1,450']);
 
   const ft = flightTable(result.plans[0], result.plans, ctx);
   for (const body of [ft.current, ...ft.others]) {
@@ -203,7 +207,7 @@ test('AC29: plans, flights and stays each appear in their R14 table with every m
 
   const st = stayTable(result.plans[0], result.plans, ctx);
   for (const row of [st.current, ...st.others]) {
-    for (const k of ['stay', 'area', 'to_anchor', 'reviews', 'room', 'cancellation', 'source', 'total']) assert.ok(row[k], `stay ${k}`);
+    for (const k of ['stay', 'class', 'area', 'to_anchor', 'reviews', 'room', 'cancellation', 'source', 'total']) assert.ok(row[k], `stay ${k}`);
     assert.ok(row.source.link);
   }
   assert.equal(st.current.cancellation, 'Free until Sep 28');

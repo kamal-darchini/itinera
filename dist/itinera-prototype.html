@@ -308,6 +308,20 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .ext::after,.ul::after,.edit::after,.site nav a::after,.starts button::after,.how summary::after,.brk summary::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
 }
 
+/* Loop 1 (docs/design/loop-1-flow.md): chip help, last-question lead, "Not used in the search yet",
+   the "why only N plans" block under the Plans title, the Details sub-head, the hotel-class select. */
+.chiphelp{margin-top:10px}
+.q .qlead{margin-top:6px}
+.notused{margin-top:18px;max-width:46em}
+.notused p+p{margin-top:6px}
+.whyfew{margin-top:18px;max-width:720px}
+.whyfew .lead{font-size:15px;color:var(--ink)}
+.whyfew .small{font-size:14px;color:var(--ash);margin-top:6px}
+.whyfew .seechecks{color:var(--ink);padding:6px 0}
+.cmp tr.subh th{font-size:12px;color:var(--ash);padding-top:22px;padding-bottom:8px}
+.cmp tr.subh td{border-bottom:1px solid var(--mist)}
+.switch select{border:1px solid var(--mist);border-radius:12px;padding:6px 10px;background:var(--sheet);color:var(--ink);font-size:14px;min-height:36px}
+
 </style>
 </head>
 <body>
@@ -325,7 +339,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 <script>
 (function () {
 'use strict';
-const ITINERA_DATA = {"config":{"version":"2026-11-18.1","_note":"PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.","flight_checks":{"F1_max_stops":1,"F2_max_journey_ratio":1.5,"F3_min_layover_domestic_min":60,"F3_min_layover_international_or_terminal_change_min":90,"F3_max_layover_min":300,"F4_earliest_departure":"06:00","F4_earliest_arrival":"06:00","F5_carry_on_per_traveler":1,"F5_checked_bag_from_nights":7},"bag_estimates":{"_note":"Per traveler per direction, used only when the source gives no fee (spec §3.1).","carrier_fees":{"TP":{"carry_on":0,"checked":65},"AM":{"carry_on":0,"checked":40},"Y4":{"carry_on":35,"checked":45}},"carry_on_full_service":0,"carry_on_low_cost":40,"checked_short":40,"checked_long":70,"long_flight_from_hours":6},"stay_checks":{"S1_max_minutes_to_anchor":30,"S2_min_score_out_of_10":8,"S2_min_reviews":50,"S3_max_adults_per_room":2,"S4_private_bathroom":true,"_S4_note":"Decision #39: when the source doesn't state the bathroom type, these property types count as private bathroom. Every other type (hostel, guesthouse, unknown…) stays unknown and is dropped. Compared case-insensitively, ignoring spaces and hyphens.","S4_assume_private_for_types":["hotel","aparthotel"]},"toggles":{"walkable_max_walk_min":15},"plans":{"fastest_min_saving_min":120,"best_located_min_closer_min":10,"alternative_cost_cap_ratio":1.3},"freshness":{"flight_may_have_changed_after_min":60,"stay_may_have_changed_after_min":360},"journey":{"airport_buffer_domestic_min":120,"airport_buffer_international_min":180,"default_ground_time_to_airport_min":45},"relaxations":[{"id":"nonstop_off","applies_to":"flight","turn_off_toggle":"nonstop_only","label":"Allow 1 stop"},{"id":"overnight_off","applies_to":"flight","turn_off_toggle":"no_overnight","label":"Allow overnight flights"},{"id":"depart_after_off","applies_to":"flight","turn_off_toggle":"depart_after","label":"Any departure time"},{"id":"arrive_before_off","applies_to":"flight","turn_off_toggle":"arrive_before","label":"Any arrival time"},{"id":"walkable_off","applies_to":"stay","turn_off_toggle":"walkable","label":"Stay up to 30 min from {anchor}"},{"id":"free_cancel_off","applies_to":"stay","turn_off_toggle":"free_cancellation_only","label":"Allow non-refundable stays"},{"id":"separate_beds_off","applies_to":"stay","turn_off_toggle":"separate_beds","label":"Any bed setup"},{"id":"s1_45","applies_to":"stay","set":{"stay_checks.S1_max_minutes_to_anchor":45},"label":"Stay up to 45 min from {anchor}"},{"id":"s2_75","applies_to":"stay","set":{"stay_checks.S2_min_score_out_of_10":7.5},"label":"Accept reviews from 7.5 / 10"}]},"places":{"_note":"Phase 0 city list for the keyword parser. Sample flights and stays exist only for the routes in `sample_routes`.","cities":{"seattle":{"name":"Seattle","airport":"SEA","country":"US","aliases":["seattle"]},"lisbon":{"name":"Lisbon","airport":"LIS","country":"PT","aliases":["lisbon","lisboa"],"anchor":"Chiado","anchor_lat":38.7106,"anchor_lng":-9.1422,"anchor_aliases":["old town","chiado","baixa","alfama","the old town","city center","centre"],"region":"Europe","ocean":"the Atlantic"},"denver":{"name":"Denver","airport":"DEN","country":"US","aliases":["denver"]},"mexico_city":{"name":"Mexico City","airport":"MEX","country":"MX","aliases":["mexico city","cdmx"],"anchor":"Roma Norte","anchor_lat":19.418,"anchor_lng":-99.161,"anchor_aliases":["roma norte","roma","condesa","city center"],"region":"Mexico","ocean":""},"boston":{"name":"Boston","airport":"BOS","country":"US","aliases":["boston"]},"osaka":{"name":"Osaka","airport":"KIX","country":"JP","aliases":["osaka"],"anchor":"Namba","anchor_lat":34.666,"anchor_lng":135.501,"anchor_aliases":["namba","dotonbori","city center"],"region":"Japan","ocean":"the Pacific"},"chicago":{"name":"Chicago","airport":"ORD","country":"US","aliases":["chicago"]},"new_york":{"name":"New York","airport":"JFK","country":"US","aliases":["new york","nyc"]},"porto":{"name":"Porto","airport":"OPO","country":"PT","aliases":["porto","oporto"],"anchor":"Ribeira","anchor_lat":41.1407,"anchor_lng":-8.6131},"paris":{"name":"Paris","airport":"CDG","country":"FR","aliases":["paris"],"anchor":"Le Marais","anchor_lat":48.8575,"anchor_lng":2.3591},"tokyo":{"name":"Tokyo","airport":"HND","country":"JP","aliases":["tokyo"],"anchor":"Shinjuku","anchor_lat":35.6938,"anchor_lng":139.7034},"portland_or":{"name":"Portland, Oregon","airport":"PDX","country":"US","aliases":[]},"portland_me":{"name":"Portland, Maine","airport":"PWM","country":"US","aliases":[]}},"ambiguous":{"portland":{"question":"Which Portland?","options":["portland_or","portland_me"]}},"sample_routes":["seattle>lisbon","denver>mexico_city","boston>osaka"]},"airports":{"_note":"Airports used by the sample offers and tests. `tz` is the IANA zone; the sample adapter turns it into a UTC offset for the trip's dates, so journey times stay right across daylight-saving changes.","SEA":{"city":"Seattle","country":"US","tz":"America/Los_Angeles"},"PDX":{"city":"Portland","country":"US","tz":"America/Los_Angeles"},"SFO":{"city":"San Francisco","country":"US","tz":"America/Los_Angeles"},"LAX":{"city":"Los Angeles","country":"US","tz":"America/Los_Angeles"},"DEN":{"city":"Denver","country":"US","tz":"America/Denver"},"DFW":{"city":"Dallas","country":"US","tz":"America/Chicago"},"ORD":{"city":"Chicago","country":"US","tz":"America/Chicago"},"EWR":{"city":"Newark","country":"US","tz":"America/New_York"},"JFK":{"city":"New York","country":"US","tz":"America/New_York"},"LGA":{"city":"New York","country":"US","tz":"America/New_York"},"BOS":{"city":"Boston","country":"US","tz":"America/New_York"},"PWM":{"city":"Portland","country":"US","tz":"America/New_York"},"YYZ":{"city":"Toronto","country":"CA","tz":"America/Toronto"},"MEX":{"city":"Mexico City","country":"MX","tz":"America/Mexico_City"},"KEF":{"city":"Reykjavík","country":"IS","tz":"Atlantic/Reykjavik"},"LHR":{"city":"London","country":"GB","tz":"Europe/London"},"LIS":{"city":"Lisbon","country":"PT","tz":"Europe/Lisbon"},"OPO":{"city":"Porto","country":"PT","tz":"Europe/Lisbon"},"MAD":{"city":"Madrid","country":"ES","tz":"Europe/Madrid"},"AMS":{"city":"Amsterdam","country":"NL","tz":"Europe/Amsterdam"},"FRA":{"city":"Frankfurt","country":"DE","tz":"Europe/Berlin"},"CDG":{"city":"Paris","country":"FR","tz":"Europe/Paris"},"HND":{"city":"Tokyo","country":"JP","tz":"Asia/Tokyo"},"NRT":{"city":"Tokyo","country":"JP","tz":"Asia/Tokyo"},"KIX":{"city":"Osaka","country":"JP","tz":"Asia/Tokyo"},"ICN":{"city":"Seoul","country":"KR","tz":"Asia/Seoul"}},"offers":{"_note":"Phase 0 sample offers. NOT real prices or schedules: plausible, hand-made data so the curation rules can be seen working. Times are local clock times; `dep_day` / `arr_day` count days from the direction's base date (outbound = trip start, return = trip end). Ages are relative to the moment the page runs (`retrieved_min_ago`, `expires_in_min`). Each offer's `_why` says which rule it exercises. `link`: item = the source gives the item's own page; search = only a pre-filled search; none = no link (excluded, AC30c).","sources":{"FareSite":{"host":"faresite.example","kind":"flight"},"StaySite":{"host":"staysite.example","kind":"stay"}},"routes":{"seattle>lisbon":{"_story":"Early October, 2 adults, ~$4,000, walkable to Chiado, 'no red-eyes' (inferred). Every Seattle–Lisbon flight lands the next day, so the inferred No overnight flights toggle falls back (AC28a). Expected: Cheapest good UA + Casa Graça $2,613; Fastest AC + Casa Graça $2,719; Best located UA + Hotel Rua Nova $3,089.","flights":[{"id":"lis-ua","_why":"Cheapest good flight. Cached fare with no bag data: kept as 'Fare excl. bags', bags estimated (F5).","source":"FareSite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":743,"child":600},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1288","from":"SEA","to":"EWR","dep":"07:05","dep_day":0,"arr":"15:30","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 64","from":"EWR","to":"LIS","dep":"19:45","dep_day":0,"arr":"08:15","arr_day":1}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 65","from":"LIS","to":"EWR","dep":"10:40","dep_day":0,"arr":"13:15","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 2131","from":"EWR","to":"SEA","dep":"16:30","dep_day":0,"arr":"19:50","arr_day":0}]}]},{"id":"lis-ac","_why":"Fastest good flight. A live check with bag fees from the airline and an item page link.","source":"FareSite","price_type":"live_quote","retrieved_min_ago":12,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":806,"child":700},"bags":{"carry_on":0,"checked":65},"directions":[{"segments":[{"carrier":"AC","airline":"Air Canada","flight_no":"AC 542","from":"SEA","to":"YYZ","dep":"10:15","dep_day":0,"arr":"17:55","arr_day":0},{"carrier":"AC","airline":"Air Canada","flight_no":"AC 1252","from":"YYZ","to":"LIS","dep":"20:10","dep_day":0,"arr":"08:20","arr_day":1}]},{"segments":[{"carrier":"AC","airline":"Air Canada","flight_no":"AC 1253","from":"LIS","to":"YYZ","dep":"11:05","dep_day":0,"arr":"13:55","arr_day":0},{"carrier":"AC","airline":"Air Canada","flight_no":"AC 543","from":"YYZ","to":"SEA","dep":"16:40","dep_day":0,"arr":"19:05","arr_day":0}]}]},{"id":"lis-dl","_why":"Good, but neither cheapest nor fastest: shows that passing every check isn't enough to be shown.","source":"FareSite","price_type":"cached","retrieved_min_ago":300,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":899,"child":760},"bags":{},"directions":[{"segments":[{"carrier":"DL","airline":"Delta","flight_no":"DL 144","from":"SEA","to":"AMS","dep":"13:40","dep_day":0,"arr":"08:55","arr_day":1},{"carrier":"KL","airline":"KLM","flight_no":"KL 1693","from":"AMS","to":"LIS","dep":"11:45","dep_day":1,"arr":"13:40","arr_day":1}]},{"segments":[{"carrier":"KL","airline":"KLM","flight_no":"KL 1694","from":"LIS","to":"AMS","dep":"12:20","dep_day":0,"arr":"16:05","arr_day":0},{"carrier":"DL","airline":"Delta","flight_no":"DL 145","from":"AMS","to":"SEA","dep":"18:05","dep_day":0,"arr":"19:15","arr_day":0}]}]},{"id":"lis-fi","_why":"Cheap and the fastest on the route, but a 65-minute international connection in Reykjavík (needs ≥ 90): fails F3. Also sets the F2 yardstick.","source":"FareSite","price_type":"cached","retrieved_min_ago":240,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":590,"child":480},"bags":{},"directions":[{"segments":[{"carrier":"FI","airline":"Icelandair","flight_no":"FI 680","from":"SEA","to":"KEF","dep":"16:00","dep_day":0,"arr":"06:35","arr_day":1},{"carrier":"FI","airline":"Icelandair","flight_no":"FI 562","from":"KEF","to":"LIS","dep":"07:40","dep_day":1,"arr":"11:50","arr_day":1}],"layovers":[{"international":true}]},{"segments":[{"carrier":"FI","airline":"Icelandair","flight_no":"FI 563","from":"LIS","to":"KEF","dep":"13:00","dep_day":0,"arr":"15:20","arr_day":0},{"carrier":"FI","airline":"Icelandair","flight_no":"FI 681","from":"KEF","to":"SEA","dep":"17:00","dep_day":0,"arr":"17:30","arr_day":0}],"layovers":[{"international":true}]}]},{"id":"lis-aa-2stop","_why":"Cheapest fare, but two stops each way: fails F1.","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":510,"child":420},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 1530","from":"SEA","to":"DFW","dep":"06:10","dep_day":0,"arr":"12:05","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 36","from":"DFW","to":"MAD","dep":"14:00","dep_day":0,"arr":"06:25","arr_day":1},{"carrier":"IB","airline":"Iberia","flight_no":"IB 3106","from":"MAD","to":"LIS","dep":"08:30","dep_day":1,"arr":"08:50","arr_day":1}]},{"segments":[{"carrier":"IB","airline":"Iberia","flight_no":"IB 3107","from":"LIS","to":"MAD","dep":"10:00","dep_day":0,"arr":"12:15","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 37","from":"MAD","to":"DFW","dep":"14:30","dep_day":0,"arr":"18:10","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2205","from":"DFW","to":"SEA","dep":"20:00","dep_day":0,"arr":"22:20","arr_day":0}]}]},{"id":"lis-self-transfer","_why":"Cheap and quick, but two separate tickets via London (a missed connection isn't protected): fails F3.","source":"FareSite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"separate","fare":{"adult":560,"child":470},"bags":{},"directions":[{"segments":[{"carrier":"BA","airline":"British Airways","flight_no":"BA 52","from":"SEA","to":"LHR","dep":"13:50","dep_day":0,"arr":"07:10","arr_day":1},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 1337","from":"LHR","to":"LIS","dep":"10:05","dep_day":1,"arr":"12:40","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 1336","from":"LIS","to":"LHR","dep":"07:30","dep_day":0,"arr":"10:00","arr_day":0},{"carrier":"BA","airline":"British Airways","flight_no":"BA 53","from":"LHR","to":"SEA","dep":"13:40","dep_day":0,"arr":"15:15","arr_day":0}]}]},{"id":"lis-aa-early","_why":"Departs Seattle at 5:30 am: fails F4.","source":"FareSite","price_type":"cached","retrieved_min_ago":220,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":655,"child":540},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 2830","from":"SEA","to":"JFK","dep":"05:30","dep_day":0,"arr":"13:55","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 84","from":"JFK","to":"LIS","dep":"18:10","dep_day":0,"arr":"06:05","arr_day":1}]},{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 85","from":"LIS","to":"JFK","dep":"09:55","dep_day":0,"arr":"12:40","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2831","from":"JFK","to":"SEA","dep":"15:30","dep_day":0,"arr":"18:55","arr_day":0}]}]},{"id":"lis-nofare","_why":"The source gave no base fare: dropped (F5). Bags missing alone would not drop it.","source":"FareSite","price_type":"cached","retrieved_min_ago":90,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{},"bags":{},"directions":[{"segments":[{"carrier":"AS","airline":"Alaska","flight_no":"AS 12","from":"SEA","to":"BOS","dep":"08:00","dep_day":0,"arr":"16:25","arr_day":0},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 218","from":"BOS","to":"LIS","dep":"19:25","dep_day":0,"arr":"07:10","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 217","from":"LIS","to":"BOS","dep":"11:30","dep_day":0,"arr":"14:10","arr_day":0},{"carrier":"AS","airline":"Alaska","flight_no":"AS 13","from":"BOS","to":"SEA","dep":"17:00","dep_day":0,"arr":"20:20","arr_day":0}]}]},{"id":"lis-lh-expired","_why":"Cached fare past the source's expiry: dropped (AC19).","source":"FareSite","price_type":"cached","retrieved_min_ago":4320,"expires_in_min":-60,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":640,"child":530},"bags":{},"directions":[{"segments":[{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 491","from":"SEA","to":"FRA","dep":"13:30","dep_day":0,"arr":"08:45","arr_day":1},{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 1166","from":"FRA","to":"LIS","dep":"10:30","dep_day":1,"arr":"12:25","arr_day":1}]},{"segments":[{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 1169","from":"LIS","to":"FRA","dep":"06:30","dep_day":0,"arr":"10:25","arr_day":0},{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 490","from":"FRA","to":"SEA","dep":"13:20","dep_day":0,"arr":"14:35","arr_day":0}]}]},{"id":"lis-nolink","_why":"Would pass every check, but the source gave neither an item page nor a search link: excluded and counted under 'No link to the source' (AC30c).","source":"FareSite","price_type":"cached","retrieved_min_ago":100,"expires_in_min":2880,"link":"none","carrier_type":"full_service","ticketing":"single","fare":{"adult":700,"child":580},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1871","from":"SEA","to":"EWR","dep":"08:30","dep_day":0,"arr":"16:50","arr_day":0},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 202","from":"EWR","to":"LIS","dep":"19:30","dep_day":0,"arr":"07:25","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 201","from":"LIS","to":"EWR","dep":"10:30","dep_day":0,"arr":"12:55","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 1872","from":"EWR","to":"SEA","dep":"15:45","dep_day":0,"arr":"18:55","arr_day":0}]}]}],"stays":[{"id":"lis-casa-graca","_why":"Cheapest good stay. 14 min walk, uphill.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Casa Graça","type":"Guesthouse","area":"Graça","lat":38.7163,"lng":-9.131,"to_anchor":{"walk_min":14,"transit_min":18},"terrain_note":"Uphill on the way back","airport_transfer_min":25,"review":{"score":8.8,"scale":10,"count":412},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":113,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":7},"amenities":["ac","breakfast"],"check_in":"14:00","check_out":"11:00"},{"id":"lis-rua-nova","_why":"Best located: 4 min walk, 10 min closer than Casa Graça.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Hotel Rua Nova","type":"Boutique hotel","area":"Chiado","lat":38.7108,"lng":-9.142,"to_anchor":{"walk_min":4,"transit_min":6},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9.2,"scale":10,"count":1180},"room":{"type":"Superior double","rooms":1,"sleeps":2,"beds":"1 king bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":181,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","breakfast","accessibility"],"check_in":"15:00","check_out":"12:00"},{"id":"lis-ribeira-flats","_why":"Good, not picked (Rua Nova is closer). Fees unknown: kept, labeled 'excl. possible local fees'. Search link only (AC30b).","source":"StaySite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":1440,"link":"search","name":"Ribeira Flats","type":"Apartment","area":"Cais do Sodré","lat":38.7068,"lng":-9.1446,"to_anchor":{"walk_min":6,"transit_min":8},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9,"scale":10,"count":240},"room":{"type":"One-bedroom apartment","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":152,"taxes_per_night":0},"cancellation":{"free":true,"free_until_days_before":5},"amenities":["kitchen","ac"],"check_in":"16:00","check_out":"10:00"},{"id":"lis-pensao-rossio","_why":"Reviewed 4.2 / 5 (= 8.4 / 10): passes S2 after normalizing (AC12). Good, not picked.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Pensão Rossio","type":"Guesthouse","area":"Baixa","lat":38.7139,"lng":-9.1394,"to_anchor":{"walk_min":9,"transit_min":10},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":4.2,"scale":5,"count":300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":121,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":false},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-miradouro","_why":"Within 30 min, but a 25-minute climb on foot: fails Walkable to Chiado (≤ 15 min walk).","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Miradouro Suites","type":"Hotel","area":"Graça","lat":38.718,"lng":-9.13,"to_anchor":{"walk_min":25,"transit_min":18},"terrain_note":"Steep climb","airport_transfer_min":25,"review":{"score":9.1,"scale":10,"count":300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":95,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"},{"id":"lis-alfama-rooms","_why":"Rated 7.9 / 10: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Alfama Rooms","type":"Guesthouse","area":"Alfama","lat":38.7118,"lng":-9.13,"to_anchor":{"walk_min":10,"transit_min":12},"terrain_note":"Hilly","airport_transfer_min":25,"review":{"score":7.9,"scale":10,"count":520},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":82,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-bairro-studio","_why":"Rated 9.4 / 10 but from only 12 reviews: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Bairro Alto Studio","type":"Apartment","area":"Bairro Alto","lat":38.713,"lng":-9.146,"to_anchor":{"walk_min":7,"transit_min":9},"terrain_note":"Hilly","airport_transfer_min":25,"review":{"score":9.4,"scale":10,"count":12},"room":{"type":"Studio","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":90,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["kitchen"],"check_in":"15:00","check_out":"11:00"},{"id":"lis-baixa-hostel","_why":"Private room but a shared bathroom: fails S4.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Baixa Hostel","type":"Hostel","area":"Baixa","lat":38.711,"lng":-9.137,"to_anchor":{"walk_min":5,"transit_min":7},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9,"scale":10,"count":2000},"room":{"type":"Private double","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"shared"},"price":{"nightly":60,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":1},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-parque-riverside","_why":"35 min by transit to Chiado: fails S1.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Parque Riverside Hotel","type":"Hotel","area":"Parque das Nações","lat":38.768,"lng":-9.094,"to_anchor":{"transit_min":35},"airport_transfer_min":12,"review":{"score":8.6,"scale":10,"count":900},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 king bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":85,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac","parking"],"check_in":"15:00","check_out":"12:00"},{"id":"lis-chiado-terrace","_why":"Would be the cheapest good stay and the closest, but has no link to its source: excluded (AC30c).","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"none","name":"Chiado Terrace","type":"Hotel","area":"Chiado","lat":38.7105,"lng":-9.1425,"to_anchor":{"walk_min":3,"transit_min":5},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9.3,"scale":10,"count":600},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":99,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"}]},"denver>mexico_city":{"_story":"Solo, 5 nights, near Roma Norte. The cheapest flight is also the fastest and the cheapest good stay is the closest, so only Cheapest good is shown (AC17). The low-cost fare has no bag data: carry-on estimated from the carrier table.","flights":[{"id":"mex-y4","_why":"Cheapest good and fastest. Low-cost, no bag data: carry-on estimated at the Volaris table rate.","source":"FareSite","price_type":"cached","retrieved_min_ago":240,"expires_in_min":2880,"link":"search","carrier_type":"low_cost","ticketing":"single","fare":{"adult":214,"child":214},"bags":{},"directions":[{"segments":[{"carrier":"Y4","airline":"Volaris","flight_no":"Y4 931","from":"DEN","to":"MEX","dep":"06:45","dep_day":0,"arr":"11:20","arr_day":0}]},{"segments":[{"carrier":"Y4","airline":"Volaris","flight_no":"Y4 930","from":"MEX","to":"DEN","dep":"16:05","dep_day":0,"arr":"19:05","arr_day":0}]}]},{"id":"mex-ua","_why":"Good nonstop, live check, item link; slower than Volaris so no Fastest plan.","source":"FareSite","price_type":"live_quote","retrieved_min_ago":25,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":342,"child":342},"bags":{"carry_on":0,"checked":35},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1617","from":"DEN","to":"MEX","dep":"09:10","dep_day":0,"arr":"13:55","arr_day":0}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1618","from":"MEX","to":"DEN","dep":"15:00","dep_day":0,"arr":"18:05","arr_day":0}]}]},{"id":"mex-am","_why":"Good nonstop; Aeromexico in the carrier table (carry-on $0 estimated).","source":"FareSite","price_type":"cached","retrieved_min_ago":300,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":318,"child":318},"bags":{},"directions":[{"segments":[{"carrier":"AM","airline":"Aeromexico","flight_no":"AM 691","from":"DEN","to":"MEX","dep":"12:30","dep_day":0,"arr":"17:00","arr_day":0}]},{"segments":[{"carrier":"AM","airline":"Aeromexico","flight_no":"AM 690","from":"MEX","to":"DEN","dep":"07:30","dep_day":0,"arr":"10:40","arr_day":0}]}]},{"id":"mex-aa-tight","_why":"Cheapest fare, but a 45-minute connection in Dallas and much slower than nonstop: fails F2 and F3.","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":189,"child":189},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 2402","from":"DEN","to":"DFW","dep":"06:00","dep_day":0,"arr":"09:05","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 1511","from":"DFW","to":"MEX","dep":"09:50","dep_day":0,"arr":"12:35","arr_day":0}]},{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 1512","from":"MEX","to":"DFW","dep":"13:30","dep_day":0,"arr":"16:10","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2403","from":"DFW","to":"DEN","dep":"18:00","dep_day":0,"arr":"19:05","arr_day":0}]}]}],"stays":[{"id":"mex-casa-roma","_why":"Cheapest good stay and also the closest good one.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Casa Roma Norte","type":"Guesthouse","area":"Roma Norte","lat":19.418,"lng":-99.161,"to_anchor":{"walk_min":8,"transit_min":10},"terrain_note":"Flat, tree-lined streets","airport_transfer_min":35,"review":{"score":9.1,"scale":10,"count":320},"room":{"type":"Queen room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":74,"taxes_per_night":14},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["breakfast"],"check_in":"15:00","check_out":"12:00"},{"id":"mex-condesa-park","_why":"Good but farther and dearer.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Hotel Condesa Park","type":"Hotel","area":"Condesa","lat":19.412,"lng":-99.172,"to_anchor":{"walk_min":12,"transit_min":14},"terrain_note":"Flat","airport_transfer_min":40,"review":{"score":8.7,"scale":10,"count":1050},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":96,"taxes_per_night":18,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac","breakfast"],"check_in":"15:00","check_out":"12:00"},{"id":"mex-centro","_why":"Cheap, but 34 min by transit: fails S1.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Centro Histórico Hotel","type":"Hotel","area":"Centro Histórico","lat":19.4326,"lng":-99.1332,"to_anchor":{"transit_min":34},"airport_transfer_min":25,"review":{"score":8.9,"scale":10,"count":2300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":60,"taxes_per_night":11,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":1},"amenities":[],"check_in":"15:00","check_out":"12:00"},{"id":"mex-roma-loft","_why":"Closest, but only 40 reviews: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Roma Loft","type":"Apartment","area":"Roma Norte","lat":19.417,"lng":-99.16,"to_anchor":{"walk_min":3,"transit_min":5},"terrain_note":"Flat","airport_transfer_min":35,"review":{"score":9.5,"scale":10,"count":40},"room":{"type":"Loft","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":70,"taxes_per_night":12,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["kitchen"],"check_in":"15:00","check_out":"11:00"}]},"boston>osaka":{"_story":"2 adults and 2 children, a week, 'nonstop only' said by the traveler. There is no Boston–Osaka nonstop, so no plan passes (AC22): the page names the check and offers 'Allow 1 stop' with its plan count and starting price.","flights":[{"id":"kix-ke","_why":"Cheapest once 1 stop is allowed. Bags included by the airline (known $0).","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":990,"child":820},"bags":{"carry_on":0,"checked":0},"directions":[{"segments":[{"carrier":"KE","airline":"Korean Air","flight_no":"KE 92","from":"BOS","to":"ICN","dep":"13:00","dep_day":0,"arr":"16:20","arr_day":1},{"carrier":"KE","airline":"Korean Air","flight_no":"KE 723","from":"ICN","to":"KIX","dep":"18:25","dep_day":1,"arr":"20:15","arr_day":1}]},{"segments":[{"carrier":"KE","airline":"Korean Air","flight_no":"KE 724","from":"KIX","to":"ICN","dep":"09:30","dep_day":0,"arr":"11:25","arr_day":0},{"carrier":"KE","airline":"Korean Air","flight_no":"KE 91","from":"ICN","to":"BOS","dep":"13:25","dep_day":0,"arr":"14:30","arr_day":0}]}]},{"id":"kix-jl","_why":"Fastest once 1 stop is allowed. International arrival at Haneda then a domestic terminal: source flags the layover as international + terminal change (90 min rule).","source":"FareSite","price_type":"live_quote","retrieved_min_ago":15,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":1240,"child":1000},"bags":{"carry_on":0,"checked":0},"directions":[{"segments":[{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 7","from":"BOS","to":"HND","dep":"12:55","dep_day":0,"arr":"15:35","arr_day":1},{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 229","from":"HND","to":"KIX","dep":"18:15","dep_day":1,"arr":"19:35","arr_day":1}],"layovers":[{"international":true,"terminal_change":true}]},{"segments":[{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 226","from":"KIX","to":"HND","dep":"08:00","dep_day":0,"arr":"09:15","arr_day":0},{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 8","from":"HND","to":"BOS","dep":"11:10","dep_day":0,"arr":"10:35","arr_day":0}],"layovers":[{"international":true,"terminal_change":true}]}]},{"id":"kix-ua","_why":"Good once 1 stop is allowed; bags estimated (long-haul checked-bag rate).","source":"FareSite","price_type":"cached","retrieved_min_ago":260,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":1080,"child":1080},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1544","from":"BOS","to":"SFO","dep":"07:00","dep_day":0,"arr":"10:35","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 33","from":"SFO","to":"KIX","dep":"12:35","dep_day":0,"arr":"16:40","arr_day":1}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 34","from":"KIX","to":"SFO","dep":"17:55","dep_day":0,"arr":"11:00","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 2290","from":"SFO","to":"BOS","dep":"13:15","dep_day":0,"arr":"21:50","arr_day":0}]}]}],"stays":[{"id":"kix-shinsaibashi","_why":"Cheapest good stay; a family room for 4.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Hotel Shinsaibashi","type":"Hotel","area":"Shinsaibashi","lat":34.673,"lng":135.501,"to_anchor":{"walk_min":12,"transit_min":15},"terrain_note":"Flat","airport_transfer_min":50,"review":{"score":8.6,"scale":10,"count":2100},"room":{"type":"Family room","rooms":1,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":150,"taxes_per_night":15},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","crib"],"check_in":"15:00","check_out":"11:00"},{"id":"kix-namba-apt","_why":"Good, but only 4 min closer: not enough for Best located.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Namba Family Apartment","type":"Apartment","area":"Namba","lat":34.665,"lng":135.501,"to_anchor":{"walk_min":5,"transit_min":7},"terrain_note":"Flat","airport_transfer_min":45,"review":{"score":9,"scale":10,"count":410},"room":{"type":"Two-bedroom apartment","rooms":2,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":165,"taxes_per_night":17},"cancellation":{"free":true,"free_until_days_before":5},"amenities":["kitchen","ac"],"check_in":"16:00","check_out":"10:00"},{"id":"kix-dotonbori","_why":"Best located once flights pass: 1 min walk.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Dotonbori Riverside Inn","type":"Hotel","area":"Dotonbori","lat":34.6687,"lng":135.5013,"to_anchor":{"walk_min":1,"transit_min":3},"terrain_note":"Flat","airport_transfer_min":45,"review":{"score":9.2,"scale":10,"count":880},"room":{"type":"Family suite","rooms":1,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":230,"taxes_per_night":23},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","breakfast"],"check_in":"15:00","check_out":"11:00"},{"id":"kix-umeda","_why":"Cheap, but sleeps 3: fails S3 for a party of 4.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Umeda Tower Hotel","type":"Hotel","area":"Umeda","lat":34.7025,"lng":135.4959,"to_anchor":{"transit_min":14},"airport_transfer_min":60,"review":{"score":8.9,"scale":10,"count":1600},"room":{"type":"Triple room","rooms":1,"sleeps":3,"beds":"3 single beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":140,"taxes_per_night":14},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"}]}}}};
+const ITINERA_DATA = {"config":{"version":"2026-11-19.1","_note":"PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.","flight_checks":{"F1_max_stops":1,"F2_max_journey_ratio":1.5,"F3_min_layover_domestic_min":60,"F3_min_layover_international_or_terminal_change_min":90,"F3_max_layover_min":300,"F4_earliest_departure":"06:00","F4_earliest_arrival":"06:00","F5_carry_on_per_traveler":1,"F5_checked_bag_from_nights":7},"bag_estimates":{"_note":"Per traveler per direction, used only when the source gives no fee (spec §3.1).","carrier_fees":{"TP":{"carry_on":0,"checked":65},"AM":{"carry_on":0,"checked":40},"Y4":{"carry_on":35,"checked":45}},"carry_on_full_service":0,"carry_on_low_cost":40,"checked_short":40,"checked_long":70,"long_flight_from_hours":6},"stay_checks":{"S1_max_minutes_to_anchor":30,"S2_min_score_out_of_10":8,"S2_min_reviews":50,"S3_max_adults_per_room":2,"S4_private_bathroom":true,"_S4_note":"Decision #39: when the source doesn't state the bathroom type, these property types count as private bathroom. Every other type (hostel, guesthouse, unknown…) stays unknown and is dropped. Compared case-insensitively, ignoring spaces and hyphens.","S4_assume_private_for_types":["hotel","aparthotel"]},"toggles":{"walkable_max_walk_min":15},"plans":{"fastest_min_saving_min":120,"best_located_min_closer_min":10,"alternative_cost_cap_ratio":1.3,"_comfort_note":"More comfort (Loop 1, spec R18, decision #42): the Cheapest good flight + the good stay with the most stars, then the best reviews, then the lower price. comfort_cap 'budget' = within the budget when one is given, else alternative_cost_cap_ratio x Cheapest good (Kamal's Q7 = a); 'ratio' = the same cap as the other alternatives (Q7 = b). Shown only with at least comfort_min_extra_stars more stars, or the same stars and a review score at least comfort_min_review_gain higher (out of 10).","comfort_cap":"budget","comfort_min_extra_stars":1,"comfort_min_review_gain":0.5},"freshness":{"flight_may_have_changed_after_min":60,"stay_may_have_changed_after_min":360},"journey":{"airport_buffer_domestic_min":120,"airport_buffer_international_min":180,"default_ground_time_to_airport_min":45},"relaxations":[{"id":"nonstop_off","applies_to":"flight","turn_off_toggle":"nonstop_only","label":"Allow 1 stop"},{"id":"overnight_off","applies_to":"flight","turn_off_toggle":"no_overnight","label":"Allow overnight flights"},{"id":"depart_after_off","applies_to":"flight","turn_off_toggle":"depart_after","label":"Any departure time"},{"id":"arrive_before_off","applies_to":"flight","turn_off_toggle":"arrive_before","label":"Any arrival time"},{"id":"walkable_off","applies_to":"stay","turn_off_toggle":"walkable","label":"Stay up to 30 min from {anchor}"},{"id":"free_cancel_off","applies_to":"stay","turn_off_toggle":"free_cancellation_only","label":"Allow non-refundable stays"},{"id":"separate_beds_off","applies_to":"stay","turn_off_toggle":"separate_beds","label":"Any bed setup"},{"id":"hotel_class_lower","applies_to":"stay","lower_toggle":"hotel_class","label":"Allow {stars}★ and up"},{"id":"hotel_class_off","applies_to":"stay","turn_off_toggle":"hotel_class","label":"Any hotel class"},{"id":"s1_45","applies_to":"stay","set":{"stay_checks.S1_max_minutes_to_anchor":45},"label":"Stay up to 45 min from {anchor}"},{"id":"s2_75","applies_to":"stay","set":{"stay_checks.S2_min_score_out_of_10":7.5},"label":"Accept reviews from 7.5 / 10"}]},"places":{"_note":"Phase 0 city list for the keyword parser. Sample flights and stays exist only for the routes in `sample_routes`.","cities":{"seattle":{"name":"Seattle","airport":"SEA","country":"US","aliases":["seattle"]},"lisbon":{"name":"Lisbon","airport":"LIS","country":"PT","aliases":["lisbon","lisboa"],"anchor":"Chiado","anchor_lat":38.7106,"anchor_lng":-9.1422,"anchor_aliases":["old town","chiado","baixa","alfama","the old town","city center","centre"],"region":"Europe","ocean":"the Atlantic"},"denver":{"name":"Denver","airport":"DEN","country":"US","aliases":["denver"]},"mexico_city":{"name":"Mexico City","airport":"MEX","country":"MX","aliases":["mexico city","cdmx"],"anchor":"Roma Norte","anchor_lat":19.418,"anchor_lng":-99.161,"anchor_aliases":["roma norte","roma","condesa","city center"],"region":"Mexico","ocean":""},"boston":{"name":"Boston","airport":"BOS","country":"US","aliases":["boston"]},"osaka":{"name":"Osaka","airport":"KIX","country":"JP","aliases":["osaka"],"anchor":"Namba","anchor_lat":34.666,"anchor_lng":135.501,"anchor_aliases":["namba","dotonbori","city center"],"region":"Japan","ocean":"the Pacific"},"chicago":{"name":"Chicago","airport":"ORD","country":"US","aliases":["chicago"]},"new_york":{"name":"New York","airport":"JFK","country":"US","aliases":["new york","nyc"]},"porto":{"name":"Porto","airport":"OPO","country":"PT","aliases":["porto","oporto"],"anchor":"Ribeira","anchor_lat":41.1407,"anchor_lng":-8.6131},"paris":{"name":"Paris","airport":"CDG","country":"FR","aliases":["paris"],"anchor":"Le Marais","anchor_lat":48.8575,"anchor_lng":2.3591},"tokyo":{"name":"Tokyo","airport":"HND","country":"JP","aliases":["tokyo"],"anchor":"Shinjuku","anchor_lat":35.6938,"anchor_lng":139.7034},"portland_or":{"name":"Portland, Oregon","airport":"PDX","country":"US","aliases":[]},"portland_me":{"name":"Portland, Maine","airport":"PWM","country":"US","aliases":[]}},"ambiguous":{"portland":{"question":"Which Portland?","options":["portland_or","portland_me"]}},"sample_routes":["seattle>lisbon","denver>mexico_city","boston>osaka"]},"airports":{"_note":"Airports used by the sample offers and tests. `tz` is the IANA zone; the sample adapter turns it into a UTC offset for the trip's dates, so journey times stay right across daylight-saving changes.","SEA":{"city":"Seattle","country":"US","tz":"America/Los_Angeles"},"PDX":{"city":"Portland","country":"US","tz":"America/Los_Angeles"},"SFO":{"city":"San Francisco","country":"US","tz":"America/Los_Angeles"},"LAX":{"city":"Los Angeles","country":"US","tz":"America/Los_Angeles"},"DEN":{"city":"Denver","country":"US","tz":"America/Denver"},"DFW":{"city":"Dallas","country":"US","tz":"America/Chicago"},"ORD":{"city":"Chicago","country":"US","tz":"America/Chicago"},"EWR":{"city":"Newark","country":"US","tz":"America/New_York"},"JFK":{"city":"New York","country":"US","tz":"America/New_York"},"LGA":{"city":"New York","country":"US","tz":"America/New_York"},"BOS":{"city":"Boston","country":"US","tz":"America/New_York"},"PWM":{"city":"Portland","country":"US","tz":"America/New_York"},"YYZ":{"city":"Toronto","country":"CA","tz":"America/Toronto"},"MEX":{"city":"Mexico City","country":"MX","tz":"America/Mexico_City"},"KEF":{"city":"Reykjavík","country":"IS","tz":"Atlantic/Reykjavik"},"LHR":{"city":"London","country":"GB","tz":"Europe/London"},"LIS":{"city":"Lisbon","country":"PT","tz":"Europe/Lisbon"},"OPO":{"city":"Porto","country":"PT","tz":"Europe/Lisbon"},"MAD":{"city":"Madrid","country":"ES","tz":"Europe/Madrid"},"AMS":{"city":"Amsterdam","country":"NL","tz":"Europe/Amsterdam"},"FRA":{"city":"Frankfurt","country":"DE","tz":"Europe/Berlin"},"CDG":{"city":"Paris","country":"FR","tz":"Europe/Paris"},"HND":{"city":"Tokyo","country":"JP","tz":"Asia/Tokyo"},"NRT":{"city":"Tokyo","country":"JP","tz":"Asia/Tokyo"},"KIX":{"city":"Osaka","country":"JP","tz":"Asia/Tokyo"},"ICN":{"city":"Seoul","country":"KR","tz":"Asia/Seoul"}},"offers":{"_note":"Phase 0 sample offers. NOT real prices or schedules: plausible, hand-made data so the curation rules can be seen working. Times are local clock times; `dep_day` / `arr_day` count days from the direction's base date (outbound = trip start, return = trip end). Ages are relative to the moment the page runs (`retrieved_min_ago`, `expires_in_min`). Each offer's `_why` says which rule it exercises. Stays carry `stars`: the hotel class as the sample source lists it (null = not listed; spec R21). `link`: item = the source gives the item's own page; search = only a pre-filled search; none = no link (excluded, AC30c).","sources":{"FareSite":{"host":"faresite.example","kind":"flight"},"StaySite":{"host":"staysite.example","kind":"stay"}},"routes":{"seattle>lisbon":{"_story":"Early October, 2 adults, ~$4,000, walkable to Chiado, 'no red-eyes' (inferred). Every Seattle–Lisbon flight lands the next day, so the inferred No overnight flights toggle falls back (AC28a). Expected: Cheapest good UA + Casa Graça $2,613; Fastest AC + Casa Graça $2,719; Best located UA + Hotel Rua Nova $3,089.","flights":[{"id":"lis-ua","_why":"Cheapest good flight. Cached fare with no bag data: kept as 'Fare excl. bags', bags estimated (F5).","source":"FareSite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":743,"child":600},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1288","from":"SEA","to":"EWR","dep":"07:05","dep_day":0,"arr":"15:30","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 64","from":"EWR","to":"LIS","dep":"19:45","dep_day":0,"arr":"08:15","arr_day":1}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 65","from":"LIS","to":"EWR","dep":"10:40","dep_day":0,"arr":"13:15","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 2131","from":"EWR","to":"SEA","dep":"16:30","dep_day":0,"arr":"19:50","arr_day":0}]}]},{"id":"lis-ac","_why":"Fastest good flight. A live check with bag fees from the airline and an item page link.","source":"FareSite","price_type":"live_quote","retrieved_min_ago":12,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":806,"child":700},"bags":{"carry_on":0,"checked":65},"directions":[{"segments":[{"carrier":"AC","airline":"Air Canada","flight_no":"AC 542","from":"SEA","to":"YYZ","dep":"10:15","dep_day":0,"arr":"17:55","arr_day":0},{"carrier":"AC","airline":"Air Canada","flight_no":"AC 1252","from":"YYZ","to":"LIS","dep":"20:10","dep_day":0,"arr":"08:20","arr_day":1}]},{"segments":[{"carrier":"AC","airline":"Air Canada","flight_no":"AC 1253","from":"LIS","to":"YYZ","dep":"11:05","dep_day":0,"arr":"13:55","arr_day":0},{"carrier":"AC","airline":"Air Canada","flight_no":"AC 543","from":"YYZ","to":"SEA","dep":"16:40","dep_day":0,"arr":"19:05","arr_day":0}]}]},{"id":"lis-dl","_why":"Good, but neither cheapest nor fastest: shows that passing every check isn't enough to be shown.","source":"FareSite","price_type":"cached","retrieved_min_ago":300,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":899,"child":760},"bags":{},"directions":[{"segments":[{"carrier":"DL","airline":"Delta","flight_no":"DL 144","from":"SEA","to":"AMS","dep":"13:40","dep_day":0,"arr":"08:55","arr_day":1},{"carrier":"KL","airline":"KLM","flight_no":"KL 1693","from":"AMS","to":"LIS","dep":"11:45","dep_day":1,"arr":"13:40","arr_day":1}]},{"segments":[{"carrier":"KL","airline":"KLM","flight_no":"KL 1694","from":"LIS","to":"AMS","dep":"12:20","dep_day":0,"arr":"16:05","arr_day":0},{"carrier":"DL","airline":"Delta","flight_no":"DL 145","from":"AMS","to":"SEA","dep":"18:05","dep_day":0,"arr":"19:15","arr_day":0}]}]},{"id":"lis-fi","_why":"Cheap and the fastest on the route, but a 65-minute international connection in Reykjavík (needs ≥ 90): fails F3. Also sets the F2 yardstick.","source":"FareSite","price_type":"cached","retrieved_min_ago":240,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":590,"child":480},"bags":{},"directions":[{"segments":[{"carrier":"FI","airline":"Icelandair","flight_no":"FI 680","from":"SEA","to":"KEF","dep":"16:00","dep_day":0,"arr":"06:35","arr_day":1},{"carrier":"FI","airline":"Icelandair","flight_no":"FI 562","from":"KEF","to":"LIS","dep":"07:40","dep_day":1,"arr":"11:50","arr_day":1}],"layovers":[{"international":true}]},{"segments":[{"carrier":"FI","airline":"Icelandair","flight_no":"FI 563","from":"LIS","to":"KEF","dep":"13:00","dep_day":0,"arr":"15:20","arr_day":0},{"carrier":"FI","airline":"Icelandair","flight_no":"FI 681","from":"KEF","to":"SEA","dep":"17:00","dep_day":0,"arr":"17:30","arr_day":0}],"layovers":[{"international":true}]}]},{"id":"lis-aa-2stop","_why":"Cheapest fare, but two stops each way: fails F1.","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":510,"child":420},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 1530","from":"SEA","to":"DFW","dep":"06:10","dep_day":0,"arr":"12:05","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 36","from":"DFW","to":"MAD","dep":"14:00","dep_day":0,"arr":"06:25","arr_day":1},{"carrier":"IB","airline":"Iberia","flight_no":"IB 3106","from":"MAD","to":"LIS","dep":"08:30","dep_day":1,"arr":"08:50","arr_day":1}]},{"segments":[{"carrier":"IB","airline":"Iberia","flight_no":"IB 3107","from":"LIS","to":"MAD","dep":"10:00","dep_day":0,"arr":"12:15","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 37","from":"MAD","to":"DFW","dep":"14:30","dep_day":0,"arr":"18:10","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2205","from":"DFW","to":"SEA","dep":"20:00","dep_day":0,"arr":"22:20","arr_day":0}]}]},{"id":"lis-self-transfer","_why":"Cheap and quick, but two separate tickets via London (a missed connection isn't protected): fails F3.","source":"FareSite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"separate","fare":{"adult":560,"child":470},"bags":{},"directions":[{"segments":[{"carrier":"BA","airline":"British Airways","flight_no":"BA 52","from":"SEA","to":"LHR","dep":"13:50","dep_day":0,"arr":"07:10","arr_day":1},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 1337","from":"LHR","to":"LIS","dep":"10:05","dep_day":1,"arr":"12:40","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 1336","from":"LIS","to":"LHR","dep":"07:30","dep_day":0,"arr":"10:00","arr_day":0},{"carrier":"BA","airline":"British Airways","flight_no":"BA 53","from":"LHR","to":"SEA","dep":"13:40","dep_day":0,"arr":"15:15","arr_day":0}]}]},{"id":"lis-aa-early","_why":"Departs Seattle at 5:30 am: fails F4.","source":"FareSite","price_type":"cached","retrieved_min_ago":220,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":655,"child":540},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 2830","from":"SEA","to":"JFK","dep":"05:30","dep_day":0,"arr":"13:55","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 84","from":"JFK","to":"LIS","dep":"18:10","dep_day":0,"arr":"06:05","arr_day":1}]},{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 85","from":"LIS","to":"JFK","dep":"09:55","dep_day":0,"arr":"12:40","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2831","from":"JFK","to":"SEA","dep":"15:30","dep_day":0,"arr":"18:55","arr_day":0}]}]},{"id":"lis-nofare","_why":"The source gave no base fare: dropped (F5). Bags missing alone would not drop it.","source":"FareSite","price_type":"cached","retrieved_min_ago":90,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{},"bags":{},"directions":[{"segments":[{"carrier":"AS","airline":"Alaska","flight_no":"AS 12","from":"SEA","to":"BOS","dep":"08:00","dep_day":0,"arr":"16:25","arr_day":0},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 218","from":"BOS","to":"LIS","dep":"19:25","dep_day":0,"arr":"07:10","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 217","from":"LIS","to":"BOS","dep":"11:30","dep_day":0,"arr":"14:10","arr_day":0},{"carrier":"AS","airline":"Alaska","flight_no":"AS 13","from":"BOS","to":"SEA","dep":"17:00","dep_day":0,"arr":"20:20","arr_day":0}]}]},{"id":"lis-lh-expired","_why":"Cached fare past the source's expiry: dropped (AC19).","source":"FareSite","price_type":"cached","retrieved_min_ago":4320,"expires_in_min":-60,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":640,"child":530},"bags":{},"directions":[{"segments":[{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 491","from":"SEA","to":"FRA","dep":"13:30","dep_day":0,"arr":"08:45","arr_day":1},{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 1166","from":"FRA","to":"LIS","dep":"10:30","dep_day":1,"arr":"12:25","arr_day":1}]},{"segments":[{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 1169","from":"LIS","to":"FRA","dep":"06:30","dep_day":0,"arr":"10:25","arr_day":0},{"carrier":"LH","airline":"Lufthansa","flight_no":"LH 490","from":"FRA","to":"SEA","dep":"13:20","dep_day":0,"arr":"14:35","arr_day":0}]}]},{"id":"lis-nolink","_why":"Would pass every check, but the source gave neither an item page nor a search link: excluded and counted under 'No link to the source' (AC30c).","source":"FareSite","price_type":"cached","retrieved_min_ago":100,"expires_in_min":2880,"link":"none","carrier_type":"full_service","ticketing":"single","fare":{"adult":700,"child":580},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1871","from":"SEA","to":"EWR","dep":"08:30","dep_day":0,"arr":"16:50","arr_day":0},{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 202","from":"EWR","to":"LIS","dep":"19:30","dep_day":0,"arr":"07:25","arr_day":1}]},{"segments":[{"carrier":"TP","airline":"TAP Air Portugal","flight_no":"TP 201","from":"LIS","to":"EWR","dep":"10:30","dep_day":0,"arr":"12:55","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 1872","from":"EWR","to":"SEA","dep":"15:45","dep_day":0,"arr":"18:55","arr_day":0}]}]}],"stays":[{"id":"lis-casa-graca","_why":"Cheapest good stay. 14 min walk, uphill.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Casa Graça","type":"Guesthouse","stars":null,"area":"Graça","lat":38.7163,"lng":-9.131,"to_anchor":{"walk_min":14,"transit_min":18},"terrain_note":"Uphill on the way back","airport_transfer_min":25,"review":{"score":8.8,"scale":10,"count":412},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":113,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":7},"amenities":["ac","breakfast"],"check_in":"14:00","check_out":"11:00"},{"id":"lis-rua-nova","_why":"Best located: 4 min walk, 10 min closer than Casa Graça.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Hotel Rua Nova","type":"Boutique hotel","stars":4,"area":"Chiado","lat":38.7108,"lng":-9.142,"to_anchor":{"walk_min":4,"transit_min":6},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9.2,"scale":10,"count":1180},"room":{"type":"Superior double","rooms":1,"sleeps":2,"beds":"1 king bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":181,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","breakfast","accessibility"],"check_in":"15:00","check_out":"12:00"},{"id":"lis-ribeira-flats","_why":"Good, not picked (Rua Nova is closer). Fees unknown: kept, labeled 'excl. possible local fees'. Search link only (AC30b).","source":"StaySite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":1440,"link":"search","name":"Ribeira Flats","type":"Apartment","stars":null,"area":"Cais do Sodré","lat":38.7068,"lng":-9.1446,"to_anchor":{"walk_min":6,"transit_min":8},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9,"scale":10,"count":240},"room":{"type":"One-bedroom apartment","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":152,"taxes_per_night":0},"cancellation":{"free":true,"free_until_days_before":5},"amenities":["kitchen","ac"],"check_in":"16:00","check_out":"10:00"},{"id":"lis-pensao-rossio","_why":"Reviewed 4.2 / 5 (= 8.4 / 10): passes S2 after normalizing (AC12). Good, not picked.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Pensão Rossio","type":"Guesthouse","stars":2,"area":"Baixa","lat":38.7139,"lng":-9.1394,"to_anchor":{"walk_min":9,"transit_min":10},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":4.2,"scale":5,"count":300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":121,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":false},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-miradouro","_why":"Within 30 min, but a 25-minute climb on foot: fails Walkable to Chiado (≤ 15 min walk).","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Miradouro Suites","type":"Hotel","stars":3,"area":"Graça","lat":38.718,"lng":-9.13,"to_anchor":{"walk_min":25,"transit_min":18},"terrain_note":"Steep climb","airport_transfer_min":25,"review":{"score":9.1,"scale":10,"count":300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":95,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"},{"id":"lis-alfama-rooms","_why":"Rated 7.9 / 10: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Alfama Rooms","type":"Guesthouse","stars":null,"area":"Alfama","lat":38.7118,"lng":-9.13,"to_anchor":{"walk_min":10,"transit_min":12},"terrain_note":"Hilly","airport_transfer_min":25,"review":{"score":7.9,"scale":10,"count":520},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":82,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-bairro-studio","_why":"Rated 9.4 / 10 but from only 12 reviews: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Bairro Alto Studio","type":"Apartment","stars":null,"area":"Bairro Alto","lat":38.713,"lng":-9.146,"to_anchor":{"walk_min":7,"transit_min":9},"terrain_note":"Hilly","airport_transfer_min":25,"review":{"score":9.4,"scale":10,"count":12},"room":{"type":"Studio","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":90,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["kitchen"],"check_in":"15:00","check_out":"11:00"},{"id":"lis-baixa-hostel","_why":"Private room but a shared bathroom: fails S4.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Baixa Hostel","type":"Hostel","stars":null,"area":"Baixa","lat":38.711,"lng":-9.137,"to_anchor":{"walk_min":5,"transit_min":7},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9,"scale":10,"count":2000},"room":{"type":"Private double","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"shared"},"price":{"nightly":60,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":1},"amenities":[],"check_in":"14:00","check_out":"11:00"},{"id":"lis-parque-riverside","_why":"35 min by transit to Chiado: fails S1.","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"item","name":"Parque Riverside Hotel","type":"Hotel","stars":3,"area":"Parque das Nações","lat":38.768,"lng":-9.094,"to_anchor":{"transit_min":35},"airport_transfer_min":12,"review":{"score":8.6,"scale":10,"count":900},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 king bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":85,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac","parking"],"check_in":"15:00","check_out":"12:00"},{"id":"lis-chiado-terrace","_why":"Would be the cheapest good stay and the closest, but has no link to its source: excluded (AC30c).","source":"StaySite","price_type":"cached","retrieved_min_ago":120,"expires_in_min":1440,"link":"none","name":"Chiado Terrace","type":"Hotel","stars":4,"area":"Chiado","lat":38.7105,"lng":-9.1425,"to_anchor":{"walk_min":3,"transit_min":5},"terrain_note":"Flat","airport_transfer_min":20,"review":{"score":9.3,"scale":10,"count":600},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":99,"taxes_per_night":0,"fees_per_night":8},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"}]},"denver>mexico_city":{"_story":"Solo, 5 nights, near Roma Norte. The cheapest flight is also the fastest and the cheapest good stay is the closest, so only Cheapest good is shown (AC17). The low-cost fare has no bag data: carry-on estimated from the carrier table.","flights":[{"id":"mex-y4","_why":"Cheapest good and fastest. Low-cost, no bag data: carry-on estimated at the Volaris table rate.","source":"FareSite","price_type":"cached","retrieved_min_ago":240,"expires_in_min":2880,"link":"search","carrier_type":"low_cost","ticketing":"single","fare":{"adult":214,"child":214},"bags":{},"directions":[{"segments":[{"carrier":"Y4","airline":"Volaris","flight_no":"Y4 931","from":"DEN","to":"MEX","dep":"06:45","dep_day":0,"arr":"11:20","arr_day":0}]},{"segments":[{"carrier":"Y4","airline":"Volaris","flight_no":"Y4 930","from":"MEX","to":"DEN","dep":"16:05","dep_day":0,"arr":"19:05","arr_day":0}]}]},{"id":"mex-ua","_why":"Good nonstop, live check, item link; slower than Volaris so no Fastest plan.","source":"FareSite","price_type":"live_quote","retrieved_min_ago":25,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":342,"child":342},"bags":{"carry_on":0,"checked":35},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1617","from":"DEN","to":"MEX","dep":"09:10","dep_day":0,"arr":"13:55","arr_day":0}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1618","from":"MEX","to":"DEN","dep":"15:00","dep_day":0,"arr":"18:05","arr_day":0}]}]},{"id":"mex-am","_why":"Good nonstop; Aeromexico in the carrier table (carry-on $0 estimated).","source":"FareSite","price_type":"cached","retrieved_min_ago":300,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":318,"child":318},"bags":{},"directions":[{"segments":[{"carrier":"AM","airline":"Aeromexico","flight_no":"AM 691","from":"DEN","to":"MEX","dep":"12:30","dep_day":0,"arr":"17:00","arr_day":0}]},{"segments":[{"carrier":"AM","airline":"Aeromexico","flight_no":"AM 690","from":"MEX","to":"DEN","dep":"07:30","dep_day":0,"arr":"10:40","arr_day":0}]}]},{"id":"mex-aa-tight","_why":"Cheapest fare, but a 45-minute connection in Dallas and much slower than nonstop: fails F2 and F3.","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":189,"child":189},"bags":{},"directions":[{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 2402","from":"DEN","to":"DFW","dep":"06:00","dep_day":0,"arr":"09:05","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 1511","from":"DFW","to":"MEX","dep":"09:50","dep_day":0,"arr":"12:35","arr_day":0}]},{"segments":[{"carrier":"AA","airline":"American","flight_no":"AA 1512","from":"MEX","to":"DFW","dep":"13:30","dep_day":0,"arr":"16:10","arr_day":0},{"carrier":"AA","airline":"American","flight_no":"AA 2403","from":"DFW","to":"DEN","dep":"18:00","dep_day":0,"arr":"19:05","arr_day":0}]}]}],"stays":[{"id":"mex-casa-roma","_why":"Cheapest good stay and also the closest good one.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Casa Roma Norte","type":"Guesthouse","stars":null,"area":"Roma Norte","lat":19.418,"lng":-99.161,"to_anchor":{"walk_min":8,"transit_min":10},"terrain_note":"Flat, tree-lined streets","airport_transfer_min":35,"review":{"score":9.1,"scale":10,"count":320},"room":{"type":"Queen room","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":74,"taxes_per_night":14},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["breakfast"],"check_in":"15:00","check_out":"12:00"},{"id":"mex-condesa-park","_why":"Good but farther and dearer.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Hotel Condesa Park","type":"Hotel","stars":4,"area":"Condesa","lat":19.412,"lng":-99.172,"to_anchor":{"walk_min":12,"transit_min":14},"terrain_note":"Flat","airport_transfer_min":40,"review":{"score":8.7,"scale":10,"count":1050},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":96,"taxes_per_night":18,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac","breakfast"],"check_in":"15:00","check_out":"12:00"},{"id":"mex-centro","_why":"Cheap, but 34 min by transit: fails S1.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Centro Histórico Hotel","type":"Hotel","stars":3,"area":"Centro Histórico","lat":19.4326,"lng":-99.1332,"to_anchor":{"transit_min":34},"airport_transfer_min":25,"review":{"score":8.9,"scale":10,"count":2300},"room":{"type":"Double room","rooms":1,"sleeps":2,"beds":"1 double bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":60,"taxes_per_night":11,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":1},"amenities":[],"check_in":"15:00","check_out":"12:00"},{"id":"mex-roma-loft","_why":"Closest, but only 40 reviews: fails S2.","source":"StaySite","price_type":"cached","retrieved_min_ago":150,"expires_in_min":1440,"link":"item","name":"Roma Loft","type":"Apartment","stars":null,"area":"Roma Norte","lat":19.417,"lng":-99.16,"to_anchor":{"walk_min":3,"transit_min":5},"terrain_note":"Flat","airport_transfer_min":35,"review":{"score":9.5,"scale":10,"count":40},"room":{"type":"Loft","rooms":1,"sleeps":2,"beds":"1 queen bed","separate_beds":false,"bathroom":"private"},"price":{"nightly":70,"taxes_per_night":12,"fees_per_night":0},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["kitchen"],"check_in":"15:00","check_out":"11:00"}]},"boston>osaka":{"_story":"2 adults and 2 children, a week, 'nonstop only' said by the traveler. There is no Boston–Osaka nonstop, so no plan passes (AC22): the page names the check and offers 'Allow 1 stop' with its plan count and starting price.","flights":[{"id":"kix-ke","_why":"Cheapest once 1 stop is allowed. Bags included by the airline (known $0).","source":"FareSite","price_type":"cached","retrieved_min_ago":200,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":990,"child":820},"bags":{"carry_on":0,"checked":0},"directions":[{"segments":[{"carrier":"KE","airline":"Korean Air","flight_no":"KE 92","from":"BOS","to":"ICN","dep":"13:00","dep_day":0,"arr":"16:20","arr_day":1},{"carrier":"KE","airline":"Korean Air","flight_no":"KE 723","from":"ICN","to":"KIX","dep":"18:25","dep_day":1,"arr":"20:15","arr_day":1}]},{"segments":[{"carrier":"KE","airline":"Korean Air","flight_no":"KE 724","from":"KIX","to":"ICN","dep":"09:30","dep_day":0,"arr":"11:25","arr_day":0},{"carrier":"KE","airline":"Korean Air","flight_no":"KE 91","from":"ICN","to":"BOS","dep":"13:25","dep_day":0,"arr":"14:30","arr_day":0}]}]},{"id":"kix-jl","_why":"Fastest once 1 stop is allowed. International arrival at Haneda then a domestic terminal: source flags the layover as international + terminal change (90 min rule).","source":"FareSite","price_type":"live_quote","retrieved_min_ago":15,"link":"item","carrier_type":"full_service","ticketing":"single","fare":{"adult":1240,"child":1000},"bags":{"carry_on":0,"checked":0},"directions":[{"segments":[{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 7","from":"BOS","to":"HND","dep":"12:55","dep_day":0,"arr":"15:35","arr_day":1},{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 229","from":"HND","to":"KIX","dep":"18:15","dep_day":1,"arr":"19:35","arr_day":1}],"layovers":[{"international":true,"terminal_change":true}]},{"segments":[{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 226","from":"KIX","to":"HND","dep":"08:00","dep_day":0,"arr":"09:15","arr_day":0},{"carrier":"JL","airline":"Japan Airlines","flight_no":"JL 8","from":"HND","to":"BOS","dep":"11:10","dep_day":0,"arr":"10:35","arr_day":0}],"layovers":[{"international":true,"terminal_change":true}]}]},{"id":"kix-ua","_why":"Good once 1 stop is allowed; bags estimated (long-haul checked-bag rate).","source":"FareSite","price_type":"cached","retrieved_min_ago":260,"expires_in_min":2880,"link":"search","carrier_type":"full_service","ticketing":"single","fare":{"adult":1080,"child":1080},"bags":{},"directions":[{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 1544","from":"BOS","to":"SFO","dep":"07:00","dep_day":0,"arr":"10:35","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 33","from":"SFO","to":"KIX","dep":"12:35","dep_day":0,"arr":"16:40","arr_day":1}]},{"segments":[{"carrier":"UA","airline":"United","flight_no":"UA 34","from":"KIX","to":"SFO","dep":"17:55","dep_day":0,"arr":"11:00","arr_day":0},{"carrier":"UA","airline":"United","flight_no":"UA 2290","from":"SFO","to":"BOS","dep":"13:15","dep_day":0,"arr":"21:50","arr_day":0}]}]}],"stays":[{"id":"kix-shinsaibashi","_why":"Cheapest good stay; a family room for 4.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Hotel Shinsaibashi","type":"Hotel","stars":3,"area":"Shinsaibashi","lat":34.673,"lng":135.501,"to_anchor":{"walk_min":12,"transit_min":15},"terrain_note":"Flat","airport_transfer_min":50,"review":{"score":8.6,"scale":10,"count":2100},"room":{"type":"Family room","rooms":1,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":150,"taxes_per_night":15},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","crib"],"check_in":"15:00","check_out":"11:00"},{"id":"kix-namba-apt","_why":"Good, but only 4 min closer: not enough for Best located.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Namba Family Apartment","type":"Apartment","stars":null,"area":"Namba","lat":34.665,"lng":135.501,"to_anchor":{"walk_min":5,"transit_min":7},"terrain_note":"Flat","airport_transfer_min":45,"review":{"score":9,"scale":10,"count":410},"room":{"type":"Two-bedroom apartment","rooms":2,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":165,"taxes_per_night":17},"cancellation":{"free":true,"free_until_days_before":5},"amenities":["kitchen","ac"],"check_in":"16:00","check_out":"10:00"},{"id":"kix-dotonbori","_why":"Best located once flights pass: 1 min walk.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Dotonbori Riverside Inn","type":"Hotel","stars":4,"area":"Dotonbori","lat":34.6687,"lng":135.5013,"to_anchor":{"walk_min":1,"transit_min":3},"terrain_note":"Flat","airport_transfer_min":45,"review":{"score":9.2,"scale":10,"count":880},"room":{"type":"Family suite","rooms":1,"sleeps":4,"beds":"2 double beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":230,"taxes_per_night":23},"cancellation":{"free":true,"free_until_days_before":3},"amenities":["ac","breakfast"],"check_in":"15:00","check_out":"11:00"},{"id":"kix-umeda","_why":"Cheap, but sleeps 3: fails S3 for a party of 4.","source":"StaySite","price_type":"cached","retrieved_min_ago":180,"expires_in_min":1440,"link":"item","name":"Umeda Tower Hotel","type":"Hotel","stars":4,"area":"Umeda","lat":34.7025,"lng":135.4959,"to_anchor":{"transit_min":14},"airport_transfer_min":60,"review":{"score":8.9,"scale":10,"count":1600},"room":{"type":"Triple room","rooms":1,"sleeps":3,"beds":"3 single beds","separate_beds":true,"bathroom":"private"},"price":{"nightly":140,"taxes_per_night":14},"cancellation":{"free":true,"free_until_days_before":2},"amenities":["ac"],"check_in":"15:00","check_out":"11:00"}]}}}};
 
 // ---- src/curation/time.js --------------------------------------------------
 // Time, money and duration helpers. Pure functions, no dependencies.
@@ -777,6 +791,9 @@ function normalizeStay(raw, brief, win = briefWindow(brief)) {
     ...COMMON(raw),
     name: orMissing(raw.name),
     type: orMissing(raw.type),
+    // Hotel class as the source lists it (spec R21). 0 or absent = not listed;
+    // Itinera never estimates a class.
+    stars: Number.isFinite(raw.stars) && raw.stars > 0 ? raw.stars : MISSING,
     area: orMissing(raw.area),
     lat: orMissing(raw.lat),
     lng: orMissing(raw.lng),
@@ -894,7 +911,8 @@ const S3 = (s, cfg, brief) =>
   brief.travelers.adults <= cfg.stay_checks.S3_max_adults_per_room * s.room.rooms;
 
 /** "Apart-hotel", "ApartHotel", "apart hotel" → "aparthotel". */
-const typeKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '');
+// Lower-case letters only, singular: "Hotels" (LiteAPI's type name) matches "hotel".
+const typeKey = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, '').replace(/s$/, '');
 
 /**
  * S4: private room with a private bathroom.
@@ -970,6 +988,11 @@ function stayFailures(s, ctx) {
   }
   if (toggleOn(brief, 'free_cancellation_only', suspended) && !s.cancellation.free) fails.push('T_free_cancel');
   if (toggleOn(brief, 'separate_beds', suspended) && !s.room.separate_beds) fails.push('T_separate_beds');
+  // Hotel class N★ or more (Loop 1, spec §3.3): the class must be listed by the source and ≥ N.
+  if (toggleOn(brief, 'hotel_class', suspended)) {
+    const min = brief.toggles.hotel_class.min_stars;
+    if (!known(s.stars) || s.stars < min) fails.push('T_hotel_class');
+  }
   if (toggleOn(brief, 'must_haves', suspended)) {
     const need = brief.toggles.must_haves.items || [];
     if (need.some((item) => !s.amenities.includes(item))) fails.push('T_must_have');
@@ -1019,6 +1042,7 @@ function checkLabel(id, cfg, brief, kind) {
     T_free_cancel: 'Stays: no free cancellation',
     T_separate_beds: 'Stays: no separate beds',
     T_must_have: 'Stays: missing a must-have',
+    T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
   return labels[id] || id;
 }
@@ -1034,6 +1058,7 @@ function checkShortName(id, cfg, brief) {
     T_free_cancel: 'Free cancellation only',
     T_separate_beds: 'Separate beds',
     T_must_have: 'Your must-haves',
+    T_hotel_class: `Hotel class ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★ or more`,
   };
   return names[id] || checkLabel(id, cfg, brief).replace(/^(Flights|Stays): /, '');
 }
@@ -1043,13 +1068,22 @@ function checkShortName(id, cfg, brief) {
 // Pick plans (spec §4). A plan is one good round-trip flight + one good stay.
 //
 //   Cheapest good  lowest total trip cost; ties go to the shorter journey.
+//                  (Shown to travelers as "Lowest price"; the key stays `cheapest`.)
 //   Fastest        the good flight with the shortest total journey, with the
 //                  Cheapest good stay. Shown only if it saves ≥ 2 h.
 //   Best located   the Cheapest good flight, with the good stay closest to the
 //                  anchor (ties go to the cheaper). Shown only if ≥ 10 min closer.
+//   More comfort   the Cheapest good flight, with the good stay that has the most
+//                  stars, then the best reviews, then the lower price (Loop 1,
+//                  R18). Shown only with more stars, or the same stars and
+//                  reviews ≥ 0.5 higher. Ordered, never weighted.
 //
-// Alternatives must cost ≤ 1.3 × Cheapest good and stay within the budget;
-// if the best one breaks the cap we use the best one that fits. Never pad to 3.
+// Fastest and Best located must cost ≤ 1.3 × Cheapest good and stay within the
+// budget; More comfort may use the whole budget (else 1.3×; config
+// plans.comfort_cap). If the best one breaks its cap we use the best one that
+// fits. At most 2 alternatives, in the order Fastest, Best located, More
+// comfort (More comfort first when the traveler asked for a hotel class), no
+// duplicate flight + stay, never padded to 3 (R19).
 
 
 /**
@@ -1059,10 +1093,12 @@ function checkShortName(id, cfg, brief) {
  */
 const staysFor = (stays) => (typeof stays === 'function' ? stays : () => stays);
 
+// What travelers read (Designer loop-1 copy pass; PL decision: copy only, keys unchanged).
 const PLAN_LABELS = {
-  cheapest: 'Cheapest good',
+  cheapest: 'Lowest price',
   fastest: 'Fastest',
   best_located: 'Best located',
+  more_comfort: 'More comfort',
 };
 
 /** Build one plan object from a flight and a stay. */
@@ -1103,13 +1139,16 @@ function pickFastest(flights, cheapest, brief, config, stays = [cheapest.stay]) 
   // The same stay as Cheapest good, priced for this flight's stay window.
   const sameStay = (f) => staysFor(stays)(f).find((s) => s.id === cheapest.stay.id);
   const byJourney = [...flights].sort((a, b) => a.journey_total_min - b.journey_total_min || a.total - b.total);
+  const min = config.plans.fastest_min_saving_min;
   const fit = byJourney.find((f) => sameStay(f) && f.total + sameStay(f).total <= cap);
-  if (!fit) return null;
-  const saving = cheapest.flight.journey_total_min - fit.journey_total_min;
-  if (saving < config.plans.fastest_min_saving_min) return null;
+  if (!fit || cheapest.flight.journey_total_min - fit.journey_total_min < min) {
+    // Would a flight 2 h faster exist without the cap? Then the cap blocked it (R20 wording).
+    const capped = byJourney.some((f) => sameStay(f) && cheapest.flight.journey_total_min - f.journey_total_min >= min);
+    return { plan: null, capped };
+  }
   const plan = makePlan('fastest', fit, sameStay(fit), brief);
-  plan.saving_min = saving;
-  return plan;
+  plan.saving_min = cheapest.flight.journey_total_min - fit.journey_total_min;
+  return { plan, capped: false };
 }
 
 function pickBestLocated(stays, cheapest, brief, config) {
@@ -1124,26 +1163,128 @@ function pickBestLocated(stays, cheapest, brief, config) {
   return plan;
 }
 
+// ---- More comfort (Loop 1, R18) ---------------------------------------------
+
+/** Stars as a number for ordering: a class the source doesn't list counts as 0 (never estimated). */
+const starsOf = (s) => (Number.isFinite(s.stars) ? s.stars : 0);
+/** Review score out of 10, or null when unknown (only test stubs lack it; S2 drops real ones). */
+const scoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : null);
+
 /**
- * Pick up to three plans from good flights and good stays.
- * Returns { plans, fewer: ['no_faster' | 'no_closer'], over_budget }.
+ * More comfort may spend the budget's headroom (decision #42, Q7 = a):
+ * the budget when one is given, otherwise 1.3 × Cheapest good.
+ * config.plans.comfort_cap = 'ratio' switches it to the other alternatives' cap (Q7 = b).
+ */
+function comfortCap(cheapestTotal, brief, config) {
+  const budget = brief.budget && brief.budget.amount ? brief.budget.amount : null;
+  if (config.plans.comfort_cap === 'budget' && budget) return budget;
+  return alternativeCap(cheapestTotal, brief, config);
+}
+
+/**
+ * Which cap applies to an alternative, for the R20 wording: 'budget' ("within
+ * your budget") or 'ratio' ("for up to 30% more"): the tighter of the two.
+ */
+function capKind(key, cheapestTotal, brief, config) {
+  const budget = brief.budget && brief.budget.amount ? brief.budget.amount : null;
+  if (!budget) return 'ratio';
+  if (key === 'more_comfort' && config.plans.comfort_cap === 'budget') return 'budget';
+  return budget <= cheapestTotal * config.plans.alternative_cost_cap_ratio ? 'budget' : 'ratio';
+}
+
+/** True when stay `a` is more comfortable than `b`: more stars, then better reviews, then cheaper. */
+function comfortOrder(a, b) {
+  return starsOf(b) - starsOf(a) || (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1) || a.total - b.total;
+}
+
+/**
+ * The Cheapest good flight with the most comfortable good stay that fits the cap.
+ * Returns { plan } or { plan: null, reason } with reason one of:
+ *   'budget_stay'  the traveler asked for a budget stay (R16)
+ *   'no_class'     no good stay lists its class, and none rates ≥ 0.5 higher
+ *   'none_fits'    no higher-class or better-rated stay fits the cap
+ */
+function pickMoreComfort(stays, cheapest, brief, config) {
+  const hc = brief.toggles && brief.toggles.hotel_class;
+  if (hc && hc.budget) return { plan: null, reason: 'budget_stay' };
+  const cap = comfortCap(cheapest.total, brief, config);
+  const pool = staysFor(stays)(cheapest.flight);
+  const fit = [...pool].filter((s) => cheapest.flight.total + s.total <= cap).sort(comfortOrder)[0];
+  const base = cheapest.stay;
+  const p = config.plans;
+  const gain = fit && scoreOf(fit) !== null && scoreOf(base) !== null ? scoreOf(fit) - scoreOf(base) : -Infinity;
+  // A small epsilon: scores are rounded to 0.1, so 9.1 − 8.6 must count as 0.5.
+  const better = fit && fit.id !== base.id && (starsOf(fit) - starsOf(base) >= p.comfort_min_extra_stars
+    || (starsOf(fit) === starsOf(base) && gain >= p.comfort_min_review_gain - 1e-9));
+  if (!better) {
+    const anyClass = pool.some((s) => Number.isFinite(s.stars));
+    return { plan: null, reason: anyClass ? 'none_fits' : 'no_class' };
+  }
+  const plan = makePlan('more_comfort', cheapest.flight, fit, brief);
+  plan.comfort = { stars: fit.stars, score: scoreOf(fit), base_stars: base.stars, base_score: scoreOf(base) };
+  return { plan };
+}
+
+/** R19: the order alternatives are taken in. More comfort first when a hotel class is asked. */
+function alternativeOrder(brief) {
+  const hc = brief.toggles && brief.toggles.hotel_class;
+  return hc && hc.on && !hc.budget ? ['more_comfort', 'fastest', 'best_located'] : ['fastest', 'best_located', 'more_comfort'];
+}
+
+/**
+ * Pick up to three plans from good flights and good stays (§4, R18–R20).
+ * Returns {
+ *   plans,                 Cheapest good first, then ≤ 2 alternatives in the R19 order
+ *   fewer: [{ key, code, cap }]   every type not shown and why (empty with 3 plans);
+ *                          code: 'no_faster' | 'no_closer' | 'no_comfort' |
+ *                          'comfort_budget_stay' | 'comfort_no_class' | 'over_budget'
+ *   qualified: [key]       alternative types that qualified (metrics, §6)
+ *   over_budget            dollars over the budget, or 0
+ * }
  */
 function pickPlans(goodFlights, goodStays, brief, config) {
   const cheapest = pickCheapest(goodFlights, goodStays, brief);
-  if (!cheapest) return { plans: [], fewer: [], over_budget: 0 };
-
-  const plans = [cheapest];
-  const fewer = [];
-  const fastest = pickFastest(goodFlights, cheapest, brief, config, goodStays);
-  if (fastest) plans.push(fastest); else fewer.push('no_faster');
-  const located = pickBestLocated(goodStays, cheapest, brief, config);
-  if (located) plans.push(located); else fewer.push('no_closer');
-
-  for (const p of plans) p.delta = p.total - cheapest.total;
+  if (!cheapest) return { plans: [], fewer: [], qualified: [], over_budget: 0 };
+  cheapest.delta = 0;
 
   const budget = brief.budget && brief.budget.amount;
   const over = budget && cheapest.total > budget ? cheapest.total - budget : 0;
-  return { plans, fewer, over_budget: over };
+  // Every alternative must fit the budget, so an over-budget Cheapest good gets none (§4).
+  if (over) return { plans: [cheapest], fewer: [{ key: 'all', code: 'over_budget', amount: over }], qualified: [], over_budget: over };
+
+  const candidates = {
+    fastest: () => {
+      const r = pickFastest(goodFlights, cheapest, brief, config, goodStays);
+      return r.plan ? { plan: r.plan } : { plan: null, code: 'no_faster', capped: r.capped };
+    },
+    best_located: () => {
+      const plan = pickBestLocated(goodStays, cheapest, brief, config);
+      return plan ? { plan } : { plan: null, code: 'no_closer' };
+    },
+    more_comfort: () => {
+      const r = pickMoreComfort(goodStays, cheapest, brief, config);
+      if (r.plan) return { plan: r.plan };
+      return { plan: null, code: { budget_stay: 'comfort_budget_stay', no_class: 'comfort_no_class', none_fits: 'no_comfort' }[r.reason] };
+    },
+  };
+
+  const plans = [cheapest];
+  const fewer = [];
+  const qualified = [];
+  for (const key of alternativeOrder(brief)) {
+    const c = candidates[key]();
+    if (!c.plan) {
+      fewer.push({ key, code: c.code, capped: Boolean(c.capped), cap: capKind(key, cheapest.total, brief, config) });
+      continue;
+    }
+    qualified.push(key);
+    // A duplicate flight + stay is shown once, under the earlier name (R19, AC43).
+    if (plans.some((p) => p.flight.id === c.plan.flight.id && p.stay.id === c.plan.stay.id)) continue;
+    if (plans.length < 3) plans.push(c.plan);
+  }
+  for (const p of plans) p.delta = p.total - cheapest.total;
+  // R20 names missing types only when fewer than 3 plans show.
+  return { plans, fewer: plans.length < 3 ? fewer : [], qualified, over_budget: 0 };
 }
 
 /**
@@ -1217,6 +1358,18 @@ function cancellationText(stay) {
   return known(stay.cancellation.deadline) ? `Free until ${fmtShortDate(stay.cancellation.deadline)}` : 'Free cancellation';
 }
 
+/**
+ * Hotel class as the source lists it (R21): "4★ (as listed on LiteAPI)", or
+ * "Class not listed". Itinera never estimates a class; stars are not reviews.
+ */
+function classText(stay) {
+  return known(stay.stars) ? `${stay.stars}★ (as listed on ${stay.source})` : 'Class not listed';
+}
+
+/** Short class for the More comfort "why" cell: "5★", or "class not listed". */
+const shortClass = (stars) => (known(stars) ? `${stars}★` : 'class not listed');
+const score10 = (n) => (Number.isFinite(n) ? `${n.toFixed(1)}/10` : 'no score');
+
 function reviewText(stay) {
   return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
 }
@@ -1243,6 +1396,16 @@ function planWarnings(plan, opts = {}) {
 function whyText(plan, brief, airports) {
   if (plan.key === 'fastest') return `+${fmtMoney(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel`;
   if (plan.key === 'best_located') return `+${fmtMoney(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
+  if (plan.key === 'more_comfort') {
+    // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
+    const c = plan.comfort;
+    const sameClass = shortClass(c.stars) === shortClass(c.base_stars);
+    if (sameClass) {
+      const both = known(c.stars) ? `both ${c.stars}★` : 'class not listed for either';
+      return `+${fmtMoney(plan.delta)}: ${score10(c.score)} vs ${score10(c.base_score)}, ${both}`;
+    }
+    return `+${fmtMoney(plan.delta)}: ${shortClass(c.stars)}, ${score10(c.score)} vs ${shortClass(c.base_stars)}, ${score10(c.base_score)}`;
+  }
   const gives = [];
   const out = plan.flight.directions[0];
   if (out.stops > 0) {
@@ -1252,10 +1415,11 @@ function whyText(plan, brief, airports) {
   }
   if (known(plan.stay.minutes_to_anchor) && plan.stay.minutes_to_anchor > 10) gives.push(stayDistanceText(plan.stay, brief.anchor.value));
   if (!plan.stay.cancellation.free) gives.push('non-refundable stay');
-  if (gives.length) return `Lowest total that passes every check. Gives up: ${gives.join('; ')}.`;
+  // Designer loop-1 copy: "Lowest total. Trade-off: <fact>."
+  if (gives.length) return `Lowest total. Trade-off: ${gives.join('; ')}.`;
   // Nothing given up: still state one checkable fact with a number (AC18).
   const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
-  return `Lowest total that passes every check: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
+  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -1295,6 +1459,9 @@ function comparisonTable(plans, ctx) {
   const isOvernight = (p) => p.flight.directions.some((d) => d.overnight);
   const hideOvernight = Boolean(ctx.overnightFallback) || plans.every(isOvernight);
 
+  // Two groups (Designer loop-1 §3.4): the decision rows first (total, why,
+  // price source), so a phone sees them without scrolling; the page puts the
+  // "See this plan" buttons and a "Details" sub-head after `detailsFrom`.
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
       const c = changed.get(p.flight.id);
@@ -1304,24 +1471,25 @@ function comparisonTable(plans, ctx) {
         old: c ? fmtMoney(p.total - (c.after - c.before)) : '',
       };
     }) },
-    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports) })) },
+    { id: 'prices', label: 'Price source', cells: cell((p) => {
+      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
+      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
+    }) },
+    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
       return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'stay', label: 'Stay', cells: cell((p) => ({ main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
+    { id: 'class', label: 'Hotel class', cells: cell((p) => ({ main: classText(p.stay), muted: !known(p.stay.stars) })) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
-    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
-    { id: 'prices', label: 'Prices', cells: cell((p) => {
-      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
-      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
-    }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
   ];
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows };
+  return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows, detailsFrom: 'per_person' };
 }
 
 // ---- Flight and stay tables ------------------------------------------------
@@ -1383,6 +1551,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     id: offer.id,
     tag,
     stay: { main: offer.name, sub: offer.type },
+    class: classText(offer),
     area: offer.area,
     to_anchor: { main: anchorText, sub: known(offer.terrain_note) ? offer.terrain_note : '' },
     reviews: reviewText(offer),
@@ -1439,21 +1608,75 @@ const TOTALS_NOTE = "Totals: flights including bags (estimated where the source 
 function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
+    case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
-    case 'no_faster': return 'No faster flight saves 2 hours or more.';
-    case 'no_closer': return brief.budget && brief.budget.amount
-      ? `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`
-      : `No stay is 10 minutes closer for up to ${Math.round(((note.cap_ratio || 1.3) - 1) * 100)}% more.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
     default: return '';
   }
 }
 
-/** Plain words for a toggle suspended by the overnight fallback (review D-05). */
-const SUSPENDED_TEXT = { no_overnight: 'No overnight flights was relaxed: no daytime flights on this route.' };
+/** Plain words for a toggle suspended by a fallback (review D-05, AC38a). */
+const SUSPENDED_TEXT = {
+  no_overnight: () => 'No overnight flights was relaxed: no daytime flights on this route.',
+  hotel_class: (b) => `Hotel class ${b && b.toggles.hotel_class ? b.toggles.hotel_class.min_stars : ''}★ or more was relaxed: no stay of that class passed our checks.`,
+};
 
-function howWePicked(result) {
+// ---- Why fewer than 3 plans (R20, Loop 1) ------------------------------------
+
+/** One phrase per missing plan type (spec R20). */
+function fewerPhrase(f, config) {
+  const more = `for up to ${Math.round((config.plans.alternative_cost_cap_ratio - 1) * 100)}% more`;
+  const within = f.cap === 'budget' ? 'within your budget' : more;
+  switch (f.code) {
+    case 'no_faster': return `no flight is ${config.plans.fastest_min_saving_min / 60} h faster${f.capped ? ` ${within}` : ''}`;
+    case 'no_closer': return `no stay is ${config.plans.best_located_min_closer_min} min closer ${within}`;
+    case 'no_comfort': return f.cap === 'budget' ? 'no higher-class or better-rated stay fits your budget' : `no higher-class or better-rated stay ${more}`;
+    case 'comfort_budget_stay': return 'you asked for a budget stay';
+    case 'comfort_no_class': return 'no stay lists its hotel class';
+    default: return '';
+  }
+}
+
+/**
+ * R20: one plain line under the Plans title naming every plan type that isn't
+ * shown and why: "Only 2 plans: no flight is 2 h faster, and no stay is 10 min
+ * closer within your budget." Empty with 3 plans or with none (R8 applies).
+ */
+function fewerLine(result, config) {
+  const n = result.plans.length;
+  if (n === 0 || n >= 3) return '';
+  const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;
+  const over = (result.fewer || []).find((f) => f.code === 'over_budget');
+  if (over) return `${head}it is over your budget by ${fmtMoney(over.amount)}, so no other plan fits within it.`;
+  const parts = (result.fewer || []).map((f) => fewerPhrase(f, config)).filter(Boolean);
+  if (!parts.length) return '';
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+  return `${head}${list}.`;
+}
+
+/** Designer loop-1 §3.4: "<F> of <f> flights and <S> of <s> places to stay passed every check." */
+function countsLine(result) {
+  const c = result.counts;
+  return `${c.flights.passed} of ${c.flights.looked} flights and ${c.stays.passed} of ${c.stays.looked} places to stay passed every check.`;
+}
+
+// ---- Wishes we can't check yet (R17, Loop 1) ---------------------------------
+
+/**
+ * One note per wish the brief has no field or toggle for, quoted as written:
+ * 'We can't check "boutique" yet, so the plans don't take it into account.'
+ * At most 3, then "And N more: …". Nothing about the search changes.
+ */
+function uncheckedNotes(brief) {
+  const wishes = (brief && Array.isArray(brief.wishes) ? brief.wishes : []).filter((w) => typeof w === 'string' && w.trim());
+  const notes = wishes.slice(0, 3).map((w) => `We can't check "${w}" yet, so the plans don't take it into account.`);
+  const rest = wishes.slice(3);
+  if (rest.length) notes.push(`And ${rest.length} more: ${rest.map((w) => `"${w}"`).join(', ')}.`);
+  return notes;
+}
+
+function howWePicked(result, brief) {
   const c = result.counts;
   const assumed = result.bathroom_assumed || 0;
   return {
@@ -1464,7 +1687,7 @@ function howWePicked(result) {
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join('')
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${t} was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
@@ -1491,16 +1714,20 @@ const RELAXED_TEXT = {
   separate_beds_off: 'any bed setup',
   s1_45: 'stays up to 45 min from {anchor}',
   s2_75: 'reviews from 7.5 / 10',
+  hotel_class_lower: 'stays of {stars}★ and up',
+  hotel_class_off: 'any hotel class',
 };
 
 /** The note after "Try this", without the Undo control the page adds. */
 function relaxedNote(ids, brief) {
-  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value));
+  const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 
 function titleFor(count) {
-  return ['No plan passes every check.', 'One good way to go.', 'Two good ways to go.', 'Three good ways to go.'][count];
+  // Designer loop-1 §3.4 titles.
+  return ['No plan passes every check.', 'One plan passed every check.', 'Two ways to go.', 'Three ways to go.'][count];
 }
 
 // ---- src/curation/journey.js -----------------------------------------------
@@ -1608,7 +1835,10 @@ function journeyRows(plan, brief, config, airports) {
 //        flight lands to the day the return leaves (spec §4, AC32).
 //      - Overnight fallback: an *inferred* "No overnight flights" that rules
 //        out every flight is suspended, with a note (spec §3.3, AC28a).
-//   3. Pick Cheapest good, Fastest, Best located          (pick.js)
+//      - Hotel class fallback: an *inferred* "Hotel class N★ or more"
+//        that leaves no plan is suspended too, with a note (§3.3, AC38a).
+//   3. Pick Cheapest good + ≤ 2 of Fastest, Best located,
+//      More comfort, and say why any type is missing      (pick.js)
 //   4. Live check on the shortlist (if a live source is given):
 //      apply the new prices once and re-pick (AC20); if the live source
 //      failed, say so and keep the cached prices (AC24).
@@ -1755,11 +1985,22 @@ function findRelaxations(input, blocking) {
   const tries = [];
   for (const r of config.relaxations) {
     let next = { ...input, liveCheck: null, skipRelaxations: true };
+    let label = r.label;
+    let apply = null;
     if (r.turn_off_toggle) {
       const t = brief.toggles[r.turn_off_toggle];
       if (!t || !t.on) continue;
       const toggles = { ...brief.toggles, [r.turn_off_toggle]: { ...t, on: false } };
       next = { ...next, brief: { ...brief, toggles } };
+      apply = { turn_off_toggle: r.turn_off_toggle };
+    } else if (r.lower_toggle) {
+      // "Allow 3★ and up" for a 4★ class (AC38b): one step down, never below 1★.
+      const t = brief.toggles[r.lower_toggle];
+      if (!t || !t.on || !(t.min_stars > 1)) continue;
+      const value = { min_stars: t.min_stars - 1 };
+      next = { ...next, brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } } };
+      label = label.replace('{stars}', String(value.min_stars));
+      apply = { set_toggle: r.lower_toggle, value };
     } else if (r.set) {
       next = { ...next, config: withConfig(config, r.set) };
     }
@@ -1768,10 +2009,10 @@ function findRelaxations(input, blocking) {
     if (res.plans.length > 0) {
       tries.push({
         id: r.id,
-        label: r.label.replace('{anchor}', brief.anchor.value),
+        label: label.replace('{anchor}', brief.anchor.value),
         plans: res.plans.length,
         from: res.plans[0].total,
-        apply: r.turn_off_toggle ? { turn_off_toggle: r.turn_off_toggle } : { set: r.set },
+        apply: apply || { set: r.set },
       });
     }
   }
@@ -1788,7 +2029,22 @@ function findRelaxations(input, blocking) {
 function runCuration(input) {
   const notes = [];
   let rawFlights = input.flights;
-  let state = evaluate(input, rawFlights, new Set());
+  // Toggles suspended for this run (the inferred fallbacks). Kept across the live-check re-pick.
+  let base = new Set();
+  let state = evaluate(input, rawFlights, base);
+  // Hotel class fallback (spec §3.3, AC38a): same rule as the overnight one,
+  // for an *inferred* class (e.g. "luxury" → 4★). A class the traveler set
+  // stays hard and leads to the R8 relaxations instead.
+  let classFallback = false;
+  const hc = input.brief.toggles.hotel_class;
+  if (state.picked.plans.length === 0 && state.goodFlights.length > 0 && hc && hc.on && hc.mark === 'inferred') {
+    const trial = evaluate(input, rawFlights, new Set(['hotel_class']));
+    if (trial.picked.plans.length > 0) {
+      state = trial;
+      base = new Set(['hotel_class']);
+      classFallback = true;
+    }
+  }
   const priceChanges = [];
   let live = null;
 
@@ -1801,7 +2057,7 @@ function runCuration(input) {
       const { updated, changes } = applyLiveQuotes(rawFlights, state, input.liveCheck.quotes || {});
       live = { status: 'ok', source: input.liveCheck.source, checked: changes.length };
       rawFlights = updated;
-      state = evaluate(input, rawFlights, new Set());
+      state = evaluate(input, rawFlights, new Set(base));
       for (const c of changes) {
         const after = state.flights.find((f) => f.id === c.id);
         if (after.total !== c.before_total) priceChanges.push({ id: c.id, before: c.before_total, after: after.total });
@@ -1810,9 +2066,10 @@ function runCuration(input) {
     }
   }
 
+  if (classFallback) notes.unshift({ code: 'class_fallback', min_stars: hc.min_stars });
   if (state.overnightFallback) notes.unshift({ code: 'overnight_fallback' });
-  const { plans, fewer, over_budget } = state.picked;
-  for (const f of fewer) notes.push({ code: f, cap_ratio: input.config.plans.alternative_cost_cap_ratio });
+  // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
+  const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
 
   const { config, brief } = input;
@@ -1820,10 +2077,14 @@ function runCuration(input) {
     config_version: config.version,
     plans,
     notes,
+    // R20: every plan type not shown and why (empty with 3 plans or none).
+    fewer,
+    qualified,
     over_budget,
     price_changes: priceChanges,
     live,
     overnight_fallback: state.overnightFallback,
+    class_fallback: classFallback,
     suspended_toggles: [...state.suspended],
     counts: {
       flights: { looked: state.flights.length, passed: state.goodFlights.length },
@@ -1977,6 +2238,64 @@ function findCabin(text) {
   return null;
 }
 
+// ---- Hotel class (Loop 1, spec R16) -------------------------------------------
+
+const STAR_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+// A word that names the stay, so "budget" means the hotel, not the money.
+// "h\w{3,4}l" also catches typos like "Hatel" (AC35a).
+const STAY_WORD = '(?:h\\w{3,4}l|stays?|places?|rooms?|accommodations?|lodging|guesthouses?|apartments?|airbnbs?)';
+
+/** The default: no class check, nothing said. */
+const defaultHotelClass = () => ({ on: false, mark: 'default', min_stars: 4, budget: false });
+
+/**
+ * Hotel class from the traveler's words, or null if nothing is said (R16):
+ *   "5-star", "4★", "3 star or better"   → { on, min_stars: N, mark: 'read' }
+ *   "cheap / budget / basic" + a stay word → { budget: true, mark: 'read' } (no class check)
+ *   "luxury", "upscale", "high-end", "fancy" → 4★ or more, 'inferred' (one tap to 5★)
+ */
+function findHotelClass(text) {
+  const t = ' ' + text.toLowerCase() + ' ';
+  const num = new RegExp('\\b([1-5]|one|two|three|four|five)(?:\\s*(?:or|-|–|to)\\s*(?:[1-5]|one|two|three|four|five))?[\\s-]*(?:stars?\\b|★|\\*)').exec(t);
+  if (num) {
+    const n = STAR_WORDS[num[1]] || Number(num[1]);
+    return { on: true, mark: 'read', min_stars: n, budget: false };
+  }
+  const cheap = new RegExp(`\\b(?:cheap|cheaper|budget|basic|inexpensive|low-cost)\\s+${STAY_WORD}\\b|\\b${STAY_WORD}\\s+(?:\\w+\\s+){0,2}(?:be\\s+|is\\s+)?(?:cheap|basic|budget)\\b`).exec(t);
+  if (cheap) return { on: false, mark: 'read', min_stars: 4, budget: true };
+  if (/\b(?:luxury|luxurious|upscale|high-end|high end|fancy|five-star feel)\b/.test(t)) return { on: true, mark: 'inferred', min_stars: 4, budget: false };
+  return null;
+}
+
+// ---- Wishes we can't check yet (Loop 1, spec R17) -------------------------------
+
+// Stay and flight wishes the brief has no field or toggle for. Each is quoted
+// back as written and changes nothing in the search. Longer phrases first.
+const WISHES = [
+  /\brooftop (?:pool|bar|terrace)\b/, /\b(?:sea|ocean|river|city|harbou?r|lake|mountain) views?\b/, /\bboutique\b/, /\bquiet\b/,
+  /\brooftop\b/, /\b(?:swimming )?pool\b/, /\bspa\b/, /\bgym\b/, /\bbalcony\b/, /\bterrace\b/, /\bjacuzzi\b|\bhot tub\b/,
+  /\bbeach(?:front)?\b/, /\bromantic\b/, /\bcharming\b/, /\bhistoric\b/, /\bcozy\b|\bcosy\b/, /\bdesign hotel\b/,
+  /\b(?:kid|family)[- ]friendly\b/, /\badults[- ]only\b/, /\ball[- ]inclusive\b/, /\blate check-?out\b/, /\bearly check-?in\b/,
+  /\bwindow seats?\b/, /\baisle seats?\b/, /\bextra legroom\b/, /\blounge access\b/,
+];
+
+/** R17: every wish in WISHES that the text mentions, quoted as written, in text order. */
+function findWishes(text, skip = []) {
+  const lower = text.toLowerCase();
+  const found = [];
+  const taken = [];
+  for (const re of WISHES) {
+    const m = new RegExp(re.source, 'g').exec(lower);
+    if (!m) continue;
+    const [start, end] = [m.index, m.index + m[0].length];
+    if (taken.some(([a, b]) => start < b && end > a)) continue; // "rooftop pool" already covers "pool"
+    if (skip.some((w) => w && w.includes(m[0]))) continue; // already read elsewhere (e.g. the anchor)
+    taken.push([start, end]);
+    found.push({ at: start, said: text.slice(start, end) });
+  }
+  return found.sort((a, b) => a.at - b.at).map((f) => f.said);
+}
+
 function emptyToggles() {
   const off = () => ({ on: false, mark: 'default' });
   return {
@@ -1989,6 +2308,7 @@ function emptyToggles() {
     free_cancellation_only: off(),
     separate_beds: off(),
     must_haves: { on: false, mark: 'default', items: [] },
+    hotel_class: defaultHotelClass(),
   };
 }
 
@@ -2011,6 +2331,7 @@ function parseTrip(text, places, today) {
     cabin: { value: 'economy', mark: 'default' },
     toggles: emptyToggles(),
     notes: [],
+    wishes: [], // R17: wishes we can't check yet, quoted as written
   };
 
   // --- Where -------------------------------------------------------------
@@ -2130,6 +2451,9 @@ function parseTrip(text, places, today) {
       brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
     }
     if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  } else if (/\b(?:very|really|super|must be|should be|has to be|needs to be|be)\s+walkable\b/.test(lower)) {
+    // "Hotel should be very walkable" (AC35a): said about the stay, so `read`.
+    brief.toggles.walkable = { on: true, mark: 'read' };
   } else if (/\bwalkable\b|\bwalking distance\b|\bon foot\b/.test(lower)) {
     // "We love walkable neighborhoods": a guess that they want to walk to the anchor.
     brief.toggles.walkable = { on: true, mark: 'inferred' };
@@ -2154,6 +2478,11 @@ function parseTrip(text, places, today) {
   if (/\bbreakfast\b/.test(lower)) must.push('breakfast');
   if (must.length) tg.must_haves = { on: true, mark: mustMark, items: must };
 
+  // --- Hotel class and unchecked wishes (Loop 1, R16–R17) -----------------
+  const cls = findHotelClass(text);
+  if (cls) tg.hotel_class = cls;
+  brief.wishes = findWishes(text, [brief.anchor.said]);
+
   return finishBrief(brief, places);
 }
 
@@ -2168,6 +2497,9 @@ function listWords(items) {
 
 /** Recompute questions and limits after any change. */
 function finishBrief(brief, places) {
+  // Briefs made before Loop 1 (or by tests) have no class toggle or wishes yet.
+  if (!brief.toggles.hotel_class) brief.toggles.hotel_class = defaultHotelClass();
+  if (!Array.isArray(brief.wishes)) brief.wishes = [];
   // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
   const checked = brief.toggles.checked_bags.on || (brief.dates.nights || 0) >= 7;
   brief.bags = {
@@ -2265,6 +2597,28 @@ function setBriefField(brief, field, value, places) {
     b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };
   }
   return finishBrief(b, places);
+}
+
+/**
+ * Guesses in a brief: fields and toggles marked `inferred` (shown with an
+ * outline). Used for the Searching count and to decide whether the traveler
+ * must look at the brief before the search starts.
+ */
+function briefGuesses(brief) {
+  const fields = [brief.origin, brief.destination, brief.dates, brief.travelers, brief.anchor].filter((f) => f && f.mark === 'inferred').length;
+  const toggles = Object.values(brief.toggles).filter((t) => t && t.on && t.mark === 'inferred').length;
+  return fields + toggles;
+}
+
+/**
+ * Designer loop-1 §3.2: after "Plan it", go straight to the search when there
+ * is nothing to ask, nothing guessed and nothing to flag. Returns true when
+ * "Check your trip" must be shown first. Notes and R17 wishes count as
+ * something to flag, so nothing the traveler wrote is dropped unseen.
+ */
+function tripNeedsCheck(brief) {
+  return Boolean(brief.unsupported) || brief.questions.length > 0 || briefGuesses(brief) > 0
+    || brief.notes.length > 0 || (brief.wishes || []).length > 0;
 }
 
 /** Which sample route (if any) matches the brief. */
@@ -2394,6 +2748,7 @@ function datedStay(fx, brief, sources, now, win) {
     ...stayLinks(fx, sources[fx.source].host, brief, win),
     name: fx.name,
     type: fx.type,
+    stars: fx.stars ?? null, // hotel class as the sample source lists it; null = not listed
     area: fx.area,
     lat: fx.lat,
     lng: fx.lng,
@@ -2500,8 +2855,10 @@ function localBackend(data) {
 //   - src/ui/backend-remote.js  Phase 1: POST /api/trips, streamed POST /api/search
 // Live chips while typing always use the keyword parser, so typing costs nothing.
 //
-// Screens (one hash route each, so Back works): Home #/ → Your trip #/trip →
+// Screens (one hash route each, so Back works): Home #/ → Check your trip #/trip →
 // Searching #/search → Plans #/plans → Plan #/plan/<key>. Also #/how, #/about.
+// Check your trip is skipped when there is nothing to ask, guess or flag
+// (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -2615,11 +2972,16 @@ function briefChips(b) {
   if (tg.separate_beds.on) chips.push({ id: 'toggle:separate_beds', text: 'Separate beds', mark: tg.separate_beds.mark, pref: true });
   if (tg.must_haves.on) chips.push({ id: 'toggle:must_haves', text: `Must have: ${tg.must_haves.items.join(', ')}`, mark: tg.must_haves.mark, pref: true });
   if (tg.checked_bags.on) chips.push({ id: 'toggle:checked_bags', text: 'Checked bags', mark: tg.checked_bags.mark, pref: true });
+  // Hotel class (Loop 1, R16): same toggle chip pattern; its menu offers Any, 2★–5★, Budget.
+  const hc = tg.hotel_class;
+  if (hc && hc.on) chips.push({ id: 'hotel_class', text: `Hotel ${hc.min_stars}★ or more`, mark: hc.mark, pref: true });
+  else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
   // Cabin: its own chip once the traveler named one (AC34); otherwise part of the defaults chip.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
   if (b.cabin.mark !== 'default') chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
-  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel : null, b.bags.value.toLowerCase(), 'private bath'].filter(Boolean).join(' · ');
-  chips.push({ id: 'defaults', text: defaultsText[0].toUpperCase() + defaultsText.slice(1), mark: 'default', static: true });
+  const bagsWords = /checked/i.test(b.bags.value) ? '1 carry-on + 1 checked bag each' : '1 carry-on each';
+  const defaultsText = [b.cabin.mark === 'default' ? cabinLabel.toLowerCase() : null, bagsWords, 'private bathroom'].join(' · ').replace(/^ · /, '');
+  chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
 }
 
@@ -2668,6 +3030,12 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+  } else if (id === 'hotel_class') {
+    const hc = b.toggles.hotel_class;
+    const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);
+    items.push({ label: 'Any hotel class', current: !hc.on && !hc.budget, apply: set({ on: false, budget: false }) });
+    for (const n of [2, 3, 4, 5]) items.push({ label: `${n}★ or more`, current: hc.on && hc.min_stars === n, apply: set({ on: true, min_stars: n, budget: false }) });
+    items.push({ label: 'Budget stay (no class check)', current: hc.budget, apply: set({ on: false, budget: true }) });
   } else if (id === 'cabin') {
     for (const c of CABINS) items.push({ label: CABIN_LABELS[c], current: b.cabin.value === c, apply: (x) => setBriefField(x, 'cabin', c, places) });
   } else if (id.startsWith('toggle:')) {
@@ -2740,7 +3108,7 @@ function renderHome() {
   app().innerHTML = `
   <div class="home">
     <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
-    <p class="lede">We search flights and hotels across the web and bring back up to three plans worth booking. Cheapest good first.</p>
+    <p class="lede">Describe your trip. We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
       <textarea id="t1" maxlength="1000" placeholder="From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…">${esc(S.text)}</textarea>
@@ -2826,12 +3194,16 @@ async function submitHome() {
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
+  // Nothing to ask, guess or flag, and searchable: straight to the search (Designer loop-1 §3.2).
+  if (!tripNeedsCheck(S.brief) && BACKEND.canSearch(S.brief).ok) { startSearch(); return; }
   location.hash = '#/trip';
 }
 
-// ---- 2 · Your trip ---------------------------------------------------------------
+// ---- 2 · Check your trip -----------------------------------------------------------
 
-const QUESTION_WORDS = ['', 'One quick question.', 'Two quick questions.', 'Three quick questions.'];
+const QUESTION_WORDS = ['', 'One thing to check.', 'Two things to check.', 'Three things to check.'];
+// The line above the last question's buttons: answering it starts the search (Designer loop-1 §3.2).
+const START_LINES = { choice: "Pick one and we'll start the search.", city: "Pick one and we'll start the search.", dates: "Pick your dates and we'll start the search.", ages: "Add them and we'll start the search." };
 
 function tripStatus(b) {
   if (b.unsupported) return { ok: false, why: 'Not supported yet' };
@@ -2841,21 +3213,37 @@ function tripStatus(b) {
   return { ok: true, why: '' };
 }
 
-function questionHtml(q, i) {
-  const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}</button>`).join('');
-  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
+/** One question. `last`: answering it starts the search, so its buttons end in "→". */
+function questionHtml(q, i, last) {
+  const arrow = last ? ' →' : '';
+  const lead = !last ? '' : `<p class="small ash qlead">${esc(q.id === 'dates' && q.kind === 'choice' ? "Pick a week and we'll start the search." : START_LINES[q.kind] || '')}</p>`;
+  const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}${arrow}</button>`).join('');
+  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
-    return `<div class="q"><p>${esc(q.text)}</p><div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}</button>`).join('')}</div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
   }
   if (q.kind === 'dates') {
-    return `<div class="q"><p>${esc(q.text)}</p><div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">Use these dates</button></div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="inline"><label class="small ash">From <input type="date" id="qFrom"></label><label class="small ash">To <input type="date" id="qTo"></label><button class="btn sm ghost" type="button" data-q="${i}" data-dates="1">${last ? 'Find plans →' : 'Use these dates'}</button></div></div>`;
   }
   if (q.kind === 'ages') {
     const inputs = Array.from({ length: q.count }, (_, k) => `<label class="small ash">Child ${k + 1} <input type="number" min="0" max="17" data-age="${k}" style="width:70px"></label>`).join('');
-    return `<div class="q"><p>${esc(q.text)}</p><div class="inline">${inputs}<button class="btn sm ghost" type="button" data-q="${i}" data-ages="1">Save ages</button></div></div>`;
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="inline">${inputs}<button class="btn sm ghost" type="button" data-q="${i}" data-ages="1">${last ? 'Find plans →' : 'Save ages'}</button></div></div>`;
   }
   return '';
+}
+
+/**
+ * "Not used in the search yet" (Designer loop-1 #4, spec R17): every wish we
+ * can't check, quoted, plus the intake agent's own note, shown before the
+ * search so nothing the traveler wrote is dropped unseen.
+ */
+function notUsedHtml(b) {
+  const wishes = uncheckedNotes(b);
+  const intake = S.intakeNote ? `<p class="small ash">${esc(S.intakeNote)}</p>` : '';
+  if (!wishes.length) return intake ? `<div class="notused">${intake}</div>` : '';
+  return `<div class="notused"><p class="small"><span class="dotnote"></span><b>Not used in the search yet.</b> Plans are picked on price, location, reviews and hotel class.</p>
+    ${wishes.map((w) => `<p class="small">${esc(w)}</p>`).join('')}${intake}</div>`;
 }
 
 function redEyeNote(b) {
@@ -2877,7 +3265,7 @@ function renderTrip(refocusChip) {
   const b = S.brief;
   const n = b.questions.length;
   const status = tripStatus(b);
-  const title = n ? `Got it. ${QUESTION_WORDS[n]}` : "Here's your trip.";
+  const title = n ? QUESTION_WORDS[n] : briefGuesses(b) ? 'Check our guesses, then find plans.' : 'Check your trip, then find plans.';
   const can = BACKEND.canSearch(b);
   const routeNote = !b.unsupported && !n && !can.ok && can.note ? `<p class="note">${esc(can.note)}</p>` : '';
   const moreOpen = document.getElementById('more') && document.getElementById('more').getAttribute('aria-expanded') === 'true';
@@ -2888,24 +3276,23 @@ function renderTrip(refocusChip) {
       <label for="t2" class="small ash">Your trip, in your words</label>
       <textarea id="t2" maxlength="1000">${esc(S.text)}</textarea>
       <div class="heard" aria-label="What we understood" aria-live="polite">${chipsHtml(b, true)}</div>
+      <p class="small ash chiphelp">Tap anything to change it. An outline means it's our guess.</p>
       <div class="pop" id="pop" role="menu"></div>
-      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map(questionHtml).join('')}
+      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-      ${redEyeNote(b)}${routeNote}
+      ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
         const t = b.toggles[k];
         const name = label || `Walkable to ${b.anchor.value || 'the center'}`;
         return `<div class="switch"><span>${esc(name)}</span><span class="st">${t.on ? 'On' : 'Off'}</span><button type="button" role="switch" aria-checked="${t.on}" aria-label="${esc(name)}" data-switch="${k}"></button></div>`;
-      }).join('')}</div></div>
+      }).join('')}
+        <div class="switch"><label for="classSel">Hotel class</label><select id="classSel" data-class="1">${classOptions(b)}</select></div>
+      </div></div>
       <div class="sheetfoot">
         <button class="small ash ul" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">More options</button>
-        <span>${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button></span>
+        <span>${n ? '' : `${status.ok ? '' : `<span class="why-disabled">${esc(status.why)}</span>`}<button class="btn" type="button" id="find" ${status.ok ? '' : 'disabled'}>Find plans →</button>`}</span>
       </div>
     </div>
-    <aside class="side">
-      <p>How to read the chips</p>
-      <div class="legend"><span><i></i>You said it</span><span><i class="g"></i>We guessed — check it</span><span><i class="d"></i>Our default</span></div>
-    </aside>
   </div>`;
 
   document.querySelectorAll('[data-chip]').forEach((c) => c.addEventListener('click', (e) => { e.stopPropagation(); openChipMenu(c); }));
@@ -2939,6 +3326,8 @@ function renderTrip(refocusChip) {
       if (ages.some((a) => !(a >= 0 && a <= 17) || Number.isNaN(a))) return;
       S.brief = setBriefField(b, 'travelers', { adults: b.travelers.adults, children: ages }, places);
     }
+    // The answer to the last open question starts the search, if nothing else blocks it (Designer loop-1 §3.2).
+    if (b.questions.length === 1 && tripStatus(S.brief).ok) { findPlans(); return; }
     renderTrip();
   }));
 
@@ -2979,15 +3368,35 @@ function renderTrip(refocusChip) {
     const again = document.querySelector(`[data-switch="${k}"]`);
     if (again) again.focus();
   }));
-  document.getElementById('find').addEventListener('click', () => {
-    if (!tripStatus(S.brief).ok) return;
-    // A fresh search from the brief: relaxations from "Try this" end here
-    // (toggle relaxations already show as switches the traveler can see).
-    S.config = DATA.config;
-    S.relaxed = [];
-    S.undo = [];
-    startSearch();
+  const classSel = document.getElementById('classSel');
+  classSel.addEventListener('change', () => {
+    const v = classSel.value;
+    const value = v === 'any' ? { on: false, budget: false } : v === 'budget' ? { on: false, budget: true } : { on: true, min_stars: Number(v), budget: false };
+    S.brief = setBriefField(S.brief, 'toggle:hotel_class', value, DATA.places);
+    renderTrip();
+    const again = document.getElementById('classSel');
+    if (again) again.focus();
   });
+  const find = document.getElementById('find');
+  if (find) find.addEventListener('click', findPlans);
+}
+
+/** A fresh search from the brief: relaxations from "Try this" end here
+ *  (toggle relaxations already show as switches the traveler can see). */
+function findPlans() {
+  if (!tripStatus(S.brief).ok) return;
+  S.config = DATA.config;
+  S.relaxed = [];
+  S.undo = [];
+  startSearch();
+}
+
+/** Hotel class choices for More options (Loop 1, R16). */
+function classOptions(b) {
+  const hc = b.toggles.hotel_class;
+  const cur = hc.budget ? 'budget' : hc.on ? String(hc.min_stars) : 'any';
+  const opts = [['any', 'Any'], ['2', '2★ or more'], ['3', '3★ or more'], ['4', '4★ or more'], ['5', '5★ or more'], ['budget', 'Budget stay']];
+  return opts.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
 }
 
 /** Re-parse edited text, then re-apply every field the traveler set by hand. */
@@ -3003,7 +3412,7 @@ function rereadKeepingSet(text, old) {
     anchor: () => old.anchor.value,
   };
   for (const [f, v] of Object.entries(keep)) if (old[f].mark === 'set') b = setBriefField(b, f, v(), places);
-  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') b = setBriefField(b, `toggle:${k}`, { on: t.on }, places);
+  for (const [k, t] of Object.entries(old.toggles)) if (t.mark === 'set') { const { mark, ...value } = t; b = setBriefField(b, `toggle:${k}`, value, places); }
   return b;
 }
 
@@ -3059,15 +3468,14 @@ function tripLengthWord(b) {
 function progressRows() {
   const b = S.brief;
   const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
-  const guesses = [b.origin, b.destination, b.travelers, b.anchor].filter((f) => f.mark === 'inferred').length
-    + Object.values(b.toggles).filter((t) => t.on && t.mark === 'inferred').length;
+  const guesses = briefGuesses(b);
   const p = S.progress;
   const plans = p.plans && p.plans.status === 'done' ? (p.plans.passed ? `${p.plans.passed} plan${p.plans.passed === 1 ? '' : 's'}` : 'None pass') : '';
   const rows = [
-    { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} facts, ${guesses} guesses` },
+    { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
     { key: 'flights', name: 'Flights' },
-    p.live_check ? { key: 'live_check', name: 'Live check on the fares' } : null,
-    { key: 'stays', name: `Stays near ${b.anchor.value}` },
+    p.live_check ? { key: 'live_check', name: 'Live price check on flights' } : null,
+    { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
     { key: 'plans', name: 'Build plans', looked: '—', passed: plans },
   ].filter(Boolean);
   return rows.map((r) => {
@@ -3093,7 +3501,7 @@ function drawProgress() {
     if (next) next.state = 'now';
   }
   body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state]})</span>${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
-    <td class="r num" data-l="Looked at">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
+    <td class="r num" data-l="Checked">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
 }
 
 function renderSearch() {
@@ -3116,11 +3524,11 @@ function renderSearch() {
   <div class="studio">
     ${railHtml()}
     <div class="stage">
-      <h2 tabindex="-1">Putting your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))} together.</h2>
-      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute. Keep this tab open.'}</p>
+      <h2 tabindex="-1">Finding plans for your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))}.</h2>
+      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.</p>
       <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
         <caption class="sr">Search progress</caption>
-        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Looked at</th><th scope="col" class="r">Passed our checks</th></tr></thead>
+        <thead><tr><th scope="col">Step</th><th scope="col" class="r">Checked</th><th scope="col" class="r">Passed</th></tr></thead>
         <tbody id="progBody"></tbody>
       </table>
       <p class="small" style="margin-top:24px"><button class="ul ash" type="button" id="stop">Stop</button></p>
@@ -3151,8 +3559,8 @@ function cmpCell(row, c) {
 }
 
 function howHtml(r) {
-  const h = howWePicked(r);
-  return `<details class="how"><summary class="ul">How we picked these</summary>
+  const h = howWePicked(r, S.brief);
+  return `<details class="how" id="how"><summary class="ul">How we picked these</summary>
     <p class="small ash" style="margin-top:12px">${h.summary.map(esc).join('<br>')}</p>
     <table class="tbl stack"><caption class="sr">Offers dropped per check</caption>
       <thead><tr><th scope="col">Check</th><th scope="col" class="r">Dropped</th></tr></thead>
@@ -3187,28 +3595,56 @@ function renderPlans() {
   }
   const c = ctx();
   const table = comparisonTable(r.plans, c);
-  const above = r.notes.filter((n) => n.code === 'overnight_fallback');
-  const below = r.notes.filter((n) => !['overnight_fallback', 'over_budget'].includes(n.code));
+  // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
+  // block (R20), notes, the table, the totals note, How we picked.
+  const notes = r.notes.filter((n) => n.code !== 'over_budget');
   const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
+  const why = fewerLine(r, S.config);
+  const whyBlock = why ? `<div class="whyfew" role="note">
+      <p class="lead">${esc(why)}</p>
+      <p class="small">${esc(countsLine(r))}</p>
+      <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
+    </div>` : '';
+  const split = table.rows.findIndex((row) => row.id === table.detailsFrom);
+  const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
+  const n = r.plans.length;
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
-    <h2 tabindex="-1">${esc(titleFor(r.plans.length))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay that pass every check.${r.plans.length > 1 ? ' The alternatives each change one part, for one reason.' : ''}</p>
-    ${relaxedLine}<div class="notes" style="margin-top:12px">${above.map(noteLine).join('')}</div>
-    <div class="scroller lpin" tabindex="0" aria-label="Plan comparison, scrollable">
+    <h2 tabindex="-1">${esc(titleFor(n))}</h2>
+    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay. Lowest price first.</p>
+    ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
+    <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}</th>`).join('')}</tr></thead>
         <tbody>
-          ${table.rows.map((row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`).join('')}
-          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">Open plan</a></td>`).join('')}</tr>
+          ${table.rows.slice(0, split).map(rowHtml).join('')}
+          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr>
+          <tr class="subh"><th scope="row">Details</th>${r.plans.map(() => '<td></td>').join('')}</tr>
+          ${table.rows.slice(split).map(rowHtml).join('')}
         </tbody>
       </table>
     </div>
-    <p class="hint">Swipe to compare all ${r.plans.length === 3 ? 'three' : 'the'} plans →</p>
-    <div class="notes">${below.map(noteLine).join('')}</div>
+    <p class="hint" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <p class="fine">${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>
     ${howHtml(r)}
   </div></div>`;
+  updateSwipeHint();
+  const see = document.getElementById('seeChecks');
+  if (see) see.addEventListener('click', () => {
+    const how = document.getElementById('how');
+    how.open = true;
+    how.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    how.querySelector('summary').focus({ preventScroll: true });
+  });
   wireUndo();
+}
+
+/** The swipe hint shows only when the comparison is wider than its box (Designer loop-1 §3.4). */
+function updateSwipeHint() {
+  const box = document.getElementById('cmpScroll');
+  const hint = document.getElementById('cmpHint');
+  if (!box || !hint) return;
+  const plans = S.result ? S.result.plans.length : 0;
+  hint.style.display = plans > 1 && box.scrollWidth > box.clientWidth + 1 ? 'block' : 'none';
 }
 
 /** Undo the last "Try this": restore the brief and rules from before it and show that result again. */
@@ -3235,6 +3671,9 @@ function applyRelaxation(x) {
   S.undo.push({ brief: S.brief, config: S.config, relaxed: S.relaxed.slice(), result: S.result, sample: S.sample, now: S.now });
   if (x.apply.turn_off_toggle) {
     S.brief = setBriefField(S.brief, `toggle:${x.apply.turn_off_toggle}`, { on: false }, DATA.places);
+  } else if (x.apply.set_toggle) {
+    // "Allow 3★ and up" (AC38b): the toggle stays on with a lower value.
+    S.brief = setBriefField(S.brief, `toggle:${x.apply.set_toggle}`, x.apply.value, DATA.places);
   } else if (x.apply.set) {
     const copy = JSON.parse(JSON.stringify(S.config));
     for (const [path, value] of Object.entries(x.apply.set)) {
@@ -3271,7 +3710,7 @@ function flightBodyHtml(body, isCurrent, n) {
 function stayRowHtml(row, isCurrent) {
   return `<tbody class="${isCurrent ? 'cur' : 'alt'}"><tr>
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
-    <td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
+    <td>${esc(row.class)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
     <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
@@ -3294,7 +3733,7 @@ function renderPlan(key) {
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
     if (!from.length) return '';
-    return from.length === 1 ? `Show the ${from[0]} plan's ${part}` : `Show other plans' ${part}`;
+    return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Swap in another plan's ${part}`;
   };
   const fOther = toggleText('flight');
   const sOther = toggleText('stay');
@@ -3303,10 +3742,10 @@ function renderPlan(key) {
   const shown = plans.find((p) => p.key === key);
   // D-03: once a part differs from the opened plan, it is no longer that named plan.
   const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
-  const headerColor = headerLabel === 'Cheapest good' ? 'var(--terra)' : 'var(--ink)';
+  const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Cheapest good${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. Lowest price${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
   app().innerHTML = `
   <div class="planview">
@@ -3342,11 +3781,11 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
             <table class="tbl" id="hT"><caption class="sr">Stays in this plan${sOther ? ' and the other shown plans' : ''}</caption>
-              <thead><tr><th scope="col">Stay</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
+              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To ${esc(b.anchor.value)}</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Source</th><th scope="col" class="r">${st.nights} nights, incl. taxes</th></tr></thead>
               ${stayRowHtml(st.current, true)}${st.others.map((o) => stayRowHtml(o, false)).join('')}
             </table>
           </div>
-          <p class="hint">Swipe the table for rating, room and cancellation →</p>
+          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
         </div>
 
         <details class="brk"><summary class="ul">Price breakdown</summary>
@@ -3406,7 +3845,7 @@ function renderHow() {
   const t = (cap, list) => `<table class="tbl stack"><caption class="sr">${esc(cap)}</caption><thead><tr><th scope="col">Check</th><th scope="col">Rule</th></tr></thead><tbody>${rows(list)}</tbody></table>`;
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">How it works</h2>
-    <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the cheapest total wins; at most two alternatives each change one part for one reason.</p>
+    <p>Every plan is one flight and one stay. Each must pass every check below, plus any preference you turn on. Among the ones that pass, the lowest total comes first; at most two alternatives each change one part for one reason.</p>
     <h4>A good flight</h4>${t('Flight checks', [
       ['Stops', `At most ${fc.F1_max_stops} stop each way`],
       ['Journey time', `Each direction at most ${fc.F2_max_journey_ratio} × the fastest offer on the route`],
@@ -3422,10 +3861,11 @@ function renderHow() {
       ['Honest price', 'Rate × nights + taxes + mandatory fees; unknown fees are labeled'],
     ])}
     <h4>The plans</h4>${t('Plan rules', [
-      ['Cheapest good', 'Lowest total trip cost; ties go to the shorter journey'],
-      ['Fastest', `Shortest journey with the Cheapest good stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
-      ['Best located', `Closest stay with the Cheapest good flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
-      ['Cost cap', `Alternatives cost at most ${c.plans.alternative_cost_cap_ratio} × Cheapest good and stay within your budget`],
+      ['Lowest price', 'Lowest total trip cost; ties go to the shorter journey'],
+      ['Fastest', `Shortest journey with the Lowest price stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
+      ['Best located', `Closest stay with the Lowest price flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
+      ['More comfort', `The Lowest price flight with the stay that has the most stars (as the source lists them), then the best reviews, if it has more stars or reviews at least ${c.plans.comfort_min_review_gain} higher`],
+      ['Cost cap', `Fastest and Best located cost at most ${c.plans.alternative_cost_cap_ratio} × Lowest price and stay within your budget; More comfort ${c.plans.comfort_cap === 'budget' ? `may use your whole budget (without one, at most ${c.plans.alternative_cost_cap_ratio} ×)` : `costs at most ${c.plans.alternative_cost_cap_ratio} × Lowest price, within your budget`}`],
     ])}
     <h4>Prices</h4><p>Every price shows its source, its type and its age: a live check, a cached price ("seen … ago — not a quote"), or an Itinera estimate. ${BACKEND.sample ? 'In this version every price is sample data, not a real price. ' : ''}Rules version ${esc(c.version)}.</p>
   </div>`;
@@ -3434,7 +3874,7 @@ function renderHow() {
 function renderAbout() {
   app().innerHTML = `<div class="static">
     <h2 tabindex="-1">About</h2>
-    <p>Itinera is a travel concierge that brings back up to three plans worth booking, cheapest good first, and shows exactly why each one made the cut.</p>
+    <p>Itinera is a travel concierge that brings back up to three plans worth booking, lowest price first, and shows exactly why each one made the cut.</p>
     <p>${BACKEND.sample
       ? 'This version runs on hand-made sample data for three routes, to prove the flow and the curation rules. Nothing is booked or paid here, and links go to placeholder sample sites.'
       : 'Flights and stays come from the providers named on each row; each price shows its source and age. Nothing is booked or paid here: each part is booked with its provider.'}</p>
@@ -3483,6 +3923,7 @@ function startApp(env) {
   S.sample = BACKEND.sample;
   initTheme();
   window.addEventListener('hashchange', route);
+  window.addEventListener('resize', updateSwipeHint);
   route();
 }
 

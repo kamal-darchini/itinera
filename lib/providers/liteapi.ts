@@ -101,6 +101,8 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       unlinked_test_mode: !link && allowUnlinked,
       name: hotel.name,
       type: hotel.typeName || 'missing',
+      // Hotel class as LiteAPI lists it (/data/hotels `stars`, already in the response; spec R21). 0 or absent = not listed.
+      stars: Number(hotel.stars) > 0 ? Number(hotel.stars) : null,
       area: hotel.district || hotel.city || '',
       lat: hotel.latitude,
       lng: hotel.longitude,

@@ -122,6 +122,64 @@ export function findCabin(text) {
   return null;
 }
 
+// ---- Hotel class (Loop 1, spec R16) -------------------------------------------
+
+const STAR_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+// A word that names the stay, so "budget" means the hotel, not the money.
+// "h\w{3,4}l" also catches typos like "Hatel" (AC35a).
+const STAY_WORD = '(?:h\\w{3,4}l|stays?|places?|rooms?|accommodations?|lodging|guesthouses?|apartments?|airbnbs?)';
+
+/** The default: no class check, nothing said. */
+export const defaultHotelClass = () => ({ on: false, mark: 'default', min_stars: 4, budget: false });
+
+/**
+ * Hotel class from the traveler's words, or null if nothing is said (R16):
+ *   "5-star", "4★", "3 star or better"   → { on, min_stars: N, mark: 'read' }
+ *   "cheap / budget / basic" + a stay word → { budget: true, mark: 'read' } (no class check)
+ *   "luxury", "upscale", "high-end", "fancy" → 4★ or more, 'inferred' (one tap to 5★)
+ */
+export function findHotelClass(text) {
+  const t = ' ' + text.toLowerCase() + ' ';
+  const num = new RegExp('\\b([1-5]|one|two|three|four|five)(?:\\s*(?:or|-|–|to)\\s*(?:[1-5]|one|two|three|four|five))?[\\s-]*(?:stars?\\b|★|\\*)').exec(t);
+  if (num) {
+    const n = STAR_WORDS[num[1]] || Number(num[1]);
+    return { on: true, mark: 'read', min_stars: n, budget: false };
+  }
+  const cheap = new RegExp(`\\b(?:cheap|cheaper|budget|basic|inexpensive|low-cost)\\s+${STAY_WORD}\\b|\\b${STAY_WORD}\\s+(?:\\w+\\s+){0,2}(?:be\\s+|is\\s+)?(?:cheap|basic|budget)\\b`).exec(t);
+  if (cheap) return { on: false, mark: 'read', min_stars: 4, budget: true };
+  if (/\b(?:luxury|luxurious|upscale|high-end|high end|fancy|five-star feel)\b/.test(t)) return { on: true, mark: 'inferred', min_stars: 4, budget: false };
+  return null;
+}
+
+// ---- Wishes we can't check yet (Loop 1, spec R17) -------------------------------
+
+// Stay and flight wishes the brief has no field or toggle for. Each is quoted
+// back as written and changes nothing in the search. Longer phrases first.
+const WISHES = [
+  /\brooftop (?:pool|bar|terrace)\b/, /\b(?:sea|ocean|river|city|harbou?r|lake|mountain) views?\b/, /\bboutique\b/, /\bquiet\b/,
+  /\brooftop\b/, /\b(?:swimming )?pool\b/, /\bspa\b/, /\bgym\b/, /\bbalcony\b/, /\bterrace\b/, /\bjacuzzi\b|\bhot tub\b/,
+  /\bbeach(?:front)?\b/, /\bromantic\b/, /\bcharming\b/, /\bhistoric\b/, /\bcozy\b|\bcosy\b/, /\bdesign hotel\b/,
+  /\b(?:kid|family)[- ]friendly\b/, /\badults[- ]only\b/, /\ball[- ]inclusive\b/, /\blate check-?out\b/, /\bearly check-?in\b/,
+  /\bwindow seats?\b/, /\baisle seats?\b/, /\bextra legroom\b/, /\blounge access\b/,
+];
+
+/** R17: every wish in WISHES that the text mentions, quoted as written, in text order. */
+export function findWishes(text, skip = []) {
+  const lower = text.toLowerCase();
+  const found = [];
+  const taken = [];
+  for (const re of WISHES) {
+    const m = new RegExp(re.source, 'g').exec(lower);
+    if (!m) continue;
+    const [start, end] = [m.index, m.index + m[0].length];
+    if (taken.some(([a, b]) => start < b && end > a)) continue; // "rooftop pool" already covers "pool"
+    if (skip.some((w) => w && w.includes(m[0]))) continue; // already read elsewhere (e.g. the anchor)
+    taken.push([start, end]);
+    found.push({ at: start, said: text.slice(start, end) });
+  }
+  return found.sort((a, b) => a.at - b.at).map((f) => f.said);
+}
+
 function emptyToggles() {
   const off = () => ({ on: false, mark: 'default' });
   return {
@@ -134,6 +192,7 @@ function emptyToggles() {
     free_cancellation_only: off(),
     separate_beds: off(),
     must_haves: { on: false, mark: 'default', items: [] },
+    hotel_class: defaultHotelClass(),
   };
 }
 
@@ -156,6 +215,7 @@ export function parseTrip(text, places, today) {
     cabin: { value: 'economy', mark: 'default' },
     toggles: emptyToggles(),
     notes: [],
+    wishes: [], // R17: wishes we can't check yet, quoted as written
   };
 
   // --- Where -------------------------------------------------------------
@@ -275,6 +335,9 @@ export function parseTrip(text, places, today) {
       brief.notes.push(`Sample data measures distances to ${dest.anchor}, not "${said}".`);
     }
     if (walk) brief.toggles.walkable = { on: true, mark: 'inferred' };
+  } else if (/\b(?:very|really|super|must be|should be|has to be|needs to be|be)\s+walkable\b/.test(lower)) {
+    // "Hotel should be very walkable" (AC35a): said about the stay, so `read`.
+    brief.toggles.walkable = { on: true, mark: 'read' };
   } else if (/\bwalkable\b|\bwalking distance\b|\bon foot\b/.test(lower)) {
     // "We love walkable neighborhoods": a guess that they want to walk to the anchor.
     brief.toggles.walkable = { on: true, mark: 'inferred' };
@@ -299,6 +362,11 @@ export function parseTrip(text, places, today) {
   if (/\bbreakfast\b/.test(lower)) must.push('breakfast');
   if (must.length) tg.must_haves = { on: true, mark: mustMark, items: must };
 
+  // --- Hotel class and unchecked wishes (Loop 1, R16–R17) -----------------
+  const cls = findHotelClass(text);
+  if (cls) tg.hotel_class = cls;
+  brief.wishes = findWishes(text, [brief.anchor.said]);
+
   return finishBrief(brief, places);
 }
 
@@ -313,6 +381,9 @@ function listWords(items) {
 
 /** Recompute questions and limits after any change. */
 export function finishBrief(brief, places) {
+  // Briefs made before Loop 1 (or by tests) have no class toggle or wishes yet.
+  if (!brief.toggles.hotel_class) brief.toggles.hotel_class = defaultHotelClass();
+  if (!Array.isArray(brief.wishes)) brief.wishes = [];
   // Bags: 1 carry-on each by default; a checked bag each from 7 nights or when asked (spec F5).
   const checked = brief.toggles.checked_bags.on || (brief.dates.nights || 0) >= 7;
   brief.bags = {
@@ -410,6 +481,28 @@ export function setBriefField(brief, field, value, places) {
     b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };
   }
   return finishBrief(b, places);
+}
+
+/**
+ * Guesses in a brief: fields and toggles marked `inferred` (shown with an
+ * outline). Used for the Searching count and to decide whether the traveler
+ * must look at the brief before the search starts.
+ */
+export function briefGuesses(brief) {
+  const fields = [brief.origin, brief.destination, brief.dates, brief.travelers, brief.anchor].filter((f) => f && f.mark === 'inferred').length;
+  const toggles = Object.values(brief.toggles).filter((t) => t && t.on && t.mark === 'inferred').length;
+  return fields + toggles;
+}
+
+/**
+ * Designer loop-1 §3.2: after "Plan it", go straight to the search when there
+ * is nothing to ask, nothing guessed and nothing to flag. Returns true when
+ * "Check your trip" must be shown first. Notes and R17 wishes count as
+ * something to flag, so nothing the traveler wrote is dropped unseen.
+ */
+export function tripNeedsCheck(brief) {
+  return Boolean(brief.unsupported) || brief.questions.length > 0 || briefGuesses(brief) > 0
+    || brief.notes.length > 0 || (brief.wishes || []).length > 0;
 }
 
 /** Which sample route (if any) matches the brief. */

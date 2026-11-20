@@ -11,7 +11,7 @@ export function readingSchema(places: any) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: nullable({ type: 'string', enum: cities }), mark: MARK } },
       destination: {
@@ -43,6 +43,13 @@ export function readingSchema(places: any) {
         properties: { nonstop_only: TOGGLE, no_overnight: TOGGLE, checked_bags: TOGGLE, free_cancellation_only: TOGGLE, separate_beds: TOGGLE },
       },
       must_haves: { type: 'array', items: { type: 'string', enum: ['parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac', 'breakfast'] } },
+      // Loop 1 (R16): the stay's class. min_stars null = no class asked; budget true = a cheap/basic stay.
+      hotel_class: {
+        type: 'object', additionalProperties: false, required: ['min_stars', 'budget', 'mark'],
+        properties: { min_stars: nullable({ type: 'integer', enum: [1, 2, 3, 4, 5] }), budget: { type: 'boolean' }, mark: MARK },
+      },
+      // Loop 1 (R17): wishes no other field covers, quoted as written ("boutique", "quiet").
+      unchecked_wishes: { type: 'array', items: { type: 'string' } },
     },
   };
 }
@@ -61,6 +68,8 @@ export function systemPrompt(places: any, today: string): string {
     '- anchor.said: the neighborhood or landmark they want to be near, as written; walkable "read"/"inferred" if they want to walk there.',
     '- budget_usd: the total budget in US dollars if stated, else null.',
     '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
+    '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". Read obvious typos ("Hatel" = hotel).',
+    '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
     'Cities you can use:',
     cities,
   ].join('\n');

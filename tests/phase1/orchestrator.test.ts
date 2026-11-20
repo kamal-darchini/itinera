@@ -26,7 +26,7 @@ test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay windo
   assert.equal((events.find((e) => e.type === 'result') as any).sample, false);
   // UA: $765 × 2 + $280 estimated bags; Hotel Chiado Test non-refundable: $1,150 + $48 city tax, Oct 5 – 11.
   assert.deepEqual(result.plans.map((p: any) => [p.label, p.flight.source, p.stay.name, p.total]), [
-    ['Cheapest good', 'Ignav', 'Hotel Chiado Test', 3008],
+    ['Lowest price', 'Ignav', 'Hotel Chiado Test', 3008],
     ['Fastest', 'Ignav', 'Hotel Chiado Test', 3090],
   ]);
   assert.deepEqual([result.plans[0].stay.check_in_date, result.plans[0].stay.nights], ['2027-10-05', 6]);

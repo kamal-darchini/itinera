@@ -35,6 +35,18 @@ export function cancellationText(stay) {
   return known(stay.cancellation.deadline) ? `Free until ${fmtShortDate(stay.cancellation.deadline)}` : 'Free cancellation';
 }
 
+/**
+ * Hotel class as the source lists it (R21): "4★ (as listed on LiteAPI)", or
+ * "Class not listed". Itinera never estimates a class; stars are not reviews.
+ */
+export function classText(stay) {
+  return known(stay.stars) ? `${stay.stars}★ (as listed on ${stay.source})` : 'Class not listed';
+}
+
+/** Short class for the More comfort "why" cell: "5★", or "class not listed". */
+const shortClass = (stars) => (known(stars) ? `${stars}★` : 'class not listed');
+const score10 = (n) => (Number.isFinite(n) ? `${n.toFixed(1)}/10` : 'no score');
+
 export function reviewText(stay) {
   return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
 }
@@ -61,6 +73,16 @@ export function planWarnings(plan, opts = {}) {
 export function whyText(plan, brief, airports) {
   if (plan.key === 'fastest') return `+${fmtMoney(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel`;
   if (plan.key === 'best_located') return `+${fmtMoney(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
+  if (plan.key === 'more_comfort') {
+    // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
+    const c = plan.comfort;
+    const sameClass = shortClass(c.stars) === shortClass(c.base_stars);
+    if (sameClass) {
+      const both = known(c.stars) ? `both ${c.stars}★` : 'class not listed for either';
+      return `+${fmtMoney(plan.delta)}: ${score10(c.score)} vs ${score10(c.base_score)}, ${both}`;
+    }
+    return `+${fmtMoney(plan.delta)}: ${shortClass(c.stars)}, ${score10(c.score)} vs ${shortClass(c.base_stars)}, ${score10(c.base_score)}`;
+  }
   const gives = [];
   const out = plan.flight.directions[0];
   if (out.stops > 0) {
@@ -70,10 +92,11 @@ export function whyText(plan, brief, airports) {
   }
   if (known(plan.stay.minutes_to_anchor) && plan.stay.minutes_to_anchor > 10) gives.push(stayDistanceText(plan.stay, brief.anchor.value));
   if (!plan.stay.cancellation.free) gives.push('non-refundable stay');
-  if (gives.length) return `Lowest total that passes every check. Gives up: ${gives.join('; ')}.`;
+  // Designer loop-1 copy: "Lowest total. Trade-off: <fact>."
+  if (gives.length) return `Lowest total. Trade-off: ${gives.join('; ')}.`;
   // Nothing given up: still state one checkable fact with a number (AC18).
   const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
-  return `Lowest total that passes every check: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
+  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, brief.anchor.value)}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -113,6 +136,9 @@ export function comparisonTable(plans, ctx) {
   const isOvernight = (p) => p.flight.directions.some((d) => d.overnight);
   const hideOvernight = Boolean(ctx.overnightFallback) || plans.every(isOvernight);
 
+  // Two groups (Designer loop-1 §3.4): the decision rows first (total, why,
+  // price source), so a phone sees them without scrolling; the page puts the
+  // "See this plan" buttons and a "Details" sub-head after `detailsFrom`.
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
       const c = changed.get(p.flight.id);
@@ -122,24 +148,25 @@ export function comparisonTable(plans, ctx) {
         old: c ? fmtMoney(p.total - (c.after - c.before)) : '',
       };
     }) },
-    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports) })) },
+    { id: 'prices', label: 'Price source', cells: cell((p) => {
+      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
+      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
+    }) },
+    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
       return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
     { id: 'stay', label: 'Stay', cells: cell((p) => ({ main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
+    { id: 'class', label: 'Hotel class', cells: cell((p) => ({ main: classText(p.stay), muted: !known(p.stay.stars) })) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` })) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' })) },
     { id: 'bags', label: 'Bags', cells: cell((p) => ({ main: p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline` })) },
-    { id: 'warnings', label: 'Warnings', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
-    { id: 'prices', label: 'Prices', cells: cell((p) => {
-      if (ctx.sample) return { main: 'Sample data', sub: `Simulates: ${shortFreshness(p.flight, ctx)} · ${shortFreshness(p.stay, ctx)}` };
-      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
-    }) },
+    { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
   ];
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows };
+  return { columns: plans.map((p) => ({ key: p.key, label: p.label })), rows, detailsFrom: 'per_person' };
 }
 
 // ---- Flight and stay tables ------------------------------------------------
@@ -201,6 +228,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     id: offer.id,
     tag,
     stay: { main: offer.name, sub: offer.type },
+    class: classText(offer),
     area: offer.area,
     to_anchor: { main: anchorText, sub: known(offer.terrain_note) ? offer.terrain_note : '' },
     reviews: reviewText(offer),
@@ -257,21 +285,75 @@ export const TOTALS_NOTE = "Totals: flights including bags (estimated where the 
 export function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
+    case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
-    case 'no_faster': return 'No faster flight saves 2 hours or more.';
-    case 'no_closer': return brief.budget && brief.budget.amount
-      ? `No stay is 10 minutes closer to ${brief.anchor.value} within your budget.`
-      : `No stay is 10 minutes closer for up to ${Math.round(((note.cap_ratio || 1.3) - 1) * 100)}% more.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
     default: return '';
   }
 }
 
-/** Plain words for a toggle suspended by the overnight fallback (review D-05). */
-const SUSPENDED_TEXT = { no_overnight: 'No overnight flights was relaxed: no daytime flights on this route.' };
+/** Plain words for a toggle suspended by a fallback (review D-05, AC38a). */
+const SUSPENDED_TEXT = {
+  no_overnight: () => 'No overnight flights was relaxed: no daytime flights on this route.',
+  hotel_class: (b) => `Hotel class ${b && b.toggles.hotel_class ? b.toggles.hotel_class.min_stars : ''}★ or more was relaxed: no stay of that class passed our checks.`,
+};
 
-export function howWePicked(result) {
+// ---- Why fewer than 3 plans (R20, Loop 1) ------------------------------------
+
+/** One phrase per missing plan type (spec R20). */
+function fewerPhrase(f, config) {
+  const more = `for up to ${Math.round((config.plans.alternative_cost_cap_ratio - 1) * 100)}% more`;
+  const within = f.cap === 'budget' ? 'within your budget' : more;
+  switch (f.code) {
+    case 'no_faster': return `no flight is ${config.plans.fastest_min_saving_min / 60} h faster${f.capped ? ` ${within}` : ''}`;
+    case 'no_closer': return `no stay is ${config.plans.best_located_min_closer_min} min closer ${within}`;
+    case 'no_comfort': return f.cap === 'budget' ? 'no higher-class or better-rated stay fits your budget' : `no higher-class or better-rated stay ${more}`;
+    case 'comfort_budget_stay': return 'you asked for a budget stay';
+    case 'comfort_no_class': return 'no stay lists its hotel class';
+    default: return '';
+  }
+}
+
+/**
+ * R20: one plain line under the Plans title naming every plan type that isn't
+ * shown and why: "Only 2 plans: no flight is 2 h faster, and no stay is 10 min
+ * closer within your budget." Empty with 3 plans or with none (R8 applies).
+ */
+export function fewerLine(result, config) {
+  const n = result.plans.length;
+  if (n === 0 || n >= 3) return '';
+  const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;
+  const over = (result.fewer || []).find((f) => f.code === 'over_budget');
+  if (over) return `${head}it is over your budget by ${fmtMoney(over.amount)}, so no other plan fits within it.`;
+  const parts = (result.fewer || []).map((f) => fewerPhrase(f, config)).filter(Boolean);
+  if (!parts.length) return '';
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+  return `${head}${list}.`;
+}
+
+/** Designer loop-1 §3.4: "<F> of <f> flights and <S> of <s> places to stay passed every check." */
+export function countsLine(result) {
+  const c = result.counts;
+  return `${c.flights.passed} of ${c.flights.looked} flights and ${c.stays.passed} of ${c.stays.looked} places to stay passed every check.`;
+}
+
+// ---- Wishes we can't check yet (R17, Loop 1) ---------------------------------
+
+/**
+ * One note per wish the brief has no field or toggle for, quoted as written:
+ * 'We can't check "boutique" yet, so the plans don't take it into account.'
+ * At most 3, then "And N more: …". Nothing about the search changes.
+ */
+export function uncheckedNotes(brief) {
+  const wishes = (brief && Array.isArray(brief.wishes) ? brief.wishes : []).filter((w) => typeof w === 'string' && w.trim());
+  const notes = wishes.slice(0, 3).map((w) => `We can't check "${w}" yet, so the plans don't take it into account.`);
+  const rest = wishes.slice(3);
+  if (rest.length) notes.push(`And ${rest.length} more: ${rest.map((w) => `"${w}"`).join(', ')}.`);
+  return notes;
+}
+
+export function howWePicked(result, brief) {
   const c = result.counts;
   const assumed = result.bathroom_assumed || 0;
   return {
@@ -282,7 +364,7 @@ export function howWePicked(result) {
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] || `${t} was relaxed.`}`).join('')
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${t} was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
@@ -309,14 +391,18 @@ const RELAXED_TEXT = {
   separate_beds_off: 'any bed setup',
   s1_45: 'stays up to 45 min from {anchor}',
   s2_75: 'reviews from 7.5 / 10',
+  hotel_class_lower: 'stays of {stars}★ and up',
+  hotel_class_off: 'any hotel class',
 };
 
 /** The note after "Try this", without the Undo control the page adds. */
 export function relaxedNote(ids, brief) {
-  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value));
+  const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 
 export function titleFor(count) {
-  return ['No plan passes every check.', 'One good way to go.', 'Two good ways to go.', 'Three good ways to go.'][count];
+  // Designer loop-1 §3.4 titles.
+  return ['No plan passes every check.', 'One plan passed every check.', 'Two ways to go.', 'Three ways to go.'][count];
 }

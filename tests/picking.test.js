@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickPlans } from '../src/curation/pick.js';
-import { noteText, blockingSentence, relaxationRows, relaxedNote } from '../src/curation/present.js';
+import { noteText, blockingSentence, relaxationRows, relaxedNote, fewerLine } from '../src/curation/present.js';
 import { config, makeBrief, rawFlight, rawStay, seg, nonstop, curate, runSample, LISBON_TEXT, LISBON_DATES, OSAKA_TEXT } from './helpers.js';
 
 // AC15–AC17 name only totals, journey times and minutes, so the picker is
@@ -16,7 +16,7 @@ test('AC15: Cheapest good F1+L1 $1,400; Fastest F3+L1 $1,700; Best located F1+L2
   const stays = [L('L1', 800, 25), L('L2', 950, 8)];
   const { plans } = pickPlans(flights, stays, makeBrief(), config);
   assert.deepEqual(summary(plans), [
-    'Cheapest good: F1+L1 $1400',
+    'Lowest price: F1+L1 $1400',
     'Fastest: F3+L1 $1700',
     'Best located: F1+L2 $1550',
   ]);
@@ -28,7 +28,7 @@ test('AC16: with a $1,600 budget, Fastest becomes F2+L1 $1,500 (F3 breaks the ca
   const brief = makeBrief({ budget: { amount: 1600, mark: 'read' } });
   const { plans } = pickPlans(flights, stays, brief, config);
   assert.deepEqual(summary(plans), [
-    'Cheapest good: F1+L1 $1400',
+    'Lowest price: F1+L1 $1400',
     'Fastest: F2+L1 $1500',
     'Best located: F1+L2 $1550',
   ]);
@@ -38,8 +38,9 @@ test('AC17: the fastest flight saves only 1 h and no stay is 10 min closer → o
   const flights = [F('A', 600, 10), F('B', 650, 9)];
   const stays = [L('X', 800, 12), L('Y', 900, 5)];
   const { plans, fewer } = pickPlans(flights, stays, makeBrief(), config);
-  assert.deepEqual(summary(plans), ['Cheapest good: A+X $1400']);
-  assert.deepEqual(fewer, ['no_faster', 'no_closer']);
+  assert.deepEqual(summary(plans), ['Lowest price: A+X $1400']);
+  // Loop 1: More comfort is a third type; these stubs list no class (R20 reasons).
+  assert.deepEqual(fewer.map((f) => f.code), ['no_faster', 'no_closer', 'comfort_no_class']);
 });
 
 test('Budget is not a filter: an over-budget Cheapest good is kept and marked; alternatives must fit', () => {
@@ -47,7 +48,7 @@ test('Budget is not a filter: an over-budget Cheapest good is kept and marked; a
   const stays = [L('X', 800, 25), L('Y', 850, 5)];
   const brief = makeBrief({ budget: { amount: 1500, mark: 'read' } });
   const { plans, over_budget } = pickPlans(flights, stays, brief, config);
-  assert.deepEqual(summary(plans), ['Cheapest good: A+X $1700']);
+  assert.deepEqual(summary(plans), ['Lowest price: A+X $1700']);
   assert.equal(over_budget, 200);
 });
 

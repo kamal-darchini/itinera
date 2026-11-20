@@ -9,7 +9,7 @@
 // recorded. The keyword parser also drives the live chips while typing, so
 // typing never costs anything.
 
-import { parseTrip, finishBrief, CABINS } from '../../src/intake/parse.js';
+import { parseTrip, finishBrief, CABINS, defaultHotelClass } from '../../src/intake/parse.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
@@ -89,6 +89,22 @@ export function applyReading(base: any, r: any, places: any, today: string): any
     separate_beds: toggle(tg.separate_beds),
     walkable: toggle(r.anchor?.walkable),
   };
+  // Hotel class (Loop 1, R16). A reading without it (older recordings) keeps the keyword parser's.
+  if (r.hotel_class !== undefined) {
+    const hc = r.hotel_class;
+    if (!hc || typeof hc !== 'object') throw new Error('bad hotel class');
+    if (hc.min_stars !== null && !isInt(hc.min_stars, 1, 5)) throw new Error('bad hotel class');
+    if (typeof hc.budget !== 'boolean' || (hc.budget && hc.min_stars !== null)) throw new Error('bad hotel class');
+    b.toggles.hotel_class = hc.budget ? { ...defaultHotelClass(), mark: 'read', budget: true }
+      : hc.min_stars !== null ? { on: true, mark: mark(hc.mark), min_stars: hc.min_stars, budget: false }
+      : defaultHotelClass();
+  }
+  // Unchecked wishes (R17): short strings, quoted back as written; they change nothing in the search.
+  if (r.unchecked_wishes !== undefined) {
+    if (!Array.isArray(r.unchecked_wishes)) throw new Error('bad wishes');
+    b.wishes = r.unchecked_wishes.filter((w: unknown) => typeof w === 'string' && w.trim()).map((w: string) => w.trim().slice(0, 60)).slice(0, 10);
+  }
+
   const must = Array.isArray(r.must_haves) ? r.must_haves : [];
   b.toggles.must_haves = must.length ? { on: true, mark: 'read', items: must } : { on: false, mark: 'default', items: [] };
 

@@ -38,7 +38,7 @@ test('Switch off (default): LiteAPI stays without a link are dropped under "no l
 test('Switch on: the same stays are kept; rows and the Book table say "No booking link (test mode)"; How we picked notes test mode', async () => {
   const { result, brief } = await liveSearch({ ITINERA_ALLOW_UNLINKED_STAYS: 'true' });
   assert.deepEqual(result.plans.map((p: any) => [p.label, p.stay.name, p.total]), [
-    ['Cheapest good', 'Hotel Chiado Test', 3008],
+    ['Lowest price', 'Hotel Chiado Test', 3008],
     ['Fastest', 'Hotel Chiado Test', 3090],
   ]);
   assert.equal(result.unlinked_test_mode, true);

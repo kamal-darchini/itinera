@@ -230,6 +230,9 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     ...COMMON(raw),
     name: orMissing(raw.name),
     type: orMissing(raw.type),
+    // Hotel class as the source lists it (spec R21). 0 or absent = not listed;
+    // Itinera never estimates a class.
+    stars: Number.isFinite(raw.stars) && raw.stars > 0 ? raw.stars : MISSING,
     area: orMissing(raw.area),
     lat: orMissing(raw.lat),
     lng: orMissing(raw.lng),

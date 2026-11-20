@@ -297,3 +297,17 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .ext,.ul,.edit,.site nav a,.starts button,.how summary,.brk summary{position:relative}
   .ext::after,.ul::after,.edit::after,.site nav a::after,.starts button::after,.how summary::after,.brk summary::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:44px;transform:translateY(-50%)}
 }
+
+/* Loop 1 (docs/design/loop-1-flow.md): chip help, last-question lead, "Not used in the search yet",
+   the "why only N plans" block under the Plans title, the Details sub-head, the hotel-class select. */
+.chiphelp{margin-top:10px}
+.q .qlead{margin-top:6px}
+.notused{margin-top:18px;max-width:46em}
+.notused p+p{margin-top:6px}
+.whyfew{margin-top:18px;max-width:720px}
+.whyfew .lead{font-size:15px;color:var(--ink)}
+.whyfew .small{font-size:14px;color:var(--ash);margin-top:6px}
+.whyfew .seechecks{color:var(--ink);padding:6px 0}
+.cmp tr.subh th{font-size:12px;color:var(--ash);padding-top:22px;padding-bottom:8px}
+.cmp tr.subh td{border-bottom:1px solid var(--mist)}
+.switch select{border:1px solid var(--mist);border-radius:12px;padding:6px 10px;background:var(--sheet);color:var(--ink);font-size:14px;min-height:36px}

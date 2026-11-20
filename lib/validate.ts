@@ -1,7 +1,7 @@
 // A brief sent back by the browser is untrusted: check every field the search
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
-import { finishBrief, CABINS } from '../src/intake/parse.js';
+import { finishBrief, CABINS, defaultHotelClass } from '../src/intake/parse.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds', 'must_haves'];
@@ -27,6 +27,11 @@ export function validateBrief(input: any, places: any, today: string): any {
   if (t.adults + t.children.length > 6) fail('too many travelers');
   if (b.budget?.amount !== null && b.budget?.amount !== undefined && !(Number.isFinite(b.budget.amount) && b.budget.amount > 0)) fail('bad budget');
   if (!CABINS.includes(b.cabin?.value) || !MARKS.has(b.cabin?.mark)) fail('bad cabin');
+  // Hotel class (Loop 1, R16): absent on a page from before Loop 1 → the default (no check).
+  if (b.toggles && b.toggles.hotel_class === undefined) b.toggles.hotel_class = defaultHotelClass();
+  const hc = b.toggles?.hotel_class;
+  if (!hc || typeof hc.on !== 'boolean' || !MARKS.has(hc.mark) || typeof hc.budget !== 'boolean'
+    || !Number.isInteger(hc.min_stars) || hc.min_stars < 1 || hc.min_stars > 5 || (hc.on && hc.budget)) fail('bad hotel class');
   for (const k of TOGGLES) {
     const g = b.toggles?.[k];
     if (!g || typeof g.on !== 'boolean' || !MARKS.has(g.mark)) fail(`bad toggle ${k}`);
@@ -38,6 +43,8 @@ export function validateBrief(input: any, places: any, today: string): any {
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';
+  // R17 wishes are only shown back, never searched: keep short strings, drop anything else.
+  b.wishes = Array.isArray(b.wishes) ? b.wishes.filter((w: any) => typeof w === 'string' && w.trim()).map((w: string) => w.slice(0, 60)).slice(0, 10) : [];
   const out = finishBrief(b, places);
   if (out.unsupported) fail(`not supported: ${out.unsupported}`);
   return out;

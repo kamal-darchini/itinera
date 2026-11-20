@@ -120,6 +120,7 @@ export function datedStay(fx, brief, sources, now, win) {
     ...stayLinks(fx, sources[fx.source].host, brief, win),
     name: fx.name,
     type: fx.type,
+    stars: fx.stars ?? null, // hotel class as the sample source lists it; null = not listed
     area: fx.area,
     lat: fx.lat,
     lng: fx.lng,

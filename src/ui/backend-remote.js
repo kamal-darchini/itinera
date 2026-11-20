@@ -23,8 +23,9 @@ export function remoteBackend({ sample, data }) {
     },
 
     canSearch(brief) {
-      // Loop 7a: two cities are read and asked about, but not searched yet.
-      if (isMultiCity(brief)) return { ok: false, why: 'Two-city search is coming next', note: "We read both cities. Searching a two-city trip comes in the next build." };
+      // Loop 8: the server reads two cities only with ITINERA_MULTI_CITY on, and /api/search
+      // refuses a 2-city brief while it is off (R49), so the page lets a 2-city brief search.
+      if (isMultiCity(brief)) return brief.origin.value ? { ok: true } : { ok: false, why: 'Pick where from' };
       if (!brief.origin.value || !brief.destination.value) return { ok: false, why: 'Pick where from and where to' };
       if (sample && !sampleRouteFor(brief, data.places)) {
         return { ok: false, why: 'No sample data for this route', note: 'Live search is off, so only the sample routes work: Seattle → Lisbon, Denver → Mexico City and Boston → Osaka.' };

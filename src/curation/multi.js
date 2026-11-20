@@ -41,7 +41,7 @@ export function multiLegs(brief, dates) {
   return legs;
 }
 
-const makeWindow = (checkIn, checkOut) => ({ check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` });
+const legWindow = (checkIn, checkOut) => ({ check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` });
 const landing = (f) => localDate(f.directions[f.directions.length - 1].arr);
 
 /** Soft units of one kind, as in engine.js: a stay wish first lets in stays that don't say, then is set aside. */
@@ -141,7 +141,7 @@ function lowestPrice(legs, cities, dates, mode) {
   const bestPart = (flights, city, checkOut, fixedIn) => {
     let best = null;
     for (const f of flights) {
-      const w = makeWindow(fixedIn || landing(f), checkOut);
+      const w = legWindow(fixedIn || landing(f), checkOut);
       if (w.nights < 1) continue; // a city with < 1 night is not a plan (AC97)
       const s = cheapestIn(city.goodFor(w));
       if (s && (!best || f.total + s.total < best.total)) best = { flight: f, stay: s, total: f.total + s.total };
@@ -152,7 +152,7 @@ function lowestPrice(legs, cities, dates, mode) {
   let p2;
   if (between) p2 = bestPart(shortlist(between), city2, dates.end);
   else {
-    const s = cheapestIn(city2.goodFor(makeWindow(dates.change, dates.end)));
+    const s = cheapestIn(city2.goodFor(legWindow(dates.change, dates.end)));
     p2 = s ? { flight: null, stay: s, total: s.total } : null;
   }
   const f3 = shortlist(home)[0] || null;
@@ -162,10 +162,10 @@ function lowestPrice(legs, cities, dates, mode) {
 
 /** Stay windows each city needs, from its inbound flights' landing days (≤ maxWindows, most common first). */
 export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
-  if (fixedIn) return [makeWindow(fixedIn, checkOut)];
+  if (fixedIn) return [legWindow(fixedIn, checkOut)];
   const counts = new Map();
   for (const f of legFlights) {
-    const w = makeWindow(landing(f), checkOut);
+    const w = legWindow(landing(f), checkOut);
     if (w.nights < 1) continue;
     const c = counts.get(w.key) || { w, n: 0 };
     c.n += 1;

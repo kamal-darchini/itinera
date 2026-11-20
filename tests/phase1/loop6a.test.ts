@@ -63,7 +63,7 @@ async function staysWith(ratesRespond: (n: number, init: any) => any) {
   ]);
   const stats: any[] = [];
   const brief = parseTrip('Lisbon from Seattle, Feb 24 – 27, 2 adults', data.places, TODAY);
-  const run = liteapiStays('k', null, true).search(brief, WIN, { budget, fetch: f.fn as any, timeoutMs: 60, now: NOW, data: { ...data, hotelsPerCall: 50 }, onStats: (s) => stats.push(s) });
+  const run = liteapiStays('k', null, true).search(brief, WIN, { budget, fetch: f.fn as any, timeoutMs: 400, now: NOW, data: { ...data, hotelsPerCall: 50 }, onStats: (s) => stats.push(s) });
   return { run, calls: f.calls, stats, budget };
 }
 

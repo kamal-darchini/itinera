@@ -1,0 +1,392 @@
+// Present, 2-city trips (Loop 8, spec R54–R58, design docs/design/multi-city.md §B).
+//
+// View models only (plain data, no HTML), like present.js. The 2-city result
+// comes from src/curation/multi.js (Engineer A):
+//   plan = { key, label, multi: true, flights: [out, between?, home], stays: [city1, city2], total, per_person }
+//   result.parts, result.legs, result.cities (every offer with its failures).
+// The flights list has 2 entries when the traveler gets between the cities on
+// their own (brief.between[0].mode 'ground' | 'self'). Nothing here reads the
+// traveler's words (decision #58): every fact is a brief or result field.
+
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, addDays, nightsBetween } from './time.js';
+import { priceLabel, viewLink, bookLink } from './labels.js';
+import { partySize } from './normalize.js';
+import {
+  stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
+  cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT,
+} from './present.js';
+import { leaveHomeTime, minusMinutes } from './journey.js';
+
+const MC_COUNT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** The trip's parts in order: names, modes and the plan's flight per leg (null for a hop with no flight). */
+export function multiParts(plan, brief, places) {
+  const cityName = (k) => places.cities[k].name;
+  const cities = brief.cities.map((c) => ({ key: c.value, name: cityName(c.value), anchor: (c.anchor && c.anchor.value) || places.cities[c.value].anchor || cityName(c.value) }));
+  const mode = brief.between && brief.between[0] ? brief.between[0].mode : 'flight';
+  const fl = plan ? plan.flights : [];
+  const legs = [
+    { key: 'out', label: `Flight to ${cities[0].name}`, short: `To ${cities[0].name}`, flight: fl[0] || null },
+    { key: 'between', label: mode === 'flight' ? `Flight to ${cities[1].name}` : `${cities[0].name} to ${cities[1].name}`, short: `To ${cities[1].name}`, flight: mode === 'flight' ? fl[1] || null : null, none: mode !== 'flight' },
+    { key: 'home', label: 'Flight home', short: 'Home', flight: fl[fl.length - 1] || null },
+  ];
+  return { cities, mode, legs, flights: legs.filter((l) => !l.none) };
+}
+
+const mcStopsWord = (f) => (f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`);
+const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched' };
+
+/** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
+export function multiWhy(plan, brief, places, airports) {
+  const { legs, cities } = multiParts(plan, brief, places);
+  const gives = [];
+  for (const l of legs.filter((x) => x.flight)) {
+    const d = l.flight.directions[0];
+    if (d.stops > 0) {
+      const lay = d.layovers[0];
+      const city = airports[lay.airport] ? airports[lay.airport].city : lay.airport;
+      gives.push(`${d.stops} stop ${l.key === 'home' ? 'home' : `to ${l.label.replace('Flight to ', '')}`}, ${fmtDuration(lay.minutes)} in ${city}`);
+    }
+  }
+  plan.stays.forEach((s, i) => { if (!s.cancellation.free) gives.push(`non-refundable stay in ${cities[i].name}`); });
+  return gives.length ? `Lowest total. Trade-off: ${gives.join('; ')}.` : 'Lowest total.';
+}
+
+/** "Flight prices: seen 5 h ago" when every flight has the same price type (the oldest age), else one line per flight (B3 rule). */
+function mcPriceLines(offers, names, kind, ctx) {
+  const labels = offers.map((o) => priceLabel(o, ctx.now, ctx.config));
+  const sameType = labels.every((l) => l.type === labels[0].type);
+  const oldest = offers.reduce((a, b) => (Date.parse(b.retrieved_at) < Date.parse(a.retrieved_at) ? b : a));
+  const head = kind === 'flight' ? 'Flight' : 'Stay';
+  if (sameType) return [priceLabel(oldest, ctx.now, ctx.config).compact.replace(new RegExp(`^${head}:`), `${head} prices:`)];
+  return labels.map((l, i) => l.compact.replace(new RegExp(`^${head}:`), `${names[i]}:`));
+}
+
+/** Sample mode: "As if: flights seen 3 h ago, stays seen 2 h ago". */
+function mcAsIf(offers, kind, ctx) {
+  const labels = offers.map((o) => priceLabel(o, ctx.now, ctx.config));
+  const oldest = offers.reduce((a, b) => (Date.parse(b.retrieved_at) < Date.parse(a.retrieved_at) ? b : a));
+  if (labels.every((l) => l.type === labels[0].type)) return priceLabel(oldest, ctx.now, ctx.config).short.replace(new RegExp(`^${kind}`), `${kind}s`);
+  return labels.map((l) => l.short).join(', ');
+}
+
+/** Good to know for a 2-city plan: each part-specific item led by its part (B3 row 12). */
+export function multiWarnings(plan, brief, places) {
+  const { legs, cities } = multiParts(plan, brief, places);
+  const items = [];
+  for (const l of legs.filter((x) => x.flight)) {
+    const f = l.flight;
+    const w = [];
+    if (f.bags.status === 'estimated' && !isZeroBagEstimate(f)) w.push('fare excl. bags');
+    if (f.directions.some((d) => d.overnight)) w.push('overnight');
+    if (f.directions.some((d) => Number(d.arr.slice(11, 13)) >= 22)) w.push('lands after 10 pm');
+    if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT.toLowerCase().replace(/^child/, 'child'));
+    if (f.price_type === 'estimate') w.push('estimated price');
+    if (w.length) items.push(`${l.label}: ${w.join(', ')}`);
+  }
+  plan.stays.forEach((s, i) => {
+    const w = [];
+    for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish).replace(/^./, (c) => c.toLowerCase()).replace(': ', ', '));
+    if (!s.fees_known) w.push('excl. possible local fees');
+    if (!s.cancellation.free) w.push('non-refundable');
+    if (s.price_type === 'estimate') w.push('estimated price');
+    if (w.length) items.push(`${cities[i].name} stay: ${w.join(', ')}`);
+  });
+  return items;
+}
+
+/** Good stays in a city for the plan stay's own window, for PM-9 (R43) per city. */
+function mcGoodStaysLike(result, cityIndex, stay) {
+  const c = result && result.cities && result.cities[cityIndex];
+  if (!c) return [];
+  return (c.stays || []).filter((o) => (o.failures || []).length === 0 && o.check_in_date === stay.check_in_date && o.check_out_date === stay.check_out_date);
+}
+
+/**
+ * R56 (L8-D3): the comparison for 2-city plans. Row ids, in order:
+ * total, why, flight:0, flight:1 | between, flight:2, bags, stay:0, stay:1,
+ * class, reviews, cancel, warnings, prices. Two-line cells carry `lines`.
+ * ctx = { brief, places, airports, config, now, sample, overBudget, result }
+ */
+export function multiComparisonTable(plans, ctx) {
+  const { brief, places, airports } = ctx;
+  const n = partySize(brief);
+  const cell = (fn) => plans.map(fn);
+  const P = (p) => multiParts(p, brief, places);
+  const base = multiParts(plans[0], brief, places);
+  const rows = [
+    { id: 'total', label: `Total for ${n}`, cells: cell((p) => ({
+      main: fmtMoney(p.total), sub: n > 1 ? `${fmtMoney(p.per_person)} each` : '',
+      sub2: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
+    })) },
+    { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: multiWhy(p, brief, places, airports) })) },
+  ];
+  base.legs.forEach((l, i) => {
+    if (l.none) {
+      rows.push({ id: 'between', label: l.label, cells: cell(() => ({ main: 'Not in this plan', sub: MC_NO_HOP[base.mode] || '', muted: true })) });
+      return;
+    }
+    rows.push({ id: `flight:${i}`, label: l.label, cells: cell((p) => {
+      const f = P(p).legs[i].flight;
+      return { main: `${f.airline}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
+    }) });
+  });
+  rows.push({ id: 'bags', label: 'Bags', cells: cell((p) => {
+    const parts = P(p).flights;
+    if (parts.every((l) => isZeroBagEstimate(l.flight))) return { main: ZERO_BAGS_TEXT };
+    const total = parts.reduce((s, l) => s + l.flight.bags.total, 0);
+    return { main: fmtMoney(total), sub: parts.map((l) => `${l.short} ${fmtMoney(l.flight.bags.total)}${l.flight.bags.status === 'estimated' ? ' (our estimate)' : ''}`).join(' · ') };
+  }) });
+  base.cities.forEach((c, i) => rows.push({ id: `stay:${i}`, label: `Stay in ${c.name}`, cells: cell((p) => ({ main: p.stays[i].name, sub: stayDistanceText(p.stays[i], c.anchor) })) }));
+  const perCity = (fn) => cell((p) => ({ lines: base.cities.map((c, i) => ({ lead: c.name, ...fn(p.stays[i], i) })) }));
+  rows.push({ id: 'class', label: 'Hotel class', cells: perCity((s) => ({ text: classCell(s).main, muted: !known(s.stars) })) });
+  rows.push({ id: 'reviews', label: 'Reviews', cells: perCity((s) => ({ text: `${s.review.score10.toFixed(1)} (${s.review.count.toLocaleString('en-US')})` })) });
+  rows.push({ id: 'cancel', label: 'Free cancellation', cells: perCity((s, i) => {
+    if (s.cancellation.free) return { colon: true, text: known(s.cancellation.deadline) ? `Yes, until ${fmtDateRange(s.cancellation.deadline, s.cancellation.deadline).split(' – ')[0]}` : 'Yes' };
+    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
+    return { colon: true, text: 'No', sub: refundableText(refund) };
+  }) });
+  rows.push({ id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = multiWarnings(p, brief, places); return { main: w.length ? w.join(' · ') : 'None', muted: w.length === 0 }; }) });
+  rows.push({ id: 'prices', label: 'Prices checked', cells: cell((p) => {
+    const parts = P(p);
+    const fl = parts.flights.map((l) => l.flight);
+    if (ctx.sample) return { main: 'Sample data', sub: `As if: ${mcAsIf(fl, 'flight', ctx)}, ${mcAsIf(p.stays, 'stay', ctx)}` };
+    return { lines: [
+      ...mcPriceLines(fl, parts.flights.map((l) => l.label), 'flight', ctx).map((text) => ({ text })),
+      ...mcPriceLines(p.stays, parts.cities.map((c) => `${c.name} stay`), 'stay', ctx).map((text) => ({ text, muted: true })),
+    ] };
+  }) });
+  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: '' })), rows };
+}
+
+/** R56: "Each plan is three flights and two stays. Lowest price first." */
+export function multiPlansSub(plan) {
+  return `Each plan is ${MC_COUNT[plan.flights.length]} flights and two stays. Lowest price first.`;
+}
+
+/** R56: notes in order: the one-way pricing note (once), the no-transport note, then the rest. */
+export function multiNotesOrder(notes) {
+  const rank = (n) => (n.code === 'multi_one_way' ? 0 : n.code === 'multi_between' ? 1 : 2);
+  return [...notes].map((n, i) => ({ n, i })).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
+}
+
+// ---- Plan page (R57, L8-D4) ----------------------------------------------------
+
+/** Header and meta: "Seattle to Lisbon and Porto, Mar 3 – 10"; "2 adults · 3 nights in Lisbon (Graça), Mar 4 – 7 · …". */
+export function multiPlanHeader(plan, brief, places, travelers) {
+  const { cities } = multiParts(plan, brief, places);
+  const origin = places.cities[brief.origin.value].name;
+  const stays = plan.stays.map((s, i) => `${s.nights} night${s.nights === 1 ? '' : 's'} in ${cities[i].name} (${s.area}), ${fmtDateRange(s.check_in_date, s.check_out_date)}`);
+  return { title: `${origin} to ${cities[0].name} and ${cities[1].name}, ${fmtDateRange(brief.dates.start, brief.dates.end)}`, meta: [travelers, ...stays] };
+}
+
+/** One row group per flight, its sub led by the part ("To Lisbon · UA 1288 · UA 64"). */
+export function multiFlightGroups(plan, brief, places, ctx) {
+  return multiParts(plan, brief, places).flights.map((l) => {
+    const f = l.flight;
+    const d = f.directions[0];
+    const fresh = freshness(f, ctx, false);
+    return {
+      key: l.key, part: l.short, id: f.id,
+      airline: f.airline,
+      numbers: `${l.short} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
+      depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
+      arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
+      stops: stopsText(d, ctx.airports),
+      journey: fmtDuration(d.journey_min),
+      bags: isZeroBagEstimate(f) ? { main: ZERO_BAGS_TEXT, sub: '' } : f.bags.status === 'estimated' ? { main: `${fmtMoney(f.bags.total)} estimated`, sub: 'Fare excl. bags' } : { main: fmtMoney(f.bags.total), sub: 'From the airline' },
+      source: { main: fresh.main, sub: fresh.sub, link: viewLink(f), sample: fresh.sample },
+      fare: { main: fmtMoney(f.total), sub: fmtMoney(f.fare_total) === fmtMoney(f.total) ? '' : `Fare ${fmtMoney(f.fare_total)}` },
+    };
+  });
+}
+
+/** R42 for 2 cities: one phone summary line per flight, led by its part. */
+export function multiFlightSummary(plan, brief, places, airports) {
+  return multiParts(plan, brief, places).flights.map((l) => {
+    const d = l.flight.directions[0];
+    const days = nightsBetween(localDate(d.dep), localDate(d.arr));
+    let stops = 'Nonstop';
+    if (d.stops > 0) {
+      const lay = d.layovers[0];
+      stops = `${d.stops} stop${d.stops === 1 ? '' : 's'}, ${airports[lay.airport] ? airports[lay.airport].city : lay.airport} ${fmtDuration(lay.minutes)}`;
+    }
+    return `${l.short} · ${fmtDay(localDate(d.dep))} · ${fmtTime(d.dep)} → ${fmtTime(d.arr)}${days > 0 ? ` (+${days})` : ''} · ${stops} · ${fmtDuration(d.journey_min)}`;
+  });
+}
+
+/** One Stays row per city, led by the city; the anchor column is "To your place" (B4). */
+export function multiStayRows(plan, brief, places, ctx) {
+  const { cities } = multiParts(plan, brief, places);
+  return plan.stays.map((s, i) => {
+    const fresh = freshness(s, ctx, false);
+    const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));
+    const mins = known(s.minutes_to_anchor) ? stayDistanceText(s, cities[i].anchor) : 'Unknown';
+    return {
+      id: s.id, city: cities[i].name,
+      stay: { main: `${cities[i].name} · ${s.name}`, sub: s.type },
+      class_cell: classCell(s),
+      area: s.area,
+      to_anchor: { main: mins.replace(/^about /, '').replace(/ to .*$/, ''), sub: [`to ${cities[i].anchor} · our estimate`, terrainNote(s)].filter(Boolean).join(' · ') },
+      reviews: reviewText(s),
+      room: { main: s.room.type, sub: [known(s.room.beds) ? s.room.beds : null, bathroomText(s)].filter(Boolean).join(' · ') },
+      cancellation: cancellationText(s),
+      cancellation_sub: refundableText(refund),
+      source: { main: fresh.main, sub: fresh.sub, link: viewLink(s), sample: fresh.sample, no_link: s.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
+      total: { main: fmtMoney(s.total), sub: `${s.nights} night${s.nights === 1 ? '' : 's'}, incl. taxes${s.fees_known ? '' : ' · excl. possible local fees'}` },
+    };
+  });
+}
+
+/** Price breakdown per part (B4). */
+export function multiBreakdown(plan, brief, places) {
+  const { legs, cities, mode } = multiParts(plan, brief, places);
+  const rows = [];
+  for (const l of legs) {
+    if (l.none) rows.push({ item: l.label, amount: `Not included (${mode === 'ground' ? 'train or bus' : 'you arrange it'})` });
+    else rows.push({ item: l.label, amount: fmtMoney(l.flight.fare_total) });
+  }
+  const fl = legs.filter((l) => l.flight).map((l) => l.flight);
+  const bags = fl.reduce((s, f) => s + f.bags.total, 0);
+  rows.push({ item: 'Bags (all flights)', amount: fl.every(isZeroBagEstimate) ? ZERO_BAGS_TEXT : `${fmtMoney(bags)}${fl.some((f) => f.bags.status === 'estimated') ? ' estimated' : ''}` });
+  plan.stays.forEach((s, i) => rows.push({ item: `Stay in ${cities[i].name}, ${s.nights} night${s.nights === 1 ? '' : 's'} incl. taxes`, amount: fmtMoney(s.total) + (s.fees_known ? '' : ' (excl. possible local fees)') }));
+  rows.push({ item: 'Transfers, food, activities', amount: 'Not included' });
+  return rows;
+}
+
+/**
+ * Journey for 2 cities (B4): leave home, the flight to city 1, its free days,
+ * the change day ("Check out of … Fly TP 1940 to Porto … Check in at …" or
+ * "Get to Porto on your own (not in this plan)"), city 2's free days, home.
+ */
+export function multiJourneyRows(plan, brief, config, airports, places) {
+  const { legs, cities } = multiParts(plan, brief, places);
+  const rows = [];
+  const out = legs[0].flight.directions[0];
+  const ground = brief.ground_time_min || config.journey.default_ground_time_to_airport_min;
+  const intl = (d) => Boolean(airports[d.from] && airports[d.to] && airports[d.from].country !== airports[d.to].country);
+  const buffer = (d) => (intl(d) ? config.journey.airport_buffer_international_min : config.journey.airport_buffer_domestic_min);
+  const leave = leaveHomeTime(out.dep, intl(out), ground, config);
+  rows.push({ day: fmtDay(localDate(leave)), time: fmtTime(leave), text: `Leave home. ${ground} min to ${out.from}, ${buffer(out) / 60} h before ${intl(out) ? 'an international' : 'a domestic'} flight.` });
+  out.segments.forEach((s, i) => rows.push({ day: fmtDay(localDate(s.dep)), time: fmtTime(s.dep), text: i === 0 ? `${s.flight_no} ${s.from} → ${s.to}, lands ${fmtTime(s.arr)}.` : `${s.flight_no} ${s.from} → ${s.to}, after ${fmtDuration(out.layovers[i - 1].minutes)} to connect.` }));
+  const [s1, s2] = plan.stays;
+  rows.push({ day: fmtDay(localDate(out.arr)), time: fmtTime(out.arr), text: `Land in ${cities[0].name}. Check in at ${s1.name} · ${s1.nights} night${s1.nights === 1 ? '' : 's'}.` });
+  const free = (from, to, i, s) => {
+    if (from > to) return;
+    const how = s.anchor_mode === 'walk' ? `about ${s.minutes_to_anchor} min walk` : `about ${s.minutes_to_anchor} min by transit`;
+    rows.push({ day: from === to ? fmtDay(from) : fmtDateRange(from, to), time: '—', text: `Free ${from === to ? 'day' : 'days'} near ${cities[i].anchor}, ${how}.`, free: true });
+  };
+  const change = s1.check_out_date;
+  free(addDays(localDate(out.arr), 1), addDays(change, -1), 0, s1);
+  const hop = legs[1];
+  if (hop.flight) {
+    const d = hop.flight.directions[0];
+    rows.push({ day: fmtDay(localDate(d.dep)), time: fmtTime(d.dep), text: `Check out of ${s1.name}. Fly ${d.segments.map((x) => x.flight_no).join(' · ')} to ${cities[1].name} (${fmtDuration(d.journey_min)}). Check in at ${s2.name}.` });
+  } else {
+    rows.push({ day: fmtDay(change), time: '—', text: `Check out of ${s1.name}. Get to ${cities[1].name} on your own (not in this plan). Check in at ${s2.name}.` });
+  }
+  const home = legs[2].flight.directions[0];
+  free(addDays(s2.check_in_date, 1), addDays(localDate(home.dep), -1), 1, s2);
+  const leaveStay = minusMinutes(home.dep, buffer(home));
+  rows.push({ day: fmtDay(localDate(leaveStay)), time: fmtTime(leaveStay), text: `Check out of ${s2.name} and leave for the airport.` });
+  const path = [home.segments[0].from, ...home.segments.map((s) => s.to)].join(' → ');
+  rows.push({ day: fmtDay(localDate(home.dep)), time: fmtTime(home.dep), text: `${home.segments.map((s) => s.flight_no).join(' · ')} ${path}, lands ${fmtTime(home.arr)}${localDate(home.arr) !== localDate(home.dep) ? ` on ${fmtDay(localDate(home.arr))}` : ''}.` });
+  return rows;
+}
+
+// ---- Book panel (R58, L8-D5) ---------------------------------------------------------
+
+export const MULTI_BOOK_NOTE = 'Prices on each site can differ from what we saw. Book the flights first; if a price changed a lot, search again here before you book the stays.';
+
+/** 5 rows (4 without the between flight): the flights first, then the stays, each in trip order. */
+export function multiBookPanel(plan, brief, places, ctx) {
+  const n = partySize(brief);
+  const { legs, cities, mode } = multiParts(plan, brief, places);
+  const flights = legs.filter((l) => l.flight);
+  const parts = flights.length + plan.stays.length;
+  const rows = [];
+  let step = 0;
+  for (const l of flights) {
+    const f = l.flight;
+    const d = f.directions[0];
+    const link = bookLink(f);
+    const hint = !link ? '' : link.is_search ? `Opens a search for your dates; look for ${d.segments[0].flight_no} at ${fmtTime(d.dep)}` : 'Opens this flight';
+    rows.push({
+      step: `${++step} · ${l.label}`,
+      what: { main: `${f.airline} · ${d.segments.map((s) => s.flight_no).join(', ')}`, subs: [`${fmtDay(localDate(d.dep))}, ${mcCityOf(d.from, places, ctx.airports)} → ${mcCityOf(d.to, places, ctx.airports)}`] },
+      saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...(f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : []), ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
+      link, hint, hint2: '', no_link: link ? '' : NO_LINK_TEST_TEXT,
+    });
+  }
+  plan.stays.forEach((s, i) => {
+    const link = bookLink(s);
+    rows.push({
+      step: `${++step} · Stay in ${cities[i].name}`,
+      what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
+      saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
+      link,
+      hint: !link ? '' : link.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay',
+      hint2: link && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '',
+      no_link: link ? '' : NO_LINK_TEST_TEXT,
+    });
+  });
+  const word = (k) => MC_COUNT[k] || String(k);
+  return {
+    lead: `You book ${word(parts)} parts on their own sites: the ${word(flights.length)} flights first, then the two stays. Itinera doesn't take payment or hold a price.`,
+    rows,
+    not_booked: legs[1].none ? `Not booked here: ${cities[0].name} to ${cities[1].name} on ${fmtDay(plan.stays[0].check_out_date)} (${mode === 'ground' ? 'train or bus' : 'you arrange it'}).` : '',
+    note: MULTI_BOOK_NOTE,
+  };
+}
+
+function mcCityOf(code, places, airports) {
+  return airports && airports[code] ? airports[code].city : code;
+}
+
+// ---- Searching (R55, L8-D2) ------------------------------------------------------------
+
+/**
+ * One row per part, in trip order, from the brief (rows exist before any event).
+ * progress[key]: the latest event for a part ('leg:out', 'leg:between', 'leg:home', 'city:<key>'),
+ * or the generic 'flights' / 'stays' / 'plans' / 'live_check' events.
+ * result: when the search is done, its `parts` fill any row an event didn't.
+ */
+export function multiSearchRows(brief, places, dates, progress, result) {
+  const { cities, mode } = multiParts(null, brief, places);
+  const origin = places.cities[brief.origin.value].name;
+  const part = (k) => (result && result.parts ? result.parts.find((p) => (p.type === 'leg' ? `leg:${p.key}` : `city:${p.city}`) === k) : null);
+  const row = (key, name, sub, generic) => {
+    const e = progress[key];
+    const r = part(key);
+    const g = progress[generic];
+    const state = e ? (e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done') : r ? 'done' : g && g.status === 'running' ? 'now' : g && g.status === 'failed' ? 'failed' : 'todo';
+    return { key, name, sub, state, looked: e && e.looked !== undefined ? e.looked : r ? r.looked : '', passed: e && e.passed !== undefined ? e.passed : r ? r.passed : '', note: e && e.note ? e.note : '' };
+  };
+  // A city's window comes from its flights: once the result has it, show it (a range when 2 windows).
+  const win = (cityKey, from, to) => {
+    const r = part(`city:${cityKey}`);
+    const keys = r && r.windows && r.windows.length ? r.windows : null;
+    if (keys) {
+      const ins = keys.map((k) => k.split('>')[0]).sort();
+      return fmtDateRange(ins[0], keys[0].split('>')[1]);
+    }
+    return from && to ? fmtDateRange(from, to) : '';
+  };
+  const rows = [
+    row('leg:out', `Flight to ${cities[0].name}`, `${origin} → ${cities[0].name}${dates ? ` · ${fmtDay(dates.start)}` : ''}`, 'flights'),
+    row(`city:${cities[0].key}`, `Places to stay in ${cities[0].name}`, `Near ${cities[0].anchor}${dates ? ` · ${win(cities[0].key, dates.start, dates.change)}` : ''}`, 'stays'),
+  ];
+  if (mode === 'flight') rows.push(row('leg:between', `Flight to ${cities[1].name}`, `${cities[0].name} → ${cities[1].name}${dates ? ` · ${fmtDay(dates.change)}` : ''}`, 'flights'));
+  else rows.push({ key: 'leg:between', name: `${cities[0].name} to ${cities[1].name}`, sub: dates ? fmtDay(dates.change) : '', state: 'skip', looked: '—', passed: mode === 'ground' ? 'Not searched: train or bus' : 'Not searched: you arrange it', note: '' });
+  rows.push(row(`city:${cities[1].key}`, `Places to stay in ${cities[1].name}`, `Near ${cities[1].anchor}${dates ? ` · ${win(cities[1].key, dates.change, dates.end)}` : ''}`, 'stays'));
+  rows.push(row('leg:home', 'Flight home', `${cities[1].name} → ${origin}${dates ? ` · ${fmtDay(dates.end)}` : ''}`, 'flights'));
+  return rows;
+}
+
+/** "Finding plans for your Lisbon and Porto week." */
+export function multiSearchTitle(brief, places) {
+  const [a, b] = brief.cities.map((c) => places.cities[c.value].name);
+  const n = brief.dates.nights;
+  return `Finding plans for your ${a} and ${b} ${n === 7 ? 'week' : `${n}-night trip`}.`;
+}

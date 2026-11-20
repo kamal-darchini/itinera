@@ -14,7 +14,7 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
@@ -26,6 +26,11 @@ import {
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
 import { fmtMoney, fmtDateRange, addDays } from '../curation/time.js';
+import {
+  multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiFlightSummary, multiStayRows,
+  multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
+} from '../curation/present-multi.js';
+import { priceKeyLine, priceLabel } from '../curation/labels.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -119,14 +124,17 @@ function briefChips(b) {
   if (o || d) {
     const mark = [b.origin.mark, b.destination.mark].includes('inferred') ? 'inferred' : (b.origin.value && b.destination.value ? 'read' : 'default');
     // Loop 7: a 2-city trip reads "Seattle → Lisbon 4 → Porto 3" (nights per city once known).
+    // Loop 8 (R54, L8-D1): a 2-city trip reads "Seattle → Lisbon → Porto → Seattle", then a chip per city.
     const route = isMultiCity(b)
-      ? `${o || 'From?'} → ${b.cities.map((c) => `${cityName(c.value)}${c.nights ? ` ${c.nights}` : ''}`).join(' → ')}`
+      ? `${o || 'From?'} → ${b.cities.map((c) => cityName(c.value)).join(' → ')} → ${o || 'home'}`
       : `${o || 'From?'} → ${d || 'To?'}`;
     chips.push({ id: 'route', text: route, mark });
+    if (isMultiCity(b)) chips.push(...cityChips(b));
     const hop = isMultiCity(b) && b.between && b.between[0];
     if (hop && hop.mode) {
       const how = { flight: 'flight', ground: 'train or bus (not searched)', self: 'you arrange it' }[hop.mode]; // multi-city.md §A1
-      chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark });
+      // Solid when read from the text, an outline when tapped here (L8-D1).
+      chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark === 'set' ? 'inferred' : hop.mark });
     }
   }
   if (b.dates.start) chips.push({ id: 'dates', text: `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`, mark: b.dates.mark });
@@ -135,7 +143,14 @@ function briefChips(b) {
   const who = travelersText(b);
   if (who) chips.push({ id: 'travelers', text: who, mark: b.travelers.mark });
   if (b.budget.amount) chips.push({ id: 'budget', text: `About ${fmtMoney(b.budget.amount)} all in`, mark: b.budget.mark });
-  if (b.anchor.value) {
+  if (isMultiCity(b)) {
+    // One anchor chip per city: "Near Chiado (Lisbon)" (L8-D1).
+    const w = b.toggles.walkable;
+    b.cities.forEach((c, i) => {
+      const a = (c.anchor && c.anchor.value) || DATA.places.cities[c.value].anchor || cityName(c.value);
+      chips.push({ id: `anchor:${i}`, text: `${w.on ? 'Walk to' : 'Near'} ${a} (${cityName(c.value)})`, mark: w.on && w.mark !== 'default' ? w.mark : (c.anchor && c.anchor.mark) || 'default' });
+    });
+  } else if (b.anchor.value) {
     const w = b.toggles.walkable;
     // R61: the walk limit and the words behind it ('Walk to Chiado · up to 10 min (you said "very walkable")').
     if (w.on) chips.push({ id: 'anchor', text: walkChipText(b, S.config || DATA.config), mark: w.mark === 'default' ? b.anchor.mark : w.mark });
@@ -166,6 +181,15 @@ function briefChips(b) {
   const defaultsText = [b.cabin.mark === 'default' ? cabinLabel.toLowerCase() : null, bagsWords, 'private bathroom'].join(' · ').replace(/^ · /, '');
   chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
+}
+
+/** Loop 8 (L8-D1): "Lisbon · 4 nights, Mar 3 – 7"; "Lisbon · 4 nights" before dates; "Lisbon · ? nights" (outline) when unknown. */
+function cityChips(b) {
+  const dates = multiCityDates(b);
+  return b.cities.map((c, i) => {
+    const range = dates ? (i === 0 ? fmtDateRange(dates.start, dates.change) : fmtDateRange(dates.change, dates.end)) : '';
+    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}`, mark: c.nights ? c.mark : 'inferred' };
+  });
 }
 
 /** Hard · soft · off wording per toggle (chip text and its menu, Designer loop-2 §B3). */
@@ -240,6 +264,17 @@ function chipMenu(id, b) {
     items.push({ other: 'budget' });
   } else if (id === 'anchor') {
     // R61-F1 (AC126c): preset walk limits, then transit, then no check; no number input.
+    for (const row of walkMenuItems(b, S.config || DATA.config)) {
+      items.push({ label: row.label, current: row.current, apply: (x) => setBriefField(x, 'toggle:walkable', row.value, places) });
+    }
+  } else if (id.startsWith('city:')) {
+    // Loop 8: tapping a city chip opens the nights split (the question's answers).
+    const names = b.cities.map((c) => cityName(c.value));
+    const total = b.dates.nights || b.cities.reduce((n, c) => n + (c.nights || 0), 0);
+    if (total >= 2) for (const o of splitOptions(total, names)) items.push({ label: o.label, current: b.cities.every((c, i) => c.nights === o.value[i]), apply: (x) => setBriefField(x, 'city_nights', o.value, places) });
+  } else if (id.startsWith('anchor:')) {
+    const c = b.cities[Number(id.slice(7))];
+    const a = (c.anchor && c.anchor.value) || DATA.places.cities[c.value].anchor || cityName(c.value);
     for (const row of walkMenuItems(b, S.config || DATA.config)) {
       items.push({ label: row.label, current: row.current, apply: (x) => setBriefField(x, 'toggle:walkable', row.value, places) });
     }
@@ -620,7 +655,7 @@ function questionHtml(q, i, last) {
   const lead = !last ? '' : `<p class="small ash qlead">${esc(q.id === 'dates' && q.kind === 'choice' ? "Pick a week and we'll start the search." : START_LINES[q.kind] || '')}</p>`;
   const opts = (q.options || []).map((o, j) => `<button type="button" aria-pressed="false" data-q="${i}" data-opt="${j}">${esc(o.label)}${arrow}</button>`).join('');
   if (q.id === 'dates' && q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
-  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
+  if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${q.helper ? `<p class="small ash qhelp">${esc(q.helper)}</p>` : ''}${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
     return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
@@ -1009,7 +1044,8 @@ function startSearch() {
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed }, (ev) => {
     if (token !== S.searchToken) return;
-    S.progress[ev.step] = { ...(S.progress[ev.step] || {}), ...ev };
+    const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
+    S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
     if (location.hash === '#/search') drawProgress();
   }).then((res) => {
     if (token !== S.searchToken) return;
@@ -1038,6 +1074,17 @@ function progressRows() {
   const guesses = briefGuesses(b);
   const p = S.progress;
   const plans = p.plans && p.plans.status === 'done' ? (p.plans.passed ? `${p.plans.passed} plan${p.plans.passed === 1 ? '' : 's'}` : 'None pass') : '';
+  if (isMultiCity(b)) {
+    // Loop 8 (R55): one row per part, in trip order; a hop with no flight stays as an ash row.
+    const done = (e) => (!e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done');
+    const parts = multiSearchRows(b, DATA.places, multiCityDates(b), p, S.result).map((r) => ({ ...r, note: r.state === 'skip' ? '' : stepNote(r.note ? { note: r.note } : (r.passed === 0 ? { passed: 0 } : null), r.state) }));
+    return [
+      { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
+      ...parts,
+      ...(p.live_check ? [{ name: 'Live price check on flights', state: done(p.live_check), looked: p.live_check.looked ?? '', passed: p.live_check.passed ?? '' }] : []),
+      { name: 'Build plans', state: done(p.plans), looked: '—', passed: plans },
+    ];
+  }
   const rows = [
     { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
     { key: 'flights', name: 'Flights' },
@@ -1073,7 +1120,7 @@ function drawProgress() {
     const next = rows.find((r) => r.state === 'todo');
     if (next) next.state = 'now';
   }
-  body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state]})</span>${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
+  body.innerHTML = rows.map((s) => `<tr class="${s.state === 'failed' ? 'done' : s.state}"><td class="head"><span class="dot" aria-hidden="true"></span>${esc(s.name)}<span class="sr"> (${words[s.state] || 'not searched'})</span>${s.sub ? `<small class="psub">${esc(s.sub)}</small>` : ''}${s.note ? `<span class="crit">${esc(s.note)}</span>` : ''}</td>
     <td class="r num" data-l="Checked">${esc(s.looked ?? '')}</td><td class="r num" data-l="Passed">${esc(s.passed ?? '')}</td></tr>`).join('');
 }
 
@@ -1097,8 +1144,10 @@ function renderSearch() {
   <div class="studio">
     ${railHtml()}
     <div class="stage">
-      <h2 tabindex="-1">Finding plans for your ${esc(cityName(b.destination.value))} ${esc(tripLengthWord(b))}.</h2>
-      <p class="ash" style="margin-top:14px">${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.</p>
+      <h2 tabindex="-1">${esc(isMultiCity(b) ? multiSearchTitle(b, DATA.places) : `Finding plans for your ${cityName(b.destination.value)} ${tripLengthWord(b)}.`)}</h2>
+      <p class="ash" style="margin-top:14px">${isMultiCity(b)
+        ? `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute or two: we search each flight and each city.'} Next: a plan to check.`
+        : `${BACKEND.sample ? 'Sample data, so this takes a few seconds.' : 'About a minute.'} Next: up to three plans to compare.`}</p>
       <table class="tbl prog stack" style="margin-top:36px;max-width:720px" aria-live="polite">
         <caption class="sr">Search progress</caption>
         <thead><tr><th scope="col">Step</th><th scope="col" class="r">Checked</th><th scope="col" class="r">Passed</th></tr></thead>
@@ -1123,6 +1172,8 @@ function ctx() {
 }
 
 function cmpCell(row, c) {
+  // Loop 8 (R56): two-line cells, each line led by its city (or one line per flight / stay price).
+  if (c.lines) return `<td>${c.lines.map((l) => `<span class="mline${l.muted ? ' ash' : ''}">${l.lead ? `<span class="ash">${esc(l.lead)}${l.colon ? ':' : ''}</span> ` : ''}${esc(l.text)}${l.sub ? `<small>${esc(l.sub)}</small>` : ''}</span>`).join('')}</td>`;
   // R30: a part shared with Lowest price reads "Same…" in ash; screen readers hear "Same as Lowest price".
   if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as Lowest price</span>${sub(c.sub)}</td>`;
   if (row.id === 'total') {
@@ -1174,10 +1225,10 @@ function renderPlans() {
     return;
   }
   const c = ctx();
-  const table = comparisonTable(r.plans, c);
+  const table = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
   // Order on the page (Designer loop-1 §3.4): title, sub, the "why only N"
   // block (R20), notes, the table, the totals note, How we picked.
-  const notes = r.notes.filter((n) => n.code !== 'over_budget');
+  const notes = (r.multi ? multiNotesOrder(r.notes) : r.notes).filter((n) => n.code !== 'over_budget');
   const noteLine = (n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`;
   const why = fewerLine(r, S.config, b);
   const whyBlock = why ? `<div class="whyfew" role="note">
@@ -1185,12 +1236,14 @@ function renderPlans() {
       <p class="small">${esc(countsLine(r))}</p>
       <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
     </div>` : '';
-  const keyLine = comparisonKeyLine(r.plans, c); // R32
+  const keyLine = r.multi // R32
+    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
+    : comparisonKeyLine(r.plans, c);
   const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
   const n = r.plans.length;
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">Each plan is one flight and one stay. Lowest price first.</p>
+    <p class="ash" style="margin-top:12px;font-size:15px">${esc(r.multi ? multiPlansSub(r.plans[0]) : 'Each plan is one flight and one stay. Lowest price first.')}</p>
     ${whyBlock}${relaxedLine}<div class="notes" style="margin-top:12px">${notes.map(noteLine).join('')}</div>
     <p class="hint above" id="cmpHint" style="display:none">${n === 3 ? 'Swipe to see all three plans →' : 'Swipe to see both plans →'}</p>
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
@@ -1355,7 +1408,108 @@ function stayRowHtml(row, isCurrent) {
   </tr></tbody>`;
 }
 
+/**
+ * Loop 8 (R57, R58; Designer L8-D4, L8-D5): the plan page for a 2-city trip.
+ * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
+ * Phase 2 shows Lowest price only, so there are no swaps here yet (L9).
+ */
+function renderMultiPlan(key) {
+  clearTimers();
+  const r = S.result;
+  const plan = r.plans.find((p) => p.key === key);
+  if (!plan) { location.hash = '#/plans'; return; }
+  const b = S.brief;
+  const places = DATA.places;
+  const c = { ...ctx(), places, result: r };
+  const n = partyCount(b);
+  const head = multiPlanHeader(plan, b, places, travelersText(b));
+  const notes = multiNotesOrder(r.notes).filter((x) => x.code === 'multi_one_way' || x.code === 'multi_between');
+  const flights = multiFlightGroups(plan, b, places, c);
+  const stays = multiStayRows(plan, b, places, c);
+  const book = multiBookPanel(plan, b, places, c);
+  const flightGroup = (g) => `<tbody class="cur"><tr><td><span class="strong">${esc(g.airline)}</span><small class="nw">${esc(g.numbers)}</small></td>
+    <td class="num nw">${esc(g.depart.main)}${sub(g.depart.sub)}</td><td class="num nw">${esc(g.arrive.main)}${sub(g.arrive.sub)}</td>
+    <td>${esc(g.stops.main)}${sub(g.stops.sub)}</td><td class="num nw">${esc(g.journey)}</td><td>${esc(g.bags.main)}${sub(g.bags.sub)}</td>
+    <td>${sourceCell(g.source)}</td><td class="r num price"><span class="strong">${esc(g.fare.main)}</span><small>${esc(g.fare.sub)}</small></td></tr></tbody>`;
+  const stayRow = (x) => `<tbody class="cur"><tr><td><span class="strong">${esc(x.stay.main)}</span>${sub(x.stay.sub)}</td>
+    <td${x.class_cell.sub ? '' : ' class="ash"'}>${esc(x.class_cell.main)}${sub(x.class_cell.sub)}</td><td>${esc(x.area)}</td><td class="num nw">${esc(x.to_anchor.main)}${sub(x.to_anchor.sub)}</td>
+    <td class="num">${esc(x.reviews.main)}${sub(x.reviews.sub)}</td><td>${esc(x.room.main)}${sub(x.room.sub)}</td>
+    <td>${esc(x.cancellation)}${sub(x.cancellation_sub)}</td><td>${sourceCell(x.source)}</td>
+    <td class="r num price"><span class="strong">${esc(x.total.main)}</span><small>${esc(x.total.sub)}</small></td></tr></tbody>`;
+  app().innerHTML = `
+  <div class="planview">
+    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
+    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      <div class="ph"><span class="small" style="color:var(--terra);font-weight:500">${esc(plan.label)}</span><a class="small ash ul" href="#/plans">Back to plans</a></div>
+      <div class="pbody">
+        <h3 tabindex="-1">${esc(head.title)}</h3>
+        <p class="meta mmeta">${head.meta.map((m) => `<span>${esc(m)}</span>`).join('<span class="sep"> · </span>')}</p>
+        <span class="r13">${esc(R13_LABEL)}</span>
+        <p class="pwhy">${esc(multiWhy(plan, b, places, DATA.airports))}</p>
+        ${notes.map((x) => `<p class="small" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
+
+        <div class="sect">
+          <div class="sect-h"><h4>Journey</h4></div>
+          <table class="tbl itin stack"><caption class="sr">Journey, day by day</caption>
+            <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">What happens</th></tr></thead>
+            <tbody>${multiJourneyRows(plan, b, S.config, DATA.airports, places).map((j) => `<tr${j.free ? ' class="free"' : ''}><td class="head">${esc(j.day)}${j.time !== '—' ? `<span class="tphone"> · ${esc(j.time)}</span>` : ''}</td><td class="num time">${esc(j.time)}</td><td class="what">${esc(j.text)}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+
+        <div class="sect">
+          <div class="sect-h"><h4>Flights</h4></div>
+          <div class="fsum">${multiFlightSummary(plan, b, places, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+          <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
+            <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan, in trip order</caption>
+              <thead><tr><th scope="col">Flight</th><th scope="col">Depart</th><th scope="col">Arrive</th><th scope="col">Stops</th><th scope="col">Journey</th><th scope="col">Bags</th><th scope="col">Price checked</th><th scope="col" class="r">Fare for ${n}</th></tr></thead>
+              ${flights.map(flightGroup).join('')}
+            </table>
+          </div>
+        </div>
+
+        <div class="sect">
+          <div class="sect-h"><h4>Stays</h4></div>
+          <div class="scroller pinR" tabindex="0" aria-label="Stays, scrollable">
+            <table class="tbl" id="hT"><caption class="sr">Stays in this plan, one per city</caption>
+              <thead><tr><th scope="col">Stay</th><th scope="col">Hotel class</th><th scope="col">Area</th><th scope="col">To your place</th><th scope="col">Reviews</th><th scope="col">Room and beds</th><th scope="col">Cancellation</th><th scope="col">Price checked</th><th scope="col" class="r">Total, incl. taxes</th></tr></thead>
+              ${stays.map(stayRow).join('')}
+            </table>
+          </div>
+          <p class="hint">Swipe the table for class, rating, room and cancellation →</p>
+        </div>
+
+        <details class="brk"><summary class="ul">Price breakdown</summary>
+          <table class="tbl stack"><caption class="sr">Price breakdown</caption>
+            <tbody>${multiBreakdown(plan, b, places).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
+          </table>
+        </details>
+      </div>
+
+      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+        <p class="lead">${esc(book.lead)}</p>
+        <table class="tbl stack"><caption class="sr">Book each part, flights first</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+        </table>
+        ${book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
+        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
+      </div></div>
+      <div class="pbar">
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small></p>
+        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
+      </div>
+    </div>
+  </div>`;
+  document.getElementById('bookBtn').addEventListener('click', (e) => {
+    S.bookOpen = !S.bookOpen;
+    document.getElementById('book').classList.toggle('open', S.bookOpen);
+    e.target.setAttribute('aria-expanded', String(S.bookOpen));
+    e.target.textContent = S.bookOpen ? 'Close' : 'Book →';
+  });
+}
+
 function renderPlan(key) {
+  if (S.result && S.result.multi) { renderMultiPlan(key); return; } // Loop 8 (R57)
   clearTimers();
   if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? '#/plans' : '#/'; return; }
   const b = S.brief;

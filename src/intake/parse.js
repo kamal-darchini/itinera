@@ -862,13 +862,13 @@ export function briefQuestions(brief, places) {
   } else if (!brief.destination.value) q.push({ id: 'destination', text: 'Where do you want to go?', kind: 'city' });
   if (!brief.dates.start && brief.dates.window) q.push(weekQuestion(brief));
   else if (!brief.dates.start) q.push({ id: 'dates', text: 'When do you want to go?', kind: 'dates', nights: brief.dates.nights });
-  // Loop 7 (R46–R47): the nights split and how to get between the cities, after where and when.
-  q.push(...multiCityQuestions(brief, places));
   if (brief.travelers.adults === null) {
     q.push({ id: 'travelers', text: 'How many travelers?', kind: 'choice', options: ['1', '2', '3', '4'].map((v) => ({ value: v, label: v === '4' ? '4 adults' : v === '1' ? 'Just me' : `${v} adults` })) });
   } else if (brief.travelers.ages_missing) {
     q.push({ id: 'child_ages', text: 'How old are the children?', kind: 'ages', count: brief.travelers.children.length });
   }
+  // Loop 7/8 (R46–R47, R54): the nights split, then how to get between the cities: after where, when and who.
+  q.push(...multiCityQuestions(brief, places));
   return q.slice(0, 3);
 }
 

@@ -600,7 +600,7 @@ export const BOOK_LEAD = "You book two parts on two sites: the flight first, the
 export const BOOK_PANEL_NOTE = 'Prices on each site can differ from what we saw. Check the flight first; if its price changed a lot, search again here before you book the stay.';
 
 /** "We saw" sub-line for one part, by price type (L4-D3). */
-function sawText(offer, ctx) {
+export function sawText(offer, ctx) {
   const l = priceLabel(offer, ctx.now, ctx.config);
   const age = fmtAge(ageMin(offer, ctx.now));
   if (l.type === 'cached') return `Seen ${age} ago · may have changed`;

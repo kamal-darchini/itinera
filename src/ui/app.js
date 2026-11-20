@@ -117,14 +117,15 @@ function briefChips(b) {
   const d = cityName(b.destination.value) || (b.destination.ambiguous ? 'Portland?' : null);
   if (o || d) {
     const mark = [b.origin.mark, b.destination.mark].includes('inferred') ? 'inferred' : (b.origin.value && b.destination.value ? 'read' : 'default');
-    // Loop 7a: a 2-city trip reads "Seattle → Lisbon 4 → Rome 3" (nights per city, "?" until known).
+    // Loop 7: a 2-city trip reads "Seattle → Lisbon 4 → Porto 3" (nights per city once known).
     const route = isMultiCity(b)
-      ? `${o || 'From?'} → ${b.stops.map((st) => `${cityName(st.city)}${st.nights ? ` ${st.nights}` : ''}`).join(' → ')}`
+      ? `${o || 'From?'} → ${b.cities.map((c) => `${cityName(c.value)}${c.nights ? ` ${c.nights}` : ''}`).join(' → ')}`
       : `${o || 'From?'} → ${d || 'To?'}`;
     chips.push({ id: 'route', text: route, mark });
-    if (isMultiCity(b) && b.between && b.between.mode) {
-      const how = { flight: 'flight', train: 'train', self: 'you arrange it' }[b.between.mode];
-      chips.push({ id: 'between', text: `${cityName(b.stops[0].city)} → ${cityName(b.stops[1].city)}: ${how}`, mark: b.between.mark });
+    const hop = isMultiCity(b) && b.between && b.between[0];
+    if (hop && hop.mode) {
+      const how = { flight: 'flight', ground: 'train or bus', self: 'you arrange it' }[hop.mode];
+      chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark });
     }
   }
   if (b.dates.start) chips.push({ id: 'dates', text: `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`, mark: b.dates.mark });
@@ -243,7 +244,7 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
   } else if (id === 'between') {
     // Loop 7a: how to travel between the two cities (Kamal, #52).
-    for (const o of BETWEEN_OPTIONS) items.push({ label: o.label, current: b.between && b.between.mode === o.value, apply: (x) => setBriefField(x, 'between', o.value, places) });
+    for (const o of BETWEEN_OPTIONS) items.push({ label: o.label, current: Boolean(b.between && b.between[0] && b.between[0].mode === o.value), apply: (x) => setBriefField(x, 'between', o.value, places) });
   } else if (id === 'hotel_class') {
     const hc = b.toggles.hotel_class;
     const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);
@@ -566,7 +567,7 @@ function renderTrip(refocusChip) {
       if (q.id === 'dates') S.brief = setBriefField(b, 'dates', v, places);
       else if (q.id === 'destination') S.brief = setBriefField(b, 'destination', v, places);
       else if (q.id === 'travelers') S.brief = setBriefField(b, 'travelers', { adults: Number(v), children: [] }, places);
-      else if (q.id === 'split' || q.id === 'between') S.brief = setBriefField(b, q.id, v, places); // Loop 7a
+      else if (q.id === 'city_nights' || q.id === 'between') S.brief = setBriefField(b, q.id, v, places); // Loop 7
     } else if (el.dataset.city) {
       S.brief = setBriefField(b, q.id, el.dataset.city, places);
     } else if (el.dataset.dates) {

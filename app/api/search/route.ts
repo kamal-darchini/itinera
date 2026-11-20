@@ -5,8 +5,6 @@
 import { serverDeps, todayFrom, jsonError } from '../../../lib/server.ts';
 import { runSearch } from '../../../lib/orchestrator.ts';
 import { validateBrief, BadBrief } from '../../../lib/validate.ts';
-// @ts-ignore: plain JS module
-import { isMultiCity } from '../../../src/intake/parse.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,12 +16,10 @@ export async function POST(req: Request) {
   const deps = await serverDeps();
   let brief;
   try {
-    brief = validateBrief(body?.brief, deps.data.places, todayFrom(null));
+    brief = validateBrief(body?.brief, deps.data.places, todayFrom(null), { multiCity: deps.settings.multiCity });
   } catch (e) {
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }
-  // Loop 7a: the 2-city brief is read and checked, but its search comes with the loop 7 ACs.
-  if (isMultiCity(brief)) return jsonError(400, 'Searching two cities comes in the next build.');
   const known = new Set(deps.data.config.relaxations.map((r: any) => r.id));
   const relaxations = Array.isArray(body?.relaxations) ? body.relaxations.filter((id: unknown) => typeof id === 'string' && known.has(id)).slice(0, 5) : [];
 

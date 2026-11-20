@@ -40,6 +40,7 @@ export type Settings = {
    * site yet). Their rows say "No booking link (test mode)". Off unless exactly "true".
    */
   allowUnlinkedStays: boolean;
+  multiCity: boolean; // Loop 7 (R49): 2-city trips; off until the Loop 8 UI ships
 };
 
 type Env = Record<string, string | undefined>;
@@ -95,6 +96,7 @@ export function readSettings(env: Env = process.env): Settings {
     gcpProject: env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || null,
     flightSearchSource: env.ITINERA_FLIGHT_SOURCE === 'ignav' ? 'ignav' : 'travelpayouts',
     allowUnlinkedStays: env.ITINERA_ALLOW_UNLINKED_STAYS === 'true',
+    multiCity: env.ITINERA_MULTI_CITY === 'true',
   };
 }
 

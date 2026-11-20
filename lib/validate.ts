@@ -10,7 +10,7 @@ const MARKS = new Set(['read', 'inferred', 'default', 'set']);
 
 export class BadBrief extends Error {}
 
-export function validateBrief(input: any, places: any, today: string): any {
+export function validateBrief(input: any, places: any, today: string, opts: { multiCity?: boolean } = {}): any {
   const fail = (m: string): never => { throw new BadBrief(m); };
   if (!input || typeof input !== 'object') fail('brief missing');
   const b = structuredClone(input);
@@ -56,21 +56,26 @@ export function validateBrief(input: any, places: any, today: string): any {
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';
   // R17 wishes are only shown back, never searched: keep short strings, drop anything else.
   b.wishes = Array.isArray(b.wishes) ? b.wishes.filter((w: any) => typeof w === 'string' && w.trim()).map((w: string) => w.slice(0, 60)).slice(0, 10) : [];
-  // Loop 7a: a 2-city brief (decision #52). Absent = a 1-city trip, as before.
-  if (b.stops !== undefined) {
-    const s = b.stops;
-    if (!Array.isArray(s) || s.length !== 2 || s.some((x: any) => !x || !(x.city in places.cities) || !MARKS.has(x.mark))) fail('bad cities');
-    if (s[0].city !== b.destination.value || s[0].city === s[1].city || s.some((x: any) => x.city === b.origin.value)) fail('bad cities');
-    if (s.some((x: any) => x.nights !== null && !(Number.isInteger(x.nights) && x.nights >= 1))) fail('bad nights per city');
-    if (s.every((x: any) => x.nights !== null) && s[0].nights + s[1].nights !== d.nights) fail('nights per city must add up to the trip');
-    const bt = b.between;
-    if (!bt || !(bt.mode === null || ['flight', 'train', 'self'].includes(bt.mode)) || !MARKS.has(bt.mark)) fail('bad travel between cities');
-    b.between = { mode: bt.mode, mark: bt.mark, said: typeof bt.said === 'string' ? bt.said.slice(0, 60) : null };
-    b.stops = s.map((x: any) => ({ city: x.city, nights: x.nights, mark: x.mark }));
+  // Loop 7: a 2-city brief (R46–R49). Absent = a 1-city trip, as before.
+  delete b.unsupported_reason;
+  if (b.cities !== undefined) {
+    if (!opts.multiCity) fail('not supported: 2 cities');
+    const s = b.cities;
+    if (!Array.isArray(s) || s.length !== 2 || s.some((x: any) => !x || !(x.value in places.cities) || !MARKS.has(x.mark))) fail('bad cities');
+    if (s[0].value !== b.destination.value || s[0].value === s[1].value || s.some((x: any) => x.value === b.origin.value)) fail('bad cities');
+    if (s.some((x: any) => !(Number.isInteger(x.nights) && x.nights >= 1))) fail('nights per city missing');
+    if (s[0].nights + s[1].nights !== d.nights || d.nights < 2) fail('nights per city must add up to the trip');
+    const hop = Array.isArray(b.between) && b.between.length === 1 ? b.between[0] : null;
+    // R47: never a mode no one said or picked.
+    if (!hop || !['flight', 'ground', 'self'].includes(hop.mode) || !MARKS.has(hop.mark) || hop.mark === 'default') fail('how to get between the cities is not answered');
+    b.between = [{ mode: hop.mode, mark: hop.mark, said: typeof hop.said === 'string' ? hop.said.slice(0, 60) : null }];
+    b.cities = s.map((x: any) => {
+      const city = places.cities[x.value];
+      return { value: x.value, nights: x.nights, mark: x.mark, anchor: { value: city.anchor || city.name, mark: 'default' } };
+    });
   } else delete b.between;
   const out = finishBrief(b, places);
   if (out.unsupported) fail(`not supported: ${out.unsupported}`);
-  // A 2-city brief must have its questions answered (nights split, travel between) before it can be searched.
   if (isMultiCity(out) && out.questions.length) fail('answer the questions about the two cities first');
   return out;
 }

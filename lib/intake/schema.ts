@@ -32,13 +32,13 @@ const multiCitySchema = (cities: string[]) => ({
   type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
   properties: {
     cities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: { city: { type: 'string', enum: cities }, nights: { anyOf: [{ type: 'integer' }, { type: 'null' }] } } } },
-    between_mode: { type: 'string', enum: ['none', 'flight', 'train'] },
+    between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'] },
     between_said: { anyOf: [{ type: 'string' }, { type: 'null' }] },
   },
 });
 export const MULTI_CITY_RULES = [
   '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city from the list below, in visiting order, the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list. A destination not in the list still goes in other_places.',
-  '- multi_city.between_mode: how they travel between the cities, only if the text says it ("fly to Rome" → flight, "train to Porto" → train); otherwise "none". Never guess. between_said = those words as written, or null.',
+  '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess. between_said = those words as written, or null.',
 ];
 
 export function readingSchema(places: any) {

@@ -54,7 +54,7 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
 }
 
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
-export function applyReading(base: any, r: any, places: any, today: string): any {
+export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean } = {}): any {
   const cities = places.cities;
   const okCity = (c: unknown) => c === null || (typeof c === 'string' && c in cities);
   if (!r || typeof r !== 'object') throw new Error('not an object');
@@ -158,13 +158,13 @@ export function applyReading(base: any, r: any, places: any, today: string): any
   if (extraOrigin.length && !b.origin.value) b.notes.push(`We don't have ${list(extraOrigin)} as a starting point in this prototype yet.`);
 
   applyLoop4Reading(b, r);
-  applyMultiCityReading(b, r, places);
+  if (opts.multiCity) applyMultiCityReading(b, r, places);
   return finishBrief(b, places);
 }
 
 // ---- Loop 7a: multi-city (decision #52), one block ------------------------------
 /**
- * Two known cities in order → the 2-city brief (`stops`, `between`), the same
+ * Two supported cities in order → the 2-city brief (`cities`, `between`), the same
  * shape the keyword parser makes. 3+ cities stay "not supported yet". How to
  * travel between them is recorded only when the text says it; otherwise
  * finishBrief asks (Kamal, #52). A reading without the block keeps the
@@ -173,26 +173,32 @@ export function applyReading(base: any, r: any, places: any, today: string): any
 export function applyMultiCityReading(b: any, r: any, places: any) {
   const mc = r.multi_city;
   if (mc === undefined) return;
-  if (!mc || !Array.isArray(mc.cities) || !['none', 'flight', 'train'].includes(mc.between_mode)) throw new Error('bad multi_city');
+  if (!mc || !Array.isArray(mc.cities) || !['none', 'flight', 'ground', 'self'].includes(mc.between_mode)) throw new Error('bad multi_city');
   const cities = mc.cities.filter((c: any) => c && c.city in places.cities);
-  if (cities.some((c: any) => c.nights !== null && !isInt(c.nights, 1, 21))) throw new Error('bad multi_city nights');
-  delete b.stops;
+  if (cities.some((c: any) => c.nights !== null && !isInt(c.nights, 0, 21))) throw new Error('bad multi_city nights');
+  delete b.cities;
   delete b.between;
+  delete b.unsupported_reason;
   if (cities.length < 2) return;
   const names = cities.map((c: any) => places.cities[c.city].name);
   // Its cities are planned, not "other places": drop them from the PM-1 list and note.
   b.extra_destinations = b.extra_destinations.filter((n: string) => !names.includes(n));
   b.notes = b.notes.filter((n: string) => !/^We read \d+ destinations/.test(n));
   if (cities.length > 2) {
+    // R48: up to 2 cities for now.
     b.extra_destinations = [...names.slice(1), ...b.extra_destinations];
-    b.notes.push(`We read ${names.length} destinations: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}.`);
+    b.unsupported_reason = 'cities';
+    b.notes.push('Up to 2 cities for now.');
     return;
   }
   if (b.destination.value !== cities[0].city) b.destination = { value: cities[0].city, mark: 'read', ambiguous: null };
-  b.stops = cities.map((c: any) => ({ city: c.city, nights: c.nights, mark: c.nights === null ? 'default' : 'read' }));
+  b.cities = cities.map((c: any) => ({
+    value: c.city, nights: c.nights, mark: c.nights === null ? 'default' : 'read',
+    anchor: { value: places.cities[c.city].anchor || places.cities[c.city].name, mark: 'default' },
+  }));
   if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities[0].nights + cities[1].nights;
   const said = typeof mc.between_said === 'string' ? mc.between_said.trim().slice(0, 60) : null;
-  b.between = mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said };
+  b.between = [mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }];
 }
 
 // ---- Loop 4 (spec R25–R27), one block so it merges cleanly ---------------------
@@ -236,7 +242,8 @@ export function applyLoop4Reading(b: any, r: any) {
 }
 
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any }): Promise<IntakeResult> {
-  const base = parseTrip(text, deps.places, today);
+  const opts = { multiCity: deps.settings.multiCity === true }; // Loop 7: ITINERA_MULTI_CITY
+  const base = parseTrip(text, deps.places, today, opts);
   const started = Date.now();
   if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
@@ -244,7 +251,7 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   const llm = await readWithHaiku(text, today, deps.places, deps);
   if (!llm.ok) return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude not used (${llm.reason}); read by keywords.` };
   try {
-    return { brief: applyReading(base, llm.reading, deps.places, today), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+    return { brief: applyReading(base, llm.reading, deps.places, today, opts), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
   } catch (e: any) {
     return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: `Claude's reading failed validation (${e.message}); read by keywords.` };
   }

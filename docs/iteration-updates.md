@@ -2,6 +2,19 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Rounds 5–6 and Polish 1 (2026-11-20, live rev 00040)
+- **Always 3 options** (single and 2-city), with plain caveats when an option misses something. Claude picks the 2 alternatives that suit the trip.
+- **Plan page:** the hotel is a compact fact sheet, each flight direction is one horizontal line, other options are short rows, and nothing scrolls sideways.
+- **Check your trip:** Claude picks the questions ("How old are your two kids?") and your limits show as chips you can change.
+- **Multi-city on.** Fixed: Claude's cut-off reading, Porto hotels failing silently, and full days counted as nights (3 full + transition + 2 full = 4 + 3).
+- **Polish 1** (Designer audit and build):
+  - design tokens for type, spacing and color;
+  - Book opens on screen;
+  - a primary action on the no-plan page;
+  - dark-mode chips fixed, no ALL-CAPS, less accent color, no doubled flight summary on phones;
+  - a build test so the prototype can't silently break.
+- **Next:** Polish 2 (P1-11, P1-12, P1-17, P1-20, P1-21) and a second Designer pass on the live pages.
+
 ## AI-composed pages, phase 1 (live 2026-11-20, rev 00029, behind a switch)
 - **One extra Claude call per search picks the page layout for your trip:** which sections and comparison rows come first, what to highlight, and a "why this plan" line in your terms.
 - **Example:** your luxury, walkable Lisbon trip leads with the hotel, its class and reviews. The Osaka family trip leads with the flight timeline and the layover.

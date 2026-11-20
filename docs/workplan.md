@@ -1,8 +1,10 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-18 18:20 PT._
+_Owner: PL. Last updated 2026-11-19 19:35 PT._
 
 ## Status (pick up here)
+- **2026-11-19 (Claude Code on Kamal's Mac): first full live plan works.** Deployed `98a5356` (revision `itinera-00013-sbd`; tests passed in the image build). Seattle → Lisbon 2027-02-24→27, premium economy: flights 25 seen / 2 pass; stays 81 seen / 76 pass; 2 plans: Cheapest good $2,570.55 (Delta $2,440 + VIP Inn Berna $130.55), Best located $2,750.32 (Lisboa Pessoa). Cost: 1 search, 1 Ignav call, 3 LiteAPI calls, $0.0004 Anthropic. The stays P0 below is closed.
+- **Next:** Kamal checks the plans in the UI; PM re-checks PM-5 and picks the next P1 (multi-city, show passing flights when no plan, PM-4, D-13). Node isn't installed on the Mac, so tests run only in the Cloud Build image for now.
 - **Live on Cloud Run** (project `itinera-514907`, us-west1, private; open with `gcloud run services proxy itinera --region us-west1 --port 8080`). `/api/health` shows: paid calls ON, flights Ignav (live), stays LiteAPI sandbox, intake Claude Haiku, test mode for unlinked stays ON.
 - **2026-11-19:** stays now come back (80), but all failed the bathroom rule because LiteAPI names type 204 "Hotels" (plural). Fixed in `cf32432` (type keys singular, id 204 known, lookup non-fatal). Needs push + deploy + rerun to confirm. Kamal is moving the PL to Claude Code on his Mac (see `CLAUDE.md`) so it can deploy and check logs directly.
 - **Earlier bug (P0, superseded):** live search finds flights (87 seen, 11 pass) but **0 stays**. LiteAPI itself works: Kamal's direct curl returned hotels and rates for Lisbon 2027-02-24→27. So our adapter (`lib/providers/liteapi.ts`) mishandles the real response. Real responses saved in Kamal's repo: `tests/recorded/real-liteapi-hotels.json`, `tests/recorded/real-liteapi-rates.json` (sandbox data, not yet copied to the PL workspace or committed). Suspects: rate field names (`maxOccupancy`, `retailRate.total`), the new `/data/hotelTypes` lookup, or the stay-window dates.

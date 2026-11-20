@@ -223,7 +223,9 @@ export function flightFailures(f, ctx) {
   if (!F5_fare(f)) fails.push('F5_fare');
   if (!F1(f, cfg)) fails.push('F1');
   if (!F2(f, cfg, fastest)) fails.push('F2');
-  if (!F3(f, cfg)) { fails.push('F3'); f.f3_cause = f3Cause(f, cfg); }
+  // Decision #65 (rev 00044): mixed airlines with no stated ticketing is the only F3 problem → a caveat-able preference.
+  f.f3_mixed_only = false;
+  if (!F3(f, cfg)) { fails.push('F3'); f.f3_cause = f3Cause(f, cfg); f.f3_mixed_only = f.ticketing === 'missing' && F3({ ...f, ticketing: 'single' }, cfg); }
   // F3 needs the connection times; a cached fare with stops but no detail can't show they're safe.
   else if (f.directions.some((d) => d.stops > 0 && !d.connections_known)) fails.push('F3_unknown');
   if (!F4(f, cfg)) fails.push('F4');

@@ -85,7 +85,10 @@ test('L7-2 fixture is T3-shaped: 24 itineraries, 0 pass, 15 fail F2 and 9 F3 (fi
 test('AC92: T3-like data → one working row "Allow journeys up to 2× the fastest"; applied, plans never use the over-2× flight', () => {
   const b = t3Brief();
   const r = curate(b, t3Flights(), t3Stays());
-  assert.equal(r.plans.length, 0);
+  // Decision #65 (rev 00044): the closest plans show, never the over-2× flight; the "Try this" row stays.
+  assert.equal(r.closest, true);
+  assert.equal(r.plans.length, 3);
+  assert.ok(r.plans.every((p) => p.flight.id.startsWith('long-') && p.caveats.length > 0));
   const rows = relaxationRows(r.relaxations);
   assert.deepEqual(rows.map((x) => x.try), ['Allow journeys up to 2× the fastest']);
   assert.equal(r.relaxations[0].id, 'f2_200');

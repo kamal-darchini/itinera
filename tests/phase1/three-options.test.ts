@@ -188,3 +188,50 @@ test('#65: Kamal\'s 2-city text shape → Lowest price, More comfort (per city) 
   assert.match(t.rows.find((x: any) => x.id === 'why')!.cells[1].main, /^\+\$\d[\d,]*: Lisbon 5★, 9\.0\/10 · Porto 5★, 9\.0\/10$/);
   assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[1].main, /^Lisbon stay: About 14 min walk/);
 });
+
+// ---- Nothing passes every check (rev 00044: SEA → LIS, 11 flights, all failed F3) --------------
+
+const MIXED = 'Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking.';
+/** SEA → ORD → BOS; `journey` door to door (min), leaving at `startH`; a nonstop home. */
+function via(id: string, fare: number, { journey = 600, layover = 90, ticketing = 'single' as string | null, startH = 6 } = {}) {
+  const at = (min: number) => { const t = startH * 60 + min; return `2027-03-12T${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+  return rawFlight(id, [{ segments: [seg('SEA', at(0), '-05:00', 'ORD', at(240), '-05:00'), seg('ORD', at(240 + layover), '-05:00', 'BOS', at(journey), '-05:00')] },
+    { segments: [seg('BOS', '2027-03-16T10:00', '-04:00', 'SEA', '2027-03-16T13:30', '-07:00')] }], { ticketing, fare: { adult: fare, child: fare } });
+}
+const REV44 = () => [
+  via('mix-1', 400, { ticketing: null }), via('mix-2', 420, { ticketing: null }), via('mix-3', 450, { ticketing: null }),
+  via('mix-long', 380, { ticketing: null, journey: 1000 }), via('mix-night', 390, { ticketing: null, startH: 5 }),
+  via('short-1', 300, { layover: 30 }), via('short-2', 310, { layover: 30 }), via('short-3', 320, { layover: 30 }),
+  via('long-1', 500, { journey: 1000 }), via('long-2', 510, { journey: 1000 }), via('long-3', 520, { journey: 1000 }),
+];
+
+test('#65 rev 00044: 11 flights that all fail (5 mixed airlines, 3 too short, 3 long) → 3 closest plans with caveats and the header, no dead end', () => {
+  const b = makeBrief({ travelers: { adults: 1, children: [], mark: 'read', ages_missing: false } });
+  const r: any = curate(b, REV44(), [stay('s1', 120, 4), stay('s2', 150, 4)]);
+  assert.equal(r.counts.flights.passed, 0);
+  assert.equal(r.closest, true);
+  assert.deepEqual(r.plans.map((p: any) => [p.key, p.flight.id]), [['cheapest', 'mix-1'], ['close_2', 'mix-2'], ['close_3', 'mix-3']]);
+  assert.ok(r.plans.every((p: any) => p.stay.id === 's1' && p.caveats.length >= 1));
+  assert.equal(r.plans[0].caveats[0], MIXED);
+  assert.ok(!r.plans.some((p: any) => p.flight.id.startsWith('short-')), 'too-short connections stay out (safety)');
+  assert.equal(r.dead_end, null);
+  assert.equal(fewerLine(r, config, b), 'No plan passes every check. These come closest; each says what it misses.');
+  // The mixed-airline caveat leads the Lowest price "Good to know" cell.
+  const t = comparisonTable(r.plans, { brief: b, airports, config, now: NOW, sample: true, staysFor: r.staysFor });
+  assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[0].main, /^Mixed airlines: may be separate tickets/);
+  // Fewest failures first: a flight missing two checks comes after every flight missing one.
+  const r2: any = curate(b, [...REV44().filter((f: any) => !f.id.startsWith('mix-') || f.id === 'mix-1'), via('mix-long-night', 200, { ticketing: null, journey: 1000, startH: 5 })], [stay('s1', 120, 4)]);
+  assert.deepEqual(r2.plans.map((p: any) => p.flight.id), ['mix-1', 'long-1', 'long-2']);
+});
+
+test('#65 rev 00044: only too-short connections → no plan, the dead end stays; mixed airlines is an alternative (never Lowest price) when a plan passes', () => {
+  const b = makeBrief();
+  const dead: any = curate(b, REV44().filter((f: any) => f.id.startsWith('short-')), [stay('s1', 120, 4)]);
+  assert.deepEqual([dead.plans.length, dead.closest, dead.blocking.check], [0, false, 'F3']);
+  const ok: any = curate(b, [via('single', 500, { journey: 900 }), via('mix-fast', 300, { ticketing: null, journey: 600 })], [stay('s1', 120, 4)]);
+  assert.equal(ok.plans[0].flight.id, 'single');
+  const mix = ok.plans.find((p: any) => p.flight.id === 'mix-fast');
+  assert.ok(mix && mix.key !== 'cheapest');
+  assert.ok(mix.caveats.includes(MIXED));
+  assert.deepEqual(mix.misses, ['F3']);
+});

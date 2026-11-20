@@ -11,7 +11,7 @@ import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
 import { prefLines } from './prefs.js';
-import { CABIN_NAMES } from './options.js';
+import { CABIN_NAMES, CLOSEST_HEADER } from './options.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -212,6 +212,8 @@ export function whyText(plan, brief, airports) {
   if (plan.key === 'upgrade') return `${signedDelta(plan.delta)}: ${CABIN_NAMES[plan.cabin] || 'a better cabin'} both ways`;
   if (plan.key === 'nonstop') return `${signedDelta(plan.delta)}: nonstop both ways`;
   if (plan.key === 'free_cancel') return `${signedDelta(plan.delta)}: free cancellation on the stay`;
+  if (plan.closest && plan.key === 'cheapest') return `Lowest total of the closest plans; it misses ${plan.caveats.length} check${plan.caveats.length === 1 ? '' : 's'}.`;
+  if (plan.closest) return `${signedDelta(plan.delta)}: also close, ${plan.caveats.length} caveat${plan.caveats.length === 1 ? '' : 's'}`;
   if (plan.runner_up) return `${signedDelta(plan.delta)}: the next lowest total, ${plan.flight.id === plan.base_flight_id ? 'another stay' : plan.stay.id === plan.base_stay_id ? 'another flight' : 'another flight and stay'}`;
   const gives = [];
   const out = plan.flight.directions[0];
@@ -880,6 +882,7 @@ export function fewerLine(result, config, brief) {
   config = result.effective_config || config; // Loop 10 (R65): the run's own thresholds
   // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
   if (result.multi) return result.plans.length && result.plans.length < 3 ? `Only ${result.plans.length} plan${result.plans.length === 1 ? '' : 's'}: no other flight or stay set differs from Lowest price.` : '';
+  if (result.closest) return CLOSEST_HEADER; // decision #65: nothing passes every check
   const n = result.plans.length;
   if (n === 0 || n >= 3) return '';
   const head = `Only ${n} plan${n === 1 ? '' : 's'}: `;

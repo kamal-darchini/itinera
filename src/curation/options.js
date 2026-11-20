@@ -35,10 +35,14 @@ export const CABIN_NAMES = { economy: 'economy', premium_economy: 'premium econo
 const TOGGLE_OF = { T_nonstop: 'nonstop_only', T_no_overnight: 'no_overnight', T_depart_after: 'depart_after', T_arrive_before: 'arrive_before', T_walkable: 'walkable', T_free_cancel: 'free_cancellation_only', T_hotel_class: 'hotel_class' };
 export const NEAR_MISS_CHECKS = ['F1', 'F2', 'F4', 'S1', 'S2', ...Object.keys(TOGGLE_OF)];
 
+/** F3 counts as a preference only for mixed airlines with no stated ticketing (never too short, airport change, separate tickets). */
+const softCheck = (id, offer) => NEAR_MISS_CHECKS.includes(id) || (id === 'F3' && offer.f3_mixed_only === true);
+export const MIXED_AIRLINES_CAVEAT = 'Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking.';
+
 /** An offer that misses exactly one preference check (a toggle said firmly, strength 'hard', never counts). */
 export function isNearMiss(offer, brief) {
   const f = offer.failures || [];
-  if (f.length !== 1 || !NEAR_MISS_CHECKS.includes(f[0])) return false;
+  if (f.length !== 1 || !softCheck(f[0], offer)) return false;
   const t = TOGGLE_OF[f[0]] && brief.toggles[TOGGLE_OF[f[0]]];
   return !(t && t.strength === 'hard');
 }
@@ -52,6 +56,7 @@ export function missCaveat(id, o, brief, config) {
     case 'T_nonstop': return `${o.stops_max} stop${o.stops_max === 1 ? '' : 's'} more than you asked`;
     case 'F2': return `Long journey: ${fmtDuration(Math.max(...o.directions.map((d) => d.journey_min)))}`;
     case 'F4': return 'Leaves or lands at night';
+    case 'F3': return MIXED_AIRLINES_CAVEAT;
     case 'T_no_overnight': return 'Overnight flight';
     case 'T_depart_after': return `Departs before ${brief.toggles.depart_after.value}`;
     case 'T_arrive_before': return `Arrives after ${brief.toggles.arrive_before.value}`;
@@ -251,4 +256,60 @@ export function applyLayoutChoice(result, layout, brief) {
     const line = layout.caveat_lines && layout.caveat_lines[p.key];
     if (line && p.caveats && p.caveats.length) p.caveat_line = line;
   }
+}
+
+// ---- Nothing passes every check (rev 00044: 11 flights, all failed F3) ------------
+
+/**
+ * Closest mode stays narrow (PL, rev 00044): a flight may miss only a long
+ * journey (F2), night hours (F4) or mixed airlines with no stated ticketing;
+ * the stay must pass every check. Toggles the traveler set and every other
+ * check keep the R8 "Try this" rows and the R23 line.
+ */
+const CLOSEST_FLIGHT = (f, maxRatio) => (f.failures || []).every((id) => (id === 'F2' && withinRatio(f, maxRatio)) || id === 'F4' || (id === 'F3' && f.f3_mixed_only === true));
+/** A long journey counts only up to the widest "Allow journeys up to N×" row the PM offers (2× today). */
+const withinRatio = (f, r) => f.directions.every((d, i) => !Number.isFinite((f.fastest_journey_min || [])[i]) || d.journey_min <= r * f.fastest_journey_min[i]);
+const maxJourneyRatio = (config) => Math.max(config.flight_checks.F2_max_journey_ratio,
+  ...(config.relaxations || []).map((r) => (r.set && r.set['flight_checks.F2_max_journey_ratio']) || 0));
+const softness = (o) => (o.failures || []).length;
+
+export const CLOSEST_HEADER = 'No plan passes every check. These come closest; each says what it misses.';
+
+/**
+ * Decision #65: when no plan passes every check, up to 3 plans from the
+ * closest offers: the fewest and softest failures first, then the lowest
+ * total. Too-short connections, airport changes, stated separate tickets,
+ * unknown fares and prices stay out (safety and facts). Each plan's caveats
+ * say what it misses; the first is shown as Lowest price with them at the top.
+ */
+export function buildClosest({ flights, staysIn, brief, config }) {
+  const ratio = maxJourneyRatio(config);
+  const usable = flights.filter((f) => CLOSEST_FLIGHT(f, ratio));
+  const budget = budgetOf(brief);
+  const combos = [];
+  for (const f of usable) {
+    const { stays } = staysIn(f.stay_window);
+    for (const s of stays.filter((x) => x.failures.length === 0)) combos.push({ f, s, rank: [softness(f), f.total + s.total] });
+  }
+  combos.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
+  const plans = [];
+  const usedFlights = new Set();
+  // Different flights first (the flights are what failed), then other stays.
+  for (const pass of [true, false]) {
+    for (const c of combos) {
+      if (plans.length >= 3) break;
+      if (plans.some((p) => p.flight.id === c.f.id && p.stay.id === c.s.id) || (pass && usedFlights.has(c.f.id))) continue;
+      const key = plans.length === 0 ? 'cheapest' : `close_${plans.length + 1}`;
+      const plan = makePlan(key, c.f, c.s, brief);
+      if (plans.length) { plan.label = 'Also close'; plan.runner_up = true; plan.base_flight_id = plans[0].flight.id; plan.base_stay_id = plans[0].stay.id; }
+      plan.misses = [...c.f.failures, ...c.s.failures];
+      plan.caveats = [...new Set(plan.misses.map((id) => missCaveat(id, c.f.failures.includes(id) ? c.f : c.s, brief, config)))];
+      if (budget && plan.total > budget) plan.caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);
+      plan.closest = true;
+      plans.push(plan);
+      usedFlights.add(c.f.id);
+    }
+  }
+  for (const p of plans) p.delta = p.total - plans[0].total;
+  return plans;
 }

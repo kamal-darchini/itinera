@@ -29,7 +29,7 @@ import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './norma
 import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
-import { buildCandidates, plansWithAlternatives, isNearMiss } from './options.js';
+import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest } from './options.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
@@ -96,7 +96,7 @@ function evaluate(input, rawFlights, suspended) {
   // the plans use, else the most common one among the flights, else the trip dates.
   const main = picked.plans.length ? picked.plans[0].flight.stay_window : commonWindow(goodFlights.length ? goodFlights : flights) || briefWindow(brief);
   const { stays, good: goodStays } = staysIn(main);
-  return { flights, stays, goodFlights, goodStays, goodStaysFor, fastest, picked, suspended, candidates, upgrade };
+  return { flights, stays, goodFlights, goodStays, goodStaysFor, staysIn, fastest, picked, suspended, candidates, upgrade };
 }
 
 /** The stay window most flights share (earliest wins ties); null with no flights. */
@@ -419,7 +419,14 @@ export function runCuration(input) {
       walk_min: walkLimit(input.brief, input.config), max_min: walkCeiling(walkLimit(input.brief, input.config), input.config) }));
   notes.unshift(...asideNotes);
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
-  const { plans, fewer, qualified, over_budget } = state.picked;
+  let { plans, fewer, qualified, over_budget } = state.picked;
+  // Decision #65 (rev 00044): nothing passes every check → the closest plans, each with its caveats.
+  // Not inside relaxation trials (they count plans that pass) and not in set-aside trials (evaluate).
+  let closest = false;
+  if (!plans.length && !input.skipRelaxations) {
+    const near = buildClosest({ flights: state.flights, staysIn: state.staysIn, brief: input.brief, config: input.config });
+    if (near.length) { plans = near; fewer = []; closest = true; }
+  }
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
   // L4-D6: the stay starts on the landing day (AC32), so it can be shorter than
   // the trip the traveler typed. Say why, after the other notes.
@@ -433,6 +440,8 @@ export function runCuration(input) {
     config_version: config.version,
     plans,
     notes,
+    // Decision #65: the plans come closest but none passes every check (the page says so above them).
+    closest,
     // R20: every plan type not shown and why (empty with 3 plans or none).
     fewer,
     qualified,
@@ -468,15 +477,15 @@ export function runCuration(input) {
     bathroom_assumed: state.stays.filter((s) => s.bathroom_assumed && s.failures.length === 0).length,
   };
 
-  // Step 6: nothing passed.
-  if (plans.length === 0) {
+  // Step 6: nothing passed (closest plans still get the blocking check and the "Try this" rows; never the dead end).
+  if (plans.length === 0 || closest) {
     result.blocking = state.goodFlights.length === 0
       ? blockingCheck(state.flights, 'flight', config, brief)
       : blockingCheck(state.stays, 'stay', config, brief);
     if (!input.skipRelaxations) {
       result.relaxations = findRelaxations(input, result.blocking, state.suspended);
       // R23: no change finds a plan → say what the offers fail, never a silent dead end.
-      if (result.relaxations.length === 0 && result.blocking) {
+      if (result.relaxations.length === 0 && result.blocking && !closest) {
         result.dead_end = deadEnd(result.blocking.kind === 'flight' ? state.flights : state.stays, result.blocking.kind, config, brief);
       }
     }

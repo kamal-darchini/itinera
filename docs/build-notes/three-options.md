@@ -16,6 +16,17 @@
   - **Best located, then runner-ups,** to fill. The same near-miss rules apply, and caveats are prefixed with the city ("Lisbon stay: …").
 - Copy: `whyText` and `multiWhy` cover the new keys (a negative difference reads "−$30"). A plan's caveat leads its "Good to know" cell (`planWarnings`, `multiWarnings`). No change to `flightTable`, `stayTable` or `app.js`.
 
+## When nothing passes every check (rev 00044 follow-up)
+Live case: SEA→LIS, Feb 24–27, 1 adult. Ignav returned 11 flights and all failed F3: 5 "may be on separate tickets (mixed airlines)", 3 too short, some also F2 or F4. The search ended at the dead-end screen.
+- **Mixed airlines becomes a caveat.** When the only F3 problem is mixed airlines with no stated ticketing (`f.f3_mixed_only`, set in `checks.js`), the flight can be an alternative. It carries the caveat "Mixed airlines: may be separate tickets; if one flight is late, the next may not wait. Check with the airline before booking." The check id stays `F3`, so the "How we picked" counts don't change.
+- **Closest plans.** When no plan passes every check, `buildClosest` in `options.js` picks up to 3 plans:
+  - **Which flights qualify:** only flights whose failures are all F2 (up to the widest "Allow journeys up to N×" row, 2× today), F4 or mixed airlines. The stay must pass every check.
+  - **Order:** the fewest failures first, then the lowest total, then a different flight before a different stay.
+  - **What the traveler sees:** the first plan is shown as Lowest price, with its caveats at the top of "Good to know". The header line reads "No plan passes every check. These come closest; each says what it misses." It is shown through `fewerLine`, the line under the Plans title.
+  - **Still computed:** the blocking check and the "Try this" rows.
+- **Still excluded:** too-short connections, airport changes, stated separate tickets, unknown fares, and toggles the traveler set. If nothing else is left, the dead-end screen shows exactly as before.
+- **Where it doesn't run:** relaxation trials, set-aside trials, and 2-city trips. The first two only count plans that pass every check.
+
 ## Run and test
 - `npm test`: 356 pass. The new tests are in `tests/phase1/three-options.test.ts` and cover 3 plans from 3 combinations, the caveat lines, a failing offer never as Lowest price, the layout choice and its checks, schema sizes, the upgrade search only when warranted (stubbed Ignav, which counts 2 Ignav calls), and Kamal's 2-city text shape.
 - Twelve older tests were updated, because they asserted "never padded to 3" (R19) or exact plan counts. Each now asserts the new third plan and its caveat.

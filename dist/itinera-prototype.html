@@ -192,7 +192,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pbar .t small{display:block;font-size:12px;letter-spacing:0;color:var(--ash);margin-top:6px}
 .pbar .chgd{display:block;font-size:12px;color:var(--terra);letter-spacing:0;margin-top:4px;min-height:16px}
 .book{max-height:0;overflow:hidden;transition:max-height .5s var(--ease);background:var(--sheet)}
-.book.open{max-height:420px}
+.book.open{max-height:640px;overflow:auto}
 .book .in{padding:4px 44px 18px}
 .book .tbl td{padding:12px 18px 12px 0}
 .book p{font-size:12px;color:var(--ash);margin-top:10px}
@@ -377,6 +377,24 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .cmp tfoot .btn.sm{min-height:44px}
 .cmp thead th.pc{vertical-align:top}
 .cmp tfoot th[scope="row"]{border-bottom:0}
+/* Loop 6 (L4-D3): the Book panel's lead line and the hints under each link. */
+.book p.lead{font-size:14px;color:var(--ink);margin:4px 0 12px}
+.book .tbl td small{display:block}
+/* Loop 6 (L4-D8): why this plan, under the R13 pill (hidden after a swap). */
+.pwhy{font-size:14px;color:var(--ash);margin-top:14px;max-width:46em}
+/* Loop 6 (L4-D12): phone flight summary above the Flight table; its swipe hint only while alternatives are open. */
+.fsum{display:none}
+@media (max-width:640px){
+  .fsum{display:block;margin:4px 0 10px}
+  .fsum p{font-size:13px;line-height:1.45}
+  .fsum p+p{margin-top:4px}
+  #fHint{display:none}
+  #fHint.alts{display:block}
+  /* L4-D3: the stacked Book table is about 700 px tall at 400 px; show it whole. */
+  .book.open{max-height:900px}
+}
+/* P0 (rev 00019): the lead line when Find plans needs one more answer first. */
+.q .onemore{font-size:14px;color:var(--terra);font-weight:500;margin:0 0 6px}
 
 </style>
 </head>
@@ -893,6 +911,8 @@ function normalizeStay(raw, brief, win = briefWindow(brief)) {
     minutes_to_anchor: minutes,
     anchor_mode: mode,
     terrain_note: orMissing(raw.terrain_note),
+    // R43 (PM-9): the source's own hotel id, so offers at the same hotel can be matched.
+    hotel_id: orMissing(raw.hotel_id),
     airport_transfer_min: orMissing(raw.airport_transfer_min),
     review: { score: orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
     room: {
@@ -1684,6 +1704,29 @@ function comparisonKeyLine(plans, ctx) {
 }
 
 /**
+ * R43 (PM-9): a refundable offer at the same hotel as a non-refundable plan stay:
+ * same source and hotel_id, the same stay window (the plan flight's good stays,
+ * so it passed every check still on) and the same number of rooms, costing more.
+ * Returns { extra, deadline } or null. Changes no plan, total or ranking.
+ */
+function refundableAtSameHotel(plan, staysFor) {
+  const s = plan.stay;
+  if (s.cancellation.free || !known(s.hotel_id) || typeof staysFor !== 'function') return null;
+  const same = (staysFor(plan.flight) || []).filter((o) => o.id !== s.id && o.source === s.source && o.hotel_id === s.hotel_id
+    && o.room.rooms === s.room.rooms && o.cancellation.free && Math.round(o.total) > Math.round(s.total));
+  if (!same.length) return null;
+  const best = same.reduce((a, b) => (b.total < a.total ? b : a));
+  return { extra: Math.round(best.total) - Math.round(s.total), deadline: known(best.cancellation.deadline) ? best.cancellation.deadline : null };
+}
+
+/** R43 cell text: "No · refundable at this hotel for +$50", sub "Free until Feb 18". */
+function cancelCell(stay, refund) {
+  if (stay.cancellation.free) return { main: known(stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(stay.cancellation.deadline)}` : 'Yes' };
+  if (!refund) return { main: 'No' };
+  return { main: `No · refundable at this hotel for +${fmtMoney(refund.extra)}`, sub: refund.deadline ? `Free until ${fmtShortDate(refund.deadline)}` : '' };
+}
+
+/**
  * R30 (L4-D2): what an alternative changes against Lowest price (plans[0]),
  * as its column header sub-line. Empty for Lowest price itself.
  */
@@ -1745,7 +1788,7 @@ function comparisonTable(plans, ctx) {
       : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
-    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' }))) },
+    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
@@ -1849,6 +1892,8 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 
 function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
+  // R43: the same-hotel refundable fact, as a sub line under the cancellation.
+  current.cancellation_sub = cancelCell(plan.stay, refundableAtSameHotel(plan, ctx.staysFor)).sub || '';
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
@@ -1882,6 +1927,7 @@ const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would work."
 const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
 /** R25 copy (PM draft; Designer to review). */
+const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 
@@ -1893,6 +1939,78 @@ function bookRows(plan, brief) {
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
+}
+
+// ---- Book panel (Loop 6, Designer L4-D3) -----------------------------------------
+
+const BOOK_LEAD = "You book two parts on two sites: the flight first, then the stay. Itinera doesn't take payment or hold a price.";
+const BOOK_PANEL_NOTE = 'Prices on each site can differ from what we saw. Check the flight first; if its price changed a lot, search again here before you book the stay.';
+
+/** "We saw" sub-line for one part, by price type (L4-D3). */
+function sawText(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const age = fmtAge(ageMin(offer, ctx.now));
+  if (l.type === 'cached') return `Seen ${age} ago · may have changed`;
+  if (l.type === 'live_quote') return `Checked live ${age} ago${l.may_have_changed ? ' · may have changed' : ''}`;
+  return 'Our estimate, not a live price';
+}
+
+/**
+ * L4-D3: the Book panel as a table, one row per part in booking order:
+ * Step · What · We saw (price and age) · Link (with a hint saying what it opens).
+ * "Book on" only on a live quote with an item page (bookLink); otherwise a
+ * search, with what to look for. ctx = { brief, config, now, sample }
+ */
+function bookPanel(plan, ctx) {
+  const n = partySize(ctx.brief);
+  const f = plan.flight;
+  const s = plan.stay;
+  const [out, back] = f.directions;
+  const fl = bookLink(f);
+  const st = bookLink(s);
+  const flightHint = !fl ? '' : fl.is_search
+    ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
+    : 'Opens this flight';
+  const rooms = known(s.room.rooms) && s.room.rooms > 1 ? `. Pick ${s.room.rooms} rooms there` : ''; // R26: the link carries the party, not the rooms
+  const stayHint = !st ? '' : `${st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay'}${rooms}`;
+  const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
+  return {
+    lead: BOOK_LEAD,
+    rows: [
+      {
+        step: '1 · Flight',
+        what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
+        link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
+      },
+      {
+        step: '2 · Stay',
+        // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
+        what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
+        saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
+        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+      },
+    ],
+    note: BOOK_PANEL_NOTE,
+  };
+}
+
+/**
+ * L4-D12: one line per direction for phones, above the Flight table:
+ * "Out · Wed Feb 24 · 7:05 am → 8:15 am (+1) · 1 stop, Newark 4 h 15 m · 17 h 10 m".
+ */
+function flightSummaryLines(flight, airports) {
+  return flight.directions.map((d, i) => {
+    const days = Math.round((Date.parse(localDate(d.arr)) - Date.parse(localDate(d.dep))) / 86400000);
+    const plus = days > 0 ? ` (+${days})` : '';
+    let stops = 'Nonstop';
+    if (d.stops > 0) {
+      const l = d.layovers[0];
+      const city = airports[l.airport] ? airports[l.airport].city : l.airport;
+      stops = `${d.stops} stop${d.stops === 1 ? '' : 's'}, ${city} ${fmtDuration(l.minutes)}`;
+    }
+    return `${i === 0 ? 'Out' : 'Back'} · ${fmtDay(localDate(d.dep))} · ${fmtTime(d.dep)} → ${fmtTime(d.arr)}${plus} · ${stops} · ${fmtDuration(d.journey_min)}`;
+  });
 }
 
 /** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
@@ -2064,7 +2182,6 @@ function deadEndLine(result) {
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
 
-const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 
 /** "Wed Feb 24, 7:05 am" / "lands Thu Feb 25, 8:15 am · 17 h 10 m" for one direction. */
 function dirCell(d) {
@@ -4396,7 +4513,7 @@ function renderTrip(refocusChip) {
   box.addEventListener('compositionend', () => { clearTimeout(idle); idle = setTimeout(rereadNow, 800); });
   function rereadNow() {
     const old = document.getElementById('t2');
-    if (!old) return;
+    if (!old || old.value === S.text) return; // already read (Find plans takes pending words itself)
     const keep = { start: old.selectionStart, end: old.selectionEnd, dir: old.selectionDirection, scroll: old.scrollTop, focused: document.activeElement === old };
     S.text = old.value;
     S.brief = rereadKeepingSet(S.text, S.brief);
@@ -4440,7 +4557,7 @@ function findPlans() {
   // Words typed in the last 800 ms aren't re-read yet: take them now.
   const box = document.querySelector('.compose #t2');
   if (box && box.value !== S.text) { S.text = box.value; S.brief = rereadKeepingSet(S.text, S.brief); }
-  if (!tripStatus(S.brief).ok) { if (box) renderTrip(); return; }
+  if (!tripStatus(S.brief).ok) { if (box) { renderTrip(); showOneMore(); } return; }
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
@@ -4456,24 +4573,89 @@ async function readThenSearch() {
   const token = ++readToken;
   const find = document.getElementById('find');
   if (find) { find.disabled = true; find.textContent = 'Reading your trip…'; }
-  const before = S.brief;
-  try {
-    const r = await readForSearch({ text: S.text, lastRead: S.readText, brief: S.brief, backend: BACKEND, places: DATA.places, today: todayLocal() });
-    if (token !== readToken) return;
-    S.brief = r.brief;
-    if (r.read) S.intakeNote = r.note;
-  } catch {
-    if (token !== readToken) return; // keep the keyword brief; the search still runs
-  }
+  const r = await briefForSearch({ text: S.text, lastRead: S.readText, brief: S.brief, backend: BACKEND, places: DATA.places, today: todayLocal() });
+  if (token !== readToken) return; // a newer search or read took over
+  S.brief = r.brief;
+  if (r.read) S.intakeNote = r.note;
   S.readText = S.text;
-  // Something new to answer or to see (a question, a limit, a wish we can't check): show it first.
-  const newWish = (S.brief.wishes || []).some((w) => !(before.wishes || []).includes(w));
-  if (!tripStatus(S.brief).ok || newWish) {
-    if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
-    announce('We read your edit again. Check it, then find plans.');
+  // P0 (Kamal, rev 00019): never silent. Only a genuinely new question or limit stops the search,
+  // and then the page says so, scrolls to it and focuses it.
+  if (!tripStatus(S.brief).ok) {
+    if (location.hash !== '#/trip') { location.hash = '#/trip'; return; }
+    renderTrip();
+    showOneMore();
     return;
   }
   startSearch();
+}
+
+/** Point at what the re-read needs before the search can start: a lead line, scroll, focus. */
+function showOneMore() {
+  const q = app().querySelector('.q');
+  const target = q || app().querySelector('#find') || app().querySelector('h2');
+  if (q) q.insertAdjacentHTML('afterbegin', `<p class="onemore">${esc(ONE_MORE_TEXT)}</p>`);
+  target.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  const focusable = q ? q.querySelector('button, input, select') : null;
+  (focusable || target).focus({ preventScroll: true });
+  announce(`${ONE_MORE_TEXT} ${q ? q.innerText.replace(ONE_MORE_TEXT, '').trim().split('\n')[0] : ''}`.trim());
+}
+
+const ONE_MORE_TEXT = 'One more thing before we search:';
+
+/** P0: how long Find plans waits for the backend re-read before searching with the current brief. */
+const REREAD_TIMEOUT_MS = 3000;
+
+/**
+ * P0 (Kamal, rev 00019) on top of R34: the brief to search with.
+ *  1. Values set by hand survive (reapplySet), and a field the old brief
+ *     already had is never asked again just because the new reader didn't
+ *     catch it (keepAnswered): the keyword fallback can't read every date form.
+ *  2. Anything genuinely new (a different place or month in the text, a limit)
+ *     comes back as questions/unsupported, so the page can point at it.
+ *  3. A failed or slow (> timeoutMs) read searches with the current brief.
+ * Returns { brief, read, note, fallback }.
+ */
+async function briefForSearch({ text, lastRead, brief, backend, places, today, timeoutMs = REREAD_TIMEOUT_MS }) {
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), timeoutMs); });
+  try {
+    const r = await Promise.race([readForSearch({ text, lastRead, brief, backend, places, today }), slow]);
+    if (r.timedOut) return { brief, read: false, note: null, fallback: 'slow' };
+    return { ...r, brief: r.read ? keepAnswered(r.brief, brief, places) : r.brief, fallback: null };
+  } catch {
+    return { brief, read: false, note: null, fallback: 'failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * A question in the new reading for a field the old brief already had an
+ * answer to is not re-asked, unless the new text says something different
+ * about it (another month, a place we can't match, children's ages missing).
+ */
+function keepAnswered(b, old, places) {
+  const ids = new Set(b.questions.map((q) => q.id));
+  const oldIds = new Set((old.questions || []).map((q) => q.id));
+  const next = JSON.parse(JSON.stringify(b));
+  let changed = false;
+  const fresh = (id) => ids.has(id) && !oldIds.has(id);
+  if (fresh('dates') && old.dates.start) {
+    // A window in another month is a real change; the same month (or no date words) is the old answer.
+    const w = b.dates.window;
+    const oldMonth = Number(old.dates.start.slice(5, 7)) - 1;
+    if (!w || w.month === oldMonth) { next.dates = old.dates; changed = true; }
+  }
+  if (fresh('travelers') && old.travelers.adults) { next.travelers = old.travelers; changed = true; }
+  // Children's ages answered before, for the same number of children.
+  if (fresh('child_ages') && !old.travelers.ages_missing && old.travelers.children.length === b.travelers.children.length) { next.travelers = old.travelers; changed = true; }
+  if (fresh('origin') && old.origin.value && !next.origin.value && !(b.unknown_places || []).some((u) => u.role === 'origin')) { next.origin = old.origin; changed = true; }
+  if (fresh('destination') && old.destination.value && !b.destination.value && !b.destination.ambiguous && !(b.unknown_places || []).some((u) => u.role === 'destination')) {
+    next.destination = old.destination;
+    next.anchor = old.anchor;
+    changed = true;
+  }
+  return changed ? finishBrief(next, places) : b;
 }
 
 /** Re-apply every field and toggle the traveler set by hand (mark 'set') from `old` onto a fresh reading. */
@@ -4879,7 +5061,7 @@ function stayRowHtml(row, isCurrent) {
     <td><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span>${sub(row.stay.sub)}</td>
     <td${row.class_cell.sub ? '' : ' class="ash"'}>${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</td><td>${esc(row.area)}</td><td class="num nw">${esc(row.to_anchor.main)}${sub(row.to_anchor.sub)}</td>
     <td class="num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</td><td>${esc(row.room.main)}${sub(row.room.sub)}</td>
-    <td>${esc(row.cancellation)}</td><td>${sourceCell(row.source)}</td>
+    <td>${esc(row.cancellation)}${sub(row.cancellation_sub)}</td><td>${sourceCell(row.source)}</td>
     <td class="r num price"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.sub)}</small><span class="delta">${esc(row.total.delta)}</span>${row.total.choosable ? `<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button>` : ''}</td>
   </tr></tbody>`;
 }
@@ -4895,7 +5077,7 @@ function renderPlan(key) {
   const ft = flightTable(plan, plans, c);
   const st = stayTable(plan, plans, c);
   const journey = journeyRows(plan, b, S.config, DATA.airports);
-  const book = bookRows(plan, b);
+  const book = bookPanel(plan, { brief: b, config: S.config, now: S.now, sample: S.sample }); // L4-D3
   // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
@@ -4923,6 +5105,7 @@ function renderPlan(key) {
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
         <p class="meta">${esc(travelersText(b))} · ${plan.stay.nights} nights in ${esc(plan.stay.area)}, ${esc(fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date))}</p>
         <span class="r13">${esc(R13_LABEL)}</span>
+        ${headerLabel === plan.label ? `<p class="pwhy">${esc(whyText(plan, b, DATA.airports))}</p>` : ''}
 
         <div class="sect">
           <div class="sect-h"><h4>Journey</h4></div>
@@ -4935,13 +5118,14 @@ function renderPlan(key) {
         <div class="sect">
           <div class="sect-h"><h4>Flight</h4>${fOther ? `<span class="acts"><button class="ul" type="button" data-alts="fT" aria-expanded="false" data-closed="${esc(fOther)}">${esc(fOther)}</button></span>` : ''}</div>
           ${estimates ? '<p class="small"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
+          <div class="fsum">${flightSummaryLines(plan.flight, DATA.airports).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
           <div class="scroller pinR" tabindex="0" aria-label="Flights, scrollable">
             <table class="tbl pairs" id="fT"><caption class="sr">Flights in this plan${fOther ? ' and the other shown plans' : ''}</caption>
               <thead><tr>${ft.headers.map((h, i, all) => `<th scope="col"${i === all.length - 1 ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
               ${flightBodyHtml(ft.current, true, n)}${ft.others.map((o) => flightBodyHtml(o, false, n)).join('')}
             </table>
           </div>
-          <p class="hint">Swipe the table for times, stops and bags →</p>
+          <p class="hint" id="fHint">${fOther ? 'Swipe the table to compare flights →' : 'Swipe the table for times, stops and bags →'}</p>
         </div>
 
         <div class="sect">
@@ -4963,11 +5147,12 @@ function renderPlan(key) {
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <table class="tbl stack"><caption class="sr">Book each part</caption>
-          <thead><tr><th scope="col">Book</th><th scope="col">Order</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.map((x) => `<tr><td class="head strong">${esc(x.part)}</td><td data-l="Order">${esc(x.order)}</td><td class="r" data-l="Link">${x.link ? link(x.link) : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
+        <p class="lead">${esc(book.lead)}</p>
+        <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
+          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${esc(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
         </table>
-        <p>${esc(BOOK_NOTE)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
+        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
         <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">for ${COUNT_WORDS[n] || n} · ${esc(fmtMoney(plan.per_person))} each${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
@@ -4981,6 +5166,8 @@ function renderPlan(key) {
     const open = tbl.classList.toggle('showalts');
     btn.setAttribute('aria-expanded', String(open));
     btn.textContent = open ? 'Hide' : btn.dataset.closed;
+    // L4-D12: on phones the summary lines carry the flight; the swipe hint is for comparing alternatives.
+    if (btn.dataset.alts === 'fT') document.getElementById('fHint').classList.toggle('alts', open);
   }));
   app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
     const [part, id] = btn.dataset.choose.split(':');

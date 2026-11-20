@@ -4,8 +4,8 @@
 // so the copy and the minimum columns can be unit-tested (AC18, AC21, AC29)
 // and the UI stays a thin renderer.
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin } from './time.js';
-import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine } from './labels.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge } from './time.js';
+import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
 import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
@@ -166,6 +166,29 @@ export function comparisonKeyLine(plans, ctx) {
 }
 
 /**
+ * R43 (PM-9): a refundable offer at the same hotel as a non-refundable plan stay:
+ * same source and hotel_id, the same stay window (the plan flight's good stays,
+ * so it passed every check still on) and the same number of rooms, costing more.
+ * Returns { extra, deadline } or null. Changes no plan, total or ranking.
+ */
+export function refundableAtSameHotel(plan, staysFor) {
+  const s = plan.stay;
+  if (s.cancellation.free || !known(s.hotel_id) || typeof staysFor !== 'function') return null;
+  const same = (staysFor(plan.flight) || []).filter((o) => o.id !== s.id && o.source === s.source && o.hotel_id === s.hotel_id
+    && o.room.rooms === s.room.rooms && o.cancellation.free && Math.round(o.total) > Math.round(s.total));
+  if (!same.length) return null;
+  const best = same.reduce((a, b) => (b.total < a.total ? b : a));
+  return { extra: Math.round(best.total) - Math.round(s.total), deadline: known(best.cancellation.deadline) ? best.cancellation.deadline : null };
+}
+
+/** R43 cell text: "No · refundable at this hotel for +$50", sub "Free until Feb 18". */
+export function cancelCell(stay, refund) {
+  if (stay.cancellation.free) return { main: known(stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(stay.cancellation.deadline)}` : 'Yes' };
+  if (!refund) return { main: 'No' };
+  return { main: `No · refundable at this hotel for +${fmtMoney(refund.extra)}`, sub: refund.deadline ? `Free until ${fmtShortDate(refund.deadline)}` : '' };
+}
+
+/**
  * R30 (L4-D2): what an alternative changes against Lowest price (plans[0]),
  * as its column header sub-line. Empty for Lowest price itself.
  */
@@ -227,7 +250,7 @@ export function comparisonTable(plans, ctx) {
       : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
-    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' }))) },
+    { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
     { id: 'prices', label: 'Prices checked', cells: cell((p) => {
@@ -331,6 +354,8 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 
 export function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
+  // R43: the same-hotel refundable fact, as a sub line under the cancellation.
+  current.cancellation_sub = cancelCell(plan.stay, refundableAtSameHotel(plan, ctx.staysFor)).sub || '';
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
   return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
@@ -364,6 +389,7 @@ export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would
 export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
 
 /** R25 copy (PM draft; Designer to review). */
+const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 
@@ -375,6 +401,78 @@ export function bookRows(plan, brief) {
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
+}
+
+// ---- Book panel (Loop 6, Designer L4-D3) -----------------------------------------
+
+export const BOOK_LEAD = "You book two parts on two sites: the flight first, then the stay. Itinera doesn't take payment or hold a price.";
+export const BOOK_PANEL_NOTE = 'Prices on each site can differ from what we saw. Check the flight first; if its price changed a lot, search again here before you book the stay.';
+
+/** "We saw" sub-line for one part, by price type (L4-D3). */
+function sawText(offer, ctx) {
+  const l = priceLabel(offer, ctx.now, ctx.config);
+  const age = fmtAge(ageMin(offer, ctx.now));
+  if (l.type === 'cached') return `Seen ${age} ago · may have changed`;
+  if (l.type === 'live_quote') return `Checked live ${age} ago${l.may_have_changed ? ' · may have changed' : ''}`;
+  return 'Our estimate, not a live price';
+}
+
+/**
+ * L4-D3: the Book panel as a table, one row per part in booking order:
+ * Step · What · We saw (price and age) · Link (with a hint saying what it opens).
+ * "Book on" only on a live quote with an item page (bookLink); otherwise a
+ * search, with what to look for. ctx = { brief, config, now, sample }
+ */
+export function bookPanel(plan, ctx) {
+  const n = partySize(ctx.brief);
+  const f = plan.flight;
+  const s = plan.stay;
+  const [out, back] = f.directions;
+  const fl = bookLink(f);
+  const st = bookLink(s);
+  const flightHint = !fl ? '' : fl.is_search
+    ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
+    : 'Opens this flight';
+  const rooms = known(s.room.rooms) && s.room.rooms > 1 ? `. Pick ${s.room.rooms} rooms there` : ''; // R26: the link carries the party, not the rooms
+  const stayHint = !st ? '' : `${st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay'}${rooms}`;
+  const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
+  return {
+    lead: BOOK_LEAD,
+    rows: [
+      {
+        step: '1 · Flight',
+        what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
+        saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
+        link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
+      },
+      {
+        step: '2 · Stay',
+        // Loop 4 (R25): wishes the source can't confirm stay with the stay: "Ask … before you book."
+        what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
+        saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
+        link: st, hint: stayHint, no_link: st ? '' : NO_LINK_TEST_TEXT,
+      },
+    ],
+    note: BOOK_PANEL_NOTE,
+  };
+}
+
+/**
+ * L4-D12: one line per direction for phones, above the Flight table:
+ * "Out · Wed Feb 24 · 7:05 am → 8:15 am (+1) · 1 stop, Newark 4 h 15 m · 17 h 10 m".
+ */
+export function flightSummaryLines(flight, airports) {
+  return flight.directions.map((d, i) => {
+    const days = Math.round((Date.parse(localDate(d.arr)) - Date.parse(localDate(d.dep))) / 86400000);
+    const plus = days > 0 ? ` (+${days})` : '';
+    let stops = 'Nonstop';
+    if (d.stops > 0) {
+      const l = d.layovers[0];
+      const city = airports[l.airport] ? airports[l.airport].city : l.airport;
+      stops = `${d.stops} stop${d.stops === 1 ? '' : 's'}, ${city} ${fmtDuration(l.minutes)}`;
+    }
+    return `${i === 0 ? 'Out' : 'Back'} · ${fmtDay(localDate(d.dep))} · ${fmtTime(d.dep)} → ${fmtTime(d.arr)}${plus} · ${stops} · ${fmtDuration(d.journey_min)}`;
+  });
 }
 
 /** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
@@ -546,7 +644,6 @@ export function deadEndLine(result) {
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
 
-const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 
 /** "Wed Feb 24, 7:05 am" / "lands Thu Feb 25, 8:15 am · 17 h 10 m" for one direction. */
 function dirCell(d) {

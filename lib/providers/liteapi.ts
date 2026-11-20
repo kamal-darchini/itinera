@@ -164,6 +164,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
     const name = first.name || '';
     return {
       id: `la-${hotel.id}-${i === 0 ? 'low' : 'rfn'}`,
+      hotel_id: hotel.id, // R43 (PM-9): match the refundable offer at the same hotel
       kind: 'stay',
       source: 'LiteAPI',
       price_type: 'live_quote',

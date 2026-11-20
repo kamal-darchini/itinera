@@ -840,10 +840,10 @@ function cmpCell(row, c) {
   // R30: a part shared with Lowest price reads "Same…" in ash; screen readers hear "Same as Lowest price".
   if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as Lowest price</span>${sub(c.sub)}</td>`;
   if (row.id === 'total') {
-    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}</td>`;
+    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
   }
   if (row.id === 'reviews') return `<td class="num">${esc(c.main)} <span class="ash">${esc(c.sub)}</span></td>`;
-  const cls = ['per_person', 'bags'].includes(row.id) ? 'num' : c.muted ? 'ash' : '';
+  const cls = row.id === 'bags' ? 'num' : c.muted ? 'ash' : '';
   return `<td class="${cls}">${esc(c.main)}${sub(c.sub)}</td>`;
 }
 
@@ -899,7 +899,6 @@ function renderPlans() {
       <p class="small">${esc(countsLine(r))}</p>
       <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
     </div>` : '';
-  const split = table.rows.findIndex((row) => row.id === table.detailsFrom);
   const keyLine = comparisonKeyLine(r.plans, c); // R32
   const rowHtml = (row) => `<tr><th scope="row">${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell)).join('')}</tr>`;
   const n = r.plans.length;
@@ -911,12 +910,8 @@ function renderPlans() {
     <div class="scroller lpin" id="cmpScroll" tabindex="0" aria-label="Plan comparison, scrollable">
       <table class="tbl cmp" style="margin-top:18px"><caption class="sr">Plan comparison, one column per plan</caption>
         <thead><tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr></thead>
-        <tbody>
-          ${table.rows.slice(0, split).map(rowHtml).join('')}
-          <tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr>
-          <tr class="subh"><th scope="row">Details</th>${r.plans.map(() => '<td></td>').join('')}</tr>
-          ${table.rows.slice(split).map(rowHtml).join('')}
-        </tbody>
+        <tbody>${table.rows.map(rowHtml).join('')}</tbody>
+        <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="#/plan/${p.key}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
     </div>
     ${keyLine ? `<p class="fine pricekey">${esc(keyLine)}</p>` : ''}

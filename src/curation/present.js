@@ -178,7 +178,7 @@ export function differsText(plan, base) {
 
 /**
  * ctx = { brief, config, airports, now, sample, priceChanges }
- * Returns { columns: [{ key, label }], rows: [{ id, label, cells: [{ main, sub, old }] }] }
+ * Returns { columns: [{ key, label, sub }], rows: [{ id, label, cells: [{ main, sub, sub2, old, same }] }] }
  */
 export function comparisonTable(plans, ctx) {
   const { brief, airports } = ctx;
@@ -193,42 +193,44 @@ export function comparisonTable(plans, ctx) {
   const same = (p, part) => p !== base && p[part].id === base[part].id;
   const sameOr = (p, part, full) => (same(p, part) ? { main: 'Same', sub: '', same: true } : full());
 
-  // Two groups (Designer loop-1 §3.4): the decision rows first (total, why,
-  // price source), so a phone sees them without scrolling; the page puts the
-  // "See this plan" buttons and a "Details" sub-head after `detailsFrom`.
+  // Plan table fix (Designer `plan-table-fix.md`, decision #51): one table read
+  // top to bottom: cost → why → the flight → the stay → what to watch → when we
+  // checked prices. The page puts the "See this plan" buttons in a footer row.
+  const pricePart = (offer, whose) => freshness(offer, ctx, true).main.replace(/^(Flight|Stay):/, `${whose} price:`);
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
       const c = changed.get(p.flight.id);
       return {
         main: fmtMoney(p.total),
-        sub: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
+        sub: n > 1 ? `${fmtMoney(p.per_person)} each` : '',
+        sub2: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
         old: c ? fmtMoney(p.total - (c.after - c.before)) : '',
       };
     }) },
     { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports) })) },
-    { id: 'prices', label: 'Prices checked', cells: cell((p) => {
-      if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
-      return { main: freshness(p.flight, ctx, true).main, sub: freshness(p.stay, ctx, true).main };
-    }) },
-    { id: 'per_person', label: 'Per person', cells: cell((p) => ({ main: fmtMoney(p.per_person) })) },
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
       if (same(p, 'flight')) return { main: 'Same flight', sub: `${p.flight.airline}, ${stops}`, same: true };
       return { main: `${p.flight.airline}, ${stops}`, sub: `${fmtDuration(o.journey_min)} out${b ? ` · ${fmtDuration(b.journey_min)} back` : ''}` };
     }) },
+    { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
+      main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
+    }))) },
     { id: 'stay', label: 'Stay', cells: cell((p) => (same(p, 'stay')
       ? { main: 'Same stay', sub: p.stay.name, same: true }
       : { main: p.stay.name, sub: stayDistanceText(p.stay, brief.anchor.value) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
     { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => ({ main: p.stay.cancellation.free ? (known(p.stay.cancellation.deadline) ? `Yes, until ${fmtShortDate(p.stay.cancellation.deadline)}` : 'Yes') : 'No' }))) },
-    { id: 'bags', label: 'Bags', cells: cell((p) => sameOr(p, 'flight', () => ({
-      main: isZeroBagEstimate(p.flight) ? ZERO_BAGS_TEXT : p.flight.bags.status === 'estimated' ? `${fmtMoney(p.flight.bags.total)} estimated` : `${fmtMoney(p.flight.bags.total)} from the airline`,
-    }))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports }); return { main: w.length ? w.join(', ') : 'None', muted: w.length === 0 }; }) },
+    // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
+    { id: 'prices', label: 'Prices checked', cells: cell((p) => {
+      if (ctx.sample) return { main: 'Sample data', sub: `As if: ${shortFreshness(p.flight, ctx)}, ${shortFreshness(p.stay, ctx)}` };
+      return { main: pricePart(p.flight, 'Flight'), sub: pricePart(p.stay, 'Stay') };
+    }) },
   ];
-  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: differsText(p, plans[0]) })), rows, detailsFrom: 'per_person' };
+  return { columns: plans.map((p) => ({ key: p.key, label: p.label, sub: differsText(p, plans[0]) })), rows };
 }
 
 // ---- Flight and stay tables ------------------------------------------------

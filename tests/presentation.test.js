@@ -187,14 +187,14 @@ test('AC29: plans, flights and stays each appear in their R14 table with every m
   const { result, ctx } = lisbon();
   const cmp = comparisonTable(result.plans, ctx);
   assert.deepEqual(cmp.columns.map((c) => c.label), ['Lowest price', 'Fastest', 'Best located']);
-  // Designer loop-1 §3.4: decision rows first, then details; R21 adds Hotel class.
-  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'why', 'prices', 'per_person', 'flight', 'stay', 'class', 'reviews', 'cancel', 'bags', 'warnings']);
-  assert.equal(cmp.detailsFrom, 'per_person');
+  // Plan table fix (decision #51): one reading order, cost → why → flight → stay → watch → prices checked.
+  assert.deepEqual(cmp.rows.map((r) => r.id), ['total', 'why', 'flight', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices']);
+  assert.equal(cmp.detailsFrom, undefined);
   assert.equal(cmp.rows.find((r) => r.id === 'warnings').label, 'Good to know');
   assert.equal(cmp.rows.find((r) => r.id === 'prices').label, 'Prices checked'); // Loop 5 (R32)
   for (const r of cmp.rows) for (const c of r.cells) assert.ok(c.main, `comparison ${r.id} empty`);
   assert.deepEqual(cmp.rows[0].cells.map((c) => c.main), ['$2,492', '$2,598', '$2,900']);
-  assert.deepEqual(cmp.rows.find((r) => r.id === 'per_person').cells.map((c) => c.main), ['$1,246', '$1,299', '$1,450']);
+  assert.deepEqual(cmp.rows[0].cells.map((c) => c.sub), ['$1,246 each', '$1,299 each', '$1,450 each']); // Per person joins the Total
 
   const ft = flightTable(result.plans[0], result.plans, ctx);
   for (const body of [ft.current, ...ft.others]) {

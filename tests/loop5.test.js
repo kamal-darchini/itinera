@@ -24,7 +24,7 @@ import {
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const row = (t, id) => t.rows.find((r) => r.id === id);
-const FULL_ROWS = ['total', 'why', 'prices', 'per_person', 'warnings'];
+const FULL_ROWS = ['total', 'why', 'prices', 'warnings'];
 
 // ---- AC65–AC66: show what differs (R30, L4-D2) -------------------------------------------
 
@@ -137,7 +137,7 @@ test('AC69: "Prices checked" reads seen / checked live / may have changed / our 
   assert.equal(row(t, 'prices').label, 'Prices checked');
   assert.deepEqual(row(t, 'prices').cells[0], { main: 'Sample data', sub: 'As if: flight seen 3 h ago, stay seen 2 h ago' });
   const live = comparisonTable(result.plans, { ...ctx, sample: false });
-  assert.deepEqual(row(live, 'prices').cells[1], { main: 'Flight: checked live 12 min ago', sub: 'Stay: seen 2 h ago' });
+  assert.deepEqual(row(live, 'prices').cells[1], { main: 'Flight price: checked live 12 min ago', sub: 'Stay price: seen 2 h ago' });
   assert.equal(comparisonKeyLine(result.plans, ctx),
     'Seen: a price saved from the site, not a quote; it may have changed. Checked live: we asked the site during this search. Confirm the final price on the site.');
   assert.equal(priceKeyLine(['cached']), 'Seen: a price saved from the site, not a quote; it may have changed. Confirm the final price on the site.');
@@ -285,4 +285,33 @@ test('AC74: new links reuse the 44 px rules; new tables stack on phones', () => 
   assert.match(near, /<table class="tbl stack">/);
   assert.match(near, /link\(x\.link\)/); // an .ext link: 44 px through the B2 rule
   assert.doesNotMatch(near, /Book/);
+});
+
+// ---- Plan table fix (Kamal's P0, decision #51, docs/design/plan-table-fix.md) -------------
+
+test('Table fix: rows read cost → why → flight → stay → watch → prices checked; buttons only in tfoot; prices name whose price', () => {
+  const { result, ctx } = runSample(LISBON_TEXT, LISBON_DATES);
+  const live = comparisonTable(result.plans, { ...ctx, sample: false });
+  assert.deepEqual(live.rows.map((r) => r.id), ['total', 'why', 'flight', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices']);
+  assert.deepEqual(live.rows.map((r) => r.label), ['Total for 2', 'Why this one', 'Flight', 'Bags', 'Stay', 'Hotel class', 'Reviews', 'Free cancellation', 'Good to know', 'Prices checked']);
+  assert.deepEqual(live.rows[0].cells.map((c) => c.sub), ['$1,246 each', '$1,299 each', '$1,450 each']);
+  for (const r of live.rows) {
+    for (const c of r.cells) {
+      const text = `${c.main} ${c.sub || ''}`;
+      if (r.id === 'prices') assert.match(c.main, /^Flight price: /);
+      else assert.doesNotMatch(text, /Flight price|Stay price/, r.id);
+    }
+  }
+  assert.equal(row(live, 'prices').cells[0].sub, 'Stay price: seen 2 h ago');
+  // "Same" cells only in the flight and stay rows (rows 3–8).
+  const sameRows = live.rows.filter((r) => r.cells.some((c) => c.same)).map((r) => r.id);
+  assert.deepEqual(sameRows, ['flight', 'bags', 'stay', 'class', 'reviews', 'cancel']);
+  // One traveler: no "each" line.
+  const solo = runSample(MEXICO_TEXT, MEXICO_DATES);
+  assert.equal(comparisonTable(solo.result.plans, solo.ctx).rows[0].cells[0].sub, '');
+  // The page: no split, no "Details" row, buttons in tfoot. (The Plan page part of the doc is Engineer A's.)
+  const app = read('src/ui/app.js');
+  const plans = app.slice(app.indexOf('function renderPlans()'), app.indexOf('function nearFlightsHtml('));
+  assert.match(plans, /<tbody>\$\{table\.rows\.map\(rowHtml\)\.join\(''\)\}<\/tbody>\s*<tfoot><tr class="acts">/);
+  assert.doesNotMatch(plans, /Details|subh|split/);
 });

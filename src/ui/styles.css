@@ -117,7 +117,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .cmp thead th.pc{font-size:14px;color:var(--ink);font-weight:500;padding-bottom:14px}
 .cmp thead th.pc.cg{color:var(--terra)}
 .cmp td{padding:16px 24px 16px 0;width:30%}
-.cmp tr.acts td,.cmp tr.acts th{border-bottom:0;padding-top:22px}
+.cmp tfoot td,.cmp tfoot th{border-bottom:0;padding-top:22px}
 .dotnote{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--terra);margin-right:10px;vertical-align:middle}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tbl .tagc{font-size:11px;color:var(--terra);font-weight:500;letter-spacing:.02em;display:block;margin-bottom:2px}
@@ -306,8 +306,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .whyfew .lead{font-size:15px;color:var(--ink)}
 .whyfew .small{font-size:14px;color:var(--ash);margin-top:6px}
 .whyfew .seechecks{color:var(--ink);padding:6px 0}
-.cmp tr.subh th{font-size:12px;color:var(--ash);padding-top:22px;padding-bottom:8px}
-.cmp tr.subh td{border-bottom:1px solid var(--mist)}
 .switch select{border:1px solid var(--mist);border-radius:12px;padding:6px 10px;background:var(--sheet);color:var(--ink);font-size:14px;min-height:36px}
 
 /* ===== Loop 2 (docs/design/loop-2.md) ===== */
@@ -365,3 +363,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .nearfl h3{font-size:20px;font-weight:400;letter-spacing:-.02em}
 .nearfl > p.ash{font-size:14px;margin-top:6px}
 .nearfl .tbl{margin-top:16px}
+/* Plan table fix: "See this plan →" sits in the table foot, 44 px at every width. */
+.cmp tfoot .btn.sm{min-height:44px}
+.cmp thead th.pc{vertical-align:top}
+.cmp tfoot th[scope="row"]{border-bottom:0}

@@ -100,8 +100,12 @@ def run(width):
         answer(page, "Oct 4 – 11")
         check(f"{tag} 2 taps: answering the week starts the search", page.url.endswith("#/plans"))
         check(f"{tag} three plans titled", page.locator("main h2").inner_text() == "Three ways to go.")
-        names = page.locator("table.cmp thead th.pc").all_inner_texts()
+        heads = page.locator("table.cmp thead th.pc").all_inner_texts()
+        names = [h.split("\n")[0] for h in heads]
         check(f"{tag} plan names: Lowest price, Fastest, Best located", names == ["Lowest price", "Fastest", "Best located"], str(names))
+        check(f"{tag} R30: headers say what differs",
+              [h.split("\n")[1:] for h in heads] == [[], ["Other flight, same stay"], ["Same flight, other stay"]], str(heads))
+        check(f"{tag} R32: price key line under the table", page.locator(".pricekey").inner_text().startswith("Seen: a price saved from the site"))
         check(f"{tag} D-16: '16 h 00 m back' in the comparison", "14 h 05 m out · 16 h 00 m back" in page.locator("table.cmp").inner_text())
         totals = comparison_totals(page)
         check(f"{tag} Lisbon totals $2,492 / $2,598 / $2,900 (stay Oct 5 – 11)", totals == ["$2,492", "$2,598", "$2,900"], str(totals))
@@ -222,6 +226,10 @@ def run(width):
         wait_plans(page)  # nothing to ask, guess or flag: straight to the search (1 tap)
         body = page.locator("main").inner_text()
         check(f"{tag} Osaka: Nonstop only ruled out every flight", "Nonstop only ruled out every flight." in body)
+        near = page.locator(".nearfl")
+        check(f"{tag} R31: 'Closest flights', 3 rows missing Nonstop only, no 'Book'",
+              near.locator("h3").inner_text() == "Closest flights" and near.locator("tbody tr").count() == 3
+              and near.inner_text().count("Nonstop only") == 3 and "Book" not in near.inner_text(), near.inner_text()[:200])
         shot(page, f"{width}-5-noplan")
         page.get_by_role("button", name="Try this").first.click()
         page.wait_for_url(re.compile(r"#/plans$"), timeout=8000)
@@ -235,7 +243,12 @@ def run(width):
         # --- Home and brief: D-07, D-11, D-10, PM-1 -------------------------------
         page.goto(PAGE + "#/")
         page.reload()
+        page.wait_for_timeout(3500)  # let the Home sample finish animating
+        check(f"{tag} L6-1: the sample is only a placeholder; Plan it disabled",
+              page.locator("#t1").input_value() == "" and page.locator("#planIt").is_disabled() and "Lisbon" in page.locator("#t1").get_attribute("placeholder"))
         page.locator("#t1").click()
+        page.keyboard.type("Boston to Osaka in April")
+        check(f"{tag} L6-1: typing after the sample gives exactly the typed text", page.locator("#t1").input_value() == "Boston to Osaka in April", page.locator("#t1").input_value())
         page.locator("#t1").fill("From Seattle, a week in Lisbon in early October with my wife.")
         page.wait_for_timeout(300)
         home_chips = page.locator("#heard1 .chip").all_inner_texts()

@@ -11,7 +11,9 @@ Kamal chose the lean setup to save tokens: "let's go with the leaner setup."
 - **The PL builds most things directly:** bug fixes, copy, small and medium features, merging, deploying, live checks. No briefs or handoffs for these.
 - **Engineer agents only for big, separate pieces of work,** and at most 2 at once (e.g. AI-composed pages next to multi-city). Each one gets its own git worktree; the PL merges them in the scratch integration worktree, never on `main` while someone works there.
 - **PM and Designer agents only for real decisions:** a new feature area, a new screen design, or a review of a big build. The PL keeps `backlog.md` and the spec current for small items itself.
-- **The improvement loop continues, in this lean form:** pick the next items (Kamal's comments first, then the workplan priorities) → build → test → deploy privately → live check → record it in `docs/iteration-updates.md` and `docs/loop-log.md`.
+- **Work starts only when Kamal says "start"** (#61). There is no /loop and no scheduled runs. Once started, keep doing iterations until he says stop, his tokens run low, or something needs his decision. Then stop with a short status and an up-to-date `docs/workplan.md`.
+- **The PL is also the PM** (#61): it decides what each iteration covers (Kamal's comments first, then the workplan priorities, then the backlog), writes the acceptance criteria and owns `backlog.md`. A PM agent is used only for a big new feature area.
+- Each iteration: build → test → deploy privately → live check → record it in `docs/iteration-updates.md` and `docs/loop-log.md`.
 - **Every 3 iterations:** deploy, demo T1–T3 in the browser with screenshots, and hand Kamal the live app to try (#48, #50). Between demos, contact him only for a decision.
 - **Live checks always:** intake source = claude, plus a full click-through (Home → edit → Find plans → Plans → Plan) before calling a deploy good.
 - **Gates unchanged:** anything public, new cost or accounts, cap changes and new scope go to Kamal.

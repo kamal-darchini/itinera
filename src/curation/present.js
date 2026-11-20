@@ -4,7 +4,7 @@
 // so the copy and the minimum columns can be unit-tested (AC18, AC21, AC29)
 // and the UI stays a thin renderer.
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge } from './time.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
 import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
 import { failName } from './checks.js';
 import { partySize } from './normalize.js';
@@ -320,7 +320,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
   const dirs = offer.directions.map((d, i) => {
     const st = stopsText(d, airports);
     return {
-      airline: offer.airline,
+      // R62 bug fix: each direction names its own airline(s), not the outbound's.
+      airline: directionAirline(d),
       // plan-table-fix §5: the direction leads ("Out · TP 202 · UA 65").
       numbers: `${i === 0 ? 'Out' : 'Back'} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
@@ -352,7 +353,106 @@ export function flightTable(plan, plans, ctx) {
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
   const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
-  return { current, others, headers: flightHeaders(ctx) };
+  // R62: the plan's own flight reads as a timeline; `current` keeps its fare, bags and price facts.
+  return { current, others, headers: flightHeaders(ctx), timeline: flightTimeline(plan.flight, ctx) };
+}
+
+// ---- R62: the plan's flight as a timeline ------------------------------------
+
+/**
+ * R62 bug fix: the airline of one direction, from its own segments. One name
+ * when every segment is flown by the same airline, "mixed airlines" when not.
+ */
+export function directionAirline(dir) {
+  const names = [...new Set(dir.segments.map((s) => (known(s.airline) ? s.airline : s.carrier)).filter(known))];
+  if (!names.length) return 'airline not listed';
+  return names.length === 1 ? names[0] : 'mixed airlines';
+}
+
+/** The whole offer's airline: one name when both directions agree, else "mixed airlines" (R62 bug fix). */
+export function offerAirline(offer) {
+  const names = [...new Set(offer.directions.map(directionAirline))];
+  return names.length === 1 ? names[0] : 'mixed airlines';
+}
+
+/** "Newark (EWR)", or just "EWR" when we don't know the airport. */
+const airportText = (code, airports) => (airports && airports[code] ? `${airports[code].city} (${code})` : code);
+const cityText = (code, airports) => (airports && airports[code] ? airports[code].city : code);
+/** 300 → "5 h", 330 → "5 h 30 m": a rule's limit reads like the traveler would say it. */
+const limitText = (min) => (min % 60 === 0 ? `${min / 60} h` : fmtDuration(min));
+const stopsWord = (n) => (n === 0 ? 'nonstop' : `${n} stop${n === 1 ? '' : 's'}`);
+const dayTime = (local) => `${fmtDay(localDate(local))} · ${fmtTime(local)}`;
+
+/** "United UA 1288", or just "UA 1288" when the airline is only its code. */
+function flightName(seg) {
+  const no = known(seg.flight_no) ? seg.flight_no : '';
+  const airline = known(seg.airline) ? seg.airline : '';
+  if (!airline || no.startsWith(`${airline} `) || no === airline) return no || airline || 'Flight';
+  return no ? `${airline} ${no}` : airline;
+}
+
+/**
+ * R62 (AC128): what a traveler should know about one connection: changing
+ * airports, changing terminals, waiting past midnight, and a layover only
+ * allowed because the traveler relaxed our usual limit.
+ */
+export function layoverNotes(layover, inSeg, outSeg, ctx) {
+  const notes = [];
+  if (layover.airport_change || inSeg.to !== outSeg.from) notes.push(`change airports: ${inSeg.to} → ${outSeg.from}`);
+  else if (layover.terminal_change) notes.push('change terminals');
+  if (localDate(outSeg.dep) > localDate(inSeg.arr)) notes.push('overnight');
+  // Measured against the PM's default rules (baseConfig), like planWarnings: only a relaxed F3 shows it.
+  const base = (ctx.baseConfig || ctx.config || {}).flight_checks;
+  if (base && Number.isFinite(base.F3_max_layover_min) && layover.minutes > base.F3_max_layover_min) {
+    notes.push(`longer than our usual ${limitText(base.F3_max_layover_min)}`);
+  }
+  return notes;
+}
+
+/**
+ * R62 (AC127–AC129): one table per direction, one row per event in order:
+ * Depart · Arrive · Layover · Depart · Arrive. Every Depart and Arrive row
+ * carries its day, so a date change is never hidden behind "+1".
+ * Row = { step, when, airport, terminal, details, kind: 'depart'|'arrive'|'layover'|'stop' }.
+ * The fare, bags and price facts follow once, under the last direction:
+ * one ticket covers the round trip, so its fare is shown once.
+ */
+export function flightTimeline(offer, ctx) {
+  const { airports } = ctx;
+  const count = offer.directions.length;
+  const label = (i) => (i === 0 ? 'Out' : count === 2 ? 'Back' : i === count - 1 ? 'Home' : `Flight ${i + 1}`);
+  const terminal = (t) => (known(t) ? `Terminal ${t}` : '');
+  const directions = offer.directions.map((d, i) => {
+    const rows = [];
+    d.segments.forEach((s, j) => {
+      if (j > 0) {
+        const l = d.layovers[j - 1] || { minutes: minutesBetween(d.segments[j - 1].arr, d.segments[j - 1].arr_tz, s.dep, s.dep_tz), airport: d.segments[j - 1].to };
+        rows.push({ kind: 'layover', step: 'Layover', when: fmtDuration(l.minutes), airport: airportText(l.airport, airports), terminal: '', details: layoverNotes(l, d.segments[j - 1], s, ctx).join(' · ') });
+      }
+      // A cached fare (connections_known false) has one synthetic segment for the whole direction: no flight time we could vouch for.
+      const flown = d.connections_known === false ? '' : ` · ${fmtDuration(s.duration_min)} flight`;
+      rows.push({ kind: 'depart', step: 'Depart', when: dayTime(s.dep), airport: airportText(s.from, airports), terminal: terminal(s.dep_terminal), details: `${flightName(s)}${flown}` });
+      if (d.connections_known === false && d.stops > 0) {
+        rows.push({ kind: 'stop', step: d.stops === 1 ? 'Stop' : 'Stops', when: '', airport: '', terminal: '', details: `${stopsWord(d.stops)}; ${offer.source || 'the source'} doesn't list the connection` });
+      }
+      rows.push({ kind: 'arrive', step: 'Arrive', when: dayTime(s.arr), airport: airportText(s.to, airports), terminal: terminal(s.arr_terminal), details: '' });
+    });
+    return {
+      label: label(i),
+      caption: `${label(i)} · ${cityText(d.from, airports)} → ${cityText(d.to, airports)} · ${fmtDuration(d.journey_min)}, ${stopsWord(d.stops)}`,
+      airline: directionAirline(d),
+      rows,
+    };
+  });
+  return { directions };
+}
+
+/**
+ * R62 bug fix: the plan subline names the hotel, not its street:
+ * "6 nights at My Story Hotel Tejo, Feb 21 – 27".
+ */
+export function staySubline(stay) {
+  return `${stay.nights} night${stay.nights === 1 ? '' : 's'} at ${stay.name}, ${fmtDateRange(stay.check_in_date, stay.check_out_date)}`;
 }
 
 /**
@@ -492,7 +592,7 @@ export function bookPanel(plan, ctx) {
     rows: [
       {
         step: '1 · Flight',
-        what: { main: `${f.airline} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
+        what: { main: `${offerAirline(f)} · ${out.segments.map((x) => x.flight_no).join(', ')}`, subs: [`Out ${fmtDay(localDate(out.dep))}${back ? ` · back ${fmtDay(localDate(back.dep))}` : ''}`] },
         saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...bagsLine, ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
         link: fl, hint: flightHint, no_link: fl ? '' : NO_LINK_TEST_TEXT,
       },

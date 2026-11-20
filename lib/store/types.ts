@@ -48,6 +48,8 @@ export type RunRecord = {
   intake?: IntakeRecord | null;
   /** Decision #59: the AI layout plan for this run, when one was asked for (lib/layout.ts). */
   layout?: { source: 'ai' | 'default'; plan: unknown; ms: number; usd: number; reason?: string; dropped?: string[] };
+  /** Polish 3: ms from the start of the run until the plans were sent (the layout follows as a second event). */
+  result_ms?: number;
 };
 
 export type CounterResult = { ok: boolean; value: number };

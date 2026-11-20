@@ -33,8 +33,10 @@ async function search(settings: any, layoutRoute: any, extra: any = {}) {
     settings, budget, store, sources: chooseSources(settings, { ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/h/{hotelId}' }), fetch: f.fn as any, data,
     now: () => NOW + (n++), newId: () => 'run-1',
   }, (e) => events.push(e));
-  const result = (events.find((e) => e.type === 'result') as any)?.result;
-  return { calls: f.calls, store, budget, result, run: await store.getRun('run-1') };
+  // Polish 3: the plans come first; a layout, when there is one, follows with the re-chosen plans.
+  const first = (events.find((e) => e.type === 'result') as any)?.result;
+  const result = (events.find((e) => e.type === 'layout') as any)?.result || first;
+  return { calls: f.calls, store, budget, result, first, events, run: await store.getRun('run-1') };
 }
 
 const ROWS = ['total', 'why', 'flight', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices']
@@ -61,6 +63,31 @@ test('AP1: the request override `layout: "ai"` is ignored while paid calls are o
   assert.equal(calls.length, 0);
   assert.equal('layout' in result, false);
   assert.equal(run!.layout, undefined);
+});
+
+// ---- Polish 3: plans don't wait for the layout ---------------------------------------
+test('P3: the plans are sent before the layout call; the layout follows as its own event; the run log has result_ms', async () => {
+  const { calls, first, events, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
+  const types = events.map((e) => e.type).filter((t) => t !== 'step');
+  assert.deepEqual(types, ['result', 'layout']);
+  assert.equal('layout' in first, false, 'the first result is the default layout');
+  const lay: any = events.find((e) => e.type === 'layout');
+  assert.equal(lay.run_id, 'run-1');
+  assert.deepEqual(lay.layout.compare_rows, ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
+  assert.deepEqual(lay.result.layout, lay.layout);
+  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(typeof run!.result_ms, 'number');
+  assert.ok(run!.result_ms! <= run!.ms!, 'the plans went out before the run finished');
+  assert.equal(run!.status, 'done');
+});
+
+test('P3: a failed layout call sends no layout event; the plans stand as sent', async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const { events, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => ({ status: 500, body: { error: { type: 'api_error', message: 'x' } } }) });
+    assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step'), ['result']);
+    assert.equal(run!.layout!.source, 'default');
+  } finally { console.warn = warn; }
 });
 
 // ---- AP2 -------------------------------------------------------------------------

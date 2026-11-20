@@ -73,6 +73,26 @@ export function layoutInput(result: any, brief: any) {
     prefs: brief?.prefs || {},
     wishes: brief?.wishes || [],
   };
+  // Polish 3: a 2-city plan has flights per leg and stays per city.
+  if (result.multi) {
+    const plans = (result.plans || []).map((p: any) => ({
+      key: p.key, label: p.label, total: fmtMoney(p.total),
+      flights: (p.flights || []).map((f: any) => ({
+        airline: offerAirline(f), stops: f.stops_max,
+        time: f.directions?.[0] ? fmtDuration(f.directions[0].journey_min) : null,
+        overnight: (f.directions || []).some((d: any) => d.overnight),
+      })),
+      stays: (p.stays || []).map((st: any) => ({
+        name: st.name, stars: typeof st.stars === 'number' && st.stars > 0 ? `${st.stars}★` : null,
+        to_area: typeof st.minutes_to_anchor === 'number' ? `${st.minutes_to_anchor} min` : null,
+        reviews: st.review && typeof st.review.score10 === 'number' ? `${st.review.score10}/10 from ${Number(st.review.count || 0).toLocaleString('en-US')} reviews` : null,
+        nights: typeof st.nights === 'number' ? `${st.nights} nights` : null,
+        free_cancellation: Boolean(st.cancellation && st.cancellation.free),
+      })),
+      caveats: p.caveats || [],
+    }));
+    return { trip, plans, multi: true };
+  }
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
   const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options.filter((o: any) => !o.runner_up)] : (result.plans || []);
   const plans = all.map((p: any) => {

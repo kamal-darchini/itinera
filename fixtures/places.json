@@ -11,6 +11,7 @@
     "new_york": { "name": "New York", "airport": "JFK", "search_code": "NYC", "country": "US", "aliases": ["new york", "nyc"] },
     "porto": { "name": "Porto", "airport": "OPO", "country": "PT", "aliases": ["porto", "oporto"], "anchor": "Ribeira", "anchor_lat": 41.1407, "anchor_lng": -8.6131 },
     "paris": { "name": "Paris", "airport": "CDG", "search_code": "PAR", "country": "FR", "aliases": ["paris"], "anchor": "Le Marais", "anchor_lat": 48.8575, "anchor_lng": 2.3591 },
+    "rome": { "name": "Rome", "airport": "FCO", "search_code": "ROM", "country": "IT", "aliases": ["rome"], "anchor": "Centro Storico", "anchor_lat": 41.8986, "anchor_lng": 12.4769, "anchor_aliases": ["centro storico", "pantheon", "trastevere", "city center"], "region": "Europe", "ocean": "the Atlantic" },
     "tokyo": { "name": "Tokyo", "airport": "HND", "search_code": "TYO", "country": "JP", "aliases": ["tokyo"], "anchor": "Shinjuku", "anchor_lat": 35.6938, "anchor_lng": 139.7034 },
     "portland_or": { "name": "Portland, Oregon", "airport": "PDX", "country": "US", "aliases": [] },
     "portland_me": { "name": "Portland, Maine", "airport": "PWM", "country": "US", "aliases": [] }

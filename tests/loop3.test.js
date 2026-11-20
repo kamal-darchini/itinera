@@ -22,16 +22,16 @@ const T3 = 'Boston to Osaka in April, 2 adults and a 9 year old, 10 nights, nons
 
 // ---- PM-4 (R1, R4, AC4): a second place in any case is flagged, never dropped ----
 
-test('PM-4: lower-case "lisbon and rome" (any second place, any case) → not supported yet, and the brief names both', () => {
+test('PM-4: lower-case "lisbon and vienna" (any second place, any case) → not supported yet, and the brief names both', () => {
   const cases = {
-    'from seattle, a week in lisbon and rome in early october for two, around $4k': 'Rome',
-    'lisbon and rome from seattle, mar 12–16, 2 adults': 'Rome',
+    'from seattle, a week in lisbon and vienna in early october for two, around $4k': 'Vienna',
+    'lisbon and vienna from seattle, mar 12–16, 2 adults': 'Vienna',
     'lisbon then madrid from seattle, mar 12–16, 2 adults': 'Madrid',
-    'lisbon & rome from seattle, mar 12–16, 2 adults': 'Rome',
-    'seattle to lisbon and then on to rome, mar 12–16, 2 adults': 'Rome',
-    'from seattle, a week in rome and lisbon in march, 2 adults': 'Rome',
+    'lisbon & vienna from seattle, mar 12–16, 2 adults': 'Vienna',
+    'seattle to lisbon and then on to vienna, mar 12–16, 2 adults': 'Vienna',
+    'from seattle, a week in vienna and lisbon in march, 2 adults': 'Vienna',
     'seattle to lisbon and san sebastian in may, 2 adults': 'San Sebastian',
-    'lisbon and Rome from seattle, mar 12–16, 2 adults': 'Rome',
+    'lisbon and Vienna from seattle, mar 12–16, 2 adults': 'Vienna',
   };
   for (const [text, other] of Object.entries(cases)) {
     const b = parseTrip(text, places, TODAY);
@@ -43,15 +43,15 @@ test('PM-4: lower-case "lisbon and rome" (any second place, any case) → not su
 });
 
 test('PM-4: a lower-case place we don\'t have, as the sole destination or the origin, is named and asked about', () => {
-  const to = parseTrip('seattle to rome, mar 12–16, 2 adults', places, TODAY);
+  const to = parseTrip('seattle to vienna, mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([to.origin.value, to.destination.value, to.unsupported], ['seattle', null, null]);
   assert.deepEqual(to.questions.map((q) => q.id), ['destination']);
-  assert.deepEqual(to.notes, ["We don't have Rome in this prototype yet. Pick a destination below."]);
-  const from = parseTrip('from rome to lisbon, mar 12–16, 2 adults', places, TODAY);
+  assert.deepEqual(to.notes, ["We don't have Vienna in this prototype yet. Pick a destination below."]);
+  const from = parseTrip('from vienna to lisbon, mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([from.origin.value, from.destination.value], [null, 'lisbon']);
-  assert.deepEqual(from.notes, ["We don't have Rome as a starting point in this prototype yet."]);
+  assert.deepEqual(from.notes, ["We don't have Vienna as a starting point in this prototype yet."]);
   // Picking one destination answers the note, as for capitalized names (PM-1).
-  const picked = setBriefField(parseTrip('lisbon and rome from seattle, mar 12–16, 2 adults', places, TODAY), 'destination', 'lisbon', places);
+  const picked = setBriefField(parseTrip('lisbon and vienna from seattle, mar 12–16, 2 adults', places, TODAY), 'destination', 'lisbon', places);
   assert.deepEqual([picked.unsupported, picked.notes], [null, []]);
 });
 

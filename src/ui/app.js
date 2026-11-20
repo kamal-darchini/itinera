@@ -14,7 +14,7 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, BETWEEN_OPTIONS } from '../intake/parse.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
@@ -116,7 +116,15 @@ function briefChips(b) {
   const d = cityName(b.destination.value) || (b.destination.ambiguous ? 'Portland?' : null);
   if (o || d) {
     const mark = [b.origin.mark, b.destination.mark].includes('inferred') ? 'inferred' : (b.origin.value && b.destination.value ? 'read' : 'default');
-    chips.push({ id: 'route', text: `${o || 'From?'} → ${d || 'To?'}`, mark });
+    // Loop 7a: a 2-city trip reads "Seattle → Lisbon 4 → Rome 3" (nights per city, "?" until known).
+    const route = isMultiCity(b)
+      ? `${o || 'From?'} → ${b.stops.map((st) => `${cityName(st.city)}${st.nights ? ` ${st.nights}` : ''}`).join(' → ')}`
+      : `${o || 'From?'} → ${d || 'To?'}`;
+    chips.push({ id: 'route', text: route, mark });
+    if (isMultiCity(b) && b.between && b.between.mode) {
+      const how = { flight: 'flight', train: 'train', self: 'you arrange it' }[b.between.mode];
+      chips.push({ id: 'between', text: `${cityName(b.stops[0].city)} → ${cityName(b.stops[1].city)}: ${how}`, mark: b.between.mark });
+    }
   }
   if (b.dates.start) chips.push({ id: 'dates', text: `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`, mark: b.dates.mark });
   else if (b.dates.window) chips.push({ id: 'dates', text: `${b.dates.window.label[0].toUpperCase()}${b.dates.window.label.slice(1)} · ${b.dates.nights || 7} nights`, mark: 'read' });
@@ -232,6 +240,9 @@ function chipMenu(id, b) {
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: true }, places) });
     items.push({ label: `Within ${S.config.stay_checks.S1_max_minutes_to_anchor} min of ${a}`, current: !b.toggles.walkable.on,
       apply: (x) => setBriefField(x, 'toggle:walkable', { on: false }, places) });
+  } else if (id === 'between') {
+    // Loop 7a: how to travel between the two cities (Kamal, #52).
+    for (const o of BETWEEN_OPTIONS) items.push({ label: o.label, current: b.between && b.between.mode === o.value, apply: (x) => setBriefField(x, 'between', o.value, places) });
   } else if (id === 'hotel_class') {
     const hc = b.toggles.hotel_class;
     const set = (v) => (x) => setBriefField(x, 'toggle:hotel_class', v, places);
@@ -508,7 +519,7 @@ function renderTrip(refocusChip) {
       <div class="heard" aria-label="What we understood" aria-live="polite">${chipsHtml(b, true)}</div>
       <p class="small ash chiphelp">Tap anything to change it. An outline means it's our guess.</p>
       <div class="pop" id="pop" role="menu"></div>
-      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1)).join('')}
+      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1 && BACKEND.canSearch(b).ok)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
       ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
       <div id="moreBox" ${moreOpen ? '' : 'hidden'}><div class="switches">${SWITCHES.map(([k, label]) => {
@@ -544,6 +555,7 @@ function renderTrip(refocusChip) {
       if (q.id === 'dates') S.brief = setBriefField(b, 'dates', v, places);
       else if (q.id === 'destination') S.brief = setBriefField(b, 'destination', v, places);
       else if (q.id === 'travelers') S.brief = setBriefField(b, 'travelers', { adults: Number(v), children: [] }, places);
+      else if (q.id === 'split' || q.id === 'between') S.brief = setBriefField(b, q.id, v, places); // Loop 7a
     } else if (el.dataset.city) {
       S.brief = setBriefField(b, q.id, el.dataset.city, places);
     } else if (el.dataset.dates) {

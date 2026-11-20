@@ -27,13 +27,27 @@ export const LOOP4_RULES = [
   '- "two rooms" / "separate rooms": an unchecked_wishes item when the party fits one room.',
 ];
 
+// ---- Loop 7a: multi-city (decision #52) -----------------------------------------
+const multiCitySchema = (cities: string[]) => ({
+  type: 'object', additionalProperties: false, required: ['cities', 'between_mode', 'between_said'],
+  properties: {
+    cities: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: { city: { type: 'string', enum: cities }, nights: { anyOf: [{ type: 'integer' }, { type: 'null' }] } } } },
+    between_mode: { type: 'string', enum: ['none', 'flight', 'train'] },
+    between_said: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+  },
+});
+export const MULTI_CITY_RULES = [
+  '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city from the list below, in visiting order, the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list. A destination not in the list still goes in other_places.',
+  '- multi_city.between_mode: how they travel between the cities, only if the text says it ("fly to Rome" → flight, "train to Porto" → train); otherwise "none". Never guess. between_said = those words as written, or null.',
+];
+
 export function readingSchema(places: any) {
   const cities = Object.keys(places.cities);
   const nullable = (t: any) => ({ anyOf: [t, { type: 'null' }] });
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: nullable({ type: 'string', enum: cities }), mark: MARK } },
       destination: {
@@ -77,6 +91,8 @@ export function readingSchema(places: any) {
       unchecked_wishes: { type: 'array', items: { type: 'string' } },
       // Loop 4 (R25–R27), one block so it merges cleanly: flight times, budget forms, soft must-haves.
       loop4: LOOP4_SCHEMA,
+      // Loop 7a (decision #52): cities in visiting order, and how to travel between them.
+      multi_city: multiCitySchema(cities),
     },
   };
 }
@@ -100,6 +116,7 @@ export function systemPrompt(places: any, today: string): string {
     '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". soft true when said softly ("ideally a 4-star hotel"). said = the traveler\'s word for the class ("luxury", "5-star"), or null. Read obvious typos ("Hatel" = hotel).',
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
     ...LOOP4_RULES,
+    ...MULTI_CITY_RULES,
     'Cities you can use:',
     cities,
   ].join('\n');

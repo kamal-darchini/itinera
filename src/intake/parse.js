@@ -327,6 +327,116 @@ export function readTimesAndBudgetForms(text, _lower, brief) {
   }
 }
 
+// ---- Multi-city, phase 1 (decision #52; docs/specs/multi-city-proposal.md) -----------
+//
+// A 2-city trip keeps the single-city brief shape and adds:
+//   brief.stops   = [{ city, nights, mark }, { city, nights, mark }]  in visiting order;
+//                   stops[0].city === brief.destination.value, and the nights add up
+//                   to brief.dates.nights once both are known.
+//   brief.between = { mode: 'flight' | 'train' | 'self' | null, mark, said }
+//                   how to travel between the cities. Never assumed: when the text
+//                   doesn't say, intake asks (Kamal, #52).
+// A brief without `stops` is a single-city trip, exactly as before. 3+ cities
+// stay "not supported yet".
+
+export const MAX_CITIES = 2;
+export const BETWEEN_OPTIONS = [
+  { value: 'flight', label: 'Flight' },
+  { value: 'train', label: 'Train' },
+  { value: 'self', label: "I'll arrange it myself" },
+];
+
+/** True for a 2-city brief. */
+export const isMultiCity = (brief) => Array.isArray(brief && brief.stops) && brief.stops.length === 2;
+
+const NIGHT_WORD = '(\\d+|one|two|three|four|five|six|seven|eight|nine|ten)';
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Nights the text gives one city: "4 nights in Lisbon", "then 3 in Rome", "Lisbon for 4 nights", "Rome (3 nights)". */
+function nightsFor(lower, city) {
+  for (const alias of city.aliases || [city.name.toLowerCase()]) {
+    const a = escRe(alias);
+    const m = new RegExp(`\\b${NIGHT_WORD}\\s+(?:nights?|days?)?\\s*(?:in|at)\\s+${a}\\b`).exec(lower)
+      || new RegExp(`\\b${a}\\s*(?:for|\\(|,)?\\s*${NIGHT_WORD}\\s+nights?\\b`).exec(lower);
+    if (m) return toNumber(m[1]);
+  }
+  return null;
+}
+
+/** How the traveler said they'd travel between the cities, if they did: "fly to Rome", "train to Porto". */
+export function betweenFrom(lower, second) {
+  const names = (second.aliases || [second.name.toLowerCase()]).map(escRe).join('|');
+  const fly = new RegExp(`\\b(?:fly(?:ing)?|flight|plane)\\b(?:\\s+\\w+){0,3}?\\s+(?:to|into|on to)\\s+(?:${names})\\b`).exec(lower);
+  if (fly) return { mode: 'flight', said: fly[0].trim(), at: fly.index };
+  const train = new RegExp(`\\b(?:train|rail)\\b(?:\\s+\\w+){0,3}?\\s+(?:to|into|on to)\\s+(?:${names})\\b|\\bby (?:train|rail)\\b`).exec(lower);
+  if (train) return { mode: 'train', said: train[0].trim(), at: train.index };
+  return null;
+}
+
+/**
+ * Turn "<city A> and <city B>" (two known destinations) into a 2-city brief,
+ * in place. Leaves 1-city briefs, 3+ cities and unknown places untouched.
+ */
+export function readMultiCity(lower, brief, places) {
+  const second = brief.extra_destinations;
+  if (!brief.destination.value || second.length !== 1 || !places.cities[second[0]]) return;
+  const cities = [brief.destination.value, second[0]];
+  const nights = cities.map((k) => nightsFor(lower, places.cities[k]));
+  const total = brief.dates.start ? brief.dates.nights : null;
+  // One city's nights from the trip dates and the other's (the dates win: they're exact).
+  if (total && nights.filter((n) => n === null).length === 1) {
+    const i = nights.indexOf(null);
+    if (total - nights[1 - i] >= 1) nights[i] = total - nights[1 - i];
+  }
+  brief.stops = cities.map((city, i) => ({ city, nights: nights[i], mark: nights[i] === null ? 'default' : 'read' }));
+  brief.extra_destinations = [];
+  if (!brief.dates.start && nights.every((n) => n !== null)) brief.dates.nights = nights[0] + nights[1];
+  // "4 nights in Lisbon and Rome": the 4 is Lisbon's, not the trip's.
+  else if (!brief.dates.start && nights.some((n) => n !== null && n === brief.dates.nights)) brief.dates.nights = null;
+  const said = betweenFrom(lower, places.cities[second[0]]);
+  // `lower` starts with one space, so a match at i is at i - 1 in the traveler's text.
+  const quote = said && brief.text ? brief.text.slice(said.at - 1, said.at - 1 + said.said.length) : null;
+  brief.between = said ? { mode: said.mode, mark: 'read', said: quote || said.said } : { mode: null, mark: 'default', said: null };
+}
+
+/** "4 in Lisbon, 3 in Rome" splits of a known total: the even split first, then one night either way. */
+export function splitOptions(total, names) {
+  const half = Math.ceil(total / 2);
+  const firsts = [...new Set([half, total - half, half + 1, half - 1])].filter((a) => a >= 1 && total - a >= 1).slice(0, 3);
+  return firsts.map((a) => ({ value: [a, total - a], label: `${a} in ${names[0]}, ${total - a} in ${names[1]}` }));
+}
+
+/** The 2-city questions, after where / when / who (R2 limit of 3 applies to the whole list). */
+export function multiCityQuestions(brief, places) {
+  if (!isMultiCity(brief)) return [];
+  const q = [];
+  const names = brief.stops.map((s) => places.cities[s.city].name);
+  const total = brief.dates.nights;
+  if (brief.stops.some((s) => s.nights === null) && total >= 2) {
+    q.push({ id: 'split', text: `How many nights in ${names[0]} and ${names[1]}?`, kind: 'choice', options: splitOptions(total, names) });
+  }
+  if (!brief.between || !brief.between.mode) {
+    // Kamal (#52): never assume how they get from one city to the next.
+    q.push({ id: 'between', text: `Include travel between ${names[0]} and ${names[1]}?`, kind: 'choice', options: BETWEEN_OPTIONS });
+  }
+  return q;
+}
+
+/** Keep a 2-city brief consistent after an edit: the nights must add up to the trip. */
+export function fixMultiCity(brief) {
+  if (!isMultiCity(brief)) return;
+  const missing = brief.stops.filter((s) => s.nights === null).length;
+  if (brief.dates.start && missing === 1) {
+    const known = brief.stops.find((s) => s.nights !== null).nights;
+    if (brief.dates.nights - known >= 1) brief.stops = brief.stops.map((s) => (s.nights === null ? { ...s, nights: brief.dates.nights - known, mark: 'inferred' } : s));
+  }
+  const sum = brief.stops.reduce((t, s) => t + (s.nights || 0), 0);
+  if (brief.stops.every((s) => s.nights !== null)) {
+    if (!brief.dates.start) brief.dates.nights = sum;
+    else if (sum !== brief.dates.nights) brief.stops = brief.stops.map((s) => ({ ...s, nights: null, mark: 'default' })); // ask the split again
+  }
+}
+
 // ---- Soft wishes (Loop 2, spec R22) ---------------------------------------------
 
 const SOFT_WORDS = /\b(?:if possible|ideally|prefer(?:ably|red)?|would be nice|if we can|nice to have)\b/;
@@ -575,6 +685,7 @@ export function parseTrip(text, places, today) {
   if (cls) tg.hotel_class = cls;
   brief.wishes = findWishes(text, [brief.anchor.said]);
   readTimesAndBudgetForms(text, lower, brief); // Loop 4 (R26–R27)
+  readMultiCity(lower, brief, places); // Loop 7a: two known cities → a 2-city brief
 
   return finishBrief(brief, places);
 }
@@ -607,6 +718,7 @@ export function forParty(lower) {
 
 /** Recompute questions and limits after any change. */
 export function finishBrief(brief, places) {
+  fixMultiCity(brief); // Loop 7a: nights add up, or the split is asked again
   // Briefs made before Loop 1 (or by tests) have no class toggle or wishes yet.
   if (!brief.toggles.hotel_class) brief.toggles.hotel_class = defaultHotelClass();
   if (!Array.isArray(brief.wishes)) brief.wishes = [];
@@ -641,7 +753,8 @@ export function briefQuestions(brief, places) {
   } else if (brief.travelers.ages_missing) {
     q.push({ id: 'child_ages', text: 'How old are the children?', kind: 'ages', count: brief.travelers.children.length });
   }
-  return q.slice(0, 3);
+  // Loop 7a: the nights split and Kamal's "travel between the cities?" question.
+  return [...q, ...multiCityQuestions(brief, places)].slice(0, 3);
 }
 
 /**
@@ -678,7 +791,7 @@ export function unsupportedReason(brief) {
   return null;
 }
 
-export const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above.';
+export const UNSUPPORTED_TEXT = 'Itinera can plan one or two destinations, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above.';
 
 /**
  * The traveler edits a field on the brief (AC3). The field becomes 'set'.
@@ -689,7 +802,15 @@ export function setBriefField(brief, field, value, places) {
   if (field === 'origin') {
     b.origin = { value, mark: 'set' };
     b.notes = b.notes.filter((n) => !/as a starting point in this prototype yet/.test(n)); // answered
+  } else if (field === 'split') {
+    // Loop 7a: "4 in Lisbon, 3 in Rome" from the nights question.
+    b.stops = b.stops.map((s, i) => ({ ...s, nights: value[i], mark: 'set' }));
+  } else if (field === 'between') {
+    b.between = { mode: value, mark: 'set', said: null };
   } else if (field === 'destination') {
+    // Picking one destination makes it a 1-city trip again.
+    delete b.stops;
+    delete b.between;
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
     // The traveler picked one destination, so the PM-1 notes are answered.

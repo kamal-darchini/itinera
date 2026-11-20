@@ -22,6 +22,7 @@
   "AMS": { "city": "Amsterdam", "country": "NL", "tz": "Europe/Amsterdam" },
   "FRA": { "city": "Frankfurt", "country": "DE", "tz": "Europe/Berlin" },
   "CDG": { "city": "Paris", "country": "FR", "tz": "Europe/Paris" },
+  "FCO": { "city": "Rome", "country": "IT", "tz": "Europe/Rome" },
   "HND": { "city": "Tokyo", "country": "JP", "tz": "Asia/Tokyo" },
   "NRT": { "city": "Tokyo", "country": "JP", "tz": "Asia/Tokyo" },
   "KIX": { "city": "Osaka", "country": "JP", "tz": "Asia/Tokyo" },

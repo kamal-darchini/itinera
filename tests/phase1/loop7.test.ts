@@ -97,6 +97,10 @@ test('AC96: 3 one-way Ignav searches (Seattle → Lisbon Mar 3, Lisbon → Porto
   const usage = (await r.budget.usage()).calls_today;
   assert.deepEqual([usage.ignav, usage.liteapi], [3, 5]); // LiteAPI: hotel list + rates per window, + one hotel-types lookup (cold cache)
   assert.equal(r.result.multi, true);
+  // Per-part Searching events (agreed with Engineer B): one running and one done per leg and per city.
+  const parts = r.events.filter((e) => e.step === 'part');
+  assert.deepEqual([...new Set(parts.map((e) => e.part))], ['leg:out', 'leg:between', 'leg:home', 'city:lisbon', 'city:porto']);
+  assert.ok(parts.filter((e) => e.status === 'done').every((e) => typeof e.looked === 'number' && typeof e.passed === 'number'));
 
   const g = await search('ground');
   const gi = g.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));

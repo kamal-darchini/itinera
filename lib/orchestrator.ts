@@ -31,7 +31,7 @@ import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 
 export type SearchEvent =
-  | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string }
+  | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
   | { type: 'blocked'; reason: string; message: string }
   | { type: 'result'; run_id: string; sample: boolean; result: any }
   | { type: 'error'; run_id: string; message: string };
@@ -241,15 +241,20 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     // 1. Flights, one leg at a time (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
     const legRaws: any[][] = [];
+    // Per-part events for the Searching rows (agreed with Engineer B, loop 8): part = 'leg:<key>' | 'city:<cityKey>'.
+    const part = (p: string, status: 'running' | 'done' | 'failed', extra: any = {}) => emit({ type: 'step', step: 'part', part: p, status, ...extra });
     for (const leg of legs) {
       emit({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
+      part(`leg:${leg.key}`, 'running');
       const t = now();
       try {
         legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
+        part(`leg:${leg.key}`, 'running', { looked: legRaws[legRaws.length - 1].length });
       } catch (e: any) {
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
         await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
         emit({ type: 'step', step: 'flights', status: 'failed', note });
+        part(`leg:${leg.key}`, 'failed', { note });
         throw new Error(note);
       }
     }
@@ -279,6 +284,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     const failed: string[] = [];
     emit({ type: 'step', step: 'stays', status: 'running', source: sources.stays.name });
     for (const p of plan) {
+      part(`city:${p.city}`, 'running');
       const cb = cityBrief(brief, p.city, data.places);
       await Promise.all(p.windows.map(async (w) => {
         try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); } catch { failed.push(`${p.city}|${w.key}`); }
@@ -295,10 +301,16 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
       maxWindows: settings.limits.stayWindowsPerSearch,
     });
-    // R52: each flight leg and each city's stay windows in the run record.
-    for (const part of result.parts) {
-      if (part.type === 'leg') await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: part.looked, passed: part.passed, calls: sources.sample ? 0 : 1, details: { from: part.from, to: part.to, date: part.date } });
-      else await log({ step: 'stays_city', status: 'done', ms: 0, source: sources.stays.name, looked: part.looked, passed: part.passed, details: { city: part.city, windows: plan.find((p) => p.city === part.city)!.windows.map((w) => w.key), failed: failed.filter((k) => k.startsWith(`${part.city}|`)).map((k) => k.split('|')[1]) } });
+    // R52: each flight leg and each city's stay windows in the run record; and each part's final row.
+    for (const pt of result.parts) {
+      if (pt.type === 'leg') {
+        await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : 1, details: { from: pt.from, to: pt.to, date: pt.date } });
+        part(`leg:${pt.key}`, 'done', { looked: pt.looked, passed: pt.passed });
+      } else {
+        const cityFailed = failed.filter((k) => k.startsWith(`${pt.city}|`)).map((k) => k.split('|')[1]);
+        await log({ step: 'stays_city', status: 'done', ms: 0, source: sources.stays.name, looked: pt.looked, passed: pt.passed, details: { city: pt.city, windows: plan.find((p) => p.city === pt.city)!.windows.map((w) => w.key), failed: cityFailed } });
+        part(`city:${pt.city}`, 'done', { looked: pt.looked, passed: pt.passed, ...(cityFailed.length ? { note: `${sources.stays.name} didn't respond for ${cityFailed.length} check-in date${cityFailed.length === 1 ? '' : 's'}.` } : {}) });
+      }
     }
     await log({ step: 'plans', status: 'done', ms: now() - t, passed: result.plans.length });
     emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });

@@ -45,3 +45,32 @@ export async function fetchJson(fetchFn: FetchLike, url: string, init: any, time
     clearTimeout(timer);
   }
 }
+
+/** A failure worth one more try: a timeout (status 0) or a server error (5xx). Never a 4xx: it would fail the same way. */
+export function isRetryable(e: unknown): boolean {
+  return e instanceof HttpError && (e.status === 0 || e.status >= 500);
+}
+
+/**
+ * Roadmap #6: fetchJson with one retry for a timeout or a 5xx, inside a time
+ * budget (default two provider timeouts) so a retry never pushes the run past
+ * its own timeout. `beforeTry` runs before each try: the cost guard, so the
+ * retry is counted and refused like any other call (it never goes past the caps).
+ */
+export async function fetchJsonRetry(fetchFn: FetchLike, url: string, init: any, timeoutMs: number,
+  opts: { beforeTry?: () => Promise<void>; budgetMs?: number; onRetry?: (e: HttpError) => void; clock?: () => number } = {}): Promise<any> {
+  const clock = opts.clock || Date.now;
+  const started = clock();
+  const budgetMs = opts.budgetMs ?? 2 * timeoutMs;
+  await opts.beforeTry?.();
+  try {
+    return await fetchJson(fetchFn, url, init, timeoutMs);
+  } catch (e: any) {
+    const left = started + budgetMs - clock();
+    if (!isRetryable(e) || left < Math.min(1000, timeoutMs / 2)) throw e;
+    // At the cap, no retry: the first failure is the honest error (it didn't respond), not "paused".
+    try { await opts.beforeTry?.(); } catch { throw e; }
+    opts.onRetry?.(e);
+    return await fetchJson(fetchFn, url, init, Math.min(timeoutMs, left));
+  }
+}

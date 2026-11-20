@@ -22,6 +22,9 @@ export type Sources = {
   liveCheck: LiveCheck | null;
   // Decision #65: the better-cabin search (Ignav only: Travelpayouts has no cabin). Null on sample data.
   upgrade?: FlightSource | null;
+  // Roadmap #6: when Ignav is the flight source and fails (twice), the cached
+  // Travelpayouts fares if a token is set, labelled as cached. Null otherwise.
+  fallbackFlights?: FlightSource | null;
   sample: boolean;
   why: string; // shown in /api/health and the run trace
 };
@@ -43,6 +46,7 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
     stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays),
     liveCheck,
     upgrade: s.keys.ignav ? (flights.name === 'Ignav' ? flights : ignavFlights(s.keys.ignav)) : null,
+    fallbackFlights: s.flightSearchSource === 'ignav' && s.keys.travelpayouts ? travelpayoutsFlights(s.keys.travelpayouts) : null,
     sample: false,
     why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,
   };

@@ -17,7 +17,7 @@ import type { FetchLike } from './http.ts';
 import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
 import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
-import { fmtDuration } from '../src/curation/time.js';
+import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
 
 export const LAYOUT_TIMEOUT_MS = 10000; // live: Haiku took >4 s (rev 00027); a search already takes ~20 s
@@ -51,6 +51,8 @@ export function layoutSystemPrompt() {
     'You arrange the results page of a trip planner for one traveler. You choose and order existing blocks; you never write prices or facts that are not in the plan summary.',
     'Read what the traveler said and lead with what they care about most. Examples: "luxury, walkable" → lead with the stay (stay, class, reviews) and emphasize walk; a family, or worries about connections → lead with the flight timeline and the flight row, emphasize layover; a tight budget → lead with total and bags.',
     'Keep the full order when nothing stands out. Write each why line in the traveler\'s words, plainly, with no exclamation marks.',
+    'Copy prices, durations and distances exactly as they are written in the input (e.g. "$7,630", "2 h 25 m", "9 min walk"); never compute, round or convert them.',
+    'Use the "between" row only when the trip has two cities.',
   ].join('\n');
 }
 
@@ -70,24 +72,24 @@ export function layoutInput(result: any, brief: any) {
     const s = p.stay;
     const layovers = (f.directions || []).flatMap((d: any) => (d.layovers || []).map((l: any) => l.minutes)).filter((m: any) => typeof m === 'number');
     return {
-      key: p.key, label: p.label, total: p.total,
+      key: p.key, label: p.label, total: fmtMoney(p.total),
       flight: {
         airline: offerAirline(f), stops: f.stops_max,
         out: f.directions?.[0] ? fmtDuration(f.directions[0].journey_min) : null,
         back: f.directions?.[1] ? fmtDuration(f.directions[1].journey_min) : null,
-        longest_layover_min: layovers.length ? Math.max(...layovers) : null,
+        longest_layover: layovers.length ? fmtDuration(Math.max(...layovers)) : null,
         overnight: (f.directions || []).some((d: any) => d.overnight),
       },
       stay: {
         name: s.name, stars: typeof s.stars === 'number' ? s.stars : null,
-        walk_min: s.walk_shown ? s.walk_min : null,
-        minutes_to_area: typeof s.minutes_to_anchor === 'number' ? s.minutes_to_anchor : null,
+        walk: s.walk_shown && typeof s.walk_min === 'number' ? `${s.walk_min} min walk` : null,
+        to_area: typeof s.minutes_to_anchor === 'number' ? `${s.minutes_to_anchor} min` : null,
         reviews: s.review ? { score10: s.review.score10, count: s.review.count } : null,
         free_cancellation: Boolean(s.cancellation && s.cancellation.free),
       },
     };
   });
-  return { trip, plans };
+  return { trip, plans, multi: Boolean(result.multi) };
 }
 
 export function buildLayoutRequest(input: any, s: Settings) {

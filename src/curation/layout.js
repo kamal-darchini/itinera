@@ -125,7 +125,9 @@ const baseId = (id) => String(id).split(':')[0];
  */
 export function layoutRows(rows, layout, planKeys = []) {
   if (!layout) return { rows, more: [] };
-  const order = withRequired((layout.compare_rows || []).filter((id) => LAYOUT_LIBRARY.compare_rows.includes(id)), DEFAULTS.compare_rows, REQUIRED.compare_rows);
+  // Only rows this trip actually has (live: the model listed 'between' on a one-city trip).
+  const has = new Set(rows.map((r) => String(r.id).split(':')[0]));
+  const order = withRequired((layout.compare_rows || []).filter((id) => LAYOUT_LIBRARY.compare_rows.includes(id) && (has.size === 0 || has.has(id))), DEFAULTS.compare_rows, REQUIRED.compare_rows);
   const emph = new Set((layout.emphasis || []).map((e) => EMPHASIS_ROW[e] || e));
   const why = layout.why_lines || {};
   const dress = (row) => {

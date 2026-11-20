@@ -1,8 +1,24 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-19 19:35 PT._
+_Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
 
 ## Status (pick up here)
+- **PAUSED 2026-11-19 ~23:30 PT (Kamal: tokens limited). Read this block first.**
+  - **Live:** Cloud Run traffic is pinned to **rev 00023** (`itinera-00023-h5v`) = `integration` f83a967. It has the AI reader working, the date panel, walkable (R61), the flight timeline (R62), and loops 1–7c. To unpin later: `gcloud run services update-traffic itinera --region us-west1 --to-latest`.
+  - **Why pinned:** main@94f941f and later include Loop 10's `prefs` template. Claude rejects it ("compiled grammar is too large"), so every reading falls back to keywords. **Don't deploy main until that's fixed.** Engineer A's WIP fix is on branch `wip/intake-grammar` (if it was committed). Also add a guard test on schema size (enum count, properties, length) under rev 00023's numbers, then deploy as a no-traffic canary and make one real `/api/trips` call before switching traffic.
+  - **Safe branch, not live:** `safe` @ 500821c = rev 00023 + D's R62 follow-ups (b276b52) + C's R61-F1 walk preset menu (a3070ef). 287/287 pass, and the intake schema is unchanged from 00023. Deploy it as the next live build. It went up as a 0%-traffic revision; check `/api/trips` returns source=claude on it, then send traffic to it.
+  - **Built, waiting to merge (worktree branches):**
+    - B: loop 8, multi-city screens (`worktree-agent-a6a606cb6b98522f0` @ 5dfa031; needs the Loop 10 fix first because it is based on main).
+    - D: R53 copy fixes (`worktree-agent-a46ff7f0c09b0aece` @ be8e082; based on main).
+    - C: L7-T2 RL run-log fields (WIP on `worktree-agent-a96f32b2cdd47950f`).
+    - A: Loop 10 pref chips in `app.js` and `reapplySet` prefs (not started; after loop 8 merges).
+  - **Then:** R59, turning multi-city on (`ITINERA_MULTI_CITY=true`) with a live 2-city check: confirm Claude fills the nights split and the hop, and that the Ignav one-way response shape (marked VERIFY) works.
+  - **Waiting on Kamal:** Q13 (trains/buses: PL recommends not now) and Q17 (AI judge of fit, about $0.001–0.003 per search: PL recommends a trial behind a switch).
+  - **Process lessons:**
+    - Live checks must confirm intake source=claude. That caught both reader outages.
+    - In the shared tree, commit only named paths.
+    - Merge worktree branches in the scratch integration worktree, never on main while an engineer is working there.
+
 - **2026-11-19 (Claude Code on Kamal's Mac): first full live plan works.** Deployed `98a5356` (revision `itinera-00013-sbd`; tests passed in the image build). Seattle → Lisbon 2027-02-24→27, premium economy: flights 25 seen / 2 pass; stays 81 seen / 76 pass; 2 plans: Cheapest good $2,570.55 (Delta $2,440 + VIP Inn Berna $130.55), Best located $2,750.32 (Lisboa Pessoa). Cost: 1 search, 1 Ignav call, 3 LiteAPI calls, $0.0004 Anthropic. The stays P0 below is closed.
 - **Next:** Kamal checks the plans in the UI; PM re-checks PM-5 and picks the next P1 (multi-city, show passing flights when no plan, PM-4, D-13). Node isn't installed on the Mac, so tests run only in the Cloud Build image for now.
 - **Live on Cloud Run** (project `itinera-514907`, us-west1, private; open with `gcloud run services proxy itinera --region us-west1 --port 8080`). `/api/health` shows: paid calls ON, flights Ignav (live), stays LiteAPI sandbox, intake Claude Haiku, test mode for unlinked stays ON.

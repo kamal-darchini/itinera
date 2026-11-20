@@ -2,6 +2,27 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Iterations 4–10 (2026-11-19; live up to rev 00023, then paused)
+- **Iteration 4:** stay wishes LiteAPI doesn't confirm are shown as "not confirmed: ask the hotel". Plus rooms for 3+ adults, times and budgets read from the text, connection reasons and street addresses.
+- **Iteration 5 and the table fix:** the plan comparison reads top to bottom, with "Same flight/stay" cells and buttons at the bottom. Clearer price labels, and "Flights that passed" when there's no plan.
+- **Iteration 6:** the Book panel step table, the refundable-rate fact and a one-line flight summary on phones.
+- **Hotfixes:**
+  - the Home box kept the sample sentence
+  - "Lisbon March 3-10" was read as two cities
+  - the AI reader failed (schema had more than 16 unions)
+  - "Find plans" did nothing after an edit
+- **Date panel:** weeks across your rough window, plus one range calendar.
+- **Walkable (R61):** Claude sets the walk limit from your words ("very walkable" ≈ 10 min). Walking time only, labelled honestly.
+- **Flight timeline (R62):** Depart / Arrive / Layover / Depart / Arrive for each direction.
+- **Osaka:** the child was searched wrongly at Ignav (fixed), and there's a new "Allow journeys up to 2× the fastest" option.
+- **Built but not live:**
+  - multi-city phase 1: backend plus screens, behind a switch
+  - Loop 10, AI interpretation: Claude sets each trip's limits; its template is too large for the API and needs shrinking
+  - R53 copy fixes
+  - the walk preset menu
+  - RL run-log fields (WIP)
+- **Principles set by Kamal:** let the AI interpret, not hard rules (#57); engineers write templates for Claude Haiku to fill (#58); engineers in parallel, always more than 1 (#53).
+
 ## Iterations 2 and 3 (live 2026-11-19, revision 00016; built in parallel by two engineers)
 - **"If possible" wishes are soft** ("nonstop if possible", "ideally", "prefer"). When nothing fits, the search sets the wish aside and says so.
 - **No more silent dead ends.** The real blocker is named, with one-tap fixes, including relaxing longer connections and any departure hour together. Osaka now gets that offer.

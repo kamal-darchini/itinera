@@ -133,7 +133,7 @@ test('D-4: the swipe hint sits directly above the plan comparison, and the table
   assert.ok(hint > -1 && table > -1 && hint < table, 'hint before the table');
   assert.ok(!/Details[\s\S]{0,400}id="cmpHint"/.test(app.slice(table)), 'not under Details any more');
   const css = read('src/ui/styles.css');
-  assert.match(css, /\.hint\.above\{text-align:right;margin:14px 0 -6px\}/);
+  assert.match(css, /\.hint\.above\{text-align:right;margin:16px 0 -8px\}/); // Polish 2 (P1-12: 4/8 grid)
   assert.match(css, /\.scroller\.lpin\.more\{[^}]*mask-image:linear-gradient\(to right,#000 calc\(100% - 24px\),transparent\)/);
   // The fade is on while there is more to the right, off at the end or with no overflow.
   assert.equal(canScrollMore({ scrollLeft: 0, clientWidth: 364, scrollWidth: 600 }), true);

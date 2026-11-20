@@ -205,6 +205,6 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', 3008], ['fastest', 3090]]);
   assert.deepEqual(Object.keys(input.plans[0].flight), ['airline', 'stops', 'out', 'back', 'longest_layover_min', 'overnight']);
   assert.doesNotMatch(req.messages[0].content, /price_total|booking|https?:/);
-  assert.equal(req.max_tokens, 600);
+  assert.equal(req.max_tokens, 1500);
   assert.equal(typeof layoutInput, 'function');
 });

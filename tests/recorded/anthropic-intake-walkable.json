@@ -1,0 +1,110 @@
+{
+ "_note": "AC124 (R61-F1): one Claude intake reply per text, in the wire form the API returns (structured output, sentinels -1 / \"\" / \"none\"). HAND-MADE to the R61 prompt, not recorded from live calls: replace with live recordings when the PL next runs these texts. Usage numbers are illustrative.",
+ "readings": [
+  {
+   "case": "a",
+   "text": "From Seattle, a week in Lisbon in early October for two, walkable hotel",
+   "reply": {
+    "id": "msg_walk_a",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2100,
+     "output_tokens": 380
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": \"none\", \"mark\": \"read\"}, \"other_places\": [], \"dates\": {\"start\": \"\", \"end\": \"\", \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": -1, \"cabin\": \"none\", \"anchor\": {\"said\": \"\", \"walkable\": \"read\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"off\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": [], \"hotel_class\": {\"min_stars\": -1, \"budget\": false, \"mark\": \"default\", \"soft\": false, \"said\": \"\"}, \"unchecked_wishes\": [], \"loop4\": {\"depart_after\": {\"time\": \"\", \"strength\": \"off\"}, \"arrive_before\": {\"time\": \"\", \"strength\": \"off\"}, \"budget_kind\": \"none\", \"budget_said\": \"\", \"soft_must_haves\": []}, \"multi_city\": {\"cities\": [], \"between_mode\": \"none\", \"between_said\": \"\"}, \"prefs\": {\"walk_max_min\": 15, \"walk_said\": \"walkable hotel\"}}"
+     }
+    ]
+   }
+  },
+  {
+   "case": "b",
+   "text": "From Seattle, a week in Lisbon in early October for two, within walking distance of the city center",
+   "reply": {
+    "id": "msg_walk_b",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2100,
+     "output_tokens": 380
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": \"none\", \"mark\": \"read\"}, \"other_places\": [], \"dates\": {\"start\": \"\", \"end\": \"\", \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": -1, \"cabin\": \"none\", \"anchor\": {\"said\": \"city center\", \"walkable\": \"read\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"off\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": [], \"hotel_class\": {\"min_stars\": -1, \"budget\": false, \"mark\": \"default\", \"soft\": false, \"said\": \"\"}, \"unchecked_wishes\": [], \"loop4\": {\"depart_after\": {\"time\": \"\", \"strength\": \"off\"}, \"arrive_before\": {\"time\": \"\", \"strength\": \"off\"}, \"budget_kind\": \"none\", \"budget_said\": \"\", \"soft_must_haves\": []}, \"multi_city\": {\"cities\": [], \"between_mode\": \"none\", \"between_said\": \"\"}, \"prefs\": {\"walk_max_min\": 15, \"walk_said\": \"within walking distance of the city center\"}}"
+     }
+    ]
+   }
+  },
+  {
+   "case": "c",
+   "text": "From Seattle, a week in Lisbon in early October for two, very walkable",
+   "reply": {
+    "id": "msg_walk_c",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2100,
+     "output_tokens": 380
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": \"none\", \"mark\": \"read\"}, \"other_places\": [], \"dates\": {\"start\": \"\", \"end\": \"\", \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": -1, \"cabin\": \"none\", \"anchor\": {\"said\": \"\", \"walkable\": \"read\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"off\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": [], \"hotel_class\": {\"min_stars\": -1, \"budget\": false, \"mark\": \"default\", \"soft\": false, \"said\": \"\"}, \"unchecked_wishes\": [], \"loop4\": {\"depart_after\": {\"time\": \"\", \"strength\": \"off\"}, \"arrive_before\": {\"time\": \"\", \"strength\": \"off\"}, \"budget_kind\": \"none\", \"budget_said\": \"\", \"soft_must_haves\": []}, \"multi_city\": {\"cities\": [], \"between_mode\": \"none\", \"between_said\": \"\"}, \"prefs\": {\"walk_max_min\": 10, \"walk_said\": \"very walkable\"}}"
+     }
+    ]
+   }
+  },
+  {
+   "case": "d",
+   "text": "From Seattle, a week in Lisbon in early October for two, ideally walkable",
+   "reply": {
+    "id": "msg_walk_d",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2100,
+     "output_tokens": 380
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": \"none\", \"mark\": \"read\"}, \"other_places\": [], \"dates\": {\"start\": \"\", \"end\": \"\", \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": -1, \"cabin\": \"none\", \"anchor\": {\"said\": \"\", \"walkable\": \"soft\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"off\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": [], \"hotel_class\": {\"min_stars\": -1, \"budget\": false, \"mark\": \"default\", \"soft\": false, \"said\": \"\"}, \"unchecked_wishes\": [], \"loop4\": {\"depart_after\": {\"time\": \"\", \"strength\": \"off\"}, \"arrive_before\": {\"time\": \"\", \"strength\": \"off\"}, \"budget_kind\": \"none\", \"budget_said\": \"\", \"soft_must_haves\": []}, \"multi_city\": {\"cities\": [], \"between_mode\": \"none\", \"between_said\": \"\"}, \"prefs\": {\"walk_max_min\": -1, \"walk_said\": \"ideally walkable\"}}"
+     }
+    ]
+   }
+  },
+  {
+   "case": "e",
+   "text": "From Seattle, a week in Lisbon in early October for two, we love walking",
+   "reply": {
+    "id": "msg_walk_e",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-haiku-5-5",
+    "stop_reason": "end_turn",
+    "usage": {
+     "input_tokens": 2100,
+     "output_tokens": 380
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"origin\": {\"city\": \"seattle\", \"mark\": \"read\"}, \"destination\": {\"city\": \"lisbon\", \"ambiguous\": \"none\", \"mark\": \"read\"}, \"other_places\": [], \"dates\": {\"start\": \"\", \"end\": \"\", \"nights\": 7, \"window_month\": 10, \"window_part\": \"early\"}, \"travelers\": {\"adults\": 2, \"children_ages\": [], \"mark\": \"read\"}, \"budget_usd\": -1, \"cabin\": \"none\", \"anchor\": {\"said\": \"\", \"walkable\": \"inferred\"}, \"toggles\": {\"nonstop_only\": \"off\", \"no_overnight\": \"off\", \"checked_bags\": \"off\", \"free_cancellation_only\": \"off\", \"separate_beds\": \"off\"}, \"must_haves\": [], \"hotel_class\": {\"min_stars\": -1, \"budget\": false, \"mark\": \"default\", \"soft\": false, \"said\": \"\"}, \"unchecked_wishes\": [], \"loop4\": {\"depart_after\": {\"time\": \"\", \"strength\": \"off\"}, \"arrive_before\": {\"time\": \"\", \"strength\": \"off\"}, \"budget_kind\": \"none\", \"budget_said\": \"\", \"soft_must_haves\": []}, \"multi_city\": {\"cities\": [], \"between_mode\": \"none\", \"between_said\": \"\"}, \"prefs\": {\"walk_max_min\": -1, \"walk_said\": \"we love walking\"}}"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -4,9 +4,10 @@
 // walk of 2 × that limit (≤ 45), never to "30 min by any means" (AC124–AC126b).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTrip } from '../src/intake/parse.js';
+import { parseTrip, setBriefField } from '../src/intake/parse.js';
+import { walkCeiling } from '../src/curation/checks.js';
 import { journeyRows } from '../src/curation/journey.js';
-import { comparisonTable, stayTable, planWarnings, noteText, relaxationRows, relaxedNote, stayDistanceText, walkChipText, anchorAbout } from '../src/curation/present.js';
+import { comparisonTable, stayTable, planWarnings, noteText, relaxationRows, relaxedNote, stayDistanceText, walkChipText, walkMenuItems, anchorAbout } from '../src/curation/present.js';
 import { config, places, airports, NOW, TODAY, makeBrief, rawStay, nonstop, curate } from './helpers.js';
 
 const at = (id, walk, transit, nightly) => rawStay(id, { to_anchor: { walk_min: walk, transit_min: transit }, price: { nightly, taxes_total: 0, fees_per_night: 0 } });
@@ -101,4 +102,28 @@ test('R61: when the traveler named the place another way, the Stay row says what
   const st = stayTable(r.plans[0], r.plans, { ...ctxFor(brief), staysFor: r.staysFor });
   assert.equal(st.current.stay.sub, 'Hotel · 9 min walk to Chiado');
   assert.match(st.current.to_anchor.sub, /Chiado = the centre \/ main sights; you said "touristy areas"/);
+});
+
+test('AC126c: the walk chip menu offers presets (5 / 10 / 15 our usual / 20 / 30), transit and no check; a pick reads "(you set it)" and the run uses it', () => {
+  const b = walkBrief({ max_walk_min: 10, said: 'very walkable' });
+  const rows = walkMenuItems(b, config);
+  assert.deepEqual(rows.map((r) => r.label), [
+    'Up to 5 min walk', 'Up to 10 min walk (you said "very walkable")', 'Up to 15 min walk (our usual)', 'Up to 20 min walk', 'Up to 30 min walk',
+    'Up to 30 min by transit', 'Any distance (no walk check)']);
+  assert.deepEqual(rows.filter((r) => r.current).map((r) => r.label), ['Up to 10 min walk (you said "very walkable")']);
+  // A value that isn't a preset gets its own row, in order.
+  assert.ok(walkMenuItems(walkBrief({ max_walk_min: 12, said: 'a short walk' }), config).some((r) => r.current && r.label === 'Up to 12 min walk (you said "a short walk")'));
+
+  const picked = setBriefField(b, 'toggle:walkable', rows.find((r) => r.label === 'Up to 20 min walk').value, places);
+  assert.equal(walkChipText(picked, config), 'Walk to Chiado · up to 20 min (you set it)');
+  assert.equal(picked.toggles.walkable.mark, 'set');
+  const r = curate(picked, flights(), [at('w14', 14, 11, 90), at('w25', 25, 12, 60), at('w45', 45, 15, 50)]);
+  assert.deepEqual([...new Set(r.plans.map((p) => p.stay.id))], ['w14']);
+  assert.equal(walkCeiling(20, config), 40);
+  const none = curate(picked, flights(), [at('w25', 25, 12, 60)]);
+  assert.equal(relaxationRows(none.relaxations)[0].try, 'Allow up to a 40 min walk from Chiado');
+  // Transit and no check.
+  const transit = setBriefField(b, 'toggle:walkable', rows.at(-2).value, places);
+  assert.equal(walkChipText(transit, config), 'Within 30 min of Chiado by transit (you set it)');
+  assert.equal(setBriefField(b, 'toggle:walkable', rows.at(-1).value, places).toggles.walkable.on, false);
 });

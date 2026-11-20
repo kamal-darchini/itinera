@@ -63,3 +63,31 @@ test('R61: out-of-bounds prefs (5–45) fall back to the keyword reader; the bro
     assert.throws(() => validateBrief(b, data.places, TODAY), BadBrief, JSON.stringify(bad2));
   }
 });
+
+// ---- R61-F1: AC124 from one Claude reading per text --------------------------------
+
+const WALK = recorded('anthropic-intake-walkable.json').readings;
+async function readRecorded(c: string) {
+  const r = WALK.find((x: any) => x.case === c);
+  const settings = liveSettings();
+  const { budget } = budgetFor(settings);
+  return readTrip(r.text, TODAY, { settings, budget, fetch: fakeFetch([{ match: () => true, respond: () => ({ body: r.reply }) }]).fn as any, places: data.places });
+}
+
+test('AC124 (recorded Claude readings): walkable hotel, walking distance of the city center, very walkable → hard; ideally → soft; we love walking → inferred', async () => {
+  const w = async (c: string) => { const r = await readRecorded(c); assert.equal(r.source, 'claude', c); return r.brief; };
+  const a = await w('a');
+  assert.deepEqual([a.toggles.walkable.on, a.toggles.walkable.mark, a.toggles.walkable.strength], [true, 'read', undefined]);
+  const b = await w('b');
+  assert.deepEqual([b.toggles.walkable.mark, b.anchor.value, b.anchor.mark, b.anchor.said], ['read', 'Chiado', 'read', 'city center']);
+  const c = await w('c');
+  assert.deepEqual([c.toggles.walkable.mark, c.toggles.walkable.max_walk_min, c.toggles.walkable.said], ['read', 10, 'very walkable']);
+  const d = await w('d');
+  assert.deepEqual([d.toggles.walkable.mark, d.toggles.walkable.strength, d.toggles.walkable.max_walk_min], ['read', 'soft', undefined]);
+  const e = await w('e');
+  assert.deepEqual([e.toggles.walkable.on, e.toggles.walkable.mark], [true, 'inferred']);
+  // The prompt names these wordings, and the old contradicting line is gone.
+  const sys = buildRequest('x', TODAY, data.places, liveSettings()).system;
+  for (const words of ['walkable hotel', 'within walking distance', 'very walkable', 'ideally walkable', 'we love walking']) assert.ok(sys.includes(words), words);
+  assert.doesNotMatch(sys, /walkable "read"\/"inferred" if they want to walk there/);
+});

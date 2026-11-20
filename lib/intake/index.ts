@@ -10,6 +10,8 @@
 // typing never costs anything.
 
 import { parseTrip, finishBrief, CABINS, defaultHotelClass, readWindow, windowLabel } from '../../src/intake/parse.js';
+import { checkPrefs, MIN_CONNECTION_NOTE } from '../../src/curation/prefs.js';
+import defaultConfig from '../../config/good-criteria.json' with { type: 'json' };
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
@@ -42,6 +44,7 @@ export function fromWire(r: any): any {
   at(x.anchor, 'said');
   at(x.hotel_class, 'min_stars'); at(x.hotel_class, 'said');
   if (x.loop4) { at(x.loop4.depart_after, 'time'); at(x.loop4.arrive_before, 'time'); at(x.loop4, 'budget_said'); }
+  if (x.prefs && typeof x.prefs === 'object') for (const k of Object.keys(x.prefs)) if (typeof x.prefs[k] !== 'boolean') at(x.prefs, k);
   if (x.multi_city) { at(x.multi_city, 'between_said'); if (Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) at(c, 'nights'); }
   return x;
 }
@@ -80,7 +83,7 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
 }
 
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
-export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean } = {}): any {
+export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any } = {}): any {
   const cities = places.cities;
   const okCity = (c: unknown) => c === null || (typeof c === 'string' && c in cities);
   if (!r || typeof r !== 'object') throw new Error('not an object');
@@ -88,6 +91,7 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   if (r.destination.ambiguous !== null && !(r.destination.ambiguous in places.ambiguous)) throw new Error('bad ambiguous key');
 
   const b = structuredClone(base);
+  let windowFellBack = false;
   b.origin = r.origin.city ? { value: r.origin.city, mark: mark(r.origin.mark) } : { value: null, mark: 'default' };
   b.destination = r.destination.city
     ? { value: r.destination.city, mark: mark(r.destination.mark), ambiguous: null }
@@ -105,9 +109,16 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     b.dates.nights_mark = d.nights === null ? 'default' : 'read';
     // dates-fix §1: a rough window as real dates ("" from the model = none, already null here).
     if (d.window_start !== undefined && d.window_start !== null) {
-      if (!ISO.test(d.window_start) || !ISO.test(d.window_end || '') || d.window_end < d.window_start || d.window_end <= today) throw new Error('bad date window');
-      const quote = typeof d.window_quote === 'string' ? d.window_quote.trim().slice(0, 80) : '';
-      b.dates.window = { start: d.window_start, end: d.window_end, label: windowLabel(d.window_start, d.window_end), quote };
+      if (!ISO.test(d.window_start) || !ISO.test(d.window_end || '')) throw new Error('bad date window');
+      const days = Math.round((Date.parse(d.window_end) - Date.parse(d.window_start)) / 86400000);
+      if (days < 0 || days > 62 || d.window_end <= today) {
+        // Loop 10 (R64, AC134): out of bounds → the keyword reading of the dates, with a note.
+        b.dates = base.dates;
+        windowFellBack = true;
+      } else {
+        const quote = typeof d.window_quote === 'string' ? d.window_quote.trim().slice(0, 80) : '';
+        b.dates.window = { start: d.window_start, end: d.window_end, label: windowLabel(d.window_start, d.window_end), quote };
+      }
     } else if (d.window_month !== undefined && d.window_month !== null) {
       // Older recordings: a month and part. Same window rules as the keyword reader.
       if (!isInt(d.window_month, 1, 12)) throw new Error('bad month');
@@ -130,6 +141,7 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   // Anchor: we only measure distances to each city's anchor (its main area).
   const dest = b.destination.value ? cities[b.destination.value] : null;
   b.notes = [];
+  if (windowFellBack) b.notes.push('We used our usual reading of your dates.'); // Loop 10 (R64)
   b.anchor = dest ? { value: dest.anchor || dest.name, mark: 'default', said: null } : { value: null, mark: 'default', said: null };
   const said = typeof r.anchor?.said === 'string' ? r.anchor.said.trim().toLowerCase() : '';
   if (dest && said) {
@@ -192,7 +204,29 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
 
   applyLoop4Reading(b, r);
   if (opts.multiCity) applyMultiCityReading(b, r, places);
+  applyPrefsReading(b, r, places, opts.config);
   return finishBrief(b, places);
+}
+
+// ---- Loop 10 (R63–R67): the traveler's own limits, one block ----------------------
+/**
+ * The reading's `prefs` → brief.prefs (value, quote, source 'claude'), bounded by
+ * src/curation/prefs.js. Out of bounds → our usual value, with a note. An area →
+ * the stay anchor (distances, chips, R20), only from the city's own list. A
+ * reading without `prefs` (older recordings) sets none.
+ */
+export function applyPrefsReading(b: any, r: any, places: any, config: any) {
+  if (r.prefs === undefined) return;
+  if (!r.prefs || typeof r.prefs !== 'object') throw new Error('bad prefs');
+  const cityKey = b.destination.value;
+  const anchorName = b.anchor && b.anchor.value;
+  const { prefs, notes } = checkPrefs(r.prefs, { config, places, cityKey, anchorName, source: 'claude' });
+  b.prefs = prefs;
+  b.notes.push(...notes);
+  if (prefs.area) b.anchor = { value: prefs.area.name, mark: 'inferred', said: prefs.area.said };
+  if (prefs.checked_bag && prefs.checked_bag.value === 'yes') b.toggles.checked_bags = { on: true, mark: 'read' };
+  // R64, row 11: the minimum connection is a safety floor.
+  if (typeof r.prefs.short_connections_said === 'string' && r.prefs.short_connections_said.trim()) b.notes.push(MIN_CONNECTION_NOTE);
 }
 
 // ---- Loop 7a: multi-city (decision #52), one block ------------------------------
@@ -274,9 +308,10 @@ export function applyLoop4Reading(b: any, r: any) {
   }
 }
 
-export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any }): Promise<IntakeResult> {
-  const opts = { multiCity: deps.settings.multiCity === true }; // Loop 7: ITINERA_MULTI_CITY
+export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any }): Promise<IntakeResult> {
+  const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
+  base.reader = 'keywords'; // Loop 10 (R67): replaced by 'claude' when the AI reading is used
   const started = Date.now();
   if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
@@ -287,7 +322,9 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
   }
   try {
-    return { brief: applyReading(base, fromWire(llm.reading), deps.places, today, opts), source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+    const brief = applyReading(base, fromWire(llm.reading), deps.places, today, opts);
+    brief.reader = 'claude';
+    return { brief, source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
   } catch (e: any) {
     console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
     return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}` };

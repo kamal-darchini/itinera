@@ -56,6 +56,31 @@ export const MULTI_CITY_RULES = [
   '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess. between_said = those words as written, or null.',
 ];
 
+// ---- Loop 10 (R63, decisions #57/#58): the traveler's own limits ---------------
+// Plain types only: -1 / "" / false = not said. Each value comes with the words it came from.
+const n = (d: string) => ({ type: 'integer', description: d });
+const q = { type: 'string', description: 'their words (≤ 40 chars) or ""' };
+const PREFS_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['walk_max_min', 'walk_said', 'stay_max_min', 'stay_said', 'area', 'area_said', 'max_stops', 'stops_said', 'journey_ratio', 'journey_said',
+    'max_layover_min', 'layover_said', 'any_hour', 'times_said', 'min_review', 'review_said', 'checked_bag', 'bags_said', 'short_connections_said'],
+  properties: {
+    walk_max_min: n('max minutes walking to the sights'), walk_said: q,
+    stay_max_min: n('max minutes from the stay to the center'), stay_said: q,
+    area: { type: 'string', description: 'one of the city\'s areas they want to stay near' }, area_said: q,
+    max_stops: n('max stops each way'), stops_said: q,
+    journey_ratio: { type: 'number', description: 'max journey as × the fastest' }, journey_said: q,
+    max_layover_min: n('max connection minutes'), layover_said: q,
+    any_hour: { type: 'boolean', description: 'any flight hour is fine' }, times_said: q,
+    min_review: { type: 'number', description: 'min review score /10' }, review_said: q,
+    checked_bag: { type: 'string', enum: ['', 'yes', 'no'], description: 'no = carry-on only' }, bags_said: q,
+    short_connections_said: q,
+  },
+};
+export const PREFS_RULES = [
+  '- prefs, hotel_class, dates.window_*, toggle strength and loop4 times: interpret what they mean for this trip ("very walkable" ≈ 10 min, "affordable luxury" ≈ 4★, "around Valentine\'s day"), never fixed word maps. A pref value counts only with its *_said quote; else -1 / "" / false. short_connections_said: if they want connections under 60 min.',
+];
+
 export function readingSchema(places: any) {
   const cities = Object.keys(places.cities);
   // "Not said" without a union: enums gain "none", strings use "", numbers -1 (see the top of this file).
@@ -65,7 +90,7 @@ export function readingSchema(places: any) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city'],
+    required: ['origin', 'destination', 'other_places', 'dates', 'travelers', 'budget_usd', 'cabin', 'anchor', 'toggles', 'must_haves', 'hotel_class', 'unchecked_wishes', 'loop4', 'multi_city', 'prefs'],
     properties: {
       origin: { type: 'object', additionalProperties: false, required: ['city', 'mark'], properties: { city: orNone(cities), mark: MARK } },
       destination: {
@@ -112,12 +137,14 @@ export function readingSchema(places: any) {
       loop4: LOOP4_SCHEMA,
       // Loop 7a (decision #52): cities in visiting order, and how to travel between them.
       multi_city: multiCitySchema(cities),
+      // Loop 10 (R63): the traveler's own limits, with their words.
+      prefs: PREFS_SCHEMA,
     },
   };
 }
 
 export function systemPrompt(places: any, today: string): string {
-  const cities = Object.entries(places.cities).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}`).join('\n');
+  const cities = Object.entries(places.cities).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}${c.areas ? `; areas: ${Object.values(c.areas).map((a: any) => a.name).join(', ')}` : ''}`).join('\n');
   return [
     'You read a traveler\'s trip description into a structured brief for Itinera, a travel planner. Today is ' + today + '.',
     'Rules:',
@@ -137,6 +164,7 @@ export function systemPrompt(places: any, today: string): string {
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',
     ...LOOP4_RULES,
     ...MULTI_CITY_RULES,
+    ...PREFS_RULES,
     'Cities you can use:',
     cities,
   ].join('\n');

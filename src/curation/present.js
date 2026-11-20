@@ -10,6 +10,7 @@ import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName } from './checks.js';
+import { prefLines } from './prefs.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -596,6 +597,7 @@ function fewerPhrase(f, config, brief) {
  * closer within your budget." Empty with 3 plans or with none (R8 applies).
  */
 export function fewerLine(result, config, brief) {
+  config = result.effective_config || config; // Loop 10 (R65): the run's own thresholds
   // Loop 7: a 2-city trip has Lowest price only for now (multi-city.md §A4).
   if (result.multi) return result.plans.length ? "Fastest, Best located and More comfort aren't built for two-city trips yet." : '';
   const n = result.plans.length;
@@ -646,6 +648,8 @@ export function howWePicked(result, brief) {
       `${c.flights.passed} flights and ${c.stays.passed} stays passed every check.`,
       // Decision #39: say when the bathroom check rested on the property type.
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
+      // Loop 10 (R66): each limit that differs from our usual one, with why.
+      ...(brief && brief.prefs ? prefLines(brief, result.effective_config || null) : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
     rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief)

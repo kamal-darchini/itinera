@@ -121,9 +121,11 @@ export function computeBags(raw, directions, brief, config) {
   const travelers = partySize(brief);
   const asked = brief.toggles.checked_bags || { on: false, mark: 'default' };
   // D-5: a traveler who turned the checked-bag switch off by hand gets no assumed bag.
-  const optedOut = !asked.on && asked.mark === 'set';
+  // Loop 10 (row 14): "carry-on only" read from the text opts out the same way.
+  const bagPref = brief.prefs && brief.prefs.checked_bag ? brief.prefs.checked_bag.value : null;
+  const optedOut = (!asked.on && asked.mark === 'set') || bagPref === 'no';
   const needChecked =
-    (!optedOut && tripNights(brief) >= config.flight_checks.F5_checked_bag_from_nights) || Boolean(asked.on);
+    (!optedOut && tripNights(brief) >= config.flight_checks.F5_checked_bag_from_nights) || Boolean(asked.on) || bagPref === 'yes';
   const carrierFees = est.carrier_fees[directions[0].carrier] || null;
   const fees = raw.bags || {};
 

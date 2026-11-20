@@ -23,6 +23,7 @@ const MODULES = [
   'src/curation/labels.js',
   'src/curation/normalize.js',
   'src/curation/checks.js',
+  'src/curation/prefs.js',
   'src/curation/pick.js',
   'src/curation/present.js',
   'src/curation/journey.js',

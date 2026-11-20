@@ -28,6 +28,7 @@
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
 import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
+import { effectiveConfig, loosens } from './prefs.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
@@ -126,7 +127,7 @@ function dropLabel(id, offers, config, brief, kind) {
   if (id === 'F3') {
     const n = new Map();
     for (const o of offers) n.set(o.f3_cause, (n.get(o.f3_cause) || 0) + 1);
-    return `Flights: risky connection: ${F3_CAUSE_ORDER.filter((c) => n.has(c)).map((c) => `${n.get(c)} ${F3_CAUSE_NAMES[c]}`).join(', ')}`;
+    return `Flights: risky connection: ${F3_CAUSE_ORDER.filter((c) => n.has(c)).map((c) => `${n.get(c)} ${c === 'too_long' && config.flight_checks.F3_max_layover_min !== 300 ? `over ${config.flight_checks.F3_max_layover_min / 60} h` : F3_CAUSE_NAMES[c]}`).join(', ')}`;
   }
   if (id.startsWith('T_unstated:')) {
     const sources = [...new Set(offers.map((o) => o.source))];
@@ -191,7 +192,12 @@ export function relaxStep(r, brief, config, suspended) {
     const value = { min_stars: t.min_stars - 1 };
     return { brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } }, config, label: r.label.replace('{stars}', String(value.min_stars)), apply: { set_toggle: r.lower_toggle, value }, touches: r.lower_toggle };
   }
-  if (r.set) return { brief, config: withConfig(config, r.set), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  if (r.set) {
+    // R65: offered only when it loosens the run's own value (a trip that already allows 8 h never sees "up to 6 h").
+    if (!Object.entries(r.set).some(([path, v]) => loosens(config, path, v))) return null;
+    const looser = Object.fromEntries(Object.entries(r.set).filter(([path, v]) => loosens(config, path, v)));
+    return { brief, config: withConfig(config, looser), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  }
   if (r.allow_unstated) {
     // R25 / §9 Q9: "Include stays that don't say if they have <wish>": not stated passes, "no" still fails.
     const name = r.toggle;
@@ -293,6 +299,8 @@ export function deadEnd(offers, kind, config, brief) {
  *                           | { status: 'failed', source } }
  */
 export function runCuration(input) {
+  // Loop 10 (R65): the trip's own limits over the config defaults, once per run.
+  input = { ...input, config: effectiveConfig(input.config, input.brief) };
   const notes = [];
   let rawFlights = input.flights;
   // Soft wishes set aside for this run (R22). Kept across the live-check re-pick.
@@ -401,6 +409,8 @@ export function runCuration(input) {
     blocking: null,
     relaxations: [],
     dead_end: null,
+    // Loop 10 (R65, R68): the thresholds this run used.
+    effective_config: input.config,
     // Test mode: stays kept without a booking link (ITINERA_ALLOW_UNLINKED_STAYS).
     unlinked_test_mode: state.stays.some((s) => s.unlinked_test_mode),
     // Stays that passed S4 only because hotels/aparthotels count as private (decision #39).

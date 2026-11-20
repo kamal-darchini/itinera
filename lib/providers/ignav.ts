@@ -44,16 +44,29 @@ export function ignavTravelers(brief: Brief) {
 /** The place code Ignav searches: the city's metro code when it has one (OSA = KIX + ITM + UKB), else its airport (PM-8). */
 export const ignavCode = (city: any) => city.search_code || city.airport;
 
+/**
+ * PM-10 (found live, rev 00016): BOS→OSA with 2 adults + a 9-year-old sent as
+ * `children: 1`, exactly as Ignav's docs describe, returned 1 itinerary; the
+ * same search with 2 adults returned 19. Ignav's child-fare search is far
+ * thinner than its adult search, and its docs give no other way to send a
+ * child. So every traveler with a seat is searched as an adult. The price is
+ * then an adult fare for each child: never lower than the real one, and the
+ * plan says so ("Child priced at the adult fare…", planWarnings). Infants on a
+ * seat are searched the same way. Set CHILDREN_AS_ADULTS = false to go back.
+ */
+export const CHILDREN_AS_ADULTS = true;
+
 export function ignavRequest(brief: Brief, places: any) {
   const who = ignavTravelers(brief);
+  const seats = who.adults + who.children + who.infants_in_seat;
   return {
     origin: ignavCode(places.cities[brief.origin.value]),
     destination: ignavCode(places.cities[brief.destination.value]),
     departure_date: brief.dates.start,
     return_date: brief.dates.end,
-    adults: who.adults,
-    children: who.children || undefined,
-    infants_in_seat: who.infants_in_seat || undefined,
+    adults: CHILDREN_AS_ADULTS ? seats : who.adults,
+    children: CHILDREN_AS_ADULTS ? undefined : who.children || undefined,
+    infants_in_seat: CHILDREN_AS_ADULTS ? undefined : who.infants_in_seat || undefined,
     max_stops: 1, // F1 already requires ≤ 1 stop; asking for more would only cost time
     cabin_class: brief.cabin?.value || 'economy', // AC34
   };
@@ -100,6 +113,8 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
     // Mixed carriers may mean separate tickets; treat as unknown so F3 doesn't pass it blindly.
     ticketing: it.has_mixed_carriers ? 'missing' : 'single',
     fare: { adult: perHead, child: perHead },
+    // PM-10: children were searched as adults, so their fare is the adult fare (an upper bound).
+    children_priced_as_adults: CHILDREN_AS_ADULTS && brief.travelers.children.length > 0,
     bags: {},
     directions,
   };
@@ -127,7 +142,7 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
     const req = ignavRequest(brief, ctx.data.places);
-    console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
+    console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date} adults=${req.adults} children=${req.children ?? 0}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
     return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
   },
 });

@@ -9,6 +9,7 @@ import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine } from './la
 import { failName } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
+import { wishName } from './checks.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -84,6 +85,10 @@ export function planWarnings(plan, opts = {}) {
   const w = [];
   const f = plan.flight;
   const s = plan.stay;
+  // R25: a wish the source doesn't state, let in by the traveler or the fallback.
+  for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
+  // PM-10: children searched and priced as adults (Ignav's child search is thin).
+  if (f.children_as_adults) w.push(CHILD_AS_ADULT_TEXT);
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
   // fact. Measured against the default rules (opts.config = the PM's config,
   // not the relaxed copy), so these can't appear in a plan built on the defaults.
@@ -244,7 +249,8 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     const st = stopsText(d, airports);
     return {
       airline: offer.airline,
-      numbers: `${d.segments.map((s) => s.flight_no).join(' · ')} · ${i === 0 ? 'Out' : 'Back'}`,
+      // plan-table-fix §5: the direction leads ("Out · TP 202 · UA 65").
+      numbers: `${i === 0 ? 'Out' : 'Back'} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
       arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
       stops: st,
@@ -274,7 +280,18 @@ export function flightTable(plan, plans, ctx) {
   const current = flightBody(plan.flight, 'Current', ctx, null, false, changes.get(plan.flight.id));
   const others = swapOptions(plan, plans, 'flight', ctx.staysFor).map((o) =>
     flightBody(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true, changes.get(o.offer.id)));
-  return { current, others };
+  return { current, others, headers: flightHeaders(ctx) };
+}
+
+/**
+ * Column heads for the Plan page tables (plan-table-fix §5): "Price checked"
+ * (not "Source"), same order as before, so the price stays pinned on the right.
+ */
+export function flightHeaders(ctx) {
+  return ['Flight', 'Depart', 'Arrive', 'Stops', 'Journey', 'Bags', 'Price checked', `Fare for ${partySize(ctx.brief)}`];
+}
+export function stayHeaders(ctx, nights) {
+  return ['Stay', 'Hotel class', 'Area', `To ${ctx.brief.anchor.value}`, 'Reviews', 'Room and beds', 'Cancellation', 'Price checked', `${nights} nights, incl. taxes`];
 }
 
 /** "private bathroom", or "private bathroom (assumed, hotel)" when the source didn't say (decision #39). */
@@ -315,7 +332,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
 export function stayTable(plan, plans, ctx) {
   const current = stayRow(plan.stay, 'Current', ctx, null, false);
   const others = swapOptions(plan, plans, 'stay', ctx.staysFor).map((o) => stayRow(o.offer, `In ${o.in_plans.join(', ')}`, ctx, o.delta, true));
-  return { current, others, nights: plan.stay.nights };
+  return { current, others, nights: plan.stay.nights, headers: stayHeaders(ctx, plan.stay.nights) };
 }
 
 // ---- Breakdown and Book ----------------------------------------------------
@@ -329,13 +346,35 @@ export function breakdownRows(plan) {
   ];
 }
 
-/** Book table (R12, AC27): flight first, one link per part, new tab. */
+/**
+ * Loop 6b: one stay window (check-in date) didn't load, so the plans come
+ * from the others: "Stays for Feb 21 – 27 didn't load from LiteAPI; plans use
+ * the other check-in date."
+ */
+export function stayWindowFailedText(note) {
+  const ranges = note.windows.map((w) => fmtDateRange(w.check_in, w.check_out));
+  const list = ranges.length <= 1 ? ranges.join('') : `${ranges.slice(0, -1).join(', ')} and ${ranges[ranges.length - 1]}`;
+  return `Stays for ${list} didn't load from ${note.source}; plans use the other check-in date${note.others === 1 ? '' : 's'}.`;
+}
+
+/** L4-D13: a Searching step that finished with nothing passing. */
+export const ZERO_PASSED_TEXT = "None passed. Next we'll show changes that would work.";
+
+/** PM-10 copy (Engineer draft; Designer to review). */
+export const CHILD_AS_ADULT_TEXT = "Child priced at the adult fare: the airline's child fare may be lower";
+
+/** R25 copy (PM draft; Designer to review). */
+const capFirst = (t) => t[0].toUpperCase() + t.slice(1);
+export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
+export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
+
+/** Book table (R12, AC27): flight first, one link per part, new tab. The stay row adds R25's "Ask … before you book." */
 export function bookRows(plan, brief) {
   const fl = bookLink(plan.flight);
   const st = bookLink(plan.stay);
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
-    { part: `Stay · ${plan.stay.name}`, order: `Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, link: st, no_link: st ? '' : NO_LINK_TEST_TEXT },
+    { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
   ];
 }
 
@@ -354,6 +393,9 @@ export function noteText(note, brief) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
     case 'soft_aside': return softAsideText(note, brief);
+    case 'stay_shorter': return `You land on ${fmtDay(note.land)}, so the stay is ${note.nights} night${note.nights === 1 ? '' : 's'} (${fmtDateRange(note.land, note.out)}).`;
+    case 'stay_window_failed': return stayWindowFailedText(note);
+    case 'unstated_ok': return `No stay confirms ${wishName(note.wish)} for your dates; showing stays that don't say.`;
     case 'repicked': return 'A live check changed a price, so we re-picked the plans.';
     case 'live_failed': return `Built from saved prices; ${note.source} didn't respond.`;
     case 'over_budget': return `Over your budget by ${fmtMoney(note.amount)}`;
@@ -373,6 +415,7 @@ export const TOGGLE_NAMES = {
  * their §3.3 notes (codes overnight_fallback, class_fallback).
  */
 function softAsideText(note, brief) {
+  if (note.wish) return `No stays with ${wishName(note.wish)} for your dates; showing ones without it.`;
   switch (note.toggle) {
     case 'nonstop_only': return 'No nonstop flights on this route for your dates; showing flights with 1 stop.';
     case 'walkable': return `No stays within a ${note.walk_min} min walk of ${brief.anchor.value} for your dates; showing stays up to ${note.max_min} min away.`;
@@ -394,7 +437,9 @@ export function searchNote(result, kind) {
     free_cancellation_only: 'No free-cancellation stays; looking at non-refundable ones too.',
     hotel_class: 'No stays of that hotel class; looking at all classes.',
   };
-  return names.map((n) => short[n] || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
+  const wishShort = (n) => (n.startsWith('unstated:') ? `No stay confirms ${wishName(n.slice(9))}; including stays that don't say.`
+    : n.startsWith('must_haves:') ? `No stays with ${wishName(n.slice(11))}; looking without it.` : null);
+  return names.map((n) => short[n] || wishShort(n) || `${TOGGLE_NAMES[n] || n} set aside.`).join(' ');
 }
 
 /** Plain words for a toggle set aside (review D-05, AC38a, R22: "<Toggle> if possible was relaxed: …"). */
@@ -476,7 +521,10 @@ export function howWePicked(result, brief) {
       ...(assumed ? [`${assumed} of those stays: bathroom assumed private (hotel), because the source doesn't say.`] : []),
     ],
     rows: result.dropped.map((d) => ({ check: d.label, dropped: d.count })),
-    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief) : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
+    rules: `Rules ${result.config_version}.` + result.suspended_toggles.map((t) => ` ${SUSPENDED_TEXT[t] ? SUSPENDED_TEXT[t](brief)
+      : t.startsWith('unstated:') ? `${capFirst(wishName(t.slice(9)))}: stays that don't say were let in (no stay confirms it).`
+      : t.startsWith('must_haves:') ? `${capFirst(wishName(t.slice(11)))} if possible was relaxed: no stay has it.`
+      : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
       + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
   };
 }
@@ -492,12 +540,13 @@ export function deadEndLine(result) {
   const noun = d.kind === 'flight' ? (d.count === 1 ? 'flight' : 'flights') : (d.count === 1 ? 'place to stay' : 'places to stay');
   const verb = d.count === 1 ? 'fails' : 'fail';
   const fails = d.fails.map((f) => `${f.name} (${f.count})`).join(', ');
-  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. Try other dates or a nearby airport.`;
+  // R25: the airport advice is for flights only; stays end with a stay-wish hint.
+  const next = d.kind === 'flight' ? 'Try other dates or a nearby airport.' : 'Try other dates or change a stay wish.';
+  return `No one-tap change finds a plan. The ${d.count} ${noun} we found ${verb}: ${fails}. ${next}`;
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------
 
-const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 
 /** "Wed Feb 24, 7:05 am" / "lands Thu Feb 25, 8:15 am · 17 h 10 m" for one direction. */
 function dirCell(d) {
@@ -583,7 +632,8 @@ const RELAXED_TEXT = {
 /** The note after "Try this", without the Undo control the page adds. */
 export function relaxedNote(ids, brief) {
   const stars = brief.toggles.hotel_class ? String(brief.toggles.hotel_class.min_stars) : '';
-  const parts = ids.map((id) => (RELAXED_TEXT[id] || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
+  const dyn = (id) => (id.startsWith('unstated:') ? `stays that don't say if they have ${wishName(id.slice(9))}` : id.startsWith('drop:') ? `${wishName(id.slice(5))} not required` : null);
+  const parts = ids.map((id) => (RELAXED_TEXT[id] || dyn(id) || id).replace('{anchor}', brief.anchor.value).replace('{stars}', stars));
   return parts.length ? `Showing plans with ${parts.join(' and ')}` : '';
 }
 

@@ -126,7 +126,8 @@ test('AC23: "How we picked" shows counts per type and offers dropped per check',
   assert.deepEqual(h.summary, ['We looked at 10 flights and 10 stays.', '3 flights and 4 stays passed every check.']);
   const rows = Object.fromEntries(h.rows.map((r) => [r.check, r.dropped]));
   assert.equal(rows['Flights: more than 1 stop'], 1);
-  assert.equal(rows['Flights: risky connection (too short, over 5 h, airport change or separate tickets)'], 2);
+  // Loop 4 (R28): the F3 line is split by cause.
+  assert.equal(rows['Flights: risky connection: 1 separate tickets, 1 too short'], 2);
   assert.equal(rows['Flights: no link to the source'], 1); // AC30c
   assert.equal(rows['Stays: no link to the source'], 1);
   assert.equal(rows['Flights: price expired at the source'], 1); // AC19

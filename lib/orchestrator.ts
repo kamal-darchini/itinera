@@ -148,7 +148,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
     const stayCache = new Map<string, any[]>();
     // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
     const windowStats: any[] = [];
-    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays}`); } };
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => { if (s.status === 'rejected') console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`); });
@@ -176,6 +176,13 @@ export async function runSearch(brief: any, opts: { relaxations?: string[] }, de
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // Loop 6b: a stay window that failed (or timed out twice) while others
+    // loaded is named on the page, with its dates and source.
+    const failedWins = windows.filter((_, i) => settled[i].status === 'rejected');
+    if (failedWins.length && result.plans.length) {
+      (result.notes as any[]).push({ code: 'stay_window_failed', source: sources.stays.name, others: windows.length - failedWins.length,
+        windows: failedWins.map((w) => ({ check_in: w.check_in, check_out: w.check_out })) });
+    }
     // R22: say on the Flights / Stays row when a soft wish was set aside ("No nonstop flights; looking at 1 stop.").
     const fNote = searchNote(result, 'flight');
     const sNote = searchNote(result, 'stay');

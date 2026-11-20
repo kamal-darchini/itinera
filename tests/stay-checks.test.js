@@ -65,7 +65,8 @@ test('Stay toggles: free cancellation only, separate beds and must-haves each ad
     must_haves: { on: true, mark: 'set', items: ['pets'] },
   } });
   const r = curate(brief, [nonstop('f')], [s]);
-  assert.deepEqual(fails(r, 's'), ['T_free_cancel', 'T_separate_beds', 'T_must_have']);
+  // Loop 4 (R25): each wish fails with its own state; sample data states "no".
+  assert.deepEqual(fails(r, 's'), ['T_free_cancel', 'T_no:separate_beds', 'T_no:pets']);
 });
 
 test('AC33: with no bathroom data, a hotel and an aparthotel can appear (assumed private); a hostel and a guesthouse are dropped under S4', () => {

@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-20.1",
+  "version": "2026-11-20.2",
   "_note": "PM-owned v0 defaults from docs/specs/plan-a-trip.md §3–4. Change numbers here, not in code. Times are local to the airport.",
 
   "flight_checks": {
@@ -73,6 +73,8 @@
     { "id": "walkable_off", "applies_to": "stay", "turn_off_toggle": "walkable", "label": "Stay up to 30 min from {anchor}" },
     { "id": "free_cancel_off", "applies_to": "stay", "turn_off_toggle": "free_cancellation_only", "label": "Allow non-refundable stays" },
     { "id": "separate_beds_off", "applies_to": "stay", "turn_off_toggle": "separate_beds", "label": "Any bed setup" },
+    { "id": "unstated", "applies_to": "stay", "per_wish": "unstated", "label": "Include stays that don't say if they have {wish}" },
+    { "id": "drop_wish", "applies_to": "stay", "per_wish": "drop", "label": "Don't require {wish}" },
     { "id": "hotel_class_lower", "applies_to": "stay", "lower_toggle": "hotel_class", "label": "Allow {stars}★ and up" },
     { "id": "hotel_class_off", "applies_to": "stay", "turn_off_toggle": "hotel_class", "label": "Any hotel class" },
     { "id": "s1_45", "applies_to": "stay", "set": { "stay_checks.S1_max_minutes_to_anchor": 45 }, "label": "Stay up to 45 min from {anchor}" },

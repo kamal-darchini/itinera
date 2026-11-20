@@ -29,6 +29,60 @@ export function isSoft(t) {
   return Boolean(t && t.on) && (t.strength === 'soft' || (t.mark === 'inferred' && t.strength !== 'hard'));
 }
 
+// ---- Stay wishes (Loop 4, spec R25) ------------------------------------------
+
+/** Every stay wish a source may state: must-have items plus Separate beds. */
+export const STAY_WISHES = ['breakfast', 'separate_beds', 'parking', 'pets', 'crib', 'accessibility', 'kitchen', 'ac'];
+/** Plain words for a wish, as the traveler would say it. */
+export const WISH_NAMES = { breakfast: 'breakfast', separate_beds: 'separate beds', parking: 'parking', pets: 'pets', crib: 'crib', accessibility: 'accessibility', kitchen: 'kitchen', ac: 'A/C' };
+export const wishName = (w) => WISH_NAMES[w] || w;
+
+/** Is one must-have item soft? The whole toggle soft (inferred or "if possible"), or that item said softly (R25). */
+export function softWish(t, item) {
+  return isSoft(t) || Boolean(t && t.on && Array.isArray(t.soft_items) && t.soft_items.includes(item));
+}
+
+/**
+ * The stay wishes this brief requires right now, with the toggle each comes
+ * from: Separate beds, and each must-have item not set aside for this run.
+ */
+export function requiredWishes(brief, suspended) {
+  const out = [];
+  if (toggleOn(brief, 'separate_beds', suspended)) out.push({ wish: 'separate_beds', toggle: 'separate_beds' });
+  if (toggleOn(brief, 'must_haves', suspended)) {
+    for (const item of brief.toggles.must_haves.items || []) {
+      if (!(suspended && suspended.has(`must_haves:${item}`))) out.push({ wish: item, toggle: 'must_haves' });
+    }
+  }
+  return out;
+}
+
+/** "Not stated" passes when the run (R22 fallback) or the traveler (R8 row) allows it for that wish. */
+export const unstatedOk = (brief, wish, toggle, suspended) =>
+  Boolean(suspended && suspended.has(`unstated:${wish}`)) || Boolean((brief.toggles[toggle].unstated_ok || []).includes(wish));
+
+// ---- Connection causes (Loop 4, spec R28) --------------------------------------
+
+/** Why a flight fails F3, the first cause in this order (How we picked splits the line by it). */
+export function f3Cause(f, cfg) {
+  const c = cfg.flight_checks;
+  if (f.ticketing === 'missing') return 'tickets_unstated';
+  if (f.ticketing !== 'single') return 'separate_tickets';
+  const lays = f.directions.flatMap((d) => d.layovers);
+  if (lays.some((l) => l.airport_change)) return 'airport_change';
+  const tooShort = (l) => l.minutes < (l.international || l.terminal_change ? c.F3_min_layover_international_or_terminal_change_min : c.F3_min_layover_domestic_min);
+  if (lays.some(tooShort)) return 'too_short';
+  return 'too_long';
+}
+export const F3_CAUSE_ORDER = ['tickets_unstated', 'separate_tickets', 'airport_change', 'too_short', 'too_long'];
+export const F3_CAUSE_NAMES = {
+  tickets_unstated: 'may be separate tickets (mixed airlines)',
+  separate_tickets: 'separate tickets',
+  airport_change: 'airport change',
+  too_short: 'too short',
+  too_long: 'over 5 h',
+};
+
 // ---- Shared ---------------------------------------------------------------
 
 /** AC30c: an offer we can't link to its source can't be shown. */
@@ -131,7 +185,7 @@ export function flightFailures(f, ctx) {
   if (!F5_fare(f)) fails.push('F5_fare');
   if (!F1(f, cfg)) fails.push('F1');
   if (!F2(f, cfg, fastest)) fails.push('F2');
-  if (!F3(f, cfg)) fails.push('F3');
+  if (!F3(f, cfg)) { fails.push('F3'); f.f3_cause = f3Cause(f, cfg); }
   // F3 needs the connection times; a cached fare with stops but no detail can't show they're safe.
   else if (f.directions.some((d) => d.stops > 0 && !d.connections_known)) fails.push('F3_unknown');
   if (!F4(f, cfg)) fails.push('F4');
@@ -169,15 +223,21 @@ export function stayFailures(s, ctx) {
     if (!known(s.walk_min) || s.walk_min > cfg.toggles.walkable_max_walk_min) fails.push('T_walkable');
   }
   if (toggleOn(brief, 'free_cancellation_only', suspended) && !s.cancellation.free) fails.push('T_free_cancel');
-  if (toggleOn(brief, 'separate_beds', suspended) && !s.room.separate_beds) fails.push('T_separate_beds');
+
   // Hotel class N★ or more (Loop 1, spec §3.3): the class must be listed by the source and ≥ N.
   if (toggleOn(brief, 'hotel_class', suspended)) {
     const min = brief.toggles.hotel_class.min_stars;
     if (!known(s.stars) || s.stars < min) fails.push('T_hotel_class');
   }
-  if (toggleOn(brief, 'must_haves', suspended)) {
-    const need = brief.toggles.must_haves.items || [];
-    if (need.some((item) => !s.amenities.includes(item))) fails.push('T_must_have');
+  // Stay wishes (R25): pass only on "yes". "No" and "not stated" fail with
+  // their own ids, so How we picked never blames a hotel for data the source
+  // didn't send. A not-stated wish that was let in is remembered for the plan.
+  s.unconfirmed = [];
+  for (const { wish, toggle } of requiredWishes(brief, suspended)) {
+    const state = (s.wish_states && s.wish_states[wish]) || 'unknown';
+    if (state === 'yes') continue;
+    if (state === 'unknown' && unstatedOk(brief, wish, toggle, suspended)) { s.unconfirmed.push(wish); continue; }
+    fails.push(state === 'no' ? `T_no:${wish}` : `T_unstated:${wish}`);
   }
   return fails;
 }
@@ -222,10 +282,11 @@ export function checkLabel(id, cfg, brief, kind) {
     S4: 'Stays: shared or unknown bathroom',
     T_walkable: `Stays: more than ${cfg.toggles.walkable_max_walk_min} min walk from ${anchor}`,
     T_free_cancel: 'Stays: no free cancellation',
-    T_separate_beds: 'Stays: no separate beds',
-    T_must_have: 'Stays: missing a must-have',
+
     T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
+  if (id.startsWith('T_no:')) return `Stays: no ${wishName(id.slice(5))}`;
+  if (id.startsWith('T_unstated:')) return `Stays: the source doesn't say if they have ${wishName(id.slice(11))}`;
   return labels[id] || id;
 }
 
@@ -246,6 +307,8 @@ export function failName(id, cfg, brief) {
     S3: "doesn't fit the party",
     S4: 'shared or unknown bathroom',
   };
+  if (id.startsWith('T_no:')) return `no ${wishName(id.slice(5))}`;
+  if (id.startsWith('T_unstated:')) return `${wishName(id.slice(11))} not stated`;
   return names[id] || checkShortName(id, cfg, brief);
 }
 
@@ -258,10 +321,10 @@ export function checkShortName(id, cfg, brief) {
     T_arrive_before: 'Arrive before',
     T_walkable: `Walkable to ${brief.anchor.value}`,
     T_free_cancel: 'Free cancellation only',
-    T_separate_beds: 'Separate beds',
-    T_must_have: 'Your must-haves',
+
     T_hotel_class: `Hotel class ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★ or more`,
   };
+  if (id.startsWith('T_no:') || id.startsWith('T_unstated:')) return `Requiring ${wishName(id.split(':')[1])}`;
   return names[id] || checkLabel(id, cfg, brief).replace(/^(Flights|Stays): /, '');
 }
 

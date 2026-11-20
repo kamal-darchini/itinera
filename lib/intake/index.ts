@@ -157,7 +157,48 @@ export function applyReading(base: any, r: any, places: any, today: string): any
   }
   if (extraOrigin.length && !b.origin.value) b.notes.push(`We don't have ${list(extraOrigin)} as a starting point in this prototype yet.`);
 
+  applyLoop4Reading(b, r);
   return finishBrief(b, places);
+}
+
+// ---- Loop 4 (spec R25–R27), one block so it merges cleanly ---------------------
+const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const timeToggle = (t: any, current: any) => {
+  if (!t || t.strength === 'off' || t.time === null) return { ...current, on: false, mark: 'default' };
+  if (!HHMM.test(t.time) || !['read', 'soft', 'inferred'].includes(t.strength)) throw new Error('bad flight time');
+  return { on: true, mark: t.strength === 'inferred' ? 'inferred' : 'read', value: t.time, ...(t.strength === 'soft' ? { strength: 'soft' } : {}) };
+};
+
+/**
+ * Times, budget forms and soft must-haves from the model's `loop4` block. A
+ * reading without it (older recordings) keeps the keyword parser's values.
+ */
+export function applyLoop4Reading(b: any, r: any) {
+  const l = r.loop4;
+  if (l === undefined) return;
+  if (!l || typeof l !== 'object') throw new Error('bad loop4');
+  b.toggles.depart_after = timeToggle(l.depart_after, b.toggles.depart_after);
+  b.toggles.arrive_before = timeToggle(l.arrive_before, b.toggles.arrive_before);
+  const said = typeof l.budget_said === 'string' ? l.budget_said.trim().slice(0, 40) : '';
+  if (l.budget_kind === 'per_person' && b.budget.amount) {
+    // R27: "$1,500 per person" → × travelers, a guess, with a note.
+    const party = (b.travelers.adults || 0) + b.travelers.children.length;
+    if (party > 0) {
+      const total = b.budget.amount * party;
+      b.notes.push(`We read "${said || `$${b.budget.amount.toLocaleString('en-US')} per person`}" as $${total.toLocaleString('en-US')} for ${party}.`);
+      b.budget = { amount: total, mark: 'inferred' };
+    }
+  } else if (l.budget_kind === 'per_night') {
+    // Not a trip budget: an R17 note quoting it.
+    b.budget = { amount: null, mark: 'default' };
+    if (said && !b.wishes.includes(said)) b.wishes.push(said);
+  } else if (!['none', 'total'].includes(l.budget_kind)) throw new Error('bad budget kind');
+  const soft = Array.isArray(l.soft_must_haves) ? l.soft_must_haves : [];
+  const mh = b.toggles.must_haves;
+  if (mh && mh.on) {
+    mh.soft_items = soft.filter((i: string) => mh.items.includes(i));
+    if (mh.soft_items.length === mh.items.length && mh.items.length) mh.mark = 'inferred';
+  }
 }
 
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any }): Promise<IntakeResult> {

@@ -19,7 +19,7 @@
 //     test-only switch ITINERA_ALLOW_UNLINKED_STAYS=true keeps it, marked
 //     `unlinked_test_mode` so its row says "No booking link (test mode)".
 
-import { fetchJson } from '../http.ts';
+import { fetchJson, HttpError } from '../http.ts';
 import { minutesToAnchor } from '../geo.ts';
 import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
@@ -68,26 +68,100 @@ function fillTemplate(tpl: string, v: Record<string, string>): string {
   return tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(v[k] ?? ''));
 }
 
-/** One hotel's rates → up to two raw stays: the cheapest fitting rate, and the cheapest refundable one. */
+// ---- Loop 4: rooms, stay wishes, address (spec R25, R26, R29) ---------------
+
+/**
+ * R26: ceil(adults ÷ 2) rooms, one occupancy each, adults spread evenly and
+ * each child put in the room with the fewest people so far.
+ */
+export function liteapiOccupancies(brief: Brief): { adults: number; children: number[] }[] {
+  const adults = brief.travelers.adults;
+  const rooms = Math.max(1, Math.ceil(adults / 2));
+  const occ = Array.from({ length: rooms }, (_, i) => ({ adults: Math.floor(adults / rooms) + (i < adults % rooms ? 1 : 0), children: [] as number[] }));
+  for (const age of brief.travelers.children || []) {
+    const room = occ.reduce((best, o) => (o.adults + o.children.length < best.adults + best.children.length ? o : best), occ[0]);
+    room.children.push(age);
+  }
+  return occ;
+}
+
+/** R25 breakfast from the board: BB / HB / FB / AI (or "breakfast" in its name) = yes, RO / "Room only" = no, else not stated. */
+export function breakfastState(rate: any): 'yes' | 'no' | 'unknown' {
+  const board = String(rate?.boardType || '').toUpperCase();
+  const name = String(rate?.boardName || '').toLowerCase();
+  if (['BB', 'HB', 'FB', 'AI'].includes(board) || /breakfast/.test(name)) return 'yes';
+  if (board === 'RO' || /room only/.test(name)) return 'no';
+  return 'unknown';
+}
+
+/**
+ * R25 separate beds from the room name: "Twin", "2 beds", "two double" = yes;
+ * "Double", "King", "Queen" alone = no; both ("Double or Twin") or neither =
+ * not stated. "1 Twin" is one bed, so it says nothing.
+ */
+export function separateBedsState(roomName: string): 'yes' | 'no' | 'unknown' {
+  const n = String(roomName || '').toLowerCase();
+  const two = /\b(?:2|two)\s+(?:beds?|singles?|single beds?|doubles?|double beds?|twins?|twin beds?)\b/.test(n);
+  const twin = /\btwin\b/.test(n) && !/\b(?:1|one)\s+twin\b/.test(n);
+  const big = /\b(?:double|king|queen)\b/.test(n.replace(/\b(?:2|two)\s+doubles?\b/g, ''));
+  if ((two || twin) && big) return 'unknown';
+  if (two || twin) return 'yes';
+  if (big) return 'no';
+  return 'unknown';
+}
+
+/** R29: the source's district, else its street address, never the city name alone. */
+export const stayArea = (hotel: any) => hotel.district || hotel.address || 'Address not listed';
+
+/** A wish is yes only if every room's rate says so; no if any says no. */
+function allRates(states: string[]): 'yes' | 'no' | 'unknown' {
+  if (states.includes('no')) return 'no';
+  return states.every((x) => x === 'yes') ? 'yes' : 'unknown';
+}
+
+/**
+ * The bookable options in one hotel's rates for the requested rooms. One room:
+ * each rate that sleeps the party. Several rooms (R26): a room type offering a
+ * rate for every occupancy, each sleeping its share; the price is the offer's
+ * total for all rooms (or the sum of its rates). Never one room's price × N.
+ */
+function roomOptions(rates: any, occ: { adults: number; children: number[] }[]) {
+  const ok = (r: any) => r.retailRate && r.retailRate.total && r.retailRate.total[0];
+  const total = (r: any) => Number(r.retailRate.total[0].amount);
+  if (occ.length === 1) {
+    const party = occ[0].adults + occ[0].children.length;
+    return (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).filter((r: any) => ok(r) && (r.maxOccupancy || 0) >= party).map((r: any) => ({ rates: [r], total: total(r) })));
+  }
+  const out: any[] = [];
+  for (const rt of rates?.roomTypes || []) {
+    const per = occ.map((o, i) => (rt.rates || []).find((r: any) => ok(r) && (r.occupancyNumber ?? 1) === i + 1 && (r.maxOccupancy || 0) >= o.adults + o.children.length));
+    if (per.some((r) => !r)) continue; // no offer for the full set of rooms: not shown
+    const offer = Number(rt.offerRetailRate?.amount);
+    out.push({ rates: per, total: Number.isFinite(offer) && offer > 0 ? offer : per.reduce((t: number, r: any) => t + total(r), 0) });
+  }
+  return out;
+}
+
+/** One hotel's rates → up to two raw stays: the cheapest option, and the cheapest refundable one. */
 export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null, allowUnlinked = false): RawStay[] {
-  const party = brief.travelers.adults + brief.travelers.children.length;
-  const all = (rates?.roomTypes || []).flatMap((rt: any) => (rt.rates || []).map((r: any) => ({ ...r, offerId: rt.offerId })));
-  const fitting = all
-    .filter((r: any) => (r.maxOccupancy || 0) >= party && r.retailRate && r.retailRate.total && r.retailRate.total[0])
-    .map((r: any) => ({ r, total: Number(r.retailRate.total[0].amount) }))
-    .sort((a: any, b: any) => a.total - b.total);
-  const picks = [fitting[0], fitting.find((x: any) => x.r.cancellationPolicies?.refundableTag === 'RFN')].filter(Boolean);
+  const occ = liteapiOccupancies(brief);
+  const refundable = (o: any) => o.rates.every((r: any) => r.cancellationPolicies?.refundableTag === 'RFN');
+  const options = roomOptions(rates, occ).sort((a: any, b: any) => a.total - b.total);
+  const picks = [options[0], options.find(refundable)].filter(Boolean);
   const unique = [...new Set(picks)];
   const toAnchor = minutesToAnchor(hotel.latitude, hotel.longitude, anchor.lat, anchor.lng);
   return unique.map((p: any, i: number) => {
-    const fees = p.r.retailRate.taxesAndFees;
-    const excluded = Array.isArray(fees) ? fees.filter((f: any) => f.included === false).reduce((s: number, f: any) => s + Number(f.amount || 0), 0) : undefined;
-    const refundable = p.r.cancellationPolicies?.refundableTag === 'RFN';
-    const deadline = refundable ? (p.r.cancellationPolicies.cancelPolicyInfos || []).map((c: any) => c.cancelTime).filter(Boolean).sort()[0] : null;
+    const first = p.rates[0];
+    const excluded = p.rates.some((r: any) => Array.isArray(r.retailRate.taxesAndFees))
+      ? p.rates.flatMap((r: any) => r.retailRate.taxesAndFees || []).filter((f: any) => f.included === false).reduce((s: number, f: any) => s + Number(f.amount || 0), 0)
+      : undefined;
+    const isRfn = refundable(p);
+    const deadline = isRfn ? p.rates.flatMap((r: any) => (r.cancellationPolicies.cancelPolicyInfos || []).map((c: any) => c.cancelTime)).filter(Boolean).sort()[0] : null;
     const link = bookingUrl ? fillTemplate(bookingUrl, {
       hotelId: hotel.id, checkin: win.check_in, checkout: win.check_out,
       adults: String(brief.travelers.adults), children: brief.travelers.children.join(','),
     }) : null;
+    const name = first.name || '';
     return {
       id: `la-${hotel.id}-${i === 0 ? 'low' : 'rfn'}`,
       kind: 'stay',
@@ -95,7 +169,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       price_type: 'live_quote',
       retrieved_at: new Date(now).toISOString(),
       expires_at: null,
-      currency: p.r.retailRate.total[0].currency || 'USD',
+      currency: first.retailRate.total[0].currency || 'USD',
       item_url: link,
       search_url: null,
       unlinked_test_mode: !link && allowUnlinked,
@@ -103,22 +177,36 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       type: hotel.typeName || 'missing',
       // Hotel class as LiteAPI lists it (/data/hotels `stars`, already in the response; spec R21). 0 or absent = not listed.
       stars: Number(hotel.stars) > 0 ? Number(hotel.stars) : null,
-      area: hotel.district || hotel.city || '',
+      area: stayArea(hotel),
       lat: hotel.latitude,
       lng: hotel.longitude,
       to_anchor: toAnchor,
       terrain_note: 'Itinera estimate from the map',
       airport_transfer_min: null,
       review: { score: hotel.rating, scale: 10, count: hotel.reviewCount }, // VERIFY scale
-      room: { type: p.r.name, rooms: 1, sleeps: p.r.maxOccupancy, beds: 'missing', separate_beds: false, bathroom: bathroomFrom(p.r.name || '') },
+      room: {
+        // "2 rooms · Standard Twin Room" (R26); the price below is for all of them.
+        type: occ.length > 1 ? `${occ.length} rooms · ${name}` : name,
+        rooms: occ.length,
+        sleeps: p.rates.reduce((t: number, r: any) => t + (r.maxOccupancy || 0), 0),
+        beds: 'missing',
+        separate_beds: false,
+        bathroom: bathroomFrom(name),
+      },
       price: {
         nightly: p.total / win.nights,
         taxes_total: 0, // included in total (VERIFY)
         // Fees paid at the hotel; unknown when the rate lists no taxes/fees at all.
         fees_per_stay: excluded,
       },
-      cancellation: { free: refundable, deadline: deadline ? String(deadline).slice(0, 10) : null },
+      cancellation: { free: isRfn, deadline: deadline ? String(deadline).slice(0, 10) : null },
       amenities: [],
+      // R25: what LiteAPI's rates say; everything else is not stated (never "no").
+      wish_states: {
+        breakfast: allRates(p.rates.map(breakfastState)),
+        separate_beds: allRates(p.rates.map((r: any) => separateBedsState(r.name))),
+        parking: 'unknown', pets: 'unknown', crib: 'unknown', accessibility: 'unknown', kitchen: 'unknown', ac: 'unknown',
+      },
       check_in: hotel.checkinCheckoutTimes?.checkin || null,
       check_out: hotel.checkinCheckoutTimes?.checkout || null,
     };
@@ -139,13 +227,34 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       if (!ok.ok) throw new BudgetRefused('LiteAPI', ok.reason!);
     };
     const limit = ctx.data.hotelsPerCall || 50;
-    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0 };
+    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0, retries: 0 };
+    // PM-11: one automatic retry for a call that times out, inside this window's
+    // time budget (two provider timeouts). Each try goes through the cost guard.
+    // If the retry fails too, the error names LiteAPI.
+    const windowStarted = Date.now();
+    const windowBudgetMs = 2 * ctx.timeoutMs;
+    const call = async (url: string, init: any, what: string) => {
+      await ask();
+      try {
+        return await fetchJson(ctx.fetch, url, init, ctx.timeoutMs);
+      } catch (e: any) {
+        const left = windowStarted + windowBudgetMs - Date.now();
+        if (!(e instanceof HttpError && e.status === 0) || left < Math.min(1000, ctx.timeoutMs / 2)) throw e;
+        stats.retries = (stats.retries || 0) + 1;
+        await ask();
+        try {
+          return await fetchJson(ctx.fetch, url, init, Math.min(ctx.timeoutMs, left));
+        } catch (e2: any) {
+          if (e2 instanceof HttpError && e2.status === 0) throw new Error(`LiteAPI timed out twice (${what})`);
+          throw e2;
+        }
+      }
+    };
     const report = () => ctx.onStats?.(stats);
     const usable = (body: any) => (body?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
 
     // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
-    await ask();
-    let content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, ctx.timeoutMs);
+    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, 'hotels');
     stats.hotels = (content?.data || []).length;
     let hotels: any[] = usable(content);
     // 2. Fallback, one more capped call: the city-wide query that Kamal's direct
@@ -153,8 +262,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     //    the anchor. Used only when the radius query gave nothing usable.
     if (!hotels.length) {
       stats.query = 'city';
-      await ask();
-      content = await fetchJson(ctx.fetch, `${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, ctx.timeoutMs);
+      content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, 'hotels');
       stats.hotels += (content?.data || []).length;
       const d = (h: any) => (h.latitude - anchor.lat) ** 2 + (h.longitude - anchor.lng) ** 2;
       hotels = usable(content).sort((a: any, b: any) => d(a) - d(b)).slice(0, limit);
@@ -166,20 +274,19 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     const names = needTypes ? await hotelTypeNames(headers, ctx, ask) : new Map<number, string>();
     for (const h of hotels) h.typeName = hotelTypeName(h, names);
 
-    await ask();
-    const rates = await fetchJson(ctx.fetch, `${BASE}/hotels/rates`, {
+    const rates = await call(`${BASE}/hotels/rates`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         hotelIds: hotels.map((h) => h.id).slice(0, ctx.data.hotelsPerCall || 50),
-        occupancies: [{ adults: brief.travelers.adults, children: brief.travelers.children }],
+        occupancies: liteapiOccupancies(brief), // R26: one per room, ceil(adults ÷ 2) rooms
         currency: 'USD',
         guestNationality: 'US',
         checkin: win.check_in,
         checkout: win.check_out,
         timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
       }),
-    }, ctx.timeoutMs);
+    }, 'rates');
     const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
     stats.rate_hotels = byHotel.size;
     stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);

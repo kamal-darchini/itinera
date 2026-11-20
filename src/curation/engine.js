@@ -26,7 +26,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
@@ -101,12 +101,36 @@ function applyLiveQuotes(rawFlights, state, quotes) {
 /** Count each dropped offer under its first failing check (R9). */
 function countDrops(offers, kind, config, brief) {
   const counts = new Map();
+  const byId = new Map();
   for (const o of offers) {
     if (o.failures.length === 0) continue;
     const id = o.failures[0];
     counts.set(id, (counts.get(id) || 0) + 1);
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(o);
   }
-  return [...counts.entries()].map(([id, count]) => ({ kind, check: id, label: checkLabel(id, config, brief, kind), count }));
+  return [...counts.entries()].map(([id, count]) => ({ kind, check: id, label: dropLabel(id, byId.get(id), config, brief, kind), count }));
+}
+
+/**
+ * The How we picked label for one check. Two Loop 4 refinements:
+ *   F3 is split by cause (R28): "Flights: risky connection: 3 may be separate
+ *   tickets (mixed airlines), 1 airport change, 1 too short, 2 over 5 h".
+ *   A wish the source doesn't state names the source (R25): "Stays: LiteAPI
+ *   doesn't say if they have pets".
+ */
+function dropLabel(id, offers, config, brief, kind) {
+  if (id === 'F3') {
+    const n = new Map();
+    for (const o of offers) n.set(o.f3_cause, (n.get(o.f3_cause) || 0) + 1);
+    return `Flights: risky connection: ${F3_CAUSE_ORDER.filter((c) => n.has(c)).map((c) => `${n.get(c)} ${F3_CAUSE_NAMES[c]}`).join(', ')}`;
+  }
+  if (id.startsWith('T_unstated:')) {
+    const sources = [...new Set(offers.map((o) => o.source))];
+    const who = sources.length === 1 ? sources[0] : 'The source';
+    return `Stays: ${who} doesn't say if they have ${wishName(id.slice(11))}`;
+  }
+  return checkLabel(id, config, brief, kind);
 }
 
 /** Which check ruled out every flight (or stay)? The one most offers fail; toggles win ties. */
@@ -165,7 +189,46 @@ function relaxStep(r, brief, config, suspended) {
     return { brief: { ...brief, toggles: { ...brief.toggles, [r.lower_toggle]: { ...t, ...value } } }, config, label: r.label.replace('{stars}', String(value.min_stars)), apply: { set_toggle: r.lower_toggle, value }, touches: r.lower_toggle };
   }
   if (r.set) return { brief, config: withConfig(config, r.set), label: r.label, apply: { set: r.set }, touches: Object.keys(r.set)[0] };
+  if (r.allow_unstated) {
+    // R25 / §9 Q9: "Include stays that don't say if they have <wish>": not stated passes, "no" still fails.
+    const name = r.toggle;
+    const t = brief.toggles[name];
+    const allowed = t.unstated_ok || [];
+    if (!t || !t.on || allowed.includes(r.allow_unstated) || suspended.has(`unstated:${r.allow_unstated}`)) return null;
+    const value = { unstated_ok: [...allowed, r.allow_unstated] };
+    return { brief: { ...brief, toggles: { ...brief.toggles, [name]: { ...t, ...value } } }, config, label: r.label, apply: { set_toggle: name, value }, touches: `wish:${r.allow_unstated}` };
+  }
+  if (r.drop_wish) {
+    // "Don't require <wish>" for a must-have item (the must-have twin of "Any bed setup").
+    const t = brief.toggles.must_haves;
+    if (!t || !t.on || !(t.items || []).includes(r.drop_wish)) return null;
+    const items = t.items.filter((i) => i !== r.drop_wish);
+    const value = { items, on: items.length > 0 };
+    return { brief: { ...brief, toggles: { ...brief.toggles, must_haves: { ...t, ...value } } }, config, label: r.label, apply: { set_toggle: 'must_haves', value }, touches: `wish:${r.drop_wish}` };
+  }
   return null;
+}
+
+/**
+ * Config relaxations marked `per_wish` become one row per required stay wish
+ * (R25): "Include stays that don't say if they have pets", "Don't require pets".
+ */
+function expandPerWish(relaxations, brief, suspended) {
+  const out = [];
+  for (const r of relaxations) {
+    if (!r.per_wish) { out.push(r); continue; }
+    const wishes = [];
+    const sb = brief.toggles.separate_beds;
+    if (sb && sb.on && !suspended.has('separate_beds')) wishes.push({ wish: 'separate_beds', toggle: 'separate_beds' });
+    const mh = brief.toggles.must_haves;
+    if (mh && mh.on && !suspended.has('must_haves')) for (const i of mh.items || []) if (!suspended.has(`must_haves:${i}`)) wishes.push({ wish: i, toggle: 'must_haves' });
+    for (const { wish, toggle } of wishes) {
+      const label = r.label.replace('{wish}', wishName(wish));
+      if (r.per_wish === 'unstated') out.push({ id: `unstated:${wish}`, applies_to: 'stay', label, allow_unstated: wish, toggle });
+      if (r.per_wish === 'drop' && toggle === 'must_haves') out.push({ id: `drop:${wish}`, applies_to: 'stay', label, drop_wish: wish });
+    }
+  }
+  return out;
 }
 
 /** "Allow connections up to 6 h" + "Allow flights at any hour" → "Allow connections up to 6 h and flights at any hour". */
@@ -183,7 +246,7 @@ function pairLabel(a, b) {
 export function findRelaxations(input, blocking, suspended = new Set()) {
   const { brief, config } = input;
   const anchor = (label) => label.replace('{anchor}', brief.anchor.value);
-  const steps = config.relaxations.filter((r) => !blocking || r.applies_to === blocking.kind);
+  const steps = expandPerWish(config.relaxations, brief, suspended).filter((r) => !blocking || r.applies_to === blocking.kind);
   const run = (b, c) => runCuration({ ...input, brief: b, config: c, liveCheck: null, skipRelaxations: true });
   const rank = (a, b) => b.plans - a.plans || a.from - b.from;
 
@@ -235,17 +298,33 @@ export function runCuration(input) {
   const aside = [];
   // Set aside the fewest soft toggles of one kind: each alone in §3.3 order
   // (the first that works wins), else all of them. Hard toggles never move.
+  // Each soft wish is a unit of steps, tried in order: a stay wish first lets
+  // in stays that don't say ("unstated:<wish>", R25), then is set aside.
+  const unitsFor = (names) => {
+    const tg = input.brief.toggles;
+    const units = [];
+    for (const n of names) {
+      if (n === 'must_haves') {
+        for (const i of (tg.must_haves && tg.must_haves.on ? tg.must_haves.items : [])) if (softWish(tg.must_haves, i)) units.push([`unstated:${i}`, `must_haves:${i}`]);
+      } else if (isSoft(tg[n])) units.push(n === 'separate_beds' ? ['unstated:separate_beds', 'separate_beds'] : [n]);
+    }
+    return units.map((u) => u.filter((k) => !base.has(k))).filter((u) => u.length);
+  };
   const setAside = (names, works) => {
-    const softs = names.filter((n) => isSoft(input.brief.toggles[n]) && !base.has(n));
-    if (!softs.length) return;
-    for (const n of softs) {
-      const trial = evaluate(input, rawFlights, new Set([...base, n]));
-      if (works(trial)) { state = trial; base = new Set([...base, n]); aside.push(n); return; }
+    const units = unitsFor(names);
+    if (!units.length) return;
+    for (const u of units) {
+      for (let k = 1; k <= u.length; k++) {
+        const steps = u.slice(0, k);
+        const trial = evaluate(input, rawFlights, new Set([...base, ...steps]));
+        if (works(trial)) { state = trial; base = new Set([...base, ...steps]); aside.push(...steps); return; }
+      }
     }
     // Nothing works even with all of them aside: they stay aside, and R8 runs on the hard checks (R22, R23).
-    state = evaluate(input, rawFlights, new Set([...base, ...softs]));
-    base = new Set([...base, ...softs]);
-    aside.push(...softs);
+    const all = units.flat();
+    state = evaluate(input, rawFlights, new Set([...base, ...all]));
+    base = new Set([...base, ...all]);
+    aside.push(...all);
   };
   if (state.flights.length > 0 && state.goodFlights.length === 0) setAside(FLIGHT_TOGGLES, (t) => t.goodFlights.length > 0);
   if (state.goodFlights.length > 0 && state.picked.plans.length === 0) setAside(STAY_TOGGLES, (t) => t.picked.plans.length > 0);
@@ -272,7 +351,11 @@ export function runCuration(input) {
 
   // One note per set-aside wish, flights first (R22; the overnight and class notes keep their §3.3 copy).
   const hc = input.brief.toggles.hotel_class;
-  const asideNotes = aside.map((n) => (n === 'no_overnight' ? { code: 'overnight_fallback' }
+  // A wish both let in as "not stated" and then set aside gets only the set-aside note.
+  const shown = aside.filter((n) => !(n.startsWith('unstated:') && (aside.includes(`must_haves:${n.slice(9)}`) || (n === 'unstated:separate_beds' && aside.includes('separate_beds')))));
+  const asideNotes = shown.map((n) => (n.startsWith('unstated:') ? { code: 'unstated_ok', wish: n.slice(9) }
+    : n.startsWith('must_haves:') ? { code: 'soft_aside', toggle: 'must_haves', wish: n.slice(11), kind: 'stay' }
+    : n === 'no_overnight' ? { code: 'overnight_fallback' }
     : n === 'hotel_class' ? { code: 'class_fallback', min_stars: hc.min_stars }
     : { code: 'soft_aside', toggle: n, kind: FLIGHT_TOGGLES.includes(n) ? 'flight' : 'stay',
       walk_min: input.config.toggles.walkable_max_walk_min, max_min: input.config.stay_checks.S1_max_minutes_to_anchor }));
@@ -280,6 +363,12 @@ export function runCuration(input) {
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   const { plans, fewer, qualified, over_budget } = state.picked;
   if (over_budget > 0) notes.push({ code: 'over_budget', amount: over_budget });
+  // L4-D6: the stay starts on the landing day (AC32), so it can be shorter than
+  // the trip the traveler typed. Say why, after the other notes.
+  const first = plans[0];
+  if (first && input.brief.dates.nights && first.stay.nights < input.brief.dates.nights) {
+    notes.push({ code: 'stay_shorter', land: first.stay.check_in_date, out: first.stay.check_out_date, nights: first.stay.nights });
+  }
 
   const { config, brief } = input;
   const result = {

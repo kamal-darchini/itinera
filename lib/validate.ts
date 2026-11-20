@@ -42,6 +42,13 @@ export function validateBrief(input: any, places: any, today: string): any {
   }
   for (const k of ['depart_after', 'arrive_before']) if (!/^\d{2}:\d{2}$/.test(b.toggles[k].value)) fail(`bad ${k}`);
   if (!Array.isArray(b.toggles.must_haves.items) || b.toggles.must_haves.items.some((i: any) => !MUST.has(i))) fail('bad must-haves');
+  // Loop 4 (R25): soft items must be among the items; "not stated is fine" only for known wishes.
+  const mh = b.toggles.must_haves;
+  if (mh.soft_items !== undefined && (!Array.isArray(mh.soft_items) || mh.soft_items.some((i: any) => !mh.items.includes(i)))) fail('bad must-haves');
+  for (const k of ['must_haves', 'separate_beds']) {
+    const u = b.toggles[k].unstated_ok;
+    if (u !== undefined && (!Array.isArray(u) || u.some((i: any) => !(MUST.has(i) || i === 'separate_beds')))) fail(`bad toggle ${k}`);
+  }
   const city = places.cities[b.destination.value];
   b.anchor = { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
   b.extra_destinations = [];

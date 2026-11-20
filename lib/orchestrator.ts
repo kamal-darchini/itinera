@@ -12,6 +12,10 @@
 //   5. Trace     every step to the store (runs/{id}/steps), and streamed to
 //      the page as it happens.
 //
+// Roadmap #1 (lib/result-cache.ts): before step 0, the same live brief within
+// 3 h is answered from its saved result: no provider or layout call, no search
+// counted. `fresh: true` ("Check prices again") skips that.
+//
 // Every provider call goes through the cost guard inside its adapter. A whole
 // run is cut off after ITINERA_RUN_TIMEOUT_MS.
 // ============================================================================
@@ -34,11 +38,13 @@ import { composeLayout } from './layout.ts';
 import { saveSnapshot } from './trip.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary } from './run-log.ts';
+import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
   | { type: 'blocked'; reason: string; message: string }
-  | { type: 'result'; run_id: string; sample: boolean; result: any }
+  // Roadmap #1: `cached` when the result is a saved one (run_id is then the run that searched).
+  | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string } }
   // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
   | { type: 'layout'; run_id: string; layout: any; result: any }
   | { type: 'error'; run_id: string; message: string };
@@ -108,7 +114,36 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' 
   }
 }
 
-export async function runSearch(brief: any, opts: { relaxations?: string[]; intakeId?: string; layout?: 'ai' }, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
+type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean };
+
+/** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
+function sourcesTag(s: Sources): string {
+  return [s.sample ? 'sample' : 'live', s.flights.name, s.liveCheck?.name || '-', s.stays.name, s.upgrade?.name || '-'].join('|');
+}
+
+/**
+ * Roadmap #1: answer from a saved result. The run log still gets a run (cache: 'hit',
+ * cache_of: the run that searched, cost 0 calls); the page gets that run's id, so its
+ * share link is the saved trip, and `cached.checked_at` for "Prices checked …".
+ */
+async function answerFromCache(hit: CacheHit, key: string, brief: any, config: any, opts: SearchOpts, deps: SearchDeps, runId: string, started: number, emit: (e: SearchEvent) => void): Promise<void> {
+  const now = deps.now || Date.now;
+  const meter = meterBudget(deps.budget);
+  const intake = await linkedIntake(deps.store, opts.intakeId);
+  const store = withRunCost(deps.store, meter, intake, () => now() - started);
+  const of = hit.entry.run_id;
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: false, steps: [], usd: 0, cache: 'hit', cache_of: of, brief_key: key, ...runLogStart(pickTeamConfig(), config, brief, opts.relaxations, intake) });
+  const ageMin = Math.round(hit.ageMs / 60000);
+  await store.addStep(runId, { step: 'cache', status: 'done', ms: now() - started, calls: 0, note: `Same search as run ${of}, ${ageMin} min ago: its result is shown.`, details: { of_run: of, checked_at: hit.entry.checked_at, age_min: ageMin }, at: new Date(now()).toISOString() });
+  emit({ type: 'result', run_id: of, sample: false, result: hit.result, cached: { checked_at: hit.entry.checked_at, of_run: of } });
+  console.log(`[run ${runId}] cache hit: run ${of}, ${ageMin} min old`);
+  await store.finishRun(runId, {
+    status: 'done', ms: now() - started, result_ms: now() - started,
+    plans: (hit.result.plans || []).map((p: any) => ({ key: p.key, total: p.total })),
+  });
+}
+
+export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
   const now = deps.now || Date.now;
   const runId = (deps.newId || (() => crypto.randomUUID()))();
   const started = now();
@@ -120,6 +155,20 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     steps.push(step);
     await store.addStep(runId, step);
   };
+
+  // Roadmap #1: the same live search within the cache time is answered from its saved result.
+  const config = configWithRelaxations(data.config, opts.relaxations || []);
+  const cacheTtl = settings.limits.resultCacheMin * 60_000;
+  const cacheKey = !sources.sample && cacheTtl > 0
+    ? briefKey(brief, { configVersion: config.version, relaxations: opts.relaxations || [], sources: sourcesTag(sources), revision: process.env.K_REVISION })
+    : null;
+  if (cacheKey && !opts.fresh) {
+    const hit = await lookup(store, cacheKey, started, cacheTtl);
+    if (hit) return answerFromCache(hit, cacheKey, brief, config, opts, deps, runId, started, emit);
+  }
+  const cacheLog = cacheKey ? { cache: 'miss' as const, brief_key: cacheKey, ...(opts.fresh ? { fresh: true } : {}) } : {};
+  // Kept only when nothing failed along the way (a failed part may load next time).
+  let cacheable = Boolean(cacheKey);
 
   // 0. Cost guard: the daily search cap.
   // Loop 7 (R49): a 2-city search needs one Ignav call per leg; stop before any call if they don't fit today.
@@ -136,14 +185,13 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     return;
   }
 
-  const config = configWithRelaxations(data.config, opts.relaxations || []);
   // L7-T2 run log (lib/run-log.ts): the arm and its propensity, a per-run
   // meter on the cost guard, and the intake reading the page links to.
   const rl = pickTeamConfig();
   const meter = meterBudget(budget);
   const intake = await linkedIntake(store, opts.intakeId);
   store = withRunCost(deps.store, meter, intake, () => now() - started);
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall } as any,
@@ -161,7 +209,10 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     },
   } });
 
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts);
+  const keep = async (checkedAt: number, kept: boolean) => {
+    if (kept && cacheable && cacheKey) await remember(deps.store, cacheKey, runId, checkedAt);
+  };
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep });
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -176,6 +227,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
         await log({ step: 'upgrade_flights', status: 'done', ms: now() - t0, source: sources.upgrade!.name, looked: raws.length, calls: 1, details: { cabin: upCabin } });
         return raws;
       } catch (e: any) {
+        cacheable = false;
         await log({ step: 'upgrade_flights', status: 'failed', ms: now() - t0, source: sources.upgrade!.name, note: e instanceof BudgetRefused ? `paused: ${e.reason}` : String(e.message || e).slice(0, 120), details: { cabin: upCabin } });
         return [];
       }
@@ -210,6 +262,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
         emit({ type: 'step', step: 'live_check', status: 'done', looked: rawFlights.length, passed: r.matched, note });
       } catch (e: any) {
         liveFailed = sources.liveCheck.name;
+        cacheable = false;
         const note = e instanceof BudgetRefused
           ? `${liveFailed} paused (${e.reason}). Using saved prices.`
           : `${liveFailed} didn't respond. Using saved prices.`;
@@ -241,6 +294,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => { if (s.status === 'rejected') console.log(`[run ${runId}] stays ${windows[i].key} failed: ${String((s.reason && s.reason.message) || s.reason)}`); });
     const failedStays = settled.filter((s) => s.status === 'rejected');
+    if (failedStays.length) cacheable = false;
     const stayCount = [...stayCache.values()].reduce((n, l) => n + l.length, 0);
     if (windows.length && failedStays.length === windows.length) {
       const note = `${sources.stays.name} didn't respond.`;
@@ -293,7 +347,7 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
     const resultMs = checkedAt - started;
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations });
+    await keep(checkedAt, await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
@@ -315,7 +369,8 @@ export async function runSearch(brief: any, opts: { relaxations?: string[]; inta
 // between the cities); LiteAPI ≤ 2 windows per city × (hotel list + rates
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
-async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {}): Promise<void> {
+async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -374,7 +429,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       // One window at a time: three parallel hotel searches made the LiteAPI sandbox fail (live, 2026-11-20).
       for (const w of p.windows) {
         try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
-        catch (e: any) { failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
+        catch (e: any) { reuse.fail(); failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
       }
       // Polish 3: the city's row says right away whether its stays loaded.
       const got = p.windows.filter((w) => cache.has(`${p.city}|${w.key}`));
@@ -421,7 +476,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations });
+    await reuse.keep(checkedAt, await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),

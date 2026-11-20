@@ -48,6 +48,11 @@ export type RunRecord = {
   intake?: IntakeRecord | null;
   /** Decision #59: the AI layout plan for this run, when one was asked for (lib/layout.ts). */
   layout?: { source: 'ai' | 'default'; plan: unknown; ms: number; usd: number; reason?: string; dropped?: string[] };
+  /** Roadmap #1: 'hit' = answered from a saved result (cache_of = that run), 'miss' = searched; brief_key is the cache key. */
+  cache?: 'hit' | 'miss';
+  cache_of?: string;
+  brief_key?: string;
+  fresh?: boolean;
   /** Polish 3: ms from the start of the run until the plans were sent (the layout follows as a second event). */
   result_ms?: number;
 };
@@ -58,6 +63,12 @@ export type RunRecord = {
  * caps a document at 1 MiB, and the trace reads stay small).
  */
 export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string };
+
+/**
+ * Roadmap #1 (lib/result-cache.ts): the same brief within 3 h reuses a run's
+ * snapshot. Kept in `run_results` as `brief_<key>`, pointing at the run.
+ */
+export type BriefCacheEntry = { key: string; run_id: string; checked_at: string };
 
 export type CounterResult = { ok: boolean; value: number };
 
@@ -84,4 +95,8 @@ export interface Store {
   /** Share link: the stored result of a finished run (lib/trip.ts). */
   saveResult(snap: ResultSnapshot): Promise<void>;
   getResult(runId: string): Promise<ResultSnapshot | null>;
+
+  /** Roadmap #1: the newest finished run for a brief key (lib/result-cache.ts). */
+  saveBriefCache(entry: BriefCacheEntry): Promise<void>;
+  getBriefCache(key: string): Promise<BriefCacheEntry | null>;
 }

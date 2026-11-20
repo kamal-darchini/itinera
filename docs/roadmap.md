@@ -1,0 +1,124 @@
+# Itinera roadmap: the next 12
+
+_Owner: PM. 2026-11-20. Queue for decision #70 (never idle). Goal #67: a professional planner a traveler trusts and enjoys. Ranked by value ÷ cost, with no-new-cost items first. Size: S < one build, M = one engineer build, L > one build. "Calls" = paid API calls added per search. Already live, so not listed: share link (#69), print, trip strip (Polish 4)._
+
+---
+
+**1 · Same search, no new spend.** If an identical search ran in the last 3 h, show the saved result: "Prices checked 2 h ago · Check again".
+- Why: it's faster, and it gives honest freshness. It also cuts what Kamal pays on repeat searches (#64).
+- Size S · Calls: **saves** about 3 Ignav + 6 LiteAPI + 2 Haiku calls per repeat · Kamal: no (same Firestore; the doc id is a hash of the brief, so no index is needed).
+- Files: `lib/orchestrator.ts`, `lib/store/{firestore,memory,types}.ts`, `app/api/search/route.ts`, `tests/phase1/cache.test.ts`.
+- Checks:
+  - (a) The same brief twice within 3 h makes 0 provider calls and logs `cache: hit`.
+  - (b) Any change to dates, party, cabin, prefs or config version is a miss.
+  - (c) "Check again" always runs a fresh, capped search.
+
+**2 · Say the trade-off.** Each alternative gets one code-built line against Lowest price: "+$496 for a 5★ rated 9.8; same flight".
+- Why: a professional planner explains the choice in one glance.
+- Size S · Calls: none · Kamal: no.
+- Files: `src/curation/{options,present,labels,present-multi}.js`, `src/curation/layout.js`.
+- Checks:
+  - (a) Every number comes from plan data, and only rows that differ are named.
+  - (b) It works for 2-city trips.
+  - (c) The AI `why_line` never contradicts it; on a conflict, the code line wins.
+
+**3 · Nearby dates (±2 days).** "Fly Mar 2 instead: about $180 less (cached fare)". Tapping it runs a normal search.
+- Why: flexible dates are the biggest saving travelers expect. Claude already reads a rough window (#57), so show this when the words allow flexibility.
+- Size M · Calls: 1 **free** Travelpayouts call (within its 300/day cap), 0 paid · Kamal: no.
+- Files: `lib/providers/travelpayouts.ts`, `lib/orchestrator.ts`, `src/curation/present.js`, `src/ui/app.js`, a recorded fixture.
+- Checks:
+  - (a) Economy only. It's hidden for other cabins and for fixed dates.
+  - (b) It's labelled "cached, up to 48 h old" and never shown as a plan total.
+  - (c) With no saving of at least $50, nothing shows. The Travelpayouts response shape is checked offline first.
+
+**4 · Freshness and sources on every price.** Each row shows its age and its source: "Live, Ignav, 4 min ago" or "Cached, up to 48 h". A share link older than 24 h opens with a "prices may have changed" bar.
+- Why: trust. Old prices that look current are the fastest way to lose a traveler.
+- Size S · Calls: none · Kamal: no.
+- Files: `lib/orchestrator.ts`, `src/curation/present.js`, `src/ui/{app,share}.js`.
+- Checks:
+  - (a) Every flight and stay row has a source and an age.
+  - (b) The stale bar shows at 24 h or more and offers "Check prices again".
+  - (c) Sample data says "Sample", never "Live".
+
+**5 · Take it with you.** A calendar file (.ics) with each flight and the hotel check-in and check-out, plus "Send to my partner": a short plain-text summary and the link, through the phone's share sheet or a copy button.
+- Why: this is the hand-off a real planner gives you.
+- Size M · Calls: none (the file is made in the browser) · Kamal: no.
+- Files: new `src/ui/ics.js`, `src/ui/{share,app}.js`, `styles.css`.
+- Checks:
+  - (a) The .ics passes an RFC 5545 validator, opens in Apple Calendar, and has correct local times across time zones.
+  - (b) The summary has the dates, party, flights, hotel, total, "Prices checked" and the link, and no internal ids.
+  - (c) It works for 2-city trips.
+
+**6 · Provider failures never look like "no trips".** Add timeouts with one retry inside the caps. If Ignav fails, show the cached fares, labelled. A city whose stays fail is named. Health shows the last failure for each source.
+- Why: reliability is part of trust.
+- Size M · Calls: at most 1 retry, already within the caps · Kamal: no.
+- Files: `lib/http.ts`, `lib/providers/*.ts`, `lib/orchestrator.ts`, `app/api/health/route.ts`, `tests/phase1/stubs`.
+- Checks:
+  - (a) Stubbed 500s and timeouts for each source give a named, honest page.
+  - (b) A failure never goes past the daily caps.
+  - (c) A designed failure block with Try again is shown, never a blank screen.
+
+**7 · Rating UI (RL).** After Plans: "How good were these options?" (1–5) and "Which would you book?".
+- Why: the reward signal for the RL layer. Kamal sees what "good" means to him.
+- Size S · Calls: none · Kamal: **small OK.** While the service is private behind Cloud Run sign-in, the page rates without `ITINERA_ADMIN_TOKEN`; the token is required before gate #2. Otherwise this needs one new secret.
+- Files: `src/ui/app.js`, `app/api/runs/[id]/rating/route.ts`, `lib/run-log.ts`.
+- Checks:
+  - (a) The rating and the chosen plan key are saved on the run.
+  - (b) Sample runs are marked as sample in the log.
+  - (c) There's one tap to rate, a 44 px target, and a screen reader reads it.
+
+**8 · Critic score in code.** A 0–1 score for each plan set, built from: checks passed, number of caveats, price spread, honesty items present, and intake source = claude. Logged as `critic_score`. `npm run rl:report` prints critic against rating.
+- Why: Kamal learns how a proxy reward relates to a real one, at no cost.
+- Size S · Calls: none · Kamal: no.
+- Files: new `src/curation/critic.js`, `lib/run-log.ts`, `scripts/rl-report.mjs`.
+- Checks:
+  - (a) The score is the same every time for the same input.
+  - (b) Each part of the score is logged.
+  - (c) The report runs on the recorded runs offline.
+
+**9 · Hotel area in a line.** "Graça · 14 min walk to Chiado · quiet, hilly, viewpoints (AI summary)". It uses the address, coordinates and walk times we already have. Claude's few words ride on the existing layout call.
+- Why: the neighbourhood is what makes a hotel choice feel safe.
+- Size M · Calls: 0 extra (about 100 more tokens on the existing Haiku call) · Kamal: no.
+- Files: `lib/stay-notes.ts`, `lib/providers/liteapi.ts`, `src/curation/{layout,present}.js`.
+- Checks:
+  - (a) A line with any number in the AI part is dropped.
+  - (b) The AI part is labelled as an AI summary.
+  - (c) With no address or district, the line shows the walk facts only.
+
+**10 · Compare saved trips.** "Your trips" lists the last 10. Pick 2 to compare side by side, for example March against April.
+- Why: comparing trips is what serious planners do.
+- Size M · Calls: none (Firestore reads; no search) · Kamal: no.
+- Files: `src/ui/{app,share}.js`, `app/api/trips/route.ts`, `styles.css`.
+- Checks:
+  - (a) The comparison is a #15 table that highlights the rows that differ.
+  - (b) Each trip shows its price age.
+  - (c) There's a designed empty state for no saved trips, and nothing scrolls sideways at 400 px.
+
+**11 · Accessible and welcoming.**
+- Accessibility: table captions and `th scope`, focus moves to each new screen's heading, an `aria-live` Searching screen, and reduced motion.
+- First run: the Home page shows 3 example trips and a "what we check" line.
+- Why: Apple-grade means it works by keyboard and by VoiceOver.
+- Size M · Calls: none · Kamal: no.
+- Files: `src/ui/{template.html,app.js,styles.css}`, `scripts/check_prototype.py` (axe).
+- Checks:
+  - (a) axe finds 0 serious issues on 5 screens.
+  - (b) The full flow works by keyboard only.
+  - (c) The VoiceOver walk-through is recorded in the review.
+
+**12 · Team configs (RL arms).** The first real bandit arm: AI layout against the default layout, 50/50, with propensity 0.5 logged. Add `?arm=` for tests.
+- Why: this is the RL loop from ORCHESTRATION. The default arm also saves a Haiku call.
+- Size S · Calls: **fewer** (half the runs skip the layout call) · Kamal: no new cost; tell him the page will vary.
+- Files: `lib/run-log.ts` (`pickArm`), `lib/orchestrator.ts`, `scripts/rl-report.mjs`.
+- Checks:
+  - (a) The arm and its propensity are on every run.
+  - (b) The split is close to 50/50 over 100 simulated runs.
+  - (c) The report shows the average rating and critic score per arm.
+
+---
+
+## Later / needs Kamal
+1. **Price watch:** re-check a saved trip daily and flag drops. It needs a scheduled job (a new cloud resource) and recurring paid calls.
+2. **Haiku critic / judge of fit (L10-2):** 1 paid call per search, about $0.001–0.003.
+3. **LiteAPI facility names** (parking, pets, kitchen, A/C): a new endpoint (§9 Q12).
+4. **Trains and buses between cities, and 3 cities:** a new source (§9 Q13).
+5. **Public release (gate #2):** restricted share reads, link expiry, per-visitor limits, abuse caps, and a privacy note.

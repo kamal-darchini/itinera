@@ -56,7 +56,7 @@ test('Anthropic cost: Haiku 5.5 prices ($0.10 in / $0.50 out per MTok); worst ca
   assert.equal(s.llm.model, 'claude-haiku-5-5');
   assert.equal(llmUsd({ input_tokens: 1_000_000, output_tokens: 1_000_000 }, s), 0.6);
   assert.ok(Math.abs(llmUsd({ input_tokens: 1450, output_tokens: 620 }, s) - 0.000455) < 1e-12);
-  assert.ok(Math.abs(llmWorstCaseUsd(2000, s) - (2000 * 0.1 + 2000 * 0.5) / 1e6) < 1e-12);
+  assert.ok(Math.abs(llmWorstCaseUsd(2000, s) - (2000 * 0.1 + 4000 * 0.5) / 1e6) < 1e-12);
 });
 
 test('Anthropic caps: reservation is refused past the daily or monthly cap; settling replaces the reservation with the real cost', async () => {

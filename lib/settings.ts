@@ -97,7 +97,7 @@ export function readSettings(env: Env = process.env): Settings {
       model: env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
       usdPerMTokIn: num(env, 'ANTHROPIC_USD_PER_MTOK_IN', 0.10),
       usdPerMTokOut: num(env, 'ANTHROPIC_USD_PER_MTOK_OUT', 0.50),
-      maxTokens: num(env, 'ANTHROPIC_MAX_TOKENS', 2000),
+      maxTokens: num(env, 'ANTHROPIC_MAX_TOKENS', 4000), // live: 2000 cut off a 2-city reading after phase 2 grew the template
     },
     store: env.ITINERA_STORE === 'firestore' || env.FIRESTORE_EMULATOR_HOST || onCloudRun ? 'firestore' : 'memory',
     gcpProject: env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || null,

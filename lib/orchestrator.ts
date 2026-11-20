@@ -345,12 +345,18 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     for (const p of plan) {
       part(`city:${p.city}`, 'running');
       const cb = cityBrief(brief, p.city, data.places);
-      await Promise.all(p.windows.map(async (w) => {
-        try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); } catch { failed.push(`${p.city}|${w.key}`); }
-      }));
+      // One window at a time: three parallel hotel searches made the LiteAPI sandbox fail (live, 2026-11-20).
+      for (const w of p.windows) {
+        try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
+        catch (e: any) { failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
+      }
     }
-    const triedAll = plan.every((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));
-    if (triedAll) throw new Error(`${sources.stays.name} didn't respond.`);
+    // A city whose every window failed: say so plainly instead of showing "no plan" (honesty rule).
+    const lost = plan.filter((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));
+    if (lost.length) {
+      const names = lost.map((p) => data.places.cities[p.city]?.name || p.city).join(' and ');
+      throw new Error(`Hotels in ${names} didn't load from ${sources.stays.name}. Please try again in a minute.`);
+    }
 
     // 3. Curation per part (code, no LLM).
     const t = now();

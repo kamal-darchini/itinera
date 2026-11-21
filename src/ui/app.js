@@ -39,7 +39,7 @@ import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS, seatStepNote } from '../curation/mix.js';
-import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP, rankOptsFor } from '../curation/rank.js';
+import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP, rankOptsFor, filterFlights, sortFlights, filterHotels, sortHotels } from '../curation/rank.js';
 import { goneText, goneLink } from '../curation/sticky.js';
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
@@ -56,11 +56,15 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../cu
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askRouteOne } from './chat.js';
+// One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
+import { OP_COPY, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
 let BACKEND = null;
+// ITINERA_ONE_PAGE (startApp env.onePage). Off: every line below behaves exactly as before.
+let ONE = false;
 
 // ---- State -------------------------------------------------------------------
 
@@ -105,7 +109,9 @@ function todayLocal() {
 
 // ---- Small helpers -------------------------------------------------------------
 
-const app = () => document.getElementById('app');
+// One page: the screens' own renderers draw into a hidden scratch box (#opmain), and the one page
+// takes the parts it shows from there (see "One page" below). Off: #app, as always.
+const app = () => (ONE && document.getElementById('opmain')) || document.getElementById('app');
 const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sub = (t) => (t ? `<small>${esc(t)}</small>` : '');
 // Polish 2: a time or a duration never breaks across lines ("(55 / m)").
@@ -819,6 +825,7 @@ function setMore(open) {
 }
 
 function renderTrip(refocusChip) {
+  if (ONE) { opRoute(); return; }
   clearTimers();
   if (!S.brief) { location.hash = '#/'; return; }
   // R34 (L5-1): a redraw of Check your trip keeps the text box itself, so the
@@ -1171,19 +1178,20 @@ function startSearch(o = {}) {
   S.reopened = false;
   S.nearby = null;
   S.priceChange = null;
-  if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
+  if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
   const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
   BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
-    if (location.hash === '#/search') drawProgress();
+    if (ONE || location.hash === '#/search') drawProgress();
   }).then((res) => {
     if (token !== S.searchToken) return;
     if (res.blocked) {
       S.searchState = 'blocked'; S.searchMessage = res.message;
       S.searchFail = searchFailure({ blocked: true, reason: res.reason, message: res.message });
+      if (ONE) { opSearchEnded(); return; }
       if (location.hash === '#/search') renderSearch();
       return;
     }
@@ -1201,12 +1209,14 @@ function startSearch(o = {}) {
     S.plansTouched = false;
     S.searchState = 'idle';
     noteTrip(); // roadmap #10: Your trips
+    if (ONE) { opSearchEnded(); return; }
     if (location.hash === '#/search') location.hash = plansHash(S.runId, samePair || undefined); else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
     S.searchState = 'error';
     S.searchMessage = String((e && e.message) || e);
     S.searchFail = searchFailure({ message: S.searchMessage });
+    if (ONE) { opSearchEnded(); return; }
     if (location.hash === '#/search') renderSearch();
   });
 }
@@ -1385,6 +1395,7 @@ function plansSkeleton() {
 }
 
 function renderSearch() {
+  if (ONE) { opRoute(); return; }
   clearTimers();
   if (!S.brief || (S.searchState === 'idle' && !S.result)) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   if (S.searchState === 'idle' && S.result) { location.hash = plansHash(S.runId); return; }
@@ -1892,6 +1903,7 @@ function renderTripUnavailable(reason) {
 }
 
 function renderPlans() {
+  if (ONE) { opRoute(); return; }
   clearTimers();
   if (!S.result) { location.hash = S.brief ? '#/trip' : '#/'; return; }
   const r = S.result;
@@ -3354,6 +3366,7 @@ function nearbyHtml(st) {
 export function routeTestHtml(env, hash, state = {}) {
   DATA = env.data;
   BACKEND = env.backend;
+  ONE = env.onePage === true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null }, state);
@@ -4264,6 +4277,7 @@ function rangeTitleHtml(title, range) {
 }
 
 function renderMultiPlan(key) {
+  if (ONE && !OP.harvesting) { opDrawPlan(key); return; }
   clearTimers();
   const r = S.result;
   const plan = r.plans.find((p) => p.key === key) ? currentPlan(key) : null; // decision #72: a mixed pair is a swap
@@ -4458,6 +4472,7 @@ function wireBook() {
 }
 
 function renderPlan(key) {
+  if (ONE && !OP.harvesting) { opDrawPlan(key); return; }
   if (S.result && S.result.multi) { renderMultiPlan(key); return; } // Loop 8 (R57)
   clearTimers();
   if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? plansHash(S.runId) : '#/'; return; }
@@ -4800,9 +4815,911 @@ function renderAbout() {
   </div>`;
 }
 
+// ---- One page, one conversation (docs/design/one-page.md; ITINERA_ONE_PAGE) ----------------------
+// One page that builds downward in place: the summary line, a quiet status line, then sections
+// (the three plans, then the chosen plan: day by day, flight, stay, costs, before you go, and the
+// sections the traveler asks to see). The conversation drives it (src/ui/chat.js startAskOnePage):
+// the trip check's questions are chat turns, and the AI arranges the page with one view-only tool,
+// `show` (src/ui/onepage.js showApply, the same code the server checks it with).
+// The plan's parts are the Plan page's own markup and wiring: renderPlan draws into a hidden scratch
+// box (#opmain) and its parts are moved into their sections, then trimmed to the controls diet (§3).
+// Facts, prices and money stay in code (#57); the first search starts by itself once nothing is left
+// to settle (Kamal's choice 2), every later one only after a typed yes (G1, run_search).
+
+const OP = {
+  harvesting: false, // renderPlan is drawing into the scratch box for the one page
+  reading: false, // the first words are being read
+  asking: null, // the question asked in the chat now (a brief question)
+  asked: [], // question ids already asked in the chat (one per turn, ≤ 3)
+  aiDone: [], // AI questions the traveler answered in words
+  answers: [], // fallback (no Ask): the traveler's answers, read again with the trip text
+  autoKey: '', // the brief the first search started for, so it starts once per brief
+  chosen: null, // the chosen plan's key
+  arr: null, // the arrangement (onepage.js) of the sections on the page now
+  arrKey: '', // which trip's arrangement it is (sessionStorage per trip)
+  present: [], // the built-in sections drawn now
+  filters: null, // the chat's filter on flights-all / hotels-all (data, kept by "reset the page")
+  lastShown: null, // the section the AI last showed (Esc in the composer focuses it)
+  highlight: 0,
+};
+
+const opById = (id) => document.getElementById(id);
+const opSecEl = (id) => opById(`sec-${id}`);
+const OP_ARR_KEY = (k) => `itinera.op.arr.${k || 'home'}`;
+
+/** The one page's shell inside #app, drawn once and kept across every state (AC-N2). */
+function opShell() {
+  const root = document.getElementById('app');
+  if (opById('op')) return opById('op');
+  root.innerHTML = `<div class="op" id="op" data-state="empty">
+    <section class="ophero" id="opHero" data-sec="hero">
+      <h1 tabindex="-1">${esc(OP_COPY.headline)} <span>${esc(OP_COPY.headlineSub)}</span></h1>
+      <p class="lede">${esc(OP_COPY.lede)}</p>
+      <div class="opheroslot" id="opHeroSlot"></div>
+    </section>
+    <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
+    <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
+    <div class="opsecs" id="opSecs"></div>
+    <div class="opbook" id="opBook" hidden></div>
+    <div id="opmain" hidden></div>
+  </div>`;
+  return opById('op');
+}
+
+/** Leaving the one page for a plain page (Your trips, How we pick, About): the shell goes, the chat stays. */
+function opTeardown() {
+  const root = document.getElementById('app');
+  if (opById('op')) root.innerHTML = '';
+}
+
+function opState() {
+  if (!opById('op')) return 'page';
+  if (S.result) return OP.chosen ? 'plan' : 'results';
+  if (S.searchState === 'running') return 'searching';
+  if (OP.reading) return 'reading';
+  if (!S.brief) return 'empty';
+  return 'asking';
+}
+
+function opSetState(st) {
+  const op = opShell();
+  op.dataset.state = st;
+  opById('opHero').hidden = st !== 'empty';
+  document.body.dataset.opState = st;
+}
+
+/** The summary line: read-only (no tab stop), redrawn on any brief change (AC-N7). */
+function opDrawSummary() {
+  const box = opById('sec-summary');
+  if (!box) return;
+  if (!S.brief) { box.hidden = true; return; }
+  box.hidden = false;
+  const qs = S.result ? [] : opOpenQuestions(S.brief);
+  opById('opSumLine').innerHTML = summaryHtml(summaryItems(briefChips(S.brief), qs));
+}
+
+/** The status line's contents (one quiet line, or the search's steps while it runs). */
+function opStatus(html) {
+  const box = opById('sec-status');
+  if (!box) return;
+  box.hidden = !html;
+  box.innerHTML = html || '';
+}
+
+/** The questions still open: the brief's own (≤ 3), less the AI ones the traveler already answered in words. */
+function opOpenQuestions(b) {
+  return (b && b.questions ? b.questions : []).filter((q) => !(q.ai && OP.aiDone.includes(q.ai)));
+}
+
+/** A question as one chat turn: its words, and its options said in words (no buttons, AC-N5). */
+function opQuestionText(q) {
+  const labels = (q.options || []).map((o) => o.label).filter(Boolean);
+  if (q.kind === 'city') return q.text;
+  if (!labels.length) return q.id === 'dates' && q.kind === 'dates' ? 'When are you going?' : q.text;
+  const base = String(q.text).replace(/[?.]\s*$/, '');
+  const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}`;
+  return `${base}: ${list}?`;
+}
+
+// ---- Before the results: empty → reading → asking → searching ----------------------------------
+
+/** The first Send: the page reads the words (the Claude intake, keywords as its fallback). */
+async function opStartTrip(text) {
+  S.text = text;
+  OP.reading = true;
+  OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = '';
+  opDraw();
+  try {
+    const read = await BACKEND.read(S.text, todayLocal());
+    S.brief = read.brief;
+    S.intakeNote = read.note || '';
+    S.readText = S.text;
+  } catch {
+    S.brief = parseTrip(S.text, DATA.places, todayLocal());
+    S.intakeNote = '';
+    S.readText = null;
+  }
+  OP.reading = false;
+  S.config = DATA.config;
+  S.relaxed = [];
+  S.undo = [];
+  opAfterBrief();
+}
+
+/** After every brief change before the first results: ask the next open question, or start the search. */
+function opAfterBrief() {
+  const b = S.brief;
+  if (!b) { opDraw(); return; }
+  if (b.unsupported) { opDraw(); askSay(UNSUPPORTED_TEXT); return; }
+  const qs = opOpenQuestions(b);
+  if (qs.length) {
+    const q = qs[0];
+    const same = OP.asking && OP.asking.id === q.id && OP.asking.text === q.text;
+    OP.asking = q;
+    if (!OP.asked.includes(q.id)) OP.asked.push(q.id);
+    opDraw();
+    askSay(same ? `${ONE_MORE_TEXT} ${opQuestionText(q)}` : opQuestionText(q));
+    return;
+  }
+  OP.asking = null;
+  const can = BACKEND.canSearch(b);
+  if (!can.ok) { opDraw(); askSay([can.why, can.note].filter(Boolean).join(' ')); return; }
+  // Kamal's choice 2: the first search starts by itself once nothing is left to settle.
+  const key = JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget]);
+  if (S.searchState === 'running' && key === OP.autoKey) return;
+  OP.autoKey = key;
+  startSearch();
+}
+
+/** The traveler's answer, when Ask can't take it (the local prototype, Ask paused): read the trip again with it. */
+async function opFallbackAnswer(message) {
+  if (!S.brief) { opStartTrip(message); return; }
+  const q = OP.asking;
+  OP.answers.push(q ? `${opQuestionText(q)} ${message}` : message);
+  if (q && q.ai) OP.aiDone.push(q.ai);
+  const text = `${S.text}\n${OP.answers.join('\n')}`;
+  let next = null;
+  try { next = (await BACKEND.read(text, todayLocal())).brief; } catch { next = parseTrip(text, DATA.places, todayLocal()); }
+  S.brief = reapplySet(next, S.brief, DATA.places);
+  opAfterBrief();
+}
+
+/** After an Ask reply on the trip check: the question asked was answered in words (an AI one is done). */
+function opAfterReply() {
+  if (S.result || S.searchState === 'running') return;
+  const q = OP.asking;
+  if (q && q.ai && !OP.aiDone.includes(q.ai)) OP.aiDone.push(q.ai);
+  opAfterBrief();
+}
+
+function opSearchStarted() {
+  opDraw();
+  askSay(OP_COPY.searching);
+}
+
+/** The search ended: results in place (the run's link replaces #/), or what stopped it, in words. */
+function opSearchEnded() {
+  if (S.result) {
+    OP.chosen = null;
+    if (S.runId) opReplace(plansHash(S.runId));
+    opRoute();
+    askSay(opTradeoffLine());
+    return;
+  }
+  const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
+  opDraw();
+  askSay(`${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
+}
+
+/** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
+function opTradeoffLine() {
+  const r = S.result;
+  if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
+  const L = r.layout || null;
+  const p0 = r.plans[0];
+  let lead = '';
+  try { lead = (L && L.why_lines && L.why_lines[p0.key]) || (r.multi ? multiWhy(p0, S.brief, DATA.places, DATA.airports) : whyText(p0, S.brief, DATA.airports)); } catch { lead = ''; }
+  const other = r.plans.slice(1).map((p) => (p.tradeoff && p.tradeoff.line ? `${p.label}: ${p.tradeoff.line}` : '')).find(Boolean);
+  const dot = (t) => (/[.?]$/.test(t) ? t : `${t}.`);
+  return `${dot(`${p0.label}: ${lead || fmtMoney(p0.total)}`)} ${other ? dot(other) : 'Choose one to see it in full.'}`;
+}
+
+/** Replace the URL without a new history entry (the first search's run, a redirect). */
+function opReplace(hash) {
+  try { history.replaceState(history.state, '', hash); } catch { /* not allowed: set it */ }
+  if ((location.hash || '#/') !== hash) location.hash = hash;
+}
+
+/** The page before the results, by state. Sections are added, filled or folded, never redrawn whole. */
+function opDraw() {
+  const st = opState();
+  opSetState(st);
+  opDrawSummary();
+  if (st === 'results' || st === 'plan') return;
+  opDropPlanSections();
+  if (st === 'searching') {
+    const multi = isMultiCity(S.brief);
+    opStatus(`<p class="opline">${esc(searchTimeHint(BACKEND.sample, multi))} <button class="ul ash stop" type="button" id="stop">Stop</button></p><ol class="steps opsteps" id="progBody" aria-label="Search progress"></ol>`);
+    drawProgress();
+    opById('stop').addEventListener('click', opStop);
+    opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
+    return;
+  }
+  const fail = S.searchState === 'blocked' || S.searchState === 'error' ? (S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage })) : null;
+  opStatus(fail ? `<p class="opline" role="alert">${esc(fail.title)} ${esc(fail.message)}</p>` : '');
+  const plans = opSecEl('plans');
+  if (plans) plans.remove();
+}
+
+function opStop() {
+  S.searchToken += 1; // ignore whatever the stopped search still sends
+  S.searchState = 'idle';
+  OP.autoKey = '';
+  opDraw();
+  askSay(OP_COPY.stopped);
+  const c = opById('askIn');
+  if (c) c.focus({ preventScroll: true });
+}
+
+/** The plans section (created once; its body replaced as the state moves on). */
+function opPlansSection(html) {
+  let el = opSecEl('plans');
+  if (!el) {
+    el = document.createElement('section');
+    el.className = 'opsec';
+    el.id = 'sec-plans';
+    el.dataset.sec = 'plans';
+    opById('opSecs').prepend(el);
+    opReveal(el);
+  }
+  el.innerHTML = html;
+  return el;
+}
+
+/** New sections and fill-ins: fade up 8 px over --dur-reveal (none with reduced motion, §7). */
+function opReveal(el) {
+  if (!el || reducedMotion()) return;
+  el.classList.add('opin');
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('opin')));
+}
+
+function opDropPlanSections() {
+  const box = opById('opSecs');
+  if (!box) return;
+  for (const el of [...box.children]) if (el.dataset.sec !== 'plans') el.remove();
+  const book = opById('opBook');
+  if (book) { book.hidden = true; book.innerHTML = ''; }
+  document.body.classList.remove('opbooked');
+}
+
+// ---- Results and the chosen plan ---------------------------------------------------------------
+
+/** The three plans as one table; the column heads are one radio group (arrows move, Enter or a tap chooses, AC-N8). */
+function opPlansTableHtml(chosen) {
+  const r = S.result;
+  if (!r.plans.length) {
+    const rows = relaxationRows(r.relaxations);
+    const dead = deadEndLine(r);
+    return `<h2 class="oph" tabindex="-1">${esc(titleFor(0))}</h2>
+      <p class="ash opsub">${esc(blockingSentence(r.blocking))}</p>
+      ${rows.length ? `<table class="tbl stack opdead"><caption class="sr">Changes that would find plans</caption>
+        <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th></tr></thead>
+        <tbody>${rows.map((x) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td></tr>`).join('')}</tbody>
+      </table>` : `<p class="note">${esc(dead || "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again.")}</p>`}`;
+  }
+  const c = ctx();
+  const cmp = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
+  const keys = r.plans.map((p) => p.key);
+  const laid = layoutRows(cmp.rows, r.layout || null, keys);
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
+  const head = cmp.columns.map((col, i) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}"><label class="oppick"><input type="radio" class="opradio" name="opplan" value="${esc(col.key)}"${chosen === col.key ? ' checked' : ''}${!chosen && i > 0 ? ' tabindex="-1"' : ''}><span class="oppl">${esc(col.label)}</span></label>${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('');
+  const keyLine = r.multi
+    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
+    : comparisonKeyLine(r.plans, c);
+  return `<h2 class="oph" tabindex="-1">${esc(titleFor(r.plans.length, r.plans.some((p) => p.closest)))}</h2>
+    <p class="ash opsub">${esc(plansContext(r))} Choose one to see it in full.</p>
+    <div class="opscroll"><table class="tbl cmp opcmp"><caption class="sr">The plans, one column each</caption>
+      <thead><tr><th scope="col"><span class="sr">Plan</span></th>${head}</tr></thead>
+      <tbody>${laid.rows.map(rowHtml).join('')}</tbody>
+    </table></div>
+    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`;
+}
+
+/** The plans table folded to one line once a plan is chosen ("Best value · $3,940 · 2 other plans"), with its why line. */
+function opPlansFoldHtml(plan, whyHtml) {
+  const others = S.result.plans.length - 1;
+  return `<h2 class="oph opfoldh" tabindex="-1"><span class="strong">${esc(plan.label)}</span> · <span class="num">${esc(fmtMoney(plan.total))}</span>${others > 0 ? ` <span class="ash">· ${others} other plan${others === 1 ? '' : 's'}</span>` : ''}</h2>${whyHtml || ''}`;
+}
+
+function opWirePlanChoice(el) {
+  const radios = [...el.querySelectorAll('.opradio')];
+  radios.forEach((rd, i) => {
+    rd.addEventListener('click', () => opChoose(rd.value));
+    rd.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (step) {
+        e.preventDefault(); // arrows move; Enter or Space chooses (§4 results)
+        const next = radios[(i + step + radios.length) % radios.length];
+        radios.forEach((x) => x.setAttribute('tabindex', x === next ? '0' : '-1'));
+        next.focus();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); opChoose(rd.value); }
+    });
+  });
+}
+
+// fake-dom (the tests) sets the hash without firing hashchange; a browser fires it and opRoute runs from there.
+const opFiresHashchange = () => !(typeof navigator !== 'undefined' && navigator.userAgent === 'fake-dom');
+
+/** Choose a plan (a tap, Enter, or the chat's choose_option): the plan builds below; Back un-chooses (AC-N8). */
+function opChoose(key) {
+  if (!S.result || !S.result.plans.some((p) => p.key === key)) return;
+  OP.chosen = key;
+  if (S.runId) {
+    const h = planHash(S.runId, key);
+    if (location.hash !== h) { location.hash = h; if (opFiresHashchange()) return; }
+  }
+  opDrawPlan(key);
+}
+
+function opStatusLine() {
+  const parts = [];
+  if (S.result && S.checkedAt && (S.reopened || S.priceChange)) {
+    const stale = staleHead(S.checkedAt, Date.now());
+    parts.push(`${stale ? `${stale} ` : ''}${pricesCheckedLine(S.checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`);
+  }
+  if (S.relaxed.length) parts.push(relaxedNote(S.relaxed, S.brief));
+  const hid = OP.arr ? OP.arr.hidden.filter((id) => opSecEl(id)) : [];
+  if (hid.length) parts.push(OP_COPY.hidden(hid.map((id) => sectionName(id, opCityNames())).join(', ')));
+  return parts.map((p) => `<p class="opline">${esc(p)}</p>`).join('');
+}
+
+function opCityNames() {
+  const out = {};
+  for (const [k, v] of Object.entries(DATA.places.cities || {})) out[k] = v.name;
+  return out;
+}
+
+function opDrawResults() {
+  clearTimers();
+  OP.chosen = null;
+  opSetState('results');
+  opDrawSummary();
+  opDropPlanSections();
+  const el = opPlansSection(opPlansTableHtml(null));
+  opWirePlanChoice(el);
+  OP.present = ['plans'];
+  opLoadArrangement();
+  opApplyArrangement();
+  opStatus(opStatusLine());
+  window.scrollTo(0, 0);
+}
+
+/** A section wrapper for one part of the plan. */
+function opSection(id, inner, title) {
+  const el = document.createElement('section');
+  el.className = 'opsec';
+  el.id = `sec-${id}`;
+  el.dataset.sec = id;
+  el.innerHTML = `${title ? `<h3 class="oph3">${esc(title)}</h3>` : ''}${inner}`;
+  return el;
+}
+
+/**
+ * The controls diet (§3) on the Plan page's own parts: folds open as plain sections, buttons that wrap
+ * content become text, the other buttons and in-page links go; links that leave Itinera stay.
+ */
+function opDiet(root) {
+  for (const d of root.querySelectorAll('details')) {
+    // A fold becomes a plain block with its summary as a heading (a <details> without <summary> would draw "Details").
+    const s = d.querySelector('summary');
+    const div = document.createElement('div');
+    div.className = `${d.className} opopen`;
+    if (s) { const h = document.createElement('h4'); h.className = 'opdh'; h.textContent = s.textContent; s.replaceWith(h); }
+    div.innerHTML = d.innerHTML;
+    d.replaceWith(div);
+  }
+  for (const x of root.querySelectorAll('.fother, .salts, .copyrow, .bygoff, .acts, .tbar')) x.remove();
+  for (const b of root.querySelectorAll('button')) {
+    if (b.closest('#book')) continue;
+    if (b.classList.contains('tbb') || b.querySelector('img, picture')) { const sp = document.createElement('span'); sp.className = b.className; sp.innerHTML = b.innerHTML; b.replaceWith(sp); } else b.remove();
+  }
+  for (const a of root.querySelectorAll('a[href^="#"]')) a.remove();
+  for (const x of root.querySelectorAll('input, select, textarea')) if (!x.closest('#book')) x.remove();
+  for (const x of root.querySelectorAll('[tabindex]')) if (x.getAttribute('tabindex') !== '-1') x.removeAttribute('tabindex');
+}
+
+function opDrawPlan(key) {
+  const r = S.result;
+  if (!r || !r.plans.some((p) => p.key === key)) { opDrawResults(); return; }
+  clearTimers();
+  OP.chosen = key;
+  opSetState('plan');
+  opDrawSummary();
+  // The Plan page's own parts and wiring, drawn into the scratch box.
+  const scratch = opById('opmain');
+  OP.harvesting = true;
+  try { renderPlan(key); } finally { OP.harvesting = false; }
+  const plan = currentPlan(key);
+  const b = S.brief;
+  const take = (sel) => scratch.querySelector(sel);
+  const why = [take('.pwhy'), take('.pcav')].filter(Boolean).map((x) => x.outerHTML).join('');
+  opDropPlanSections();
+  const plans = opPlansSection(opPlansFoldHtml(plan, why));
+  const box = opById('opSecs');
+  OP.present = ['plans'];
+  const add = (id, node, title) => { if (!node) return; const el = opSection(id, '', title); el.appendChild(node); opDiet(el); box.appendChild(el); OP.present.push(id); opReveal(el); };
+  add('journey', take('.tdsect'));
+  if (r.multi) {
+    [...scratch.querySelectorAll('[id^="pLeg-"]')].forEach((n, i) => add(`flight-${i + 1}`, n, i === 0 ? 'Flights' : ''));
+    [...scratch.querySelectorAll('.mstay')].forEach((n, i) => add(`stay-${(b.cities[i] || {}).value || i}`, n, i === 0 ? 'Stays' : ''));
+  } else {
+    add('flight', take('#pFlight'));
+    add('stay', take('#pStay'));
+  }
+  add('costs', take('details.brk'));
+  const byg = beforeYouGo(plan, { ...ctx(), places: DATA.places, ...(r.multi ? { result: r } : {}) });
+  if (byg && byg.length) {
+    const el = opSection('before-you-go', `<div class="sect byg" id="byg">${bygInnerHtml(byg, false)}</div>`);
+    opDiet(el);
+    box.appendChild(el);
+    OP.present.push('before-you-go');
+  }
+  // The total bar and Book: the Plan page's own (wired by renderPlan), pinned at the bottom.
+  const panel = take('.panel');
+  const bookSlot = opById('opBook');
+  if (panel) {
+    for (const ch of [...panel.children]) if (!(ch.id === 'book' || ch.classList.contains('pbar'))) ch.remove();
+    panel.classList.add('opbookp');
+    bookSlot.innerHTML = '';
+    bookSlot.appendChild(panel);
+    bookSlot.hidden = false;
+    document.body.classList.add('opbooked');
+  }
+  scratch.innerHTML = '';
+  opLoadArrangement();
+  opApplyArrangement();
+  opStatus(opStatusLine());
+  const t = plans.querySelector('h2');
+  if (t && !opChatFocused()) t.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+const opChatFocused = () => Boolean(document.activeElement && document.activeElement.closest && document.activeElement.closest('#askPanel, .opcompose'));
+
+// ---- On-demand sections (built from what the search found; no call) -----------------------------
+
+function opChosenPlan() {
+  const r = S.result;
+  if (!r || !r.plans.length) return null;
+  return OP.chosen ? currentPlan(OP.chosen) : r.plans[0];
+}
+
+const opStaysOf = (c) => (Array.isArray(c && c.stays) ? c.stays : Object.values((c && c.stays) || {}).flat());
+
+/** The on-demand sections this page can build now (§6). */
+function opAvailable() {
+  const r = S.result;
+  if (!r) return [];
+  const out = [];
+  if (r.multi) {
+    (r.legs || []).forEach((l, i) => { if ((l.flights || []).length) out.push(`flights-all-${i + 1}`); });
+    (r.cities || []).forEach((c, i) => { const k = ((S.brief.cities || [])[i] || {}).value; if (k && opStaysOf(c).length) out.push(`hotels-all-${k}`); });
+  } else {
+    if ((r.flights || []).length) out.push('flights-all');
+    if ((r.stays || []).length || Object.keys(r.stays_by_window || {}).length) out.push('hotels-all');
+    if (S.nearby && nearbyLines(S.nearby, S.brief).length) out.push('nearby-dates');
+  }
+  out.push('checks');
+  if (OP.chosen && canLoadGuide()) for (const k of (r.multi ? (S.brief.cities || []).map((x) => x.value) : [S.brief.destination.value])) if (cityName(k)) out.push(`guide-${k}`);
+  return out;
+}
+
+const opOk = (o) => Number.isFinite(o.total) && !(o.failures || []).length;
+
+function opFlightRows(list) {
+  const c = ctx();
+  return `<ul class="oplist">${list.map((f) => { const card = flightCard(f, c); return `<li class="oprow"><span class="strong">${esc(card.airline)}</span> <span class="ash">· ${esc(card.stops)}</span><span class="opdirs">${card.dirs.map((d) => `<span class="num">${esc(d.label ? `${d.label} ` : '')}${esc(d.times)}${d.arrPlus ? ` +${d.arrPlus}` : ''} · ${esc(d.journey)}</span>`).join('')}</span><span class="opprice num">${esc(card.price)}</span></li>`; }).join('')}</ul>`;
+}
+
+function opHotelRows(list) {
+  const anchor = S.brief.anchor && S.brief.anchor.value;
+  return `<ul class="oplist">${list.map((s) => { const card = hotelCard(s, anchor, '', areaNotes()); return `<li class="oprow"><span class="strong">${esc(card.name)}</span> <span class="ash">· ${esc(card.stars)} · ${esc(card.rating)}${card.walk ? ` · ${esc(card.walk)}` : ''}</span><span class="opprice num">${esc(fmtMoney(s.total))}</span></li>`; }).join('')}</ul>`;
+}
+
+function opFilterWords(v) {
+  if (!v) return '';
+  return [
+    ...(v.flight_filters || []).map((k) => ({ nonstop: 'Nonstop only', max1: 'At most 1 stop', morning: 'Morning departures', noredeye: 'No red-eyes' }[k])),
+    ...(v.hotel_filters || []).map((k) => ({ five: '5★ only', four: '4★ or more', freecancel: 'Free cancellation', walk: 'Within your walk' }[k])),
+    ...(v.hotel_sort && v.hotel_sort !== 'rec' ? [`By ${{ price: 'price', rating: 'rating', walk: 'walk' }[v.hotel_sort]}`] : []),
+    ...(v.max_total_usd > 0 ? [`Up to ${fmtMoney(v.max_total_usd)} in all`] : []),
+  ].filter(Boolean).join(', ');
+}
+
+const OP_LIST_MAX = 12;
+const opMore = (n) => (n > OP_LIST_MAX ? `<p class="small ash">${n - OP_LIST_MAX} more · ask for them by what matters to you</p>` : '');
+
+/** One on-demand section's body, from the pool (code-built, read-only; choosing is said in the chat). */
+function opBuild(id) {
+  const r = S.result;
+  const base = sectionBase(id);
+  const rest = String(id).slice(base.length + 1);
+  const v = OP.filters || { flight_filters: [], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 };
+  if (base === 'flights-all') {
+    const all = r.multi ? ((r.legs[Number(rest) - 1] || {}).flights || []) : (r.flights || []);
+    const list = sortFlights(filterFlights(all.filter(opOk), r.multi ? [] : v.flight_filters), 'price');
+    return { title: sectionName(id), html: list.length ? `${opFlightRows(list.slice(0, OP_LIST_MAX))}${opMore(list.length)}` : '<p class="small ash">No flight we found matches.</p>', filtered: !r.multi && (v.flight_filters || []).length > 0 };
+  }
+  if (base === 'hotels-all') {
+    let all;
+    if (r.multi) {
+      const i = (S.brief.cities || []).findIndex((x) => x.value === rest);
+      all = opStaysOf(r.cities[i]);
+    } else {
+      const p = opChosenPlan();
+      const k = p && p.flight && p.flight.stay_window && p.flight.stay_window.key;
+      all = (k && r.stays_by_window && r.stays_by_window[k]) || r.stays || [];
+    }
+    let walkMax = 15;
+    try { walkMax = walkLimit(S.brief, S.config, r.suspended_toggles || []) || 15; } catch { /* the usual */ }
+    const hf = r.multi ? [] : v.hotel_filters || [];
+    const sort = !r.multi && v.hotel_sort && v.hotel_sort !== 'rec' ? v.hotel_sort : 'price';
+    const list = sortHotels(filterHotels(onePerHotel(all.filter(opOk)), hf, walkMax), sort);
+    return { title: sectionName(id, opCityNames()), html: list.length ? `${opHotelRows(list.slice(0, OP_LIST_MAX))}${opMore(list.length)}` : '<p class="small ash">No hotel we found matches.</p>', filtered: !r.multi && (hf.length > 0 || (v.hotel_sort && v.hotel_sort !== 'rec')) };
+  }
+  if (base === 'checks') {
+    const h = howWePicked(r, S.brief);
+    return { title: 'What we checked', html: `<p class="small ash">${h.summary.map(esc).join('<br>')}</p><table class="tbl stack"><caption class="sr">Offers dropped per check</caption><thead><tr><th scope="col">Check</th><th scope="col" class="r">Dropped</th></tr></thead><tbody>${h.rows.map((x) => `<tr><td class="head">${esc(x.check)}</td><td class="r num" data-l="Dropped">${x.dropped}</td></tr>`).join('')}</tbody></table><p class="small ash">${esc(h.rules)}</p>` };
+  }
+  if (base === 'nearby-dates') {
+    const lines = nearbyLines(S.nearby, S.brief);
+    return { title: 'Nearby dates', html: `<ul class="oplist">${lines.map((l) => `<li class="oprow"><span>${esc(l.text)}</span><small class="ash">${esc(l.sub)}</small></li>`).join('')}</ul><p class="small ash">Say which dates to try, and we'll ask before searching them.</p>` };
+  }
+  if (base === 'guide') {
+    const city = rest;
+    if (!GUIDES.get(guideKey(city))) loadGuide(city).then(() => { const el = opSecEl(id); const body = el && el.querySelector('.opbody'); if (body) body.innerHTML = guideStateHtml(city); });
+    return { title: sectionName(id, opCityNames()), html: guideStateHtml(city) };
+  }
+  if (base === 'compare') {
+    const refs = (OP.arr && OP.arr.compare) || [];
+    const kind = (refs[0] || '').split(':')[0];
+    const ids = refs.map((x) => x.split(':').slice(1).join(':'));
+    const c = ctx();
+    let models = [];
+    try {
+      if (kind === 'flight') {
+        const pool = [...(r.flights || []), ...(r.upgrade_flights || []), ...(r.legs || []).flatMap((l) => l.flights || [])];
+        const fs = ids.map((x) => pool.find((f) => String(f.id) === x)).filter(Boolean);
+        models = fs.slice(1).map((f) => compareFlights(fs[0], f, c));
+      } else {
+        const pool = [...(r.stays || []), ...Object.values(r.stays_by_window || {}).flat(), ...(r.cities || []).flatMap(opStaysOf)];
+        const hs = ids.map((x) => pool.find((s) => String(s.id) === x)).filter(Boolean);
+        models = hs.slice(1).map((s) => compareHotels(hs[0], s, { anchor: S.brief.anchor && S.brief.anchor.value, notes: areaNotes(), priced: [{ total: hs[0].total }, { total: s.total }] }));
+      }
+    } catch { models = []; }
+    const table = (m) => `<p class="mcmpd num">${esc(m.diff)}.</p><table class="mcmpt"><caption class="sr">Side by side</caption><thead><tr><th scope="col"><span class="sr">Fact</span></th>${m.cols.map((col) => `<th scope="col">${esc(col.name)}</th>`).join('')}</tr></thead><tbody>${m.rows.map((row) => `<tr${row.marked ? ' class="dif"' : ''}><th scope="row">${row.marked ? '<span class="dotnote" aria-hidden="true"></span>' : ''}${esc(row.label)}</th>${row.values.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    return { title: kind === 'flight' ? 'Flights side by side' : 'Hotels side by side', html: models.length ? models.map(table).join('') : '<p class="small ash">These can\'t be compared here.</p>' };
+  }
+  return { title: sectionName(id), html: '' };
+}
+
+// ---- The arrangement: `show` applied on the page (§6, §7) ----------------------------------------
+
+function opPageCtx() {
+  const r = S.result;
+  const pool = new Set();
+  if (r) {
+    for (const f of [...(r.flights || []), ...(r.upgrade_flights || []), ...(r.legs || []).flatMap((l) => l.flights || [])]) pool.add(`flight:${f.id}`);
+    for (const s of [...(r.stays || []), ...Object.values(r.stays_by_window || {}).flat(), ...(r.cities || []).flatMap(opStaysOf)]) pool.add(`hotel:${s.id}`);
+    for (const p of r.plans) { pool.add(`plan:${p.key}`); for (const f of p.flights || [p.flight]) if (f) pool.add(`flight:${f.id}`); for (const s of p.stays || [p.stay]) if (s) pool.add(`hotel:${s.id}`); }
+  }
+  return { present: OP.present, available: opAvailable(), refOk: (ref) => pool.has(ref), cities: opCityNames(), canBook: Boolean(OP.chosen && opById('bookBtn')) };
+}
+
+/** The tab's arrangement for this trip and state, if it still fits the page; else the default (a share link opens the default). */
+function opLoadArrangement() {
+  const key = `${S.runId || 'home'}|${OP.chosen || ''}`;
+  const fresh = defaultArrangement(OP.present);
+  if (OP.arr && OP.arrKey === key) {
+    const keep = OP.arr.order.filter((id) => !fresh.order.includes(id) && OP.arr.open.includes(id));
+    OP.arr.order = [...OP.arr.order.filter((id) => fresh.order.includes(id) || keep.includes(id)), ...fresh.order.filter((id) => !OP.arr.order.includes(id))];
+    return;
+  }
+  OP.arrKey = key;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(OP_ARR_KEY(key)) || 'null'); } catch { saved = null; }
+  if (saved && Array.isArray(saved.order) && OP.present.every((id) => saved.order.includes(id))) {
+    const avail = opAvailable();
+    const open = (saved.open || []).filter((id) => avail.includes(id) || id === 'compare');
+    const fits = (id) => OP.present.includes(id) || open.includes(id);
+    OP.arr = { order: saved.order.filter(fits), hidden: (saved.hidden || []).filter(fits), open, collapsed: (saved.collapsed || []).filter(fits), compare: saved.compare || [], moved: saved.moved || [] };
+  } else OP.arr = fresh;
+}
+
+function opSaveArrangement() {
+  try { sessionStorage.setItem(OP_ARR_KEY(OP.arrKey), JSON.stringify(OP.arr)); } catch { /* the arrangement is a nicety */ }
+}
+
+/**
+ * Draw OP.arr: build the open on-demand sections, drop the closed ones, put the sections in order
+ * (FLIP glide, §7), hide and fold, add the "· from the chat" lines, and name the hidden ones in the
+ * status. Then at most one scroll: to the section the reply is about (AC-N13); otherwise, content
+ * inserted above the reader keeps their line where it was.
+ */
+function opApplyArrangement(o = {}) {
+  const box = opById('opSecs');
+  if (!box || !OP.arr) return;
+  const reduce = reducedMotion();
+  const kids = () => [...box.children];
+  const anchorEl = kids().find((el) => !el.hidden && el.getBoundingClientRect().bottom > 0);
+  const anchorTop = anchorEl ? anchorEl.getBoundingClientRect().top : 0;
+  const first = new Map(kids().map((el) => [el, el.getBoundingClientRect().top]));
+  for (const el of kids()) if (isOnDemand(el.dataset.sec) && !OP.arr.open.includes(el.dataset.sec)) el.remove();
+  for (const id of OP.arr.open) {
+    let el = opSecEl(id);
+    const built = opBuild(id);
+    if (!el) { el = opSection(id, ''); el.classList.add('opdemand'); box.appendChild(el); opReveal(el); }
+    el.innerHTML = `<h3 class="oph3">${esc(built.title)}</h3><div class="opbody">${built.html}</div>`;
+    el.dataset.filtered = built.filtered ? '1' : '';
+  }
+  for (const id of OP.arr.order) { const el = opSecEl(id); if (el) box.appendChild(el); }
+  const def = defaultArrangement(OP.present).order;
+  for (const el of kids()) {
+    const id = el.dataset.sec;
+    el.hidden = OP.arr.hidden.includes(id);
+    el.classList.toggle('opcollapsed', OP.arr.collapsed.includes(id));
+    const words = [];
+    if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
+    if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push('Moved up');
+    let from = el.querySelector('.opfrom');
+    if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.after(from); else el.prepend(from); }
+    if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
+  }
+  // FLIP: the sections that moved glide to their new place; others hold still. None with reduced motion.
+  if (!reduce) {
+    for (const el of kids()) {
+      if (!first.has(el) || el.hidden) continue;
+      const dy = first.get(el) - el.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1 && el.animate) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    }
+  }
+  opStatus(opStatusLine());
+  const target = o.focus || o.scroll;
+  if (target) { opScrollTo(target, Boolean(o.focus)); return; }
+  // Nothing to show: keep the reader's line (scroll anchoring's fallback, AC-N13).
+  if (anchorEl && anchorEl.isConnected && !anchorEl.hidden) {
+    const d = anchorEl.getBoundingClientRect().top - anchorTop;
+    if (Math.abs(d) >= 1) window.scrollBy(0, d);
+  }
+}
+
+/** The one scroll of a reply: the section 96 px under the top, highlighted when focused (§6, §7). */
+function opScrollTo(target, highlight) {
+  let el;
+  const t = String(target);
+  if (t.includes(':')) {
+    const kind = t.split(':')[0];
+    el = kind === 'plan' ? opSecEl('plans')
+      : kind === 'flight' ? opSecEl('flights-all') || opSecEl('flight') || document.querySelector('[data-sec^="flight-"]') || opSecEl('plans')
+        : opSecEl('hotels-all') || opSecEl('stay') || document.querySelector('[data-sec^="stay-"]') || opSecEl('plans');
+  } else el = opSecEl(t);
+  if (!el) return;
+  OP.lastShown = el;
+  const reduce = reducedMotion();
+  const rc = el.getBoundingClientRect();
+  const inView = rc.top >= 0 && rc.bottom <= (window.innerHeight || 0) && (rc.top || rc.bottom);
+  if (!(inView && !highlight)) window.scrollTo({ top: Math.max(0, Math.round(rc.top + (window.scrollY || 0) - 96)), behavior: reducedMotion() ? 'auto' : 'smooth' });
+  if (!highlight) return;
+  for (const x of document.querySelectorAll('.ophl, .ophls')) x.classList.remove('ophl', 'ophls');
+  clearTimeout(OP.highlight);
+  if (reduce) { el.classList.add('ophls'); return; } // static: kept until the next message
+  el.classList.add('ophl');
+  OP.highlight = setTimeout(() => el.classList.remove('ophl'), 2100);
+}
+
+/** `show` from the chat: the same checks as the server, applied here; returns its undo (the change list's). */
+function opShow(steps) {
+  if (!OP.arr) return () => {};
+  const before = JSON.parse(JSON.stringify(OP.arr));
+  const r = showApply(OP.arr, steps, opPageCtx());
+  if (!r.ok) return () => {};
+  OP.arr = r.arr;
+  opApplyArrangement({ focus: r.focus, scroll: r.scroll });
+  if (r.book) { const b = opById('bookBtn'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }
+  opSaveArrangement();
+  return () => { OP.arr = before; opApplyArrangement(); opSaveArrangement(); };
+}
+
+/** "Share this": the link copied (desktop) or shown to copy, and the phone's share sheet. Returns the chat's line. */
+function opShare() {
+  if (!S.runId) return '';
+  const url = shareUrl(location.href, OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId));
+  const phone = (window.innerWidth || 0) < 1100;
+  if (phone && navigator.share) { try { Promise.resolve(navigator.share({ url })).catch(() => {}); } catch { /* the link below still works */ } return OP_COPY.shareText(url); }
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { Promise.resolve(navigator.clipboard.writeText(url)).catch(() => {}); return phone ? OP_COPY.shareText(url) : OP_COPY.shareCopied; } } catch { /* the link below */ }
+  return OP_COPY.shareText(url);
+}
+
+// ---- Routes (§10) --------------------------------------------------------------------------------
+
+function opRoute() {
+  const h0 = location.hash || '#/';
+  const red = opRedirect(h0, S.runId);
+  if (red !== null && red !== h0) opReplace(red);
+  const h = location.hash || '#/';
+  const r = parseRoute(h);
+  S.prevRouteName = S.routeName;
+  S.routeName = `one:${r.name}`;
+  S.bookOpen = false;
+  if (r.name === 'trips' || r.name === 'how' || r.name === 'about') {
+    opTeardown();
+    if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else renderAbout();
+    document.body.dataset.opState = 'page';
+    window.scrollTo(0, 0);
+    askRouteOne();
+    return;
+  }
+  opShell();
+  if (r.name === 'trip_missing') { const m = tripUnavailable('missing'); opSetState('asking'); opStatus(`<p class="opline">${esc(m.title)} ${esc(m.message)}</p>`); askRouteOne(); return; }
+  if (r.runId) {
+    if (!(S.runId === r.runId && S.result)) { opOpenTrip(r.runId, h); return; }
+    if (r.name === 'plan') opDrawPlan(r.key); else opDrawResults();
+    askRouteOne();
+    return;
+  }
+  if (S.result && !S.runId) { if (OP.chosen) opDrawPlan(OP.chosen); else opDrawResults(); askRouteOne(); return; }
+  opDraw();
+  askRouteOne();
+}
+
+/** A saved trip or share link: results or the chosen plan from the store, no search, the default arrangement (AC-N16). */
+function opOpenTrip(runId, hash) {
+  const token = ++S.tripToken;
+  clearTimers();
+  opSetState('searching');
+  opStatus('<p class="opline" role="status">Opening your trip…</p>');
+  opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
+  const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
+  return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+    if (token !== S.tripToken || location.hash !== hash) return;
+    if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
+    useStoredRun(res.run);
+    OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
+    noteTrip();
+    const fresh = opNoHistory();
+    opRoute();
+    if (fresh) askSay(opOpenerLine(res.run));
+  });
+}
+
+const opNoHistory = () => { try { return !JSON.parse(sessionStorage.getItem(`itinera.ask.${S.runId}`) || '[]').length; } catch { return true; } };
+
+/** "Your Lisbon trip from Nov 20. Prices checked 1 day ago. Ask anything, or say what to change." (§10) */
+function opOpenerLine(run) {
+  const b = S.brief;
+  const name = isMultiCity(b) ? (b.cities || []).map((c) => cityName(c.value)).join(' and ') : cityName(b.destination.value);
+  const t = Date.parse(run.checked_at || S.checkedAt);
+  const day = Number.isFinite(t) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(t) : '';
+  const h = Number.isFinite(t) ? Math.max(0, (Date.now() - t) / 3600000) : NaN;
+  const ago = !Number.isFinite(h) ? '' : h < 1 ? 'less than an hour ago' : h < 24 ? `${Math.floor(h)} h ago` : `${Math.floor(h / 24)} day${Math.floor(h / 24) === 1 ? '' : 's'} ago`;
+  return `Your ${name || ''} trip${day ? ` from ${day}` : ''}.${ago ? ` Prices checked ${ago}.` : ''} Ask anything, or say what to change.`.replace(/\s+/g, ' ');
+}
+
+// ---- The chat's ways into the one page ---------------------------------------------------------
+
+/** askHooks() for the one page: the same changes, made on the one page, plus show, share and the state. */
+export function opAskHooks() {
+  const withOps = (ops) => (ops || []).reduce((b, o) => setBriefField(b, o.field, o.value, DATA.places), S.brief);
+  const GUESS = { dates: 'dates', travelers: 'travelers', origin: 'origin', destination: 'destination', cabin: 'cabin' };
+  return {
+    state: opState,
+    ctx() {
+      const st = opState();
+      const screen = st === 'plan' ? 'plan' : st === 'results' ? 'plans' : 'trip';
+      const picked = {};
+      const p = st === 'plan' ? currentPlan(OP.chosen) : null;
+      if (p) { picked.plan_key = OP.chosen; if (p.flight) picked.flight_id = p.flight.id; if (p.stay) picked.hotel_id = p.stay.id; }
+      if (OP.filters) Object.assign(picked, { flight_filters: OP.filters.flight_filters, hotel_filters: OP.filters.hotel_filters, hotel_sort: OP.filters.hotel_sort });
+      return { screen, runId: S.result ? S.runId || null : null, brief: S.brief, picked };
+    },
+    arrangement() {
+      if (!OP.arr || !S.result) return null;
+      return arrangementDigest(OP.arr, { available: opAvailable().filter((x) => !OP.arr.order.includes(x)), canBook: Boolean(OP.chosen && opById('bookBtn')) });
+    },
+    /** The first words, before there is a trip: the page reads them (the intake, not the chat). */
+    intercept(message) {
+      if (S.brief || OP.reading) return false;
+      opStartTrip(message);
+      return true;
+    },
+    fallback(message) { if (!S.result && S.searchState !== 'running') { opFallbackAnswer(message); return true; } return false; },
+    afterReply: opAfterReply,
+    applyView(v) {
+      if (!S.result || !OP.arr) return () => {};
+      const before = { filters: OP.filters, arr: JSON.parse(JSON.stringify(OP.arr)) };
+      OP.filters = v;
+      const steps = [];
+      const byPrice = v.max_total_usd > 0;
+      if (!S.result.multi && (v.flight_filters.length || byPrice)) steps.push({ do: 'expand', section: 'flights-all', items: [], order: [] });
+      if (!S.result.multi && (v.hotel_filters.length || v.hotel_sort !== 'rec' || byPrice)) steps.push({ do: 'expand', section: 'hotels-all', items: [], order: [] });
+      const res = steps.length ? showApply(OP.arr, steps, opPageCtx()) : { ok: true, arr: OP.arr, scroll: null };
+      if (res.ok) OP.arr = res.arr;
+      opApplyArrangement({ scroll: res.ok ? res.scroll : null });
+      opSaveArrangement();
+      return () => { OP.filters = before.filters; OP.arr = before.arr; opApplyArrangement(); opSaveArrangement(); };
+    },
+    choose(kind, id) {
+      if (!S.result) return () => {};
+      if (kind === 'plan') {
+        const was = OP.chosen;
+        opChoose(id);
+        return () => { if (was) opChoose(was); else if (S.runId) location.hash = plansHash(S.runId); else { OP.chosen = null; opDrawResults(); } };
+      }
+      if (S.result.multi) return () => {};
+      const key = OP.chosen || S.result.plans[0].key;
+      const before = S.swaps[key];
+      const pool = kind === 'flight' ? S.result.flights : [...(S.result.stays || []), ...Object.values(S.result.stays_by_window || {}).flat()];
+      const offer = pool.find((o) => String(o.id) === String(id));
+      if (!offer) return () => {};
+      S.swaps[key] = swapPart(currentPlan(key), kind === 'flight' ? 'flight' : 'stay', offer, S.brief, S.result.plans[0].total, S.result.staysFor);
+      if (OP.chosen === key) opDrawPlan(key); else opChoose(key);
+      return () => { if (before) S.swaps[key] = before; else delete S.swaps[key]; if (OP.chosen === key) opDrawPlan(key); };
+    },
+    applyOps(ops, guessed) {
+      const before = S.brief;
+      let b = withOps(ops);
+      if (guessed) for (const o of ops) { const k = GUESS[o.field]; if (k && b[k]) b = { ...b, [k]: { ...b[k], mark: 'inferred' } }; }
+      S.brief = b;
+      opDrawSummary(); // within a frame of the change (AC-N7)
+      return () => { S.brief = before; opDrawSummary(); };
+    },
+    searchWith(ops) {
+      // The typed yes to the previous reply's proposal (G1, checked on the server): the confirmed brief, then the search.
+      S.brief = withOps(ops);
+      S.relaxed = [];
+      S.undo = [];
+      S.config = DATA.config;
+      OP.chosen = null; OP.arr = null; OP.filters = null;
+      S.result = null;
+      if (S.runId) opReplace('#/');
+      if (BACKEND.canSearch(S.brief).ok && !opOpenQuestions(S.brief).length) startSearch(); else opAfterBrief();
+    },
+    reopenRun(runId) { if (runId) location.hash = plansHash(runId); },
+    show: opShow,
+    share: opShare,
+    lastShown: () => OP.lastShown,
+  };
+}
+
+function startOnePage() {
+  document.documentElement.dataset.onePage = 'true';
+  window.addEventListener('hashchange', route);
+  window.addEventListener('resize', updateSwipeHint);
+  opShell();
+  startAskOnePage({ backend: BACKEND, hooks: opAskHooks() });
+  route();
+}
+
+/** Tests only: start the one page in the `document` the test installed (state merged into S). */
+export function onePageTestStart(env, hash, state = {}) {
+  DATA = env.data;
+  BACKEND = env.backend;
+  ONE = true;
+  S.config = DATA.config;
+  S.sample = BACKEND.sample;
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null });
+  Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
+  location.hash = hash;
+  startOnePage();
+  return { S, OP };
+}
+
 // ---- Router ------------------------------------------------------------------------------
 
 function route() {
+  if (ONE) { opRoute(); return; }
   const h = location.hash || '#/';
   document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
@@ -4942,7 +5859,9 @@ export function startApp(env) {
   BACKEND = env.backend;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
+  ONE = env.onePage === true;
   initTheme();
+  if (ONE) { startOnePage(); return; }
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
   watchPlansReading();

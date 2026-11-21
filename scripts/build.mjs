@@ -53,6 +53,7 @@ const MODULES = [
   'src/ui/trips.js',
   'src/ui/takeaway.js',
   'src/ui/rating.js',
+  'src/ui/onepage.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

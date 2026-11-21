@@ -99,11 +99,23 @@ export function briefFacts(b: any, places: any) {
 export type Picked = { flight_id?: string; hotel_id?: string; plan_key?: string; open_step?: string; flight_filters?: string[]; hotel_filters?: string[]; hotel_sort?: string };
 export type Turn = { role: 'traveler' | 'itinera'; text: string };
 /** A change made from the chat on this trip (kept in the tab): what it was and how it is undone. */
-export type Change = { when: string; what: string; kind: 'swap' | 'filter' | 'brief' | 'trip' | ''; run_id: string; from_run: string };
+export type Change = { when: string; what: string; kind: 'swap' | 'filter' | 'brief' | 'trip' | 'view' | ''; run_id: string; from_run: string };
 /** What the page drew (src/ui/chat.js askPageDigest): sections in page order, card ids, plain lines. */
 export type PageItem = { kind: 'flight' | 'hotel'; id: string; text?: string; in_view?: boolean };
 export type PageSection = { title: string; in_view?: boolean; items: PageItem[]; items_more?: number; lines: string[]; lines_more?: number };
-export type Page = { sections: PageSection[]; in_view: { section: string; ids: string[] } | null };
+/** The one page's sections as arranged (docs/design/one-page.md §6), sent only with ITINERA_ONE_PAGE. */
+export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: boolean; open?: boolean }[]; on_demand: string[]; book?: boolean };
+export type Page = { sections: PageSection[]; in_view: { section: string; ids: string[] } | null; arrangement?: Arrangement };
+
+const SEC_RE = /^[a-z][a-z0-9_-]{0,40}$/;
+/** The arrangement from the browser, checked: section ids only, flags as booleans. */
+export function cleanArrangement(a: any): Arrangement | null {
+  if (!a || typeof a !== 'object' || !Array.isArray(a.sections)) return null;
+  const sections = a.sections.filter((x: any) => x && typeof x.id === 'string' && SEC_RE.test(x.id)).slice(0, 40)
+    .map((x: any) => ({ id: x.id, ...(x.hidden === true ? { hidden: true } : {}), ...(x.folded === true ? { folded: true } : {}), ...(x.open === true ? { open: true } : {}) }));
+  const on_demand = (Array.isArray(a.on_demand) ? a.on_demand : []).filter((x: any) => typeof x === 'string' && SEC_RE.test(x)).slice(0, 20);
+  return { sections, on_demand, ...(a.book === true ? { book: true } : {}) };
+}
 
 const ID_RE = /^[\w:.|>@-]{1,80}$/;
 const RUN_ID_RE = /^[0-9a-f-]{36}$/;
@@ -122,7 +134,7 @@ export function cleanTurns(t: any): Turn[] {
 }
 export function cleanChanges(c: any): Change[] {
   if (!Array.isArray(c)) return [];
-  const kinds = ['swap', 'filter', 'brief', 'trip'];
+  const kinds = ['swap', 'filter', 'brief', 'trip', 'view']; // view: the one page's show (ITINERA_ONE_PAGE)
   return c.filter((x) => x && typeof x.what === 'string').slice(-6)
     .map((x) => ({ when: str(x.when, 24), what: str(x.what, 100), kind: kinds.includes(x.kind) ? x.kind : '', run_id: typeof x.run_id === 'string' && RUN_ID_RE.test(x.run_id) ? x.run_id : '', from_run: typeof x.from_run === 'string' && RUN_ID_RE.test(x.from_run) ? x.from_run : '' }));
 }
@@ -141,6 +153,8 @@ export function cleanPage(p: any): Page | null {
     sections.push({ title: line(s.title, 80), ...(s.in_view === true ? { in_view: true } : {}), items, lines });
   }
   const iv = p.in_view && typeof p.in_view === 'object' ? { section: line(p.in_view.section, 80), ids: (Array.isArray(p.in_view.ids) ? p.in_view.ids : []).filter((x: any) => typeof x === 'string' && ID_RE.test(x)).slice(0, 12) } : null;
+  const arrangement = cleanArrangement(p.arrangement);
+  if (arrangement) return { sections, in_view: iv, arrangement };
   return sections.length ? { sections, in_view: iv } : null;
 }
 
@@ -239,6 +253,8 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       plans: o.result ? planFacts(o.result) : null,
       in_view: page && page.in_view && (page.in_view.section || page.in_view.ids.length) ? clean(page.in_view) : null,
       page: page ? page.sections : null,
+      page_sections: page && page.arrangement ? page.arrangement.sections : null,
+      on_demand: page && page.arrangement ? page.arrangement.on_demand : null,
       facts: o.result ? factsFor(o.result, flightIds, hotelIds) : null,
       pool,
       picked: Object.keys(o.picked).length ? o.picked : null,

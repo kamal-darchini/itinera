@@ -57,7 +57,10 @@ const askEsc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&
 
 /** One reply: its parts, each with its source line, under "AI answer". Plain text only. */
 export function askReplyHtml(t) {
-  const parts = (t.parts || []).map((p) => `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`).join('');
+  // One page: a line the page itself says (a trip-check question, "Searching now", a link) has no source line.
+  const isNote = (p) => p.source === 'note';
+  const parts = (t.parts || []).map((p) => (isNote(p) ? `<p class="askpart asknote1">${askEsc(p.text)}</p>` : `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`)).join('');
+  if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage">${parts}</div>`;
   return `<div class="askturn askai"><p class="asklbl">${askEsc(ASK_COPY.label)}</p>${parts}</div>`;
 }
 
@@ -71,7 +74,7 @@ export function askStateHtml(kind) {
 export function askLogHtml(state) {
   const turns = state.turns || [];
   const rows = turns.map((t) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : askReplyHtml(t))).join('');
-  const intro = !turns.length && !state.status ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
+  const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
   return `${intro}${rows}${wait}${st}`;
@@ -203,7 +206,7 @@ export function askBarOffset(doc = document, vh = window.innerHeight || 0) {
 
 // ---- The live panel ----------------------------------------------------------------------------
 
-const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0 };
+const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false };
 const askStore = () => { try { return window.sessionStorage; } catch { return null; } };
 const askById = (id) => document.getElementById(id);
 const askDocked = () => (window.innerWidth || 0) >= ASK_DOCK_MIN;
@@ -218,7 +221,7 @@ function askSave(store, key, turns) {
 
 /** Tests only: forget the panel, so the next startAsk() draws it into a fresh page. Returns the state. */
 export function askReset() {
-  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0 });
+  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false });
   return ASK;
 }
 
@@ -356,6 +359,7 @@ function askScrollEnd() {
 /** Redraw the conversation only (the input keeps what is typed). */
 function askDraw() {
   const log = askById('askLog');
+  if (ASK.one) { if (log) log.innerHTML = askLogHtml({ ...ASK, noIntro: true }); askStripDraw(); askScrollEnd(); askPlaceOne(); return; }
   if (log && ASK.live) log.innerHTML = askLogHtml(ASK);
   askScrollEnd();
 }
@@ -379,12 +383,15 @@ function askKeepChanges(list) {
  */
 function askApply(actions, c) {
   let list = askChanges();
+  const notes = [];
   for (const a of actions || []) {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const note = (kind, extra = {}) => list.push({ id, when: new Date().toISOString(), what: String(a.what || '').slice(0, 100), kind, run_id: c.runId || '', ...extra });
     if (a.type === 'filter' && a.view) { ASK.undo.set(id, ASK.hooks.applyView(a.view)); note('filter'); }
     else if (a.type === 'choose' && a.id) { ASK.undo.set(id, ASK.hooks.choose(a.kind, a.id)); note('swap'); }
-    else if (a.type === 'brief' && a.ops) { ASK.undo.set(id, ASK.hooks.applyOps(a.ops)); note('trip'); }
+    else if (a.type === 'brief' && a.ops) { ASK.undo.set(id, a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops)); note('trip'); }
+    else if (a.type === 'show' && a.steps && ASK.hooks.show) { ASK.undo.set(id, ASK.hooks.show(a.steps)); note('view'); }
+    else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(); if (t) notes.push(t); }
     else if (a.type === 'search' && a.ops) { note('brief', { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what); }
     else if (a.type === 'undo') {
       const last = list.pop();
@@ -394,13 +401,24 @@ function askApply(actions, c) {
     }
   }
   askKeepChanges(list);
+  return notes;
 }
 
 async function askSend() {
-  if (ASK.pending || !ASK.live) return;
+  if (ASK.pending || (!ASK.live && !ASK.one)) return;
   const input = askById('askIn');
   const message = String((input && input.value) || '').trim();
   if (!message) return;
+  // One page: the first words are the trip (the page reads them); without Ask, an answer is read with the trip.
+  if (ASK.one && (ASK.hooks.intercept(message) || (!ASK.live && ASK.hooks.fallback(message)))) {
+    ASK.turns.push({ role: 'traveler', text: message });
+    if (input) { input.value = ''; askGrow(input); }
+    ASK.status = '';
+    askSaveNow();
+    askDraw();
+    return;
+  }
+  if (!ASK.live) return;
   const c = ASK.hooks.ctx();
   // A retry after an error sends the same words again without a second history entry.
   const retry = ASK.status && ASK.turns.length && ASK.turns[ASK.turns.length - 1].role === 'traveler' && ASK.turns[ASK.turns.length - 1].text === message;
@@ -415,23 +433,31 @@ async function askSend() {
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   let page = null;
   try { page = askPageDigest(document.getElementById('app'), window.innerHeight || 800); } catch { page = null; }
+  if (ASK.one && ASK.hooks.arrangement) { const a = ASK.hooks.arrangement(); if (a) page = { ...(page || { sections: [], in_view: null }), arrangement: a }; }
   let res;
   try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), today, page)); } catch { res = { offline: true }; }
   if (token !== ASK.token) return;
   ASK.pending = false;
   if (res && res.ok) {
     const b = res.body || {};
-    ASK.turns.push({ role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null });
+    const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null };
+    ASK.turns.push(turn);
     askSaveNow();
-    if (ASK.open) askDraw();
-    askApply(b.actions, c);
+    if (ASK.open || ASK.one) askDraw();
+    const notes = askApply(b.actions, c);
+    if (ASK.one) {
+      if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => ({ text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
+      ASK.hooks.afterReply();
+    }
     return;
   }
+  // One page, before the first results: Ask unavailable → the page reads the answer with the trip itself.
+  if (ASK.one && ASK.hooks.fallback(message)) { ASK.status = ''; askSaveNow(); askDraw(); return; }
   ASK.status = askStatusFor(res);
   const again = askById('askIn');
   if (again && !again.value) again.value = message; // Send tries again
   askSaveNow();
-  if (ASK.open) askDraw();
+  if (ASK.open || ASK.one) askDraw();
 }
 
 function askOnKey(e) {
@@ -439,6 +465,176 @@ function askOnKey(e) {
   if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'askIn') { e.preventDefault(); askSend(); return; }
   // The sheet keeps focus inside (the docked panel is not modal).
   if (e.key === 'Tab' && !askDocked()) {
+    const panel = askById('askPanel');
+    const items = panel ? [...panel.querySelectorAll(ASK_FOCUSABLE)] : [];
+    if (!items.length) return;
+    const at = items.indexOf(document.activeElement);
+    const next = e.shiftKey ? (at <= 0 ? items.length - 1 : at - 1) : (at === items.length - 1 ? 0 : at + 1);
+    if ((e.shiftKey && at <= 0) || (!e.shiftKey && at === items.length - 1) || at < 0) { e.preventDefault(); items[next].focus(); }
+  }
+}
+
+// ---- One page (docs/design/one-page.md §5; ITINERA_ONE_PAGE) -------------------------------------
+// The conversation is always in view: on desktop (≥ 1100 px) a fixed 400 px column from the first
+// Send on (before it, the composer is the page's hero); on phones the composer is pinned at the
+// bottom with the AI's last reply as a 2-line strip above it (tap it: the whole conversation as a
+// sheet, Esc closes). "/" focuses the composer from anywhere; Esc in it moves focus to the section
+// the AI last showed (desktop) or closes the sheet. Enter sends, Shift+Enter is a new line.
+
+export const OP_CHAT = {
+  title: 'Itinera',
+  heroPlaceholder: 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…',
+  placeholder: 'Say it in your words…',
+  label: 'Your trip, in your words',
+  send: 'Send',
+  strip: 'Open the conversation',
+};
+
+/** A line the page itself says in the conversation (a trip-check question, "Searching now", the opener). */
+export function askSay(text) {
+  if (!ASK.started || !text) return;
+  ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null });
+  askSaveNow();
+  askDraw();
+}
+
+/** The composer's markup: the box and its Send (one control, §2). */
+export function opComposerHtml(hero) {
+  return `<form class="askform opform" id="askForm"><label class="srlive" for="askIn">${askEsc(OP_CHAT.label)}</label><textarea id="askIn" class="askin" rows="${hero ? 3 : 1}" maxlength="${hero ? 1000 : 600}" placeholder="${askEsc(hero ? OP_CHAT.heroPlaceholder : OP_CHAT.placeholder)}"></textarea><button class="btn sm askgo opgo" type="submit" aria-label="${askEsc(OP_CHAT.send)}"><span aria-hidden="true">↑</span></button></form>`;
+}
+
+/** The last reply as one plain line (the phone strip). */
+export function askLastLine(turns, pending) {
+  if (pending) return ASK_COPY.waiting;
+  const last = [...(turns || [])].reverse().find((t) => t.role === 'itinera');
+  return last ? (last.parts || []).map((p) => p.text).join(' ') : '';
+}
+
+const opDockMin = () => (window.innerWidth || 0) >= ASK_DOCK_MIN;
+
+export function startAskOnePage({ backend, hooks }) {
+  if (ASK.started || typeof document === 'undefined') return;
+  ASK.started = true;
+  ASK.one = true;
+  ASK.backend = backend;
+  ASK.hooks = hooks;
+  ASK.live = Boolean(backend && typeof backend.ask === 'function');
+  const panel = document.createElement('aside');
+  panel.id = 'askPanel';
+  panel.className = 'askp opchat';
+  panel.setAttribute('aria-labelledby', 'askTitle');
+  panel.innerHTML = `<div class="askhd ophd"><span class="askgrab" aria-hidden="true"></span><h2 class="askttl" id="askTitle" tabindex="-1">${askEsc(OP_CHAT.title)}</h2></div>
+    <div class="asklog" id="askLog"></div>
+    <div class="opcompose" id="opCompose"><p class="opstrip" id="opStrip" role="button" tabindex="-1" aria-label="${askEsc(OP_CHAT.strip)}" hidden></p>${opComposerHtml(true)}</div>`;
+  document.body.appendChild(panel);
+  panel.addEventListener('submit', (e) => { e.preventDefault(); askSend(); });
+  panel.addEventListener('input', (e) => { if (e.target && e.target.id === 'askIn') askGrow(e.target); });
+  panel.addEventListener('keydown', askOnKeyOne);
+  panel.addEventListener('click', (e) => { const t = e.target && e.target.closest ? e.target.closest('#opStrip') : null; if (t) askSheet(!ASK.sheet); });
+  // The composer may sit in the page (the hero): its events reach it there too.
+  const compose = askById('opCompose');
+  compose.addEventListener('submit', (e) => { if (!panel.contains(compose)) { e.preventDefault(); askSend(); } });
+  compose.addEventListener('keydown', (e) => { if (!panel.contains(compose)) askOnKeyOne(e); });
+  compose.addEventListener('input', (e) => { if (!panel.contains(compose) && e.target && e.target.id === 'askIn') askGrow(e.target); });
+  window.addEventListener('hashchange', askRouteOne);
+  window.addEventListener('resize', askPlaceOne);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', askPlaceOne);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.localName === 'textarea' || t.localName === 'input' || t.localName === 'select' || t.isContentEditable)) return;
+    const box = askById('askIn');
+    if (box) { e.preventDefault(); box.focus(); }
+  });
+  askRouteOne();
+}
+
+/** After every route: the thread follows the traveler onto each run (as askRoute does). */
+export function askRouteOne() {
+  if (!ASK.started || !ASK.one) return;
+  const c = ASK.hooks.ctx();
+  const key = askKey(c.runId);
+  if (key !== ASK.key) {
+    const store = askStore();
+    // A fresh page with no trip yet starts a fresh conversation (the draft lived in the page, not the tab).
+    const fresh = !c.runId && ASK.hooks.state() === 'empty' && !ASK.turns.length;
+    if (fresh && store) { try { store.removeItem(key); } catch { /* blocked storage */ } }
+    const kept = store && !fresh ? askLoad(store, key) : [];
+    if (!ASK.turns.length) ASK.turns = kept;
+    ASK.key = key;
+    if (store && ASK.turns.length) askSave(store, key, ASK.turns);
+    ASK.status = '';
+  }
+  askDraw();
+}
+
+function askStripDraw() {
+  const strip = askById('opStrip');
+  if (!strip) return;
+  const t = askLastLine(ASK.turns, ASK.pending);
+  strip.textContent = t;
+  strip.hidden = !t;
+}
+
+/** Where the composer and the conversation sit now (§5); the page's bottom padding follows (--op-dock). */
+export function askPlaceOne() {
+  if (!ASK.started || !ASK.one) return;
+  const panel = askById('askPanel');
+  const compose = askById('opCompose');
+  if (!panel || !compose) return;
+  const dock = opDockMin();
+  const st = ASK.hooks.state();
+  const hero = st === 'empty' && !ASK.turns.length;
+  const slot = document.getElementById('opHeroSlot');
+  const body = document.body;
+  body.classList.toggle('opdock', dock && !hero && st !== 'page');
+  body.classList.toggle('opphone', !dock);
+  panel.classList.toggle('opdocked', dock && !hero);
+  panel.classList.toggle('opbar', !dock);
+  // Moving the composer (hero → chat column) keeps the traveler's focus in it.
+  const had = compose.contains(document.activeElement);
+  if (dock && hero && slot) { if (compose.parentNode !== slot) slot.appendChild(compose); panel.hidden = true; }
+  else { if (compose.parentNode !== panel) panel.appendChild(compose); panel.hidden = dock && st === 'page' && !ASK.turns.length; }
+  if (had && !compose.contains(document.activeElement)) { const b = askById('askIn'); if (b) b.focus({ preventScroll: true }); }
+  if (dock && ASK.sheet) { ASK.sheet = false; panel.classList.remove('opsheet'); }
+  // The box's own words: the hero asks for the trip; after that, any words.
+  const box = askById('askIn');
+  if (box) {
+    const ph = hero ? OP_CHAT.heroPlaceholder : OP_CHAT.placeholder;
+    if (box.getAttribute('placeholder') !== ph) box.setAttribute('placeholder', ph);
+    box.rows = hero && dock ? 3 : Math.min(Number(box.rows) || 1, 4);
+    if (!(hero && dock) && !box.value) box.rows = 1;
+    box.setAttribute('maxlength', st === 'empty' ? '1000' : '600');
+  }
+  if (!dock && ASK.sheet) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); }
+  else { panel.setAttribute('role', 'complementary'); panel.removeAttribute('aria-modal'); }
+  const vv = window.visualViewport;
+  const kb = vv ? Math.max(0, (window.innerHeight || 0) - vv.height - (vv.offsetTop || 0)) : 0;
+  document.documentElement.style.setProperty('--ask-kb', `${Math.round(kb)}px`);
+  const r = !dock && compose.getBoundingClientRect ? compose.getBoundingClientRect() : null;
+  document.documentElement.style.setProperty('--op-dock', `${r && r.height ? Math.round(r.height) : 0}px`);
+}
+
+/** The phone sheet: the whole conversation at 88%, focus kept inside; Esc or the strip again closes it. */
+function askSheet(open) {
+  const panel = askById('askPanel');
+  if (!panel || opDockMin()) { ASK.sheet = false; return; }
+  ASK.sheet = open;
+  panel.classList.toggle('opsheet', open);
+  askPlaceOne();
+  if (open) { askScrollEnd(); const box = askById('askIn'); if (box) box.focus({ preventScroll: true }); }
+}
+
+function askOnKeyOne(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (ASK.sheet) { askSheet(false); const box = askById('askIn'); if (box) box.focus({ preventScroll: true }); return; }
+    const el = ASK.hooks.lastShown && ASK.hooks.lastShown();
+    if (el && el.isConnected) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
+    return;
+  }
+  if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'askIn') { e.preventDefault(); askSend(); return; }
+  if (e.key === 'Tab' && ASK.sheet) {
     const panel = askById('askPanel');
     const items = panel ? [...panel.querySelectorAll(ASK_FOCUSABLE)] : [];
     if (!items.length) return;

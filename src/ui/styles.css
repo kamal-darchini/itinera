@@ -1858,3 +1858,84 @@ body.askdock .page{margin-right:var(--ask-w)}
 .askgo{min-height:44px}
 @media (max-width:1099px){body.askdock .page{margin-right:auto}}
 @media print{.askp,.askbtn,.askhandle{display:none!important}}
+
+/* ---- One page, one conversation (docs/design/one-page.md; ITINERA_ONE_PAGE, html[data-one-page]) ----
+   One column of sections under a read-only summary line; the chat is a fixed 400 px column on desktop
+   (from the first Send on) and a composer pinned at the bottom on phones, with the last reply as a
+   2-line strip (tap: the whole conversation as a sheet). Tokens only; no new colours (§8). */
+:root{--op-dock:0px}
+.op{max-width:760px;margin:0 auto;padding:var(--s-6) var(--gutter) var(--s-8);min-width:0}
+.op[data-state="empty"]{padding-top:var(--s-8)}
+.ophero h1{font-size:var(--fs-display);font-weight:300;letter-spacing:var(--track-display);line-height:var(--lh-tight);margin:0}
+.ophero h1 span{display:block;color:var(--ash)}
+.ophero .lede{font-size:var(--fs-lead);line-height:var(--lh-snug);color:var(--ash);margin-top:var(--s-5);max-width:34em}
+.opheroslot{margin-top:var(--s-6)}
+.opheroslot .opcompose{background:var(--sheet);border-radius:var(--r-l);box-shadow:var(--shadow-2)}
+.opheroslot .opform{border-top:0;padding:var(--s-4)}
+.opheroslot .askin{min-height:6.5em}
+.opsum{position:sticky;top:0;z-index:6;background:var(--bg);padding:var(--s-3) 0;border-bottom:1px solid var(--mist)}
+.opsumline{margin:0;font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);overflow-wrap:anywhere}
+.opsi{white-space:normal}
+.opsi.op-guess{box-shadow:var(--ring-strong);border-radius:var(--r-pill);padding:0 var(--s-2)}
+.opsi.op-open{color:var(--ash);font-weight:400}
+.opdot{display:inline-block;width:8px;height:8px;border-radius:var(--r-pill);box-shadow:var(--ring-ash);margin-right:var(--s-1);vertical-align:middle}
+.opsep{color:var(--ash);margin:0 var(--s-2)}
+.opstatus{margin-top:var(--s-3)}
+.opline{margin:0 0 var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.opline .stop{margin-left:var(--s-2)}
+.opsteps{margin-top:var(--s-3)}
+.opsecs > .opsec{margin-top:var(--sect-gap);overflow-anchor:auto;min-width:0}
+.opsec{transition:opacity var(--dur-reveal) var(--ease-out),transform var(--dur-reveal) var(--ease-out),background-color var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease);border-left:2px solid transparent;padding-left:var(--s-3);margin-left:calc(-1 * var(--s-3))}
+.opsec.opin{opacity:.6;transform:translateY(8px)} /* from .6, never 0 (Designer audit), 8 px up */
+.opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
+.opsec.ophls{border-left-color:var(--terra)}
+.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom){display:none}
+.oph{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0}
+.oph3{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0 0 var(--s-3)}
+.opsub{margin-top:var(--s-2);font-size:var(--fs-ui)}
+.opfrom{margin:var(--s-1) 0 var(--s-3);font-size:var(--fs-meta);color:var(--ash)}
+.opfrom[hidden]{display:none}
+.opscroll{overflow-x:auto;margin-top:var(--s-4);position:relative}
+.opcmp{width:100%}
+.oppick{display:flex;align-items:center;gap:var(--s-2);min-height:44px;cursor:pointer;font-weight:500}
+.opradio{width:18px;height:18px;accent-color:var(--ink);margin:0}
+.opradio:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.opfoldh .strong{font-weight:500}
+.opsec .pwhy{margin-top:var(--s-3)}
+.opsec .sect{margin-top:0}
+.opdh{font-size:var(--fs-body);font-weight:500;margin:0 0 var(--s-3)}
+.oplist{list-style:none;margin:0;padding:0}
+.oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding:var(--s-3) 0;border-top:1px solid var(--mist);font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.oprow small{flex-basis:100%}
+.opdirs{display:flex;flex-direction:column;flex-basis:100%;order:3;color:var(--ash);font-size:var(--fs-meta)}
+.opprice{margin-left:auto;font-variant-numeric:tabular-nums}
+.opbook .panel{background:transparent;box-shadow:none;border-radius:0;margin-top:var(--sect-gap)}
+.opbook .pbar{position:sticky;bottom:var(--op-dock,0px);border-radius:var(--r-m) var(--r-m) 0 0}
+.opbook .book{bottom:calc(var(--pbar-h,88px) + var(--op-dock,0px))}
+.opfoot .footnav{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4)}
+.opfoot .footnav a{color:var(--ash);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px}
+.opfoot .footnav a:hover{color:var(--ink)}
+/* The conversation */
+.askp.opchat .asklog{gap:var(--s-4)}
+.askturn.askpage .askpart{color:var(--ink)}
+.askturn .asknote1{margin-bottom:var(--s-2)}
+.opform{gap:var(--s-2)}
+.opgo{min-width:44px;padding:0;justify-content:center;font-size:var(--fs-body)}
+.askp.opdocked{top:0;right:0;bottom:0;width:var(--ask-w);border-left:1px solid var(--mist)}
+body.opdock .page{margin-right:var(--ask-w)}
+.opstrip{margin:0;padding:var(--s-2) var(--s-5) 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.opstrip[hidden]{display:none}
+.askp.opbar{left:0;right:0;bottom:var(--ask-kb,0px);border-top:1px solid var(--mist);background:var(--sheet)}
+.askp.opbar:not(.opsheet) .ophd,.askp.opbar:not(.opsheet) .asklog{display:none}
+.askp.opbar .opform{border-bottom:env(safe-area-inset-bottom,0px) solid transparent}
+.askp.opbar.opsheet{top:12vh;background:var(--sheet-2);border-radius:var(--r-l) var(--r-l) 0 0;box-shadow:var(--shadow-3);border-top:0}
+.askp.opbar.opsheet .askgrab{display:block;position:absolute;top:var(--s-2);left:50%;width:36px;height:4px;margin-left:calc(-1 * var(--s-4));border-radius:var(--r-pill);background:var(--line-strong)}
+.askp.opbar.opsheet .opstrip{display:none}
+body.opphone .page{padding-bottom:var(--op-dock,0px)}
+body.opphone .foot{margin-bottom:var(--s-4)}
+@media (max-width:1099px){body.opdock .page{margin-right:auto}}
+@media (max-width:640px){.op{padding:var(--s-5) var(--gutter) var(--s-7)}.op[data-state="empty"]{padding-top:var(--s-6)}.opsecs > .opsec{margin-top:var(--s-6)}.opsumline{font-size:var(--fs-body)}}
+@media print{.opchat,.opstrip{display:none!important}body.opdock .page{margin-right:0}}
+.opstrip{display:none}
+.askp.opbar .opstrip:not([hidden]){display:-webkit-box}
+.askp.opbar.opsheet .opstrip:not([hidden]){display:none}

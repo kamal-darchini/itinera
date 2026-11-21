@@ -26,7 +26,6 @@
 
 import { fmtMoney, fmtDuration, fmtTime } from './time.js';
 import { isNearMiss } from './options.js';
-import { anchorMinutes } from './present.js';
 
 /** Defaults the reading moves (see rankWeights). Per traveler for flights; hotels in shares of the pool's median price. */
 export const RANK_DEFAULTS = {
@@ -123,9 +122,21 @@ export function flightScore(f, w, fastest) {
 
 export const isRedEye = (d) => { const h = hourOf(d.dep); return h >= RANK_DEFAULTS.red_eye_from || h < RANK_DEFAULTS.red_eye_to; };
 const goodTimes = (f) => f.directions.every((d) => !isRedEye(d) && hourOf(d.dep) >= RANK_DEFAULTS.good_times_from);
-const rkStopsWord = (f) => (f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`);
-const moreThan = (a, b, what) => (a.total === b.total ? `the same price as the ${what}` : `${fmtMoney(Math.abs(a.total - b.total))} ${a.total > b.total ? 'more' : 'less'} than the ${what}`);
-const journeyWords = (f) => `${fmtDuration(journeyOf(f))}${f.directions.length > 1 ? ' out and back' : ''}`;
+/** Audit 5: stops per direction, "1 stop each way" / "1 stop out, nonstop back" / "nonstop" (one way). */
+const stopsWord1 = (n) => (n === 0 ? 'nonstop' : `${n} stop${n === 1 ? '' : 's'}`);
+const rkStopsWord = (f) => {
+  const ds = (f.directions || []).map((d) => d.stops || 0);
+  if (ds.length < 2) return stopsWord1(ds[0] || 0);
+  if (ds.every((x) => x === ds[0])) return ds[0] === 0 ? 'nonstop both ways' : `${stopsWord1(ds[0])} each way`;
+  return `${stopsWord1(ds[0])} out, ${stopsWord1(ds[ds.length - 1])} back`;
+};
+// Audit 1: a reason names the other pick by its own label ("Cheapest", "Best value"), never a plan name.
+const moreThan = (a, b, what) => (a.total === b.total ? `the same price as ${what}` : `${fmtMoney(Math.abs(a.total - b.total))} ${a.total > b.total ? 'more' : 'less'} than ${what}`);
+/** Audit 5: each direction's own journey, "16 h 20 m · 17 h 19 m" (never the out + back sum on screen). */
+export const journeyPerDirection = (f) => {
+  const ds = (f.directions || []).filter((d) => Number.isFinite(d.journey_min));
+  return ds.length ? ds.map((d) => fmtDuration(d.journey_min)).join(' · ') : fmtDuration(journeyOf(f));
+};
 
 /** The flights the picks choose from: priced and passing; when none pass, the near misses (closest: true). */
 function flightPool(flights, brief) {
@@ -135,7 +146,7 @@ function flightPool(flights, brief) {
   return { pool: list.filter((f) => isNearMiss(f, brief)), closest: true };
 }
 
-/** "$118 more than the cheapest, 5 h 00 m faster, 1 stop": the two biggest differences from the cheapest, then the stops. */
+/** "$118 more than Cheapest · 5 h 00 m faster": the price trade, then the bigger of the time and stops differences. */
 function recFlightReason(rec, cheap, w) {
   const party = w.party;
   const dt = journeyOf(cheap) - journeyOf(rec);
@@ -145,10 +156,10 @@ function recFlightReason(rec, cheap, w) {
     { k: 'time', v: Math.abs(dt) * w.flight.hour_usd * party / 60, text: dt ? `${fmtDuration(Math.abs(dt))} ${dt > 0 ? 'faster' : 'slower'}` : '' },
     { k: 'stops', v: Math.abs(ds) * w.flight.stop_usd * party, text: ds ? `${Math.abs(ds)} ${ds > 0 ? 'fewer' : 'more'} stop${Math.abs(ds) === 1 ? '' : 's'}` : '' },
   ].filter((d) => d.text && d.v > 0).sort((x, y) => y.v - x.v);
-  const parts = [moreThan(rec, cheap, 'cheapest')];
+  // The card shows its times and stops below; the reason names only the trade against Cheapest.
+  const parts = [moreThan(rec, cheap, 'Cheapest')];
   if (others[0]) parts.push(others[0].text);
-  parts.push(rkStopsWord(rec));
-  return parts.join(', ');
+  return parts.join(' · ');
 }
 
 /**
@@ -191,12 +202,15 @@ function flightReason(c, cheap, fast, w) {
   const f = c.offer;
   const L = c.labels;
   if (L.includes('Recommended') && f.id !== cheap.id) return recFlightReason(f, cheap, w);
-  if (L.includes('Cheapest') && L.includes('Fastest')) return `Lowest total and the shortest journey: ${journeyWords(f)}, ${rkStopsWord(f)}`;
-  if (L.includes('Cheapest')) return `Lowest total, ${rkStopsWord(f)}, ${journeyWords(f)}`;
-  if (L.includes('Fastest')) return `Shortest journey: ${journeyWords(f)}, ${moreThan(f, cheap, 'cheapest')}`;
-  if (L.includes('Nonstop')) return `Nonstop${f.directions.length > 1 ? ' both ways' : ''}, ${moreThan(f, cheap, 'cheapest')}`;
+  if (L.includes('Cheapest') && L.includes('Fastest')) return `Lowest total and the shortest journey · ${rkStopsWord(f)}`;
+  if (L.includes('Cheapest')) return `Lowest total · ${rkStopsWord(f)}`;
+  if (L.includes('Fastest')) {
+    const dt = journeyOf(cheap) - journeyOf(f);
+    return `Shortest journey${dt > 0 ? `, ${fmtDuration(dt)} faster` : ''} · ${moreThan(f, cheap, 'Cheapest')}`;
+  }
+  if (L.includes('Nonstop')) return `Nonstop${f.directions.length > 1 ? ' both ways' : ''} · ${moreThan(f, cheap, 'Cheapest')}`;
   const deps = f.directions.map((d, i) => `${fmtTime(d.dep)}${f.directions.length > 1 ? (i === 0 ? ' out' : ' back') : ''}`);
-  return `Departs ${deps.join(' and ')}, ${moreThan(f, cheap, 'cheapest')}`;
+  return `Departs ${deps.join(' and ')} · ${moreThan(f, cheap, 'Cheapest')}`;
 }
 
 // ---- Hotels ------------------------------------------------------------------------------
@@ -223,14 +237,6 @@ export function hotelScore(s, w, opts) {
 }
 
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
-const ratingWords = (s) => (rkRating(s) === null ? 'no rating yet' : `${rkRating(s).toFixed(1)}/10`);
-// Same words as the card's distance line: a stay shown by transit says transit (live: "56 min walk" vs "23 min by transit").
-const walkWords = (s) => {
-  const a = anchorMinutes(s);
-  if (a && a.mode === 'transit' && Number.isFinite(a.min)) return `${a.min} min by transit`;
-  return walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`;
-};
-
 /**
  * Up to 3 hotel cards: { offer, labels, reason }, from the stays priced for one window.
  * opts: { walkMax, minReview, walkStressed }. The third is Top rated, or Closest when the walk was stressed.
@@ -262,10 +268,15 @@ export function hotelPicks(stays, brief, opts = {}) {
   return { picks: cards, weights: w, score: sc };
 }
 
+/**
+ * Audit 2: the card already shows class, rating, reviews, walk and cancellation, so the reason names
+ * only the trade-off not shown there: what this hotel gives over Best value (in words) and its price
+ * against Best value ("Closer and better rated · $50 more than Best value").
+ */
 function hotelReason(c, value, w, o) {
   const s = c.offer;
   const L = c.labels;
-  const price = moreThan(s, value, 'Best value').replace('the Best value', 'Best value');
+  const price = moreThan(s, value, 'Best value');
   if (L.includes('Recommended') && s.id !== value.id) {
     const h = w.hotel;
     const hc = (o.brief && o.brief.toggles && o.brief.toggles.hotel_class) || {};
@@ -273,18 +284,18 @@ function hotelReason(c, value, w, o) {
     const min = finite(o.minReview) ? o.minReview : 8;
     const diffs = [];
     const r = rkRating(s); const rv = rkRating(value);
-    if (r !== null && (rv === null || r > rv)) diffs.push({ k: 0, v: h.rating * (r - (rv === null ? min : rv)) / Math.max(0.5, 10 - min), text: ratingWords(s) });
+    if (r !== null && (rv === null || r > rv)) diffs.push({ k: 0, v: h.rating * (r - (rv === null ? min : rv)) / Math.max(0.5, 10 - min), text: 'better rated' });
     const wk = walkOf(s); const wv = walkOf(value);
-    if (wk !== null && (wv === null || wk < wv)) diffs.push({ k: 1, v: h.walk * ((wv === null ? lim * 2 : wv) - wk) / lim, text: walkWords(s) });
+    if (wk !== null && (wv === null || wk < wv)) diffs.push({ k: 1, v: h.walk * ((wv === null ? lim * 2 : wv) - wk) / lim, text: 'closer' });
     const st = rkStars(s); const sv = rkStars(value);
-    if (st !== null && (sv === null || st > sv)) diffs.push({ k: 2, v: h.cls * (hc.on ? 0.5 : 0.15) * (st - (sv || 0)), text: `${st}★` }); // class counts most when asked
+    if (st !== null && (sv === null || st > sv)) diffs.push({ k: 2, v: h.cls * (hc.on ? 0.5 : 0.15) * (st - (sv || 0)), text: 'a higher class' }); // class counts most when asked
     const parts = diffs.sort((a, b) => b.v - a.v).slice(0, 2).sort((a, b) => a.k - b.k).map((d) => d.text);
-    if (!parts.length) parts.push(ratingWords(s), walkWords(s));
-    return [...parts, price].join(', ');
+    const gain = parts.length ? parts.join(' and ') : 'the best fit for what you asked';
+    return `${gain.charAt(0).toUpperCase()}${gain.slice(1)} · ${price}`;
   }
-  if (L.includes('Best value')) return `Lowest price that passes every check, ${ratingWords(s)}, ${walkWords(s)}`;
-  if (L.includes('Top rated')) return `${ratingWords(s)} from ${s.review.count.toLocaleString('en-US')} reviews, ${price}`;
-  return `${walkWords(s)}, the closest, ${price}`;
+  if (L.includes('Best value')) return 'Lowest price that passes every check';
+  if (L.includes('Top rated')) return `Highest rated · ${price}`;
+  return `Closest · ${price}`;
 }
 
 // ---- "See all N": sort, filter, show more, the bottom group --------------------------------

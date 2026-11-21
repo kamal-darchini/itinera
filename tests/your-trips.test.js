@@ -204,7 +204,7 @@ test('#10 wiring: recorded when a search finishes or a link opens; reads only th
   for (const f of ['src/ui/template.html', 'app/page.tsx']) assert.match(read(f), /<nav aria-label="Site"><a href="#\/trips">Your trips<\/a><a href="#\/how">How we pick<\/a><a href="#\/about">About<\/a><\/nav>/, f);
   // One CSS block at the end, tokens only (css-scale stays at 0, checked in css-scale.test.js).
   const at = css.indexOf('/* Roadmap #10: Your trips');
-  assert.ok(at > 0 && css.length - at < 5000, 'the block sits at the end of styles.css');
+  assert.ok(at > 0, 'the Your trips block is in styles.css'); // order-free: later blocks may follow it
   assert.match(css.slice(at), /@media \(max-width:640px\)\{[\s\S]*grid-template-areas/);
   assert.doesNotMatch(css.slice(at), /#[0-9a-fA-F]{3,6}\b/, 'no raw colors: dark mode follows the tokens');
 });

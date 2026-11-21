@@ -38,9 +38,9 @@ import {
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap } from '../curation/minimap.js';
-import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
-import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
-import { hotelShelves, shelfTest, shelfLabel, SHELF_KEYS, SHELF_TABLE } from '../curation/shelves.js';
+import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
+import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
+import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
@@ -1455,16 +1455,14 @@ function planCaveatsHtml(plan) {
   return `<div class="pcav" role="note"><p class="small ash">Good to know</p>${items.map((x) => `<p class="small">${esc(x)}</p>`).join('')}</div>`;
 }
 
-/** P4-2: "Seattle → Lisbon · Oct 1 – 8 · 2 adults. Each plan is one flight and one stay, lowest price first." */
+/**
+ * The line under the Plans title. Audit 7: the trip itself (route, dates, who) is said once, by the
+ * chips in the rail, so this says only what a plan is; "lowest price first" is gone (the steps order
+ * the options now). Closest plans still say they are the closest.
+ */
 function plansContext(r) {
-  const b = S.brief;
-  const who = travelersText(b);
-  if (r.multi) {
-    const t = multiPlanHeader(r.plans[0], b, DATA.places, who).title;
-    return `${t}${who ? ` · ${who}` : ''}. ${multiPlansSub(r.plans[0])}`;
-  }
-  const ctxLine = [`${cityName(b.origin.value)} → ${cityName(b.destination.value)}`, fmtDateRange(b.dates.start, b.dates.end), who].filter(Boolean).join(' · ');
-  return `${ctxLine}. Each plan is one flight and one stay, ${r.closest ? 'closest first' : 'lowest price first'}.`;
+  if (r.multi) return multiPlansSub(r.plans[0]).replace(/ Lowest price first\.$/, '');
+  return `Each plan is one flight and one stay.${r.closest ? ' Closest first.' : ''}`;
 }
 
 /** P4-2: When / Who / Stay / Getting there, from the same helpers the comparison uses (no new data). */
@@ -2130,7 +2128,12 @@ function applyView(st, p) {
     to.shown = Math.max(LIST_STEP, Math.ceil((ls.shown || 0) / LIST_STEP) * LIST_STEP);
     if (!flight && SHELF_KEYS.includes(ls.shelf)) to.shelf = ls.shelf; else delete to.shelf; // decision #75
   }
-  if (p.sx) st.sx = { ...p.sx }; // decision #75: each shelf's sideways scroll (a shelf not drawn is skipped)
+  // Decision #80: each city's hotel category and how many of its hotels show (Show 6 more rounds up).
+  for (const [name, cv] of Object.entries(p.cats || {})) {
+    const to = catState(st, name);
+    to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
+    to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
+  }
 }
 
 /**
@@ -2198,7 +2201,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const st = S.mix;
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
-  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, sx: st.sx || {}, y };
+  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -2240,16 +2243,15 @@ const areaNotes = () => (S.result && S.result.layout && S.result.layout.area_not
  * Decision #73: a map snapshot of where the hotel is, from OpenStreetMap tiles (no key, no paid call),
  * with a dot for the place the walk is measured to. Opens Google Maps. 'card' or 'dialog' size.
  */
-function mapSnapHtml(card, size, defer = false) {
+function mapSnapHtml(card, size) {
+  // Audit 2: a smaller snapshot on cards (96 px tall); the pop-up keeps the larger one.
   const w = size === 'dialog' ? 560 : 320;
-  const h = size === 'dialog' ? 220 : 150;
+  const h = size === 'dialog' ? 220 : 96;
   const mm = minimap({ lat: card.lat, lng: card.lng }, card.anchor_pt, w, h);
   if (!mm) return '';
   const label = `Map: where ${card.name} is${mm.anchor ? `, and ${mm.anchor.name}` : ''}. Opens Google Maps.`;
-  // Decision #75: on a shelf the tiles wait (data-src) until the card scrolls into view (wireShelves).
-  const lazy = defer && !SHELF_TILES_SEEN.has(card.id);
   return `<a class="msnap msnap-${size}" href="${esc(card.maps)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
-    <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" ${lazy ? 'data-src' : 'src'}="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
+    <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
     ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
     <span class="mpin" style="left:${mm.pin.x}px;top:${mm.pin.y}px"></span></span>
     <small class="mattr">© OpenStreetMap</small>
@@ -2260,6 +2262,9 @@ function mapSnapHtml(card, size, defer = false) {
 const plusMark = (n) => (n > 0 ? `<sup class="tplus"><span aria-hidden="true">+${n}</span><span class="sr">${n === 1 ? ', next day' : `, ${n} days later`}</span></sup>` : '');
 
 const recBadge = (labels) => (labels && labels.length ? `<span class="rec">${esc(labels.join(' · '))}</span>` : '');
+
+/** Audit 1: plan names stay on the Suggested chips; a card or row in them says so once, in ash. */
+const inPlansHtml = (labels) => (inPlansText(labels) ? `<small class="minp">${esc(inPlansText(labels))}</small>` : '');
 /** Labels of the suggestions using offer `id` for part 'f' or 's' (2 cities: at index i). */
 function inPlansLabels(sugs, part, id, i) {
   const key = part === 'f' ? (i === undefined ? 'flightId' : 'flightIds') : (i === undefined ? 'stayId' : 'stayIds');
@@ -2408,12 +2413,13 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
   return `<div class="mcard fcard${checked ? ' sel' : ''}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${pick && pick.labels.length ? '' : recBadge(rec)}</span>
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span></span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
-    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
+    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
-  </label>${cmp}</div>`;
+    ${inPlansHtml(rec)}
+  </label>${cmp ? `<p class="hlinks flinks">${cmp}</p>` : ''}</div>`;
 }
 
 /**
@@ -2425,14 +2431,19 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
   return `<${tag} class="${cls}">${facts.map((f) => `<span class="hfact"><span class="ash">${esc(f.label)}</span> <span${f.key === 'board' ? '' : ' class="num"'}>${esc(f.text)}</span></span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</${tag}>`;
 }
 
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', deferMap = false) {
+/**
+ * Audit 2: a shorter hotel card. Each fact once (class and rating, where and how far, cancellation,
+ * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
+ * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
+ */
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
   const off = Boolean(priced.unpriced);
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
     <label class="hsel">
-      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
+      <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
-      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${pick && pick.labels.length ? '' : recBadge(rec)}</span>
+      <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
       ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
@@ -2440,10 +2451,11 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', deferMa
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
-        : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small><small class="pbadge">${esc(priced.badge)}</small></span>`}
+        : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small></span>`}
+      ${inPlansHtml(rec)}
     </label>
-    ${mapSnapHtml(card, 'card', deferMap)}
-    <p class="hlinks"><a class="ul ext" href="${esc(card.maps)}" target="_blank" rel="noopener">Open in Google Maps</a><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button>${cmp}</p>
+    ${mapSnapHtml(card, 'card')}
+    <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash" aria-hidden="true">·</span>${cmp}` : ''}</p>
   </div>`;
 }
 
@@ -2493,34 +2505,40 @@ function rankOpts() {
 // Kamal round 10: every priced flight can be chosen and compared; a missed check stays as its caveat (#65).
 const flightChoosable = (f) => Number.isFinite(f.total);
 
-function flightRowHtml(f, name, checked, rec, c, i, cmp = '') {
+/**
+ * Audit 3: a list row on fixed grid tracks (radio · airline · times · journey · price · compare), so
+ * nothing moves when Compare is ticked. Its own pick label only (Recommended / Cheapest …); a row in
+ * suggested plans says so in ash. Audit 5: each direction's journey on its own line.
+ */
+function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
   const card = flightCard(f, c);
   const ok = flightChoosable(f);
   return `<div class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}"><label class="frl">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
-    <span class="mra"><span class="strong">${esc(card.airline)}</span>${recBadge(rec)}</span>
+    <span class="mra"><span class="strong">${esc(card.airline)}</span>${pickLabels(pick)}${inPlansHtml(rec)}</span>
     <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
-    <span class="mrj num">${esc(fmtDuration(f.journey_total_min || f.directions.reduce((t, d) => t + d.journey_min, 0)))}<small>total</small></span>
+    <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
     <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}
-  </label>${cmp}</div>`;
+  </label><span class="mrc">${cmp}</span></div>`;
 }
 
-function hotelRowHtml(s, name, checked, rec, priced, card, i, cmp = '') {
+function hotelRowHtml(s, name, checked, rec, priced, card, i, cmp = '', pick = null) {
   const off = Boolean(priced.unpriced);
   const cav = (s.failures || []).map((id) => missCaveat(id, s, S.brief, S.config));
   return `<div class="mrow hrow${checked ? ' sel' : ''}${off ? ' off' : ''}" data-i="${i}">
     <label class="mrl">
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(s.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="mrth">${photoHtml(card, 'thumb')}</span>
-      <span class="mrh"><span class="strong">${esc(card.name)}</span>${recBadge(rec)}
+      <span class="mrh"><span class="strong">${esc(card.name)}</span>${pickLabels(pick)}
         <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''} · ${esc(card.walk)}${card.district ? ` · ${esc(card.district)}` : ''}</small>
         <small>${esc(card.cancel)}</small>
         ${hotelFactsHtml(card.facts, 'hfacts', 'small')}
-        ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}</span>
+        ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}${inPlansHtml(rec)}</span>
       <span class="mrp num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
     </label>
-    <button class="ul mrph" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button>${cmp}
+    <span class="mrc">${cmp}</span>
+    <button class="ul mrph" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>
   </div>`;
 }
 
@@ -2535,57 +2553,128 @@ function cmpOf(st, name) {
   return st.cmp[name] || [];
 }
 
-/** The Compare toggle for offer `id` in part `name`. where: 'card' | 'row' (each toggle has its own focus key). */
+/**
+ * The Compare tick for offer `id` in part `name`. where: 'card' | 'row' (each has its own focus key).
+ * Audit 3: a 20 px checkbox; on a row its label is visually hidden ("Compare <name>"), on a card it
+ * reads "Compare". A third tick while two are compared is refused (and said).
+ */
 function cmpBtnHtml(st, name, where, id, what) {
   const on = cmpOf(st, name).includes(id);
   const full = !on && cmpOf(st, name).length >= COMPARE_MAX;
-  return `<button class="ul mcmp" type="button" data-cmp="${esc(`${name}|${where}|${id}`)}" aria-pressed="${on}"${full ? ' aria-disabled="true"' : ''} aria-label="${esc(`Compare ${what}`)}">${on ? 'Comparing' : 'Compare'}</button>`;
+  const words = where === 'row' ? `<span class="sr">${esc(`Compare ${what}`)}</span>` : `<span class="mcmpl">Compare</span><span class="sr">${esc(` ${what}`)}</span>`;
+  return `<label class="mcmpc${where === 'row' ? ' mcmpr' : ''}"><input class="mcmpx" type="checkbox" data-cmp="${esc(`${name}|${where}|${id}`)}"${on ? ' checked' : ''}${full ? ' aria-disabled="true"' : ''}>${words}</label>`;
 }
 
-/** The side-by-side panel: a table with headers (stacked rows on phones), the difference first, Choose and Clear. */
+/**
+ * Audit 4: the side-by-side, shown in a dialog (the photos dialog's pattern). Only rows whose difference
+ * matters are marked, and the second column carries the delta ("+$187", "−49 m").
+ */
 function comparePanelHtml(name, model, selId) {
   const noun = model.kind === 'flight' ? 'flights' : 'hotels';
   const hid = `${name}_cmpH`;
   const cell = (col) => (col.id === selId
     ? '<span class="small ash">Your pick</span>'
     : `<button class="btn sm ghost" type="button" data-cmpuse="${esc(`${name}|${col.id}`)}" aria-label="${esc(`Choose ${col.name}`)}">Choose this one</button>`);
+  const val = (r, v, i) => `${esc(v)}${i === 1 && r.delta ? ` <span class="mcmpdl num">${esc(r.delta)}</span>` : ''}`;
   return `<section class="mcmpp" id="${esc(name)}_cmp" aria-labelledby="${esc(hid)}">
-    <div class="mcmphd"><h4 class="mcmph" id="${esc(hid)}" tabindex="-1">Comparing two ${noun}</h4><button class="ul mcmpclr" type="button" data-cmpclear="${esc(name)}">Clear</button></div>
+    <div class="mcmphd"><h4 class="mcmph" id="${esc(hid)}" tabindex="-1">Comparing two ${noun}</h4><span class="mcmpbtns"><button class="ul mcmpclr" type="button" data-cmpclear="${esc(name)}">Clear</button><button class="ul mcmpclr" type="button" data-close>Close</button></span></div>
     <p class="mcmpd num">${esc(model.diff)}.</p>
     <table class="mcmpt" role="table">
-      <caption class="sr">${esc(`Two ${noun} side by side. Rows that differ are marked.`)}</caption>
+      <caption class="sr">${esc(`Two ${noun} side by side. Rows that matter and differ are marked.`)}</caption>
       <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader"><span class="sr">Fact</span></th>${model.cols.map((col) => `<th scope="col" role="columnheader">${esc(col.name)}</th>`).join('')}</tr></thead>
-      <tbody role="rowgroup">${model.rows.map((r) => `<tr role="row"${r.differs ? ' class="dif"' : ''}><th scope="row" role="rowheader">${r.differs ? '<span class="dotnote" aria-hidden="true"></span>' : ''}${esc(r.label)}${r.differs ? '<span class="sr">, differs</span>' : ''}</th>${r.values.map((v, i) => `<td role="cell"><span class="mcmpk" aria-hidden="true">${esc(model.cols[i].name)}</span>${esc(v)}</td>`).join('')}</tr>`).join('')}
+      <tbody role="rowgroup">${model.rows.map((r) => `<tr role="row"${r.marked ? ' class="dif"' : ''}><th scope="row" role="rowheader">${r.marked ? '<span class="dotnote" aria-hidden="true"></span>' : ''}${esc(r.label)}${r.marked ? '<span class="sr">, differs</span>' : ''}</th>${r.values.map((v, i) => `<td role="cell"><span class="mcmpk" aria-hidden="true">${esc(model.cols[i].name)}</span>${val(r, v, i)}</td>`).join('')}</tr>`).join('')}
         <tr role="row" class="mcmpact"><th scope="row" role="rowheader"><span class="sr">Choose</span></th>${model.cols.map((col) => `<td role="cell">${cell(col)}</td>`).join('')}</tr>
       </tbody>
     </table>
-    <p class="small ash mcmpkey"><span class="dotnote" aria-hidden="true"></span>Marked rows differ. Every figure is from the offers we found.</p>
+    <p class="small ash mcmpkey"><span class="dotnote" aria-hidden="true"></span>Marked rows differ in a way that matters. Every figure is from the offers we found.</p>
   </section>`;
 }
 
-// ---- Decision #75: hotel category shelves ----------------------------------------------------
-// After "Recommended for you": 3-5 shelves (src/curation/shelves.js), each a sideways snap row of up to
-// 6 cards with its count and a "See all" that opens the list filtered to it. Each shelf is its own
-// radio group (name mixh_s0 ...); choosing any card chooses that hotel, so its radio is checked on every
-// shelf it sits on. The sideways scroll is kept per shelf (st.sx, with the place).
+/** Audit 3: the tray above the bottom bar: "1 selected", then "2 selected · Compare", per part being compared. */
+function compareTrayHtml(st, names) {
+  const rows = names.filter((nm) => CMP_MODELS.has(nm) || cmpOf(st, nm).length).map((nm) => {
+    const k = cmpOf(st, nm).length;
+    const noun = nm.startsWith('mixf') ? 'flights' : 'hotels';
+    const ready = CMP_MODELS.has(nm);
+    return `<p class="mcmptray" data-tray="${esc(nm)}"><span class="num">${k} selected</span><span class="ash" aria-hidden="true">·</span>${ready
+      ? `<button class="ul mcmpgo" type="button" data-cmpopen="${esc(nm)}" aria-haspopup="dialog" aria-label="${esc(`Compare the two ${noun}`)}">Compare</button>`
+      : `<span class="ash">Tick one more to compare</span>`}<button class="ul mcmpclr" type="button" data-cmpclear="${esc(nm)}" aria-label="${esc(`Clear the ${noun} to compare`)}">Clear</button></p>`;
+  });
+  return rows.length ? `<div class="mcmptrays" role="group" aria-label="Compare">${rows.join('')}</div>` : '';
+}
 
-/** Map tiles of shelf cards already shown, so a redraw doesn't blank them again. */
-const SHELF_TILES_SEEN = new Set();
+/** The compare models of the page drawn last, by part: { model, selId } (the dialog reads them). */
+let CMP_MODELS = new Map();
 
-const SHELF_CHEVRON = { '-1': 'M10 3 5 8l5 5', 1: 'M6 3l5 5-5 5' };
+/** Open the side-by-side for part `name` in a modal dialog; focus goes back to the opener on close. */
+function openCompare(name, opener) {
+  const x = CMP_MODELS.get(name);
+  if (!x) return;
+  const old = document.getElementById('cmpDlg');
+  if (old) old.remove();
+  const dlg = document.createElement('dialog');
+  dlg.id = 'cmpDlg';
+  dlg.className = 'pdlg cmpdlg';
+  dlg.setAttribute('aria-labelledby', `${name}_cmpH`);
+  dlg.innerHTML = `<div class="pdin">${comparePanelHtml(name, x.model, x.selId)}</div>`;
+  document.body.appendChild(dlg);
+  let after = null; // a choice or Clear redraws the page once the dialog is gone
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(); });
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    if (after) { after(); return; }
+    if (opener && opener.isConnected) opener.focus();
+  });
+  dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+  const st = mixState();
+  dlg.querySelectorAll('[data-cmpuse]').forEach((b) => b.addEventListener('click', () => {
+    const [nm, ...rest] = b.dataset.cmpuse.split('|');
+    const id = rest.join('|');
+    const m = /^mix([fh])(\d?)$/.exec(nm);
+    const part = m[1] === 'f' ? 'f' : 's';
+    st.note = null;
+    if (m[2] === '') st[part] = id; else st[part][Number(m[2])] = id;
+    after = () => { redrawMix(`[data-cmpopen="${CSS.escape(nm)}"]`); announce(`${part === 'f' ? 'Flight' : 'Hotel'} chosen.`); };
+    dlg.close();
+  }));
+  dlg.querySelector('[data-cmpclear]').addEventListener('click', () => {
+    after = () => { clearCompare(st, name); };
+    dlg.close();
+  });
+  dlg.showModal();
+  dlg.querySelector(`#${CSS.escape(name)}_cmpH`).focus();
+}
 
-/** One shelf: a region with its header (name, count, See all, previous/next) and a snap row of cards. */
-function shelfRowHtml(x, name, radio, cardHtml) {
-  const tid = `${name}_sh_${x.key}`;
-  const noun = `hotel${x.count === 1 ? '' : 's'}`;
-  const nav = (d) => `<button class="mshbtn" type="button" data-shnav="${esc(`${tid}|${d}`)}" aria-controls="${esc(tid)}" aria-label="${esc(`${d < 0 ? 'Previous' : 'Next'} hotels: ${x.label}`)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="${SHELF_CHEVRON[d]}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
-  return `<section class="mshelf" role="region" aria-label="${esc(`${x.label}, ${x.count} ${noun}`)}">
-    <div class="mshhd"><h4 class="mshh" id="${esc(tid)}H">${esc(x.label)} <span class="ash mshn num">· ${x.count} ${noun}</span></h4>
-      <button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${x.key}`)}" aria-label="${esc(`See all ${x.count} ${noun}: ${x.label}`)}">See all</button>
-      <span class="mshnav">${nav(-1)}${nav(1)}</span></div>
-    ${x.sub ? `<p class="small ash mshsub">${esc(x.sub)}</p>` : ''}
-    <div class="mshtrack" id="${esc(tid)}" data-radio="${esc(radio)}" role="radiogroup" aria-labelledby="${esc(tid)}H">${x.cards.map(cardHtml).join('')}</div>
-  </section>`;
+/** Clear one part's comparison; focus goes to the first ticked one's box when it is still on screen. */
+function clearCompare(st, name) {
+  const first = cmpOf(st, name)[0];
+  st.cmp[name] = [];
+  redrawMix(first ? `[data-cmp="${CSS.escape(`${name}|card|${first}`)}"], [data-cmp="${CSS.escape(`${name}|row|${first}`)}"]` : null);
+  announce('Comparison cleared.');
+}
+
+// ---- Decision #75 + #80: hotel categories ---------------------------------------------------
+// Kamal (#80): "if user can select each category and then sees the hotels, that would be great."
+// One row of category chips (a tablist: Recommended first, then the shelves of src/curation/shelves.js
+// in the order the reading sets, each with its count) and ONE grid below it: the chosen category's
+// hotels, 6 at a time ("Show 6 more"), and "See all N in this category" opens the list filtered to it.
+// One hotel is chosen; its radio is checked wherever it shows. The category and rows shown are kept
+// with the place (st.cats, roadmap #18).
+
+/** The category state of one city's hotel step ('mixh', 'mixh0' …): { key, shown }. */
+function catState(st, name) {
+  if (!st.cats) st.cats = {};
+  if (!st.cats[name]) st.cats[name] = { key: 'rec', shown: CATEGORY_STEP };
+  return st.cats[name];
+}
+
+/** The chip row: one tab per category with its count; arrows, Home and End move between them. */
+function categoryChipsHtml(name, cats, on) {
+  return `<div class="mcats" role="tablist" aria-label="Hotel categories" data-cats="${esc(name)}">${cats.map((x) => {
+    const sel = x.key === on;
+    return `<button type="button" role="tab" class="mcat" id="${esc(`${name}_cat_${x.key}`)}" data-cat="${esc(`${name}|${x.key}`)}" aria-selected="${sel}" aria-controls="${esc(name)}_catp" tabindex="${sel ? 0 : -1}">${esc(x.label)} <span class="mcatn num">· ${x.count}</span></button>`;
+  }).join('')}</div>`;
 }
 
 /**
@@ -2631,6 +2720,9 @@ function foldHtml(step, num, title, what, price) {
   </section>`;
 }
 
+/** Audit 7: " · Checked 2 h ago" after a hotel step's window line, the providers in its tooltip. */
+const checkedHtml = (chk) => (chk && chk.text ? ` <span class="mchk" title="${esc(chk.title)}">· ${esc(chk.text)}</span>` : '');
+
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
 function mixHtml() {
   const st = mixState();
@@ -2640,6 +2732,7 @@ function mixHtml() {
   const ro = rankOpts();
   if (!st.step) st.step = 'flight';
   PHOTO_ROWS = new Map();
+  CMP_MODELS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
   const cardOf = (h, anchor, place, pt) => {
@@ -2655,61 +2748,78 @@ function mixHtml() {
     const fp = flightPicks(all, S.brief, ro);
     const picks = [...fp.picks];
     if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
-    // Roadmap #17: a Compare toggle on each flight that can be chosen; the panel once two are chosen.
+    const pickOfF = (f) => { const p = fp.picks.find((x) => x.offer.id === f.id); return p ? { labels: p.labels, reason: '' } : null; };
+    // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
     const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'))).join('');
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
-    const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row')));
+    const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
     const two = cmpOf(st, name).map((id) => all.find((f) => f.id === id && flightChoosable(f))).filter(Boolean);
-    const panel = two.length === COMPARE_MAX ? comparePanelHtml(name, compareFlights(two[0], two[1], c), sel.id) : '';
-    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${panel}`;
+    if (two.length === COMPARE_MAX) CMP_MODELS.set(name, { model: compareFlights(two[0], two[1], c), selId: sel.id });
+    // Audit 7: one freshness line for the step, the providers in its tooltip.
+    const chk = sectionChecked(all, c);
+    const checked = chk.text ? `<p class="small ash mchk" title="${esc(chk.title)}">${esc(chk.text)}</p>` : '';
+    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${checked}`;
   };
   /**
-   * One city's hotel picks, shelves (decision #75) and list. all: every stay of the window (passing or
-   * not); extra: shown hotels with no price here. sh: { anchor, spent, multi }: the walk anchor's name,
-   * and what the flights (and the other city's hotel) already take from the trip budget.
+   * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
+   * category's hotels, then the full list. all: every stay of the window (passing or not); extra: shown
+   * hotels with no price here. sh: { anchor, spent, multi }: the walk anchor's name, and what the flights
+   * (and the other city's hotel) already take from the trip budget.
    */
   const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard, sh = {}) => {
     allOffers.forEach((s) => seeStay(st, s));
     const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
     const hp = hotelPicks(all, S.brief, ro);
-    // Decision #75: category shelves from the same hotels (no call); which and in what order follow the reading (#57).
+    // The categories come from the same hotels (no call); which and in what order follow the reading (#57).
     const budget = S.brief.budget && Number.isFinite(S.brief.budget.amount) ? S.brief.budget.amount : null;
     const so = {
       ...ro, brief: S.brief, anchor: sh.anchor, multi: Boolean(sh.multi), score: hp.score, picks: hp.picks.map((p) => p.offer),
       budget, budgetLeft: budget !== null && Number.isFinite(sh.spent) ? budget - sh.spent : null,
     };
     const shelves = hotelShelves(all, S.brief, so);
-    const onShelf = Boolean(sel) && shelves.some((x) => x.cards.some((s) => sameHotel(s, sel)));
-    const picks = [...hp.picks];
     const selIn = sel && all.find((s) => sameHotel(s, sel));
-    // A hotel chosen on a shelf stays checked there; it joins the Recommended row only when no shelf shows it.
-    if (sel && !onShelf && !picks.some((p) => sameHotel(p.offer, sel))) picks.unshift({ offer: selIn || sel, labels: [], reason: '' });
+    // The chosen hotel joins Recommended only when no category holds it (so a card chosen in a category never jumps).
+    const inACat = Boolean(selIn) && shelves.some((x) => shelfTest(x.key, all, so)(selIn));
+    const recPicks = [...hp.picks];
+    if (sel && !inACat && !recPicks.some((p) => sameHotel(p.offer, sel))) recPicks.unshift({ offer: selIn || sel, labels: [], reason: '' });
+    const cs = catState(st, name);
+    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recPicks.length }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
+    const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
     const ls = listState(st, name);
     const ok = (s) => all.includes(s) && Number.isFinite(s.total) && !(s.failures || []).length;
-    // Roadmap #17: a Compare toggle on each hotel priced for these dates; the panel once two are chosen.
+    // Roadmap #17: a Compare tick on each hotel priced for these dates.
     const cmpBtn = (s, where) => (!hotelPrice(s, all, c).unpriced ? cmpBtnHtml(st, name, where, s.id, `${s.name}, ${hotelPrice(s, all, c).price}`) : '');
-    const cards = picks.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
-    // "See all" opened from a shelf's header: that shelf's hotels (a chip says so and clears it).
+    // A hotel's own pick label wherever it shows (audit 1); the reason only in Recommended.
+    const pickOfH = (s) => { const p = hp.picks.find((x) => sameHotel(x.offer, s)); return p ? { labels: p.labels, reason: '' } : null; };
+    const members = cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
+    const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
+    const more = members.length - shown.length;
+    const cards = shown.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
+    // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
     const view = listView(listItems, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
-    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i, ok(s) ? cmpBtn(s, 'row') : ''), ro.walkMax, shelfOn ? shelfLabel(shelfOn, so) : '');
+    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i, ok(s) ? cmpBtn(s, 'row') : '', pickOfH(s)), ro.walkMax, shelfOn ? shelfLabel(shelfOn, so) : '');
     const pooled = (id) => { const s = all.find((x) => x.id === id) || stayById(st, id); const p = s && hotelPrice(s, all, c); return p && !p.unpriced ? p.offer : null; };
     const two = cmpOf(st, name).map(pooled).filter((s, i, a) => s && a.findIndex((x) => x && x.id === s.id) === i);
-    let panel = '';
     if (two.length === COMPARE_MAX) {
       const model = compareHotels(two[0], two[1], { priced: two.map((s) => hotelPrice(s, all, c)), card: mkCard });
-      panel = comparePanelHtml(name, model, sel ? (two.find((s) => sameHotel(s, sel)) || {}).id : null);
+      CMP_MODELS.set(name, { model, selId: sel ? (two.find((s) => sameHotel(s, sel)) || {}).id : null });
     }
-    const shelfHtml = shelves.map((x, k) => shelfRowHtml(x, name, `${name}_s${k}`, (s) => hotelCardHtml(mkCard(s), `${name}_s${k}`, sameHotel(s, sel), labels(s), hotelPrice(s, all, c), null, cmpBtn(s, `s${k}`), true))).join('');
-    const recHead = shelves.length && cards ? `<h4 class="mshh mrech" id="${hid}_rec">Recommended for you</h4>` : '';
     // Roadmap #19: hotels priced here, but none passes every check: say so, and where to look.
     const none = all.length && !hp.picks.length ? `<p class="small ash">${esc(NO_HOTEL_PASSES_TEXT)}</p>` : '';
-    return { html: `${none}${recHead}<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${recHead ? `${hid}_rec` : hid}">${cards}</div>${shelfHtml}${list}${panel}`, cards: picks, shelves };
+    const grid = `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${cats.length ? `${name}_cat_${cat.key}` : hid}">${cards}</div>`;
+    const tools = cats.length && (more > 0 || cat.key !== 'rec')
+      ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
+    const panel = cats.length
+      ? `${categoryChipsHtml(name, cats, cat.key)}<div class="mcatp" id="${esc(name)}_catp" role="tabpanel" aria-labelledby="${esc(`${name}_cat_${cat.key}`)}">${cat.sub ? `<p class="small ash mcatsub">${esc(cat.sub)}</p>` : ''}${grid}${tools}</div>`
+      : grid;
+    return { html: `${none}${panel}${list}`, cards: recPicks, shelves, checked: sectionChecked(all, c) };
   };
   let body = '';
   let pick = null;
@@ -2739,7 +2849,7 @@ function mixHtml() {
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
-      <p class="small ash mwin">${esc(hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}</p>
+      <p class="small ash mwin">${esc(hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
       ${hb.html}</section>`;
     } else {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
@@ -2785,7 +2895,7 @@ function mixHtml() {
       hotelRows.push({ city, sel, pr });
       if (st.step === 'hotel') {
         body += `<section class="msec mstep" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}" tabindex="-1">Choose your hotel in ${esc(cityName(city.city))}</h3>
-        <p class="small ash mwin">${esc(hotelWindowLine(windowText(w.check_in, w.check_out, nights), pool.length, true))}</p>
+        <p class="small ash mwin">${esc(hotelWindowLine(windowText(w.check_in, w.check_out, nights), pool.length, true))}${checkedHtml(hb.checked)}</p>
         ${hb.html}</section>`;
       }
       stays.push(sel && !pr.unpriced ? sel : null);
@@ -2797,7 +2907,11 @@ function mixHtml() {
     pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
-  const bar = `<div class="mixbar" role="region" aria-label="Your selection">
+  // Audit 3: the parts of the open step that can be compared, for the tray above the bar.
+  const cmpNames = r.multi
+    ? (st.step === 'hotel' ? st.m.cities.map((x, i) => `mixh${i}`) : st.m.legs.map((x, i) => `mixf${i}`))
+    : [st.step === 'hotel' ? 'mixh' : 'mixf'];
+  const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
     <p class="mixsel"><span class="small ash">Your pick</span><span class="mixwhat">${esc(pick.what)} + ${esc(pick.stays.filter(Boolean).join(' + ') || 'no hotel priced')}</span></p>
     <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
@@ -2842,6 +2956,13 @@ export function mixTestHtmlNearby(data, brief, result, nearby, setup) {
   try { return mixTestHtml(data, brief, result, setup); } finally { S.nearby = null; }
 }
 
+/** Tests only: the compare dialog's panel for part `name` after mixTestHtml drew the page ('' when not two). */
+export function compareTestHtml(data, brief, result, setup, name) {
+  mixTestHtml(data, brief, result, setup);
+  const x = CMP_MODELS.get(name);
+  return x ? comparePanelHtml(name, x.model, x.selId) : '';
+}
+
 /** 2 cities: every flight a leg found (the cards' list first). */
 function legAll(l) {
   const all = [...l.flights, ...(l.all || [])];
@@ -2865,7 +2986,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-shelfall', 'data-shnav', 'data-shelfoff', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -2958,35 +3079,26 @@ function wireMix() {
     ls.shown += LIST_STEP;
     redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
-  wireShelves(box, st);
-  // Roadmap #17: Compare toggles (2 per part), Choose this one, Clear.
-  box.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', () => {
+  wireCategories(box, st);
+  // Roadmap #17 + audit 3: Compare ticks (2 per part); the tray opens the side-by-side; Clear.
+  box.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', (ev) => {
     st.ptr = 0;
     const [name, , ...rest] = b.dataset.cmp.split('|');
     const id = rest.join('|');
     const kind = name.startsWith('mixf') ? 'flights' : 'hotels';
     const list = cmpOf(st, name);
     if (list.includes(id)) st.cmp[name] = list.filter((x) => x !== id);
-    else if (list.length >= COMPARE_MAX) { announce(`You can compare two ${kind} at a time. Clear one first.`); return; } else st.cmp[name] = [...list, id];
+    else if (list.length >= COMPARE_MAX) { ev.preventDefault(); announce(`You can compare two ${kind} at a time. Clear one first.`); return; } else st.cmp[name] = [...list, id];
     redrawMix(`[data-cmp="${CSS.escape(b.dataset.cmp)}"]`);
-    if (st.cmp[name].length === COMPARE_MAX) announce(`Comparing two ${kind}. The comparison is below the list.`);
+    if (st.cmp[name].length === COMPARE_MAX) announce(`Two ${kind} selected. Compare, above the total, shows them side by side.`);
   }));
-  box.querySelectorAll('[data-cmpuse]').forEach((b) => b.addEventListener('click', () => {
-    const [name, ...rest] = b.dataset.cmpuse.split('|');
-    const id = rest.join('|');
-    const m = /^mix([fh])(\d?)$/.exec(name);
-    const part = m[1] === 'f' ? 'f' : 's';
-    st.note = null;
-    if (m[2] === '') st[part] = id; else st[part][Number(m[2])] = id;
-    redrawMix(`#${CSS.escape(name)}_cmpH`);
-    announce(`${part === 'f' ? 'Flight' : 'Hotel'} chosen.`);
-  }));
-  box.querySelectorAll('[data-cmpclear]').forEach((b) => b.addEventListener('click', () => {
-    const name = b.dataset.cmpclear;
-    const first = cmpOf(st, name)[0];
-    st.cmp[name] = [];
-    redrawMix(first ? `[data-cmp="${CSS.escape(`${name}|card|${first}`)}"], [data-cmp="${CSS.escape(`${name}|row|${first}`)}"]` : null);
-    announce('Comparison cleared.');
+  box.querySelectorAll('[data-cmpopen]').forEach((b) => b.addEventListener('click', () => openCompare(b.dataset.cmpopen, b)));
+  box.querySelectorAll('[data-cmpclear]').forEach((b) => b.addEventListener('click', () => clearCompare(st, b.dataset.cmpclear)));
+  // Audit 6: the whole card is the hit area (its links, buttons and ticks keep their own job).
+  box.querySelectorAll('.mcard').forEach((cd) => cd.addEventListener('click', (ev) => {
+    if (ev.target.closest('a, button, input, label, select')) return;
+    const r = cd.querySelector('.mradio');
+    if (r && !r.disabled && !r.checked) r.click();
   }));
   box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
     const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
@@ -3009,52 +3121,54 @@ function wireMix() {
 }
 
 /**
- * Decision #75: the shelves. Each keeps its sideways scroll across redraws and with the place (st.sx);
- * previous/next scroll by about a screen of cards (no smooth scroll with reduced motion); the header's
- * "See all" opens the list filtered to the shelf; map tiles load as their card comes into view.
+ * Decision #80: the category chips. A tap (or an arrow, Home, End) shows that category in the one grid;
+ * the page doesn't move (the chip row stays where it was on screen) and the grid fades in (none with
+ * reduced motion). "Show 6 more" adds the next six; "See all N in this category" opens the list filtered.
  */
-function wireShelves(box, st) {
-  if (!st.sx) st.sx = {};
-  const tracks = [...box.querySelectorAll('.mshtrack')];
-  if (!tracks.length && !box.querySelector('[data-shelfoff]')) return;
-  const navOf = (t) => [...box.querySelectorAll(`[data-shnav^="${CSS.escape(t.id)}|"]`)];
-  const edges = (t) => {
-    const max = t.scrollWidth - t.clientWidth - 1;
-    for (const b of navOf(t)) b.setAttribute('aria-disabled', String(b.dataset.shnav.endsWith('|-1') ? t.scrollLeft <= 0 : t.scrollLeft >= max));
+function wireCategories(box, st) {
+  const show = (name, key, focus) => {
+    const cs = catState(st, name);
+    const row = box.querySelector(`[data-cats="${CSS.escape(name)}"]`);
+    const top = row ? row.getBoundingClientRect().top : null;
+    const sx = row ? row.scrollLeft : 0;
+    if (cs.key !== key) { cs.key = key; cs.shown = CATEGORY_STEP; }
+    redrawMix(focus ? `[data-cat="${CSS.escape(`${name}|${key}`)}"]` : null);
+    const row2 = document.querySelector(`#mixWrap [data-cats="${CSS.escape(name)}"]`);
+    if (!row2) return;
+    row2.scrollLeft = sx;
+    const chip = row2.querySelector('[aria-selected="true"]');
+    if (chip && (chip.offsetLeft < row2.scrollLeft || chip.offsetLeft + chip.offsetWidth > row2.scrollLeft + row2.clientWidth)) row2.scrollLeft = Math.max(0, chip.offsetLeft - 16);
+    if (top !== null) { const d = row2.getBoundingClientRect().top - top; if (Math.abs(d) >= 1) window.scrollBy(0, d); }
+    fadeIn(document.getElementById(`${name}_catp`));
+    const x = chip ? chip.textContent.replace(/\s+/g, ' ').trim() : '';
+    if (x) announce(`${x.replace(' · ', ', ')} hotels.`);
   };
-  const load = (card) => {
-    card.querySelectorAll('img.mtile[data-src]').forEach((img) => { img.src = img.dataset.src; img.removeAttribute('data-src'); });
-    const r = card.querySelector('.mradio');
-    if (r) SHELF_TILES_SEEN.add(r.value);
-  };
-  let t0 = 0;
-  for (const t of tracks) {
-    if (st.sx[t.id]) t.scrollLeft = st.sx[t.id];
-    edges(t);
-    t.addEventListener('scroll', () => {
-      st.sx[t.id] = Math.round(t.scrollLeft);
-      edges(t);
-      clearTimeout(t0);
-      t0 = setTimeout(() => savePlace({ scroll: true }), 200);
-    }, { passive: true });
-    const cards = [...t.querySelectorAll('.mcard')];
-    if (typeof IntersectionObserver === 'undefined') { cards.forEach(load); continue; }
-    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { load(e.target); io.unobserve(e.target); } }), { root: t, rootMargin: '0px 160px' });
-    cards.forEach((cd) => io.observe(cd));
-  }
-  box.querySelectorAll('[data-shnav]').forEach((b) => b.addEventListener('click', () => {
-    const [id, d] = b.dataset.shnav.split('|');
-    const t = document.getElementById(id);
-    if (!t || b.getAttribute('aria-disabled') === 'true') return;
-    const card = t.querySelector('.mcard');
-    const step = card ? Math.max(card.getBoundingClientRect().width, Math.floor(t.clientWidth / card.getBoundingClientRect().width) * card.getBoundingClientRect().width) : t.clientWidth;
-    t.scrollBy({ left: Number(d) * step, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  box.querySelectorAll('[data-cats]').forEach((row) => {
+    const tabs = [...row.querySelectorAll('[data-cat]')];
+    tabs.forEach((t, i) => {
+      t.addEventListener('click', () => { const [name, key] = t.dataset.cat.split('|'); show(name, key, true); });
+      t.addEventListener('keydown', (ev) => {
+        const k = ev.key;
+        const to = k === 'ArrowRight' ? (i + 1) % tabs.length : k === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : k === 'Home' ? 0 : k === 'End' ? tabs.length - 1 : -1;
+        if (to < 0) return;
+        ev.preventDefault();
+        const [name, key] = tabs[to].dataset.cat.split('|');
+        show(name, key, true);
+      });
+    });
+  });
+  box.querySelectorAll('[data-catmore]').forEach((b) => b.addEventListener('click', () => {
+    const name = b.dataset.catmore;
+    const cs = catState(st, name);
+    const from = cs.shown;
+    cs.shown += CATEGORY_STEP;
+    redrawMix(`#${CSS.escape(name)}_catp .mcard:nth-child(${from + 1}) .mradio, [data-catmore="${CSS.escape(name)}"]`);
   }));
   box.querySelectorAll('[data-shelfall]').forEach((b) => b.addEventListener('click', () => {
     const [name, key] = b.dataset.shelfall.split('|');
     const row = SHELF_TABLE.find((r) => r.key === key);
     if (!row) return;
-    // The list as the shelf reads: its hotels, in its own order (a list sort: Walk, Rating, Price or Recommended).
+    // The list as the category reads: its hotels, in its own order (a list sort: Walk, Rating, Price or Recommended).
     Object.assign(listState(st, name), { open: true, shelf: key, sort: row.sort, filters: [], shown: LIST_STEP });
     redrawMix(`[data-shelfoff="${CSS.escape(name)}"]`);
     const list = document.getElementById(`${name}_list`);

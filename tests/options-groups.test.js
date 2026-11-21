@@ -69,7 +69,7 @@ test('#74 flights: Recommended, Cheapest and Fastest are separate cards, each wi
   const { picks, closest } = flightPicks(flights, brief);
   assert.equal(closest, false);
   assert.deepEqual(picks.map((p) => [p.offer.id, p.labels]), [['mid', ['Recommended']], ['cheap', ['Cheapest']], ['fast', ['Fastest']]]);
-  assert.equal(picks[0].reason, '$118 more than the cheapest, 10 h 00 m faster, 1 stop');
+  assert.equal(picks[0].reason, '$118 more than Cheapest · 10 h 00 m faster');
   assert.ok(picks.every((p) => !p.offer.failures.length), 'a flight missing a check is never a pick while others pass');
   for (const p of picks) assertReasonFromOffers(p.reason, flights);
 });
@@ -79,14 +79,14 @@ test('#74 flights: one flight holding two labels shows both; the third slot goes
   const both = [fl('a', 900, 500, 500, 1), fl('b', 1300, 700, 700, 0), fl('c', 1100, 800, 800, 1)];
   const p1 = flightPicks(both, brief).picks;
   assert.deepEqual(p1.map((p) => [p.offer.id, p.labels]), [['a', ['Recommended', 'Cheapest', 'Fastest']], ['b', ['Nonstop']], ['c', ['Best times']]]);
-  assert.match(p1[0].reason, /^Lowest total and the shortest journey: 16 h 40 m out and back, 1 stop$/);
+  assert.equal(p1[0].reason, 'Lowest total and the shortest journey · 1 stop each way');
   // No nonstop: Best times (no red-eye, departs 8 am or later on every leg).
   const red = { dep: ['2027-03-12T23:30', '2027-03-16T06:00'] };
   const noNonstop = [fl('a', 900, 500, 500, 1), fl('r', 950, 600, 600, 1, red), fl('g', 1200, 640, 640, 1, { dep: ['2027-03-12T09:15', '2027-03-16T11:00'] })];
   const p2 = flightPicks(noNonstop, brief).picks;
   assert.deepEqual(p2.map((p) => p.labels), [['Recommended', 'Cheapest', 'Fastest'], ['Best times']]);
   assert.equal(p2[1].offer.id, 'g');
-  assert.equal(p2[1].reason, 'Departs 9:15 am out and 11:00 am back, $300 more than the cheapest');
+  assert.equal(p2[1].reason, 'Departs 9:15 am out and 11:00 am back · $300 more than Cheapest');
   for (const p of [...p1, ...p2]) assertReasonFromOffers(p.reason, [...both, ...noNonstop]);
   // None pass: the near misses (closest: true), never an empty page.
   const miss = flightPicks([fl('x', 900, 500, 500, 1, { failures: ['F4'] })], brief);
@@ -118,8 +118,8 @@ test('#74 hotels: Recommended, Best value, Top rated; Closest when the walk was 
   const o = { walkMax: 15, minReview: 8 };
   const h = hotelPicks(stays, brief, o).picks;
   assert.deepEqual(h.map((p) => [p.offer.id, p.labels]), [['rec', ['Recommended']], ['value', ['Best value']], ['top', ['Top rated']]]);
-  assert.equal(h[0].reason, '9.1/10, 6 min walk, $160 more than Best value');
-  assert.equal(h[2].reason, '9.8/10 from 900 reviews, $700 more than Best value', 'Top rated needs 100+ reviews (not "few")');
+  assert.equal(h[0].reason, 'Better rated and closer · $160 more than Best value', 'audit 2: the card shows the rating and walk; the reason names the trade');
+  assert.equal(h[2].reason, 'Highest rated · $700 more than Best value', 'Top rated needs 100+ reviews (not "few")');
   const walky = hotelPicks(stays, makeBrief({ toggles: { walkable: { on: true, mark: 'read' } } }), o).picks;
   assert.deepEqual(walky.map((p) => p.labels), [['Recommended'], ['Best value'], ['Closest']]);
   const viaLayout = hotelPicks(stays, brief, { ...o, walkStressed: true }).picks;
@@ -196,7 +196,7 @@ test('#74 the page: 3 steps, a folded step is a button with aria-expanded and Ch
   assert.match(app, /behavior: reducedMotion\(\) \? 'auto' : 'smooth'/);
   // Kept: the cabin choice above the picks (#73), Suggested chips, the sticky bar, photos, in_plans badges.
   assert.match(app, /Choose your flight<\/h3>\n\s+\$\{cabinsHtml\(st\)\}\n\s+\$\{flightBlock\(/);
-  assert.match(app, /aria-haspopup="dialog">Photos and details<\/button>/);
+  assert.match(app, /aria-haspopup="dialog" aria-label="\$\{esc\(`Details: \$\{card\.name\}`\)\}">Details<\/button>/);
   // Calm: tokens only, 44 px taps, 52 px rows, tabular numbers, the fold ≤ 200 ms and none with reduced motion.
   const block = css.slice(css.indexOf('Decision #74 (Kamal round 9)'));
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,6}\b/, 'no new colours');
@@ -206,7 +206,7 @@ test('#74 the page: 3 steps, a folded step is a button with aria-expanded and Ch
   assert.match(css, /--ring-sel-in:inset 0 0 0 2px var\(--ink\)/);
   assert.match(block, /animation:mstepIn var\(--dur-hover\)/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\*\{transition:none !important;animation:none !important\}\}/);
-  assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.frow\{grid-template-columns:20px minmax\(0,1fr\) auto/);
+  assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.frow\{grid-template-columns:32px minmax\(0,1fr\) 88px 44px/);
   // No new calls: rank.js is plain code over the offers.
   assert.doesNotMatch(rank, /fetch\(|BACKEND|import\(/);
 });

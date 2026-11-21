@@ -6,7 +6,8 @@
 //
 // Plain code over the offers already on the page: no call, no model. Every
 // value is the same text the cards show (flightCard / hotelCard), one row per
-// fact, and a row is marked only when the two values differ. The columns are
+// fact. A row is marked only when the two values differ and the difference
+// matters for the choice (audit 4), with the second column's delta. The columns are
 // in price order (the cheaper first), and `diff` says how the second differs
 // from the first ("$186 more, 49 m faster"), from the offer numbers only.
 // ============================================================================
@@ -37,7 +38,28 @@ function cpNames(a, b, priceA, priceB) {
   return x !== y ? [x, y] : [`${a} (option 1)`, `${b} (option 2)`];
 }
 
-const cpRow = (label, values) => ({ label, values, differs: values[0] !== values[1] });
+/**
+ * One row. differs: the two texts differ. Audit 4: marked = the difference matters for the choice
+ * (flights: price, journey, stops, a layover over 3 h; hotels: price, class, rating, walk, cancellation),
+ * and delta = how the second column differs from the first, printed in that column ("+$187", "−49 m").
+ */
+const cpRow = (label, values, { matters = false, delta = '' } = {}) => {
+  const differs = values[0] !== values[1];
+  return { label, values, differs, marked: Boolean(matters && differs), delta: differs ? delta : '' };
+};
+const MINUS = '\u2212';
+const cpSigned = (d, fmt) => (!Number.isFinite(d) || d === 0 ? '' : `${d > 0 ? '+' : MINUS}${fmt(Math.abs(d))}`);
+export const LONG_LAYOVER_MIN = 180; // a layover over 3 h is worth marking (a display rule, not a reading)
+const cpLongest = (f) => Math.max(0, ...(f.directions || []).flatMap((d) => (d.layovers || []).map((l) => (Number.isFinite(l.minutes) ? l.minutes : 0))));
+const cpLayText = (f) => {
+  let best = null;
+  for (const d of f.directions || []) for (const l of d.layovers || []) if (Number.isFinite(l.minutes) && (!best || l.minutes > best.minutes)) best = l;
+  return best ? `${fmtDuration(best.minutes)}${best.airport ? ` at ${best.airport}` : ''}` : 'None';
+};
+const cpPerDir = (f) => {
+  const ds = (f.directions || []).filter((d) => cpFinite(d.journey_min));
+  return ds.length ? ds.map((d) => fmtDuration(d.journey_min)).join(' · ') : fmtDuration(cpJourney(f));
+};
 
 /** The price words: "$186 more" / "$40 less" / "" (same). */
 const cpPriceWords = (d) => (d === 0 ? '' : `${fmtMoney(Math.abs(d))} ${d > 0 ? 'more' : 'less'}`);
@@ -49,9 +71,11 @@ const cpPriceWords = (d) => (d === 0 ? '' : `${fmtMoney(Math.abs(d))} ${d > 0 ? 
 export function compareFlights(f1, f2, ctx) {
   const [a, b] = cpPriceOrder([f1, f2]).map((f) => ({ f, card: flightCard(f, ctx) }));
   const names = cpNames(a.card.airline, b.card.airline, a.card.price, b.card.price);
+  const dp0 = cpFinite(a.f.total) && cpFinite(b.f.total) ? b.f.total - a.f.total : null;
   const rows = [
-    cpRow('Price', [a.card.price, b.card.price]),
-    cpRow('Total journey', [fmtDuration(cpJourney(a.f)), fmtDuration(cpJourney(b.f))]),
+    cpRow('Price', [a.card.price, b.card.price], { matters: true, delta: cpSigned(dp0, fmtMoney) }),
+    // Audit 5: each direction's own journey; the delta is the whole trip's.
+    cpRow('Journey', [cpPerDir(a.f), cpPerDir(b.f)], { matters: true, delta: cpSigned(cpJourney(b.f) - cpJourney(a.f), fmtDuration) }),
   ];
   const n = Math.max(a.card.dirs.length, b.card.dirs.length);
   for (let i = 0; i < n; i++) {
@@ -60,12 +84,18 @@ export function compareFlights(f1, f2, ctx) {
     const name = (da && da.label) || (db && db.label) || 'Flight';
     const when = (d) => (d ? `${d.times}, ${d.day}${d.arrDay ? ` → ${d.arrDay}` : ''}` : 'Not part of this flight');
     rows.push(cpRow(name === 'Flight' ? 'Times' : `${name} times`, [when(da), when(db)]));
-    rows.push(cpRow(name === 'Flight' ? 'Stops' : `${name} stops`, [da ? da.stops : '', db ? db.stops : ''].map((s) => s.charAt(0).toUpperCase() + s.slice(1))));
+    rows.push(cpRow(name === 'Flight' ? 'Stops' : `${name} stops`, [da ? da.stops : '', db ? db.stops : ''].map((s) => s.charAt(0).toUpperCase() + s.slice(1)), { matters: true }));
+  }
+  if (cpLongest(a.f) || cpLongest(b.f)) {
+    rows.push(cpRow('Longest layover', [cpLayText(a.f), cpLayText(b.f)], {
+      matters: Math.max(cpLongest(a.f), cpLongest(b.f)) > LONG_LAYOVER_MIN,
+      delta: cpSigned(cpLongest(b.f) - cpLongest(a.f), fmtDuration),
+    }));
   }
   rows.push(cpRow('Airline', [a.card.airline, b.card.airline]));
   rows.push(cpRow('Cabin', [cabinOf(a.f, ctx.brief), cabinOf(b.f, ctx.brief)]));
   // How the second differs from the first: the price, the journey, the stops.
-  const dp = cpFinite(a.f.total) && cpFinite(b.f.total) ? b.f.total - a.f.total : null;
+  const dp = dp0;
   const dt = cpJourney(b.f) - cpJourney(a.f);
   const ds = cpStops(b.f) - cpStops(a.f);
   const parts = [
@@ -99,14 +129,6 @@ export function compareHotels(s1, s2, o = {}) {
   const names = cpNames(a.card.name, b.card.name, a.p.price, b.p.price);
   const rating = (c) => `${c.rating}${c.reviews ? ` (${c.reviews})` : ''}`;
   const area = (c) => [c.district, c.area_note ? `${c.area_note} (AI summary)` : ''].filter(Boolean).join(' · ') || 'Not listed';
-  const rows = [
-    cpRow('Price for the stay', [priceText(a), priceText(b)]),
-    cpRow('Class', [a.card.stars, b.card.stars]),
-    cpRow('Rating', [rating(a.card), rating(b.card)]),
-    cpRow('Walk or transit', [a.card.walk, b.card.walk]),
-    cpRow('Area', [area(a.card), area(b.card)]),
-    cpRow('Cancellation', [a.card.cancel, b.card.cancel]),
-  ];
   const dp = cpFinite(a.total) && cpFinite(b.total) ? b.total - a.total : null;
   const ra = a.s.review && cpFinite(a.s.review.score10) ? a.s.review.score10 : null;
   const rb = b.s.review && cpFinite(b.s.review.score10) ? b.s.review.score10 : null;
@@ -114,6 +136,15 @@ export function compareHotels(s1, s2, o = {}) {
   const ma = anchorMinutes(a.s);
   const mb = anchorMinutes(b.s);
   const dw = cpFinite(ma.min) && cpFinite(mb.min) && ma.mode === mb.mode ? mb.min - ma.min : 0;
+  const dst = cpFinite(a.s.stars) && cpFinite(b.s.stars) ? b.s.stars - a.s.stars : 0;
+  const rows = [
+    cpRow('Price for the stay', [priceText(a), priceText(b)], { matters: true, delta: cpSigned(dp, fmtMoney) }),
+    cpRow('Class', [a.card.stars, b.card.stars], { matters: true, delta: cpSigned(dst, (x) => `${x}★`) }),
+    cpRow('Rating', [rating(a.card), rating(b.card)], { matters: true, delta: cpSigned(dr, (x) => x.toFixed(1)) }),
+    cpRow('Walk or transit', [a.card.walk, b.card.walk], { matters: true, delta: cpSigned(dw, (x) => `${x} min`) }),
+    cpRow('Area', [area(a.card), area(b.card)]),
+    cpRow('Cancellation', [a.card.cancel, b.card.cancel], { matters: true }),
+  ];
   const parts = [
     dp ? cpPriceWords(dp) : '',
     dr ? `rated ${Math.abs(dr).toFixed(1)} ${dr > 0 ? 'higher' : 'lower'}` : '',

@@ -1,7 +1,7 @@
 // Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
 // The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
 // list (open, sort, filters, rows shown), the picks being compared (#17), the cabin, the
-// scroll position and each hotel shelf's sideways scroll (#75), in sessionStorage.
+// scroll position and each city's hotel category and rows shown (#80), in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
 // dates, prices or anything the traveler typed.
@@ -15,9 +15,8 @@ const PLACE_MAX_LISTS = 12;
 const PLACE_MAX_SHOWN = 500;
 const PLACE_MAX_CMP = 2; // roadmap #17: two picks compared per part
 const PLACE_MAX_Y = 200000;
-// Decision #75: each hotel shelf's sideways scroll, by its track ('mixh_sh_five', 'mixh1_sh_closest').
-const PLACE_SHELF_RE = /^mixh\d?_sh_[a-z]{1,16}$/;
-const PLACE_MAX_SHELVES = 12;
+// Decision #80: each city's hotel category ('rec', 'five' …) and rows shown, by its step ('mixh', 'mixh1').
+const PLACE_CAT_RE = /^mixh\d?$/;
 
 /** The tab's sessionStorage, or null when the browser refuses it (reading it can throw). */
 export function sessionStore() {
@@ -29,7 +28,7 @@ const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE
 
 /**
  * A stored place, checked field by field: anything of the wrong shape is dropped, so a
- * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, sx, y } (each optional) | null.
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, cats, y } (each optional) | null.
  */
 export function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -62,12 +61,13 @@ export function cleanPlace(raw) {
     }
     p.cmp = cmp;
   }
-  if (raw.sx && typeof raw.sx === 'object' && !Array.isArray(raw.sx)) {
-    const sx = {};
-    for (const [k, v] of Object.entries(raw.sx).slice(0, PLACE_MAX_SHELVES)) {
-      if (PLACE_SHELF_RE.test(k) && Number.isFinite(v) && v >= 0) sx[k] = Math.min(Math.round(v), PLACE_MAX_Y);
+  if (raw.cats && typeof raw.cats === 'object' && !Array.isArray(raw.cats)) {
+    const cats = {};
+    for (const [name, c] of Object.entries(raw.cats).slice(0, PLACE_MAX_PARTS)) {
+      if (!PLACE_CAT_RE.test(name) || !c || typeof c !== 'object' || typeof c.key !== 'string' || !PLACE_KEY_RE.test(c.key)) continue;
+      cats[name] = { key: c.key, shown: Number.isInteger(c.shown) && c.shown > 0 ? Math.min(c.shown, PLACE_MAX_SHOWN) : 0 };
     }
-    p.sx = sx;
+    p.cats = cats;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
   return p;

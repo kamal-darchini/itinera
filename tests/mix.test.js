@@ -43,8 +43,9 @@ test('#72: each hotel has one photo, its facts and an "Open in Google Maps" sear
   const card = hotelCard(result.plans[0].stay, 'Chiado', 'Lisbon');
   assert.ok(card.photo && card.name && card.stars && card.rating && card.walk && card.cancel);
   assert.match(card.maps, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
-  assert.match(app, /href="\$\{esc\(card\.maps\)\}" target="_blank" rel="noopener">Open in Google Maps</);
-  assert.match(app, /data-photo="\$\{esc\(card\.id\)\}" aria-haspopup="dialog">Photos and details</);
+  // Audit 2: on a card the map snapshot is the Google Maps link; the actions read "Details · Compare".
+  assert.match(app, /<a class="msnap msnap-\$\{size\}" href="\$\{esc\(card\.maps\)\}" target="_blank" rel="noopener" aria-label=/);
+  assert.match(app, /data-photo="\$\{esc\(card\.id\)\}" aria-haspopup="dialog" aria-label="\$\{esc\(`Details: \$\{card\.name\}`\)\}">Details</);
   assert.match(app, /class="ul ext shmaps" href="\$\{esc\(mapsFor\(row, city\)\)\}" target="_blank" rel="noopener">Open in Google Maps/, 'on the Plan page');
   assert.match(app, /row\.maps \? `<p class="pdmaps"><a class="ul ext" href="\$\{esc\(row\.maps\)\}" target="_blank" rel="noopener">/, 'in the pop-up');
   void ctx;

@@ -115,6 +115,33 @@ function announce(text) {
   setTimeout(() => { el.textContent = text; }, 50);
 }
 
+// Roadmap #21: focus traps for the open drawer, menus and pin groups (the photo and compare
+// pop-ups are modal <dialog>s, which trap focus themselves). Tab past the last control goes to
+// the first, Shift+Tab before the first goes to the last; Esc closes and focus returns to the opener.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+/**
+ * Pure: where Tab goes inside a trap of `count` controls, from `index` (-1 = focus is on none of
+ * them, e.g. the drawer's lead line). A number is the control to focus; null lets the browser move.
+ */
+export function trapNext(count, index, back) {
+  if (!count) return null;
+  if (index < 0) return back ? count - 1 : 0;
+  if (back && index === 0) return count - 1;
+  if (!back && index === count - 1) return 0;
+  return null;
+}
+function focusablesIn(box) {
+  return [...box.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
+}
+function trapTab(box, e) {
+  if (e.key !== 'Tab') return;
+  const items = focusablesIn(box);
+  const to = trapNext(items.length, items.indexOf(document.activeElement), e.shiftKey);
+  if (to === null) { if (!items.length) e.preventDefault(); return; }
+  e.preventDefault();
+  items[to].focus();
+}
+
 function travelersText(b) {
   const t = b.travelers;
   if (t.adults === null) return null;
@@ -524,6 +551,7 @@ function openDatePanel(btn) {
   btn.setAttribute('aria-expanded', 'true');
   const close = (refocus) => {
     pop.classList.remove('open', 'dp-pop');
+    pop.onkeydown = null;
     pop.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', off);
@@ -532,6 +560,7 @@ function openDatePanel(btn) {
   const off = (e) => { if (!pop.contains(e.target)) close(false); };
   setTimeout(() => document.addEventListener('click', off), 0);
   pop.onclick = null;
+  pop.onkeydown = (e) => trapTab(pop, e); // roadmap #21: Tab stays in the open panel; Esc closes it
   mountDatePanel(document.getElementById('dpPop'), {
     focus: true,
     onPick: (start, end) => { close(false); S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places); renderTrip('dates'); },
@@ -561,12 +590,14 @@ function openChipMenu(btn) {
   btn.setAttribute('aria-expanded', 'true');
   const close = (refocus) => {
     pop.classList.remove('open');
+    pop.onkeydown = null;
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('keydown', onKey);
     if (refocus) btn.focus();
   };
   const onKey = (e) => { if (e.key === 'Escape') close(true); };
   document.addEventListener('keydown', onKey);
+  pop.onkeydown = (e) => trapTab(pop, e); // roadmap #21: Tab stays in the open menu; Esc closes it
   pop.onclick = (e) => {
     e.stopPropagation();
     const item = e.target.closest('[data-item]');
@@ -1634,7 +1665,9 @@ function wireShareMenu() {
     if (i < 0) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
     else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
-    else if (e.key === 'Tab') close(m, false);
+    // Roadmap #21: focus never leaves an open menu for the page behind it: Tab closes it and focus
+    // goes back to Share (the button that opened it).
+    else if (e.key === 'Tab') { e.preventDefault(); close(m, true); }
   });
 }
 
@@ -1848,7 +1881,7 @@ function renderPlans() {
     const dead = deadEndLine(r);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${tripBarHtml()}${relaxedLine}
+      <p class="ash" style="margin-top:12px;font-size:.9375rem">${esc(blockingSentence(r.blocking))}</p>${tripBarHtml()}${relaxedLine}
       <div class="notes" style="margin-top:12px">${asideNotes.map((n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`).join('')}</div>
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
@@ -1915,7 +1948,7 @@ function renderPlans() {
   if (link && !samePick(link, pickOf(st))) applyPick(st, link);
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n, S.result.plans.some((p) => p.closest)))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
+    <p class="ash" style="margin-top:12px;font-size:.9375rem">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
     ${top.map((id) => sections[id]).join('\n    ')}
     <div id="mixWrap">${mixHtml()}</div>
@@ -3450,9 +3483,16 @@ function wireHotelMap(box, st) {
     const g = b.closest('.hmg');
     const panel = g.querySelector('.hmgl');
     const set = (open) => { b.setAttribute('aria-expanded', String(open)); panel.hidden = !open; g.classList.toggle('open', open); };
-    b.addEventListener('click', () => set(b.getAttribute('aria-expanded') !== 'true'));
+    b.addEventListener('click', () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      set(open);
+      // Roadmap #21: an opened group takes focus to its first hotel; Tab cycles inside it until Esc.
+      if (open) { const first = panel.querySelector('button'); if (first) first.focus({ preventScroll: true }); }
+    });
     g.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Escape' || b.getAttribute('aria-expanded') !== 'true') return;
+      if (b.getAttribute('aria-expanded') !== 'true') return;
+      if (ev.key === 'Tab') { trapTab(g, ev); return; }
+      if (ev.key !== 'Escape') return;
       ev.stopPropagation();
       set(false);
       b.focus();
@@ -3940,7 +3980,7 @@ function renderMultiPlan(key) {
         </details>
       </div>
 
-      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
         ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(multiHandoffBlocks(plan, c))}
@@ -3976,13 +4016,17 @@ function wireBook() {
     drawer.classList.toggle('open', open);
     panel.classList.toggle('bookon', open);
     btn.setAttribute('aria-expanded', String(open));
+    drawer.inert = !open; // roadmap #21: a closed drawer's links are never reached by Tab
     if (!focus) return;
     if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
   };
   if (S.bookOpen) setOpen(true, false);
   btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
   drawer.querySelector('[data-bookclose]').addEventListener('click', () => setOpen(false, true));
-  drawer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); } });
+  drawer.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); return; }
+    if (S.bookOpen) trapTab(drawer, e); // roadmap #21: Tab stays in the open drawer (Esc or × leaves it)
+  });
 }
 
 function renderPlan(key) {
@@ -4062,7 +4106,7 @@ function renderPlan(key) {
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
-      <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+      <div class="book${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
         ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(handoffBlocks(plan, { ...c, places: DATA.places }))}

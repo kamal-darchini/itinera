@@ -83,11 +83,11 @@ test('#22: markup a11y: labelled group, real buttons, 44 px targets, one column 
   assert.match(home, /<ul class="homechecks" aria-label="What we check">/);
   assert.equal(HOME_COPY.checks.length, 3);
   assert.match(css, /\.starts \.startcard\{[^}]*min-height:44px/);
-  assert.match(css, /\.starts \.startcard:focus-visible\{outline:2px solid var\(--ink\)/);
+  assert.match(css, /\.starts \.startcard:focus-visible\{outline:2px solid var\(--terra\)/); // roadmap #21: the one focus ring
   // Phones: one column with minmax(0,1fr) so a long line wraps instead of widening the page.
   const phone = css.slice(css.lastIndexOf('/* ===== Roadmap #22'));
   assert.match(phone, /@media \(max-width:640px\)\{[\s\S]*\.startgrid\{grid-template-columns:minmax\(0,1fr\)/);
-  assert.match(phone, /\.home \.sheetbox textarea\{min-height:120px\}/, 'Plan it stays above the fold on phones');
+  assert.match(phone, /\.home \.sheetbox textarea\{min-height:7\.5rem\}/ /* 120 px at 100% text (roadmap #21) */, 'Plan it stays above the fold on phones');
 });
 
 test('#22: Home empty states are calm sentences, and every new string is in docs/copy.md', () => {

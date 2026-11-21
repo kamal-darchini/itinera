@@ -50,7 +50,7 @@ test('P4-2, P4-6, P4-9, P4-11: trip strip, 16 px phone gutter, Book title and le
   assert.equal((app.match(/tripStripHtml\((?:multiS|s)tripCells\(/g) || []).length, 2); // Kamal round 10: the leave-home cell removed
   assert.doesNotMatch(app, /<p class="meta/);
   assert.match(css, /\.tripstrip\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
-  assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,150px\),1fr\)\)\}/); // decision #71: five cells
+  assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,9\.375rem\),1fr\)\)\}/ /* 150 px at 100% text (roadmap #21) */); // decision #71: five cells
   assert.match(css, /@media \(max-width:640px\)\{\.stage\{padding:var\(--s-5\) var\(--s-4\) var\(--s-7\)\}\}/);
   assert.match(app, /<h3 class="bookh">Book in \$\{steps\} steps<\/h3>/); // Designer audit: in the drawer head, with the × Close
   assert.equal((app.match(/\$\{bookHeadHtml\(book\.rows\.length\)\}/g) || []).length, 2);

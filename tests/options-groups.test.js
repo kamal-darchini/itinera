@@ -206,7 +206,7 @@ test('#74 the page: 3 steps, a folded step is a button with aria-expanded and Ch
   assert.match(css, /--ring-sel-in:inset 0 0 0 2px var\(--ink\)/);
   assert.match(block, /animation:mstepIn var\(--dur-hover\)/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\*\{transition:none !important;animation:none !important\}\}/);
-  assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.frow\{grid-template-columns:32px minmax\(0,1fr\) 88px 44px/);
+  assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.mrow\.frow\{grid-template-columns:32px minmax\(0,1fr\) minmax\(88px,5\.5rem\) 44px/);
   // No new calls: rank.js is plain code over the offers.
   assert.doesNotMatch(rank, /fetch\(|BACKEND|import\(/);
 });

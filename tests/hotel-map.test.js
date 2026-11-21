@@ -148,7 +148,7 @@ test('map view CSS: split when the step is 640 px wide, stacked (260 px map abov
   assert.equal(css.indexOf('.hmv'), css.indexOf('.hmv', at), 'every rule in the one block at the end');
   assert.match(block, /\.hmbox-desk\{display:none\}/);
   assert.match(block, /\.hmcq\{container-type:inline-size\}/);
-  assert.match(block, /@container \(min-width:640px\)\{[^@]*\.hmv\{display:grid;grid-template-columns:/);
+  assert.match(block, /@container \(min-width:40rem\)\{[^@]*\.hmv\{display:grid;grid-template-columns:/ /* roadmap #21: 640 px at 100% text, in rem */);
   assert.match(block, /\.hmbox-phone\{[^}]*height:260px/);
   assert.match(block, /\.hmap\{order:-1/);
   assert.match(block, /\.hmrl\{[^}]*min-height:96px/);

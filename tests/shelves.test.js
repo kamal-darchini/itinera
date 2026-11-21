@@ -315,8 +315,8 @@ test('#80 styles: one block, tokens only; only the chip row scrolls sideways on 
   assert.match(block, /\.mcat\{flex:none;min-height:44px/);
   assert.match(block, /\.mcat\[aria-selected="true"\]\{background:var\(--ink\);color:var\(--sheet\)\}/);
   assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.mcats\{flex-wrap:nowrap;overflow-x:auto;[^}]*mask-image:linear-gradient/);
-  assert.match(block, /@container \(min-width:640px\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
-  assert.match(block, /@container \(min-width:420px\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  assert.match(block, /@container \(min-width:40rem\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
+  assert.match(block, /@container \(min-width:26\.25rem\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
   assert.match(block, /\.mshall\{display:inline-flex;align-items:center;min-height:44px/);
   assert.match(block, /@media \(prefers-reduced-motion:reduce\)\{\.mcat\{transition:none\}\}/);
   assert.doesNotMatch(css, /\.mshtrack|\.mshnav|\.mshbtn/);

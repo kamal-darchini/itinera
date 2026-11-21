@@ -3,6 +3,15 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (afternoon) — live = rev 00095: any city (#88).**
+  - Any city with an airport works: Claude looks up a city we lack once (IATA/metro code, time zone, center, areas), code checks it, it's kept in Firestore (`run_results/places_learned`). Verified live: Seattle → Istanbul, end to end.
+  - Working mode #89: the PL hands builds and deploys to background agents; one deployer at a time; max 2 code-writing agents.
+  - **Follow-ups (any city):**
+    - a "type any city" field in the From/To chip menus (new cities arrive only through the words today);
+    - entry-rule links for countries beyond the 5 in ENTRY_SOURCES;
+    - Home box: text typed into a kept box is inserted where the cursor lands (my words got mixed into the old Lisbon text). Worth a look.
+    - SEA→IST: 0 flights passed every check (18 h via ORD vs a 12 h nonstop back). Check the F2 journey rule on long-haul.
+  - **Next (approved by Kamal, #89):** horizontal trip timeline → #23 follow-ups → #30 (stop for the emails) → #29 → trains → rating card.
 - **2026-11-21 (morning) — HANDOVER. Live = rev 00093** (main pushed at 47e4e85+).
   - **New since rev 00080:**
     - #25 city guide

@@ -2,6 +2,13 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Any city (#88) (2026-11-21, live rev 00095)
+- **Any city:** Itinera now plans trips to any city with an airport, not only the 13 entered by hand. When the traveler names a city we don't have, Claude Haiku looks it up once: the airport (or metro) code, its time zone, the center and 3–5 areas, each with coordinates. Code checks it (IATA and country codes, a real time zone, airport within 150 km and areas within 30 km of the center), and the city is kept in Firestore, so the next trip there costs nothing extra. Hand-entered cities always win.
+- **Wording:** "We don't have X in this prototype yet" is gone. A place we can't find now asks for the spelling, or the nearest city with an airport.
+- **Fixed on the way:** the city guide refused keys with an underscore (Mexico City, New York); the page now re-reads kept cities, so a reloaded trip to a new city keeps its name.
+- **Live check (canary):** "Seattle to Istanbul, 2 adults, 5 nights in mid March" → Claude read it and looked Istanbul up (IST, Europe/Istanbul, Sultanahmet) → 7 flights SEA→IST, 337 stays → Plan page with Istanbul local times and a hotel 5 min from Sultanahmet. No console errors.
+- **Open:** a "type any city" field in the From/To chip menus (today the menu lists known cities; new ones arrive through the words); entry-rule links for countries beyond the 5 we list.
+
 ## Round 10 and roadmap #14 / #20 (2026-11-21, live rev 00068)
 - **Plan page:**
   - a trip calendar beside Day by day: flight days dotted, nights banded per city (Lisbon and Porto apart, named on their first night), with a legend;

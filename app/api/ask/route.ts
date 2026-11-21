@@ -1,5 +1,6 @@
 // POST /api/ask → one Ask Itinera answer (docs/specs/ask-itinera.md, roadmap #29).
-// One short Claude Haiku tool-use loop per message; no tool can search, book or hold.
+// One short Claude Haiku tool-use loop per message. Nothing is booked or held, and no search runs
+// here: a confirmed change comes back as an action the page runs through POST /api/search.
 // Refused with the kill switch, at 40 messages a day (ITINERA_ASK_PER_DAY) or at the Anthropic
 // $ caps, with no call. The logic and its guardrails are in lib/ask/loop.ts.
 

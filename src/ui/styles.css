@@ -1647,3 +1647,26 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
   /* 16 px fields: iOS doesn't zoom the page when the keyboard opens. */
   .page input:not([type="checkbox"]):not([type="radio"]),.page select{font-size:var(--fs-body)}
 }
+
+/* ===== Roadmap #25 (About the city, on tap). Tokens only; a closed card never prints. ===== */
+.cgs{display:flex;flex-direction:column;gap:var(--s-3)}
+.cg{background:var(--sheet);box-shadow:var(--ring);border-radius:var(--r-m);padding:0 var(--s-5)}
+.cgsum{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s-1);min-height:44px;padding:var(--s-3) 0;cursor:pointer;list-style:none;font-size:var(--fs-ui);line-height:var(--lh-ui);color:var(--ink)}
+.cgsum::-webkit-details-marker{display:none}
+.cgsum::before{content:"";width:7px;height:7px;margin-right:var(--s-2);border-right:1.5px solid var(--ash);border-bottom:1.5px solid var(--ash);transform:rotate(-45deg);transition:transform var(--dur-reveal) var(--ease)}
+.cg[open] > .cgsum::before{transform:rotate(45deg)}
+.cgname{font-weight:500}
+.cgtag{color:var(--ash);font-size:var(--fs-meta)}
+.cgsum:hover .cgtag{color:var(--ink)}
+.cgbody{padding:0 0 var(--s-5)}
+.cgbody:empty{display:none}
+.cgsec{margin-top:var(--s-4)}
+.cgsec:first-child{margin-top:var(--s-1)}
+.cgh{font-size:var(--fs-meta);font-weight:500;color:var(--ash);margin:0 0 var(--s-2)}
+.cgsec p{margin:0;font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.cgl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s-2);font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.cgnb small{display:block;color:var(--ash);font-size:var(--fs-meta)}
+.cgnote{margin:var(--s-4) 0 0}
+.cgload,.cgfail{margin:var(--s-1) 0 0}
+.cgfail .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;color:var(--ink);cursor:pointer}
+@media print{.cg:not([open]),.cgs:not(:has(.cg[open])),.cgfail,.cgload{display:none!important}.cg{box-shadow:none;border:1px solid var(--mist);break-inside:avoid}.cgsum::before{display:none}}

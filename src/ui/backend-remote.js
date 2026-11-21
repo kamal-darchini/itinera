@@ -138,6 +138,22 @@ export function remoteBackend({ sample, data }) {
     },
 
     /**
+     * Roadmap #25: a short AI "About <city>" guide (GET /api/guide/<run>/<city>), asked for only
+     * when the traveler opens the card. At most 1 Haiku call per city per run, none on a 30-day
+     * cache hit. → { ok: true, guide } | { ok: false }. Never throws.
+     */
+    async cityGuide(runId, city) {
+      try {
+        const res = await fetch(`/api/guide/${encodeURIComponent(runId)}/${encodeURIComponent(city)}`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body || body.city !== city) return { ok: false };
+        return { ok: true, guide: body };
+      } catch {
+        return { ok: false };
+      }
+    },
+
+    /**
      * Roadmap #7: one answer from the rating card ({ rating } or { chosen_plan }).
      * Same-origin POST; the server allows it only while ITINERA_RATING_OPEN is on.
      * -> { ok: true, rating, chosen_plan } | { ok: false, status }. Never throws.

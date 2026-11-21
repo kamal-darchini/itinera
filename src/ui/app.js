@@ -3865,6 +3865,94 @@ function wireBeforeGo(items) {
 }
 
 /**
+ * Roadmap #25: "About Lisbon", a quiet card under Before you go (one per city on a 2-city
+ * trip). Closed by default; opening it asks GET /api/guide/<run>/<city> once per city per tab
+ * (1 Haiku call on the server's miss, none on its 30-day hit). Loading shows a quiet line,
+ * a failure a calm fallback with Try again: never blank. It prints only when opened.
+ */
+const GUIDES = new Map(); // `${run}|${city}` → { status: 'loading' | 'ready' | 'error', promise, guide }
+const GUIDE_OPEN = new Set(); // cards the traveler opened, so a redraw keeps them open
+const canLoadGuide = () => Boolean(BACKEND && BACKEND.cityGuide && S.runId && !S.sample);
+const guideKey = (city) => `${S.runId}|${city}`;
+const GUIDE_FAIL = "We couldn't load this right now.";
+
+function loadGuide(city) {
+  const k = guideKey(city);
+  const had = GUIDES.get(k);
+  if (had && had.status !== 'error') return had.promise;
+  const entry = { status: 'loading', guide: null, promise: null };
+  entry.promise = Promise.resolve().then(() => BACKEND.cityGuide(S.runId, city)).then((res) => {
+    if (!res || !res.ok) { entry.status = 'error'; return null; }
+    entry.status = 'ready';
+    entry.guide = res.guide;
+    return res.guide;
+  }, () => { entry.status = 'error'; return null; });
+  GUIDES.set(k, entry);
+  return entry.promise;
+}
+
+function guideBodyHtml(g) {
+  const sec = (title, inner) => (inner ? `<div class="cgsec"><h5 class="cgh">${esc(title)}</h5>${inner}</div>` : '');
+  const nb = (g.neighbourhoods || []).length ? `<ul class="cgl cgnb">${g.neighbourhoods.map((n) => `<li><span class="strong">${esc(n.name)}</span><small>${esc(n.why)}</small></li>`).join('')}</ul>` : '';
+  const ideas = (g.first_day || []).length ? `<ul class="cgl">${g.first_day.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  return `${sec('Neighbourhoods', nb)}${sec(g.month ? `Weather in ${g.month}` : 'Weather', g.weather ? `<p>${esc(g.weather)}</p>` : '')}${sec('A first day', ideas)}${sec('Getting around', g.getting_around ? `<p>${esc(g.getting_around)}</p>` : '')}
+          <p class="fine cgnote">Written by AI from general knowledge, for your words. Check times, prices and openings before you go.</p>`;
+}
+function guideStateHtml(city) {
+  const e = GUIDES.get(guideKey(city));
+  if (!e) return '';
+  if (e.status === 'ready') return guideBodyHtml(e.guide);
+  if (e.status === 'error') return `<p class="small cgfail">${esc(GUIDE_FAIL)} <button class="ul" type="button" data-guide-retry="${esc(city)}">Try again</button></p>`;
+  return `<p class="small ash cgload">Gathering a few notes on ${esc(cityName(city) || city)}…</p>`;
+}
+
+function cityGuidesHtml(cities) {
+  if (!canLoadGuide()) return '';
+  const keys = [...new Set((cities || []).filter((k) => cityName(k)))];
+  if (!keys.length) return '';
+  const card = (k) => {
+    const open = GUIDE_OPEN.has(guideKey(k));
+    return `<details class="cg" id="cg-${esc(k)}" data-guide="${esc(k)}"${open ? ' open' : ''}>
+          <summary class="cgsum" id="cgs-${esc(k)}"><span class="cgname">About ${esc(cityName(k))}</span><span class="cgtag"> · AI summary, check before you go</span></summary>
+          <div class="cgbody" id="cgb-${esc(k)}" aria-live="polite">${open ? guideStateHtml(k) : ''}</div>
+        </details>`;
+  };
+  return `<section class="sect cgs" aria-label="${esc(keys.length > 1 ? 'About the cities' : `About ${cityName(keys[0])}`)}">${keys.map(card).join('')}</section>`;
+}
+
+function fillGuide(city) {
+  const box = document.getElementById(`cgb-${city}`);
+  if (!box) return;
+  const e = GUIDES.get(guideKey(city));
+  if (e && e.status === 'ready') { box.innerHTML = guideStateHtml(city); return; }
+  const p = loadGuide(city);
+  box.innerHTML = guideStateHtml(city);
+  box.setAttribute('aria-busy', 'true');
+  p.then(() => {
+    if (!box.isConnected) return;
+    box.removeAttribute('aria-busy');
+    box.innerHTML = guideStateHtml(city);
+  });
+}
+
+function wireCityGuides() {
+  for (const d of app().querySelectorAll('details[data-guide]')) {
+    const city = d.dataset.guide;
+    d.addEventListener('toggle', () => {
+      if (d.open) { GUIDE_OPEN.add(guideKey(city)); fillGuide(city); } else GUIDE_OPEN.delete(guideKey(city));
+    });
+    d.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-guide-retry]');
+      if (!btn) return;
+      fillGuide(city);
+      const sum = document.getElementById(`cgs-${city}`);
+      if (sum) sum.focus({ preventScroll: true });
+    });
+    if (d.open) { const e = GUIDES.get(guideKey(city)); if (!e || e.status === 'loading') fillGuide(city); }
+  }
+}
+
+/**
  * Loop 8 (R57, R58; Designer L8-D4, L8-D5): the plan page for a 2-city trip.
  * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
  * Phase 2 shows Lowest price only, so there are no swaps here yet (L9).
@@ -3922,6 +4010,7 @@ function renderMultiPlan(key) {
 
         ${tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value))))}
         ${beforeGoHtml(byg)}
+        ${cityGuidesHtml((b.cities || []).map((x) => x.value))}
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
@@ -3955,6 +4044,7 @@ function renderMultiPlan(key) {
   </div>`;
   wireBook();
   wireBeforeGo(byg);
+  wireCityGuides(); // roadmap #25
   wirePhotos();
   planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
 }
@@ -4022,7 +4112,7 @@ function renderPlan(key) {
   const byg = beforeYouGo(plan, { ...c, places: DATA.places }); // roadmap #28
   const planParts = {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + beforeGoHtml(byg),
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + beforeGoHtml(byg) + cityGuidesHtml([b.destination.value]),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -4095,6 +4185,7 @@ function renderPlan(key) {
   }));
   wireBook();
   wireBeforeGo(byg);
+  wireCityGuides(); // roadmap #25
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));
   wirePhotos();
   planHotelInfo([plan.stay], () => renderPlan(key)); // decision #78: once, for the plan's stay

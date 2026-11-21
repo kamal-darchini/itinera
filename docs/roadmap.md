@@ -144,6 +144,27 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **20 · ✅ Live rev 00067 (meals, refund date; check-in times and bed type need a new call). Hotel facts in plain rows.** Check-in time, free cancellation until a date, breakfast, bed type, from fields the search already returns.
 - Size M · Calls: none if the fields are already in the rates response; otherwise stop and ask · Kamal: only if a new endpoint is needed. Checks: (a) fields confirmed in a recorded fixture first; (b) a missing field shows no row; (c) refundable date in hotel local time.
 
+---
+
+_Added 2026-11-21 by the PM (refill 21–28). Ranked by value ÷ cost; #57 and #64 respected. Build order: 22, 21, 23, 26, then 24, 27, 28, 25._
+
+**21 · Works by keyboard and VoiceOver (finishes #11).** Visible focus everywhere; each screen moves focus to its heading and announces itself. Checks: axe shows 0 serious issues; the whole flow works by keyboard; reduced motion, 200% zoom and 4.5:1 contrast. Size M · no calls.
+
+**22 · First run and empty states.** Three example trips fill the form in one tap, plus a "what we check" line. The empty Your trips list says "Your searches will appear here". Checks: an example still goes through Claude's reading; the examples hide once a trip is saved; nothing shifts at 375 px. Size S · no calls.
+
+**23 · "Prices changed since you looked."** Check again compares with the earlier run: "Total $2,140, down $86 since Tuesday (flight −$60, hotel −$26)". Each run saves a small price history. Checks: the code builds every delta, matched by the same flight and hotel; sample runs are never compared with live ones; each line shows both ages. Size M · no new calls (reuses Check again). Email alerts stay under Later and need Kamal.
+
+**24 · Airport to hotel, in a line.** "Lisbon airport to Graça: about 7 km; most visitors take the metro or a taxi (AI note)". The distance comes from coordinates; the AI part has no digits. Size S · about 60 more tokens on the existing Haiku call.
+
+**25 · A feel for the city, on tap.** An "About Lisbon" card with neighbourhoods, the usual weather that month and first-day ideas, steered by the traveler's words. It is labelled AI and cached. Size M · 1 Haiku call per city, on tap only.
+
+**26 · Phone ergonomics.** The running total and Continue stay within thumb reach; shelves show a peek of the next card; 44 px targets; safe areas respected; no jump when the keyboard opens. Size M · no calls.
+
+**27 · Shift a night, keep the flights.** On a 2-city trip, a stepper moves a night between cities. Only the stays and the day list refresh. Size M · free LiteAPI calls only; Ignav only if the outbound or return date moves.
+
+**28 · Before you go.** A checklist (passport validity, transfer, insurance) that links to official entry-rule sources. It says "check", never "you need". Size S · a few fields on the existing Haiku call.
+
+
 ## Later / needs Kamal
 1. **Price watch:** re-check a saved trip daily and flag drops. It needs a scheduled job (a new cloud resource) and recurring paid calls.
 2. **Haiku critic / judge of fit (L10-2):** 1 paid call per search, about $0.001–0.003.

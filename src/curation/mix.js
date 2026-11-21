@@ -127,6 +127,19 @@ export const UNPRICED_TEXT = {
   not_available: 'Not available for these dates.',
 };
 
+/** Roadmap #19: hotels were priced for these dates, but none passes every check. */
+export const NO_HOTEL_PASSES_TEXT = 'None of the hotels priced for these dates passes every check. "See all" lists each one and what it misses.';
+
+/**
+ * Roadmap #19: the line above a hotel step. win: "Mar 12 – 16, 4 nights" (or ''); priced: how many
+ * stays that window has; multi: the dates come from several flights. With none, it names the next step.
+ */
+export function hotelWindowLine(win, priced, multi) {
+  const by = multi ? 'the dates your flights give' : 'the dates this flight gives';
+  if (priced) return win ? `Priced for ${win}, ${by}.` : '';
+  return `We didn't search hotels for ${win ? `${win}, ${by}` : 'these dates'}. ${multi ? 'Choose other flights' : 'Choose another flight'}, or check prices again.`;
+}
+
 /** The server's Hotel list (#72 item 2) as offers of one window: by its offer id there, else the source's hotel id. */
 export function fromServerHotels(list, pool) {
   return list.map((h) => {

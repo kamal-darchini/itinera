@@ -36,6 +36,7 @@ const MODULES = [
   'src/curation/minimap.js',
   'src/curation/mix.js',
   'src/curation/rank.js',
+  'src/curation/compare.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',

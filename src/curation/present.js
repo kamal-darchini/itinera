@@ -981,7 +981,9 @@ export function countsLine(result) {
     return `Flights that passed: ${legs.map((p, i) => `${p.passed} of ${p.looked} ${legName(p, i)}`).join(', ')}. Stays: ${cities.map((p) => `${p.passed} of ${p.looked} in ${p.cityName || p.city}`).join(', ')}.`;
   }
   const c = result.counts;
-  return `${c.flights.passed} of ${c.flights.looked} flights and ${c.stays.passed} of ${c.stays.looked} places to stay passed every check.`;
+  // Roadmap #19: what we did first, then what passed ("We checked 32 flights and 197 places to stay: …").
+  const nf = (n, w, ws) => `${n} ${n === 1 ? w : ws}`;
+  return `We checked ${nf(c.flights.looked, 'flight', 'flights')} and ${nf(c.stays.looked, 'place to stay', 'places to stay')}: ${nf(c.flights.passed, 'flight', 'flights')} and ${nf(c.stays.passed, 'stay', 'stays')} passed every check.`;
 }
 
 // ---- Wishes we can't check yet (R17, Loop 1) ---------------------------------
@@ -1078,11 +1080,18 @@ export function searchStepLine(kind, state, e = {}) {
  */
 export function searchFailure({ blocked = false, reason = '', message = '' } = {}) {
   const msg = String(message || '').trim();
+  // Roadmap #19: a trip the server can't search as written gets a named message and its next step.
+  const brief = /^This trip can't be searched: (.*?)\.?$/.exec(msg);
+  if (brief) return briefProblem(brief[1]);
+  // The connection dropped before the server answered (the browser's own words, never shown).
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+    return { kind: 'offline', title: "We couldn't reach Itinera.", message: 'Your connection may have dropped before the search finished.', help: 'Check your connection, then Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  }
   if (blocked) {
     if (/cap|limit/.test(reason) || /limit/i.test(msg)) {
       return { kind: 'cap', title: 'No more searches today.', message: msg || "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).", help: 'Your trip is still here. Edit it now and search again once the limit resets.', retry: false };
     }
-    return { kind: 'paused', title: 'Searches are paused.', message: msg || 'Searches are paused.', help: 'Your trip is still here; you can edit it.', retry: false };
+    return { kind: 'paused', title: 'Searches are paused.', message: travelerMessage(msg) || 'Itinera isn\'t running new searches right now.', help: 'Your trip is still here. Edit it now, and search again later.', retry: false };
   }
   if (/took longer than/i.test(msg)) {
     const secs = (msg.match(/(\d+)\s*s\b/) || [])[1];
@@ -1091,7 +1100,31 @@ export function searchFailure({ blocked = false, reason = '', message = '' } = {
   if (/didn't (load|respond)|paused|timed out/i.test(msg)) {
     return { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
   }
-  return { kind: 'provider', title: "We couldn't finish this search.", message: msg || 'The search failed unexpectedly.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  return { kind: 'provider', title: "We couldn't finish this search.", message: travelerMessage(msg) || 'The search stopped before it finished.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+}
+
+/**
+ * Roadmap #19: a server or browser message is shown only when it reads as a sentence for a
+ * traveler; one with codes, ids, stack words or a bare status ("http_502", "TypeError: …",
+ * "The server answered 500.") is replaced by the calm default (the logs keep the detail).
+ */
+export function travelerMessage(msg) {
+  const m = String(msg || '').trim();
+  if (!m) return '';
+  if (/\b(undefined|null|NaN)\b|\[object|http_|https?:\/\/|[A-Za-z]+Error\b|\bE[A-Z]{3,}\b|[{}<>]|\b[a-z]+_[a-z_]+\b|\b[A-Z]{4,}\b|server answered|\b[45]\d\d\b/.test(m)) return '';
+  return m;
+}
+
+/** Roadmap #19: the named message for a trip the server refused to search, from its reason. */
+export function briefProblem(why) {
+  const r = String(why || '').toLowerCase();
+  const fix = (kind, title, message, help) => ({ kind, title, message, help, retry: false });
+  if (r === 'bad dates') return fix('dates', "These dates don't work for a search.", 'The trip has to start after today and end after the day it starts.', 'Pick new dates under Edit trip, and we\'ll search again.');
+  if (r === 'nights out of range') return fix('dates', 'This trip is longer than we plan for.', 'Itinera plans trips of 1 to 21 nights.', 'Shorten the dates under Edit trip, or plan the trip in two parts.');
+  if (r === 'too many travelers') return fix('party', "That's more travelers than we plan for.", 'Itinera plans for up to 6 travelers on one trip.', 'Edit the travelers, or plan the group as two trips.');
+  if (r === 'unknown origin' || r === 'unknown destination' || r === 'origin equals destination' || r === 'bad cities') return fix('place', "We can't search this route yet.", 'Itinera covers a set list of cities, and the trip needs two different ones.', 'Choose a city from the list under Edit trip.');
+  if (r.startsWith('not supported')) return fix('place', "We can't plan this kind of trip yet.", 'Itinera plans one or two cities, with flights and hotels.', 'Edit the trip to one or two cities, and we\'ll search again.');
+  return fix('trip', "Part of this trip didn't read clearly.", 'Something in the trip details needs a second look before we can search.', 'Open Edit trip, check the chips, and search again.');
 }
 
 // ---- No plan: the flights we did find (R31, Loop 5) ---------------------------

@@ -1,6 +1,7 @@
 // Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
 // The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
-// list (open, sort, filters, rows shown), the cabin and the scroll position, in sessionStorage.
+// list (open, sort, filters, rows shown), the picks being compared (#17), the cabin and the
+// scroll position, in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
 // dates, prices or anything the traveler typed.
@@ -12,6 +13,7 @@ const PLACE_KEY_RE = /^[a-z0-9]{1,24}$/;
 const PLACE_MAX_PARTS = 4;
 const PLACE_MAX_LISTS = 12;
 const PLACE_MAX_SHOWN = 500;
+const PLACE_MAX_CMP = 2; // roadmap #17: two picks compared per part
 const PLACE_MAX_Y = 200000;
 
 /** The tab's sessionStorage, or null when the browser refuses it (reading it can throw). */
@@ -24,7 +26,7 @@ const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE
 
 /**
  * A stored place, checked field by field: anything of the wrong shape is dropped, so a
- * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, y } (each optional) | null.
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, y } (each optional) | null.
  */
 export function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -45,6 +47,15 @@ export function cleanPlace(raw) {
       };
     }
     p.lists = lists;
+  }
+  // Roadmap #17: the picks being compared, per part: up to 2 ids each.
+  if (raw.cmp && typeof raw.cmp === 'object' && !Array.isArray(raw.cmp)) {
+    const cmp = {};
+    for (const [name, ids] of Object.entries(raw.cmp).slice(0, PLACE_MAX_LISTS)) {
+      if (!PLACE_LIST_RE.test(name) || !Array.isArray(ids)) continue;
+      cmp[name] = ids.filter(placeIdOk).filter((x, i, a) => a.indexOf(x) === i).slice(0, PLACE_MAX_CMP);
+    }
+    p.cmp = cmp;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
   return p;

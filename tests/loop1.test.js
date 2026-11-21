@@ -219,7 +219,7 @@ test('AC44a: T1-shaped fixture → Lowest price, More comfort, and (decision #65
   // The old separate notes are gone: nothing else repeats a reason.
   const notes = result.notes.map((n) => noteText(n, b)).join(' ');
   assert.doesNotMatch(notes, /No faster flight|No stay is 10 minutes closer/);
-  assert.equal(countsLine(result), '2 of 2 flights and 4 of 4 places to stay passed every check.');
+  assert.equal(countsLine(result), 'We checked 2 flights and 4 places to stay: 2 flights and 4 stays passed every check.');
 });
 
 test('AC44b: any run with 3 plans → no "why fewer" line', () => {

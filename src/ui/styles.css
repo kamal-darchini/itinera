@@ -1109,7 +1109,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrp{text-align:right;font-variant-numeric:tabular-nums}
 .mrp .strong{font-weight:500}
 /* A flight row: radio · airline · out / back (stops, layover) · journey · price. */
-.frow{display:grid;grid-template-columns:20px minmax(7em,1fr) minmax(0,2.4fr) auto minmax(5.5em,auto);align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
+.frow{display:grid;grid-template-columns:20px minmax(7em,1fr) minmax(0,2.4fr) auto minmax(5.5em,auto) auto;align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
 .frow.off{cursor:default}
 .mra{display:flex;flex-direction:column;min-width:0}
 .mra .rec{font-size:var(--fs-micro)}
@@ -1218,3 +1218,43 @@ button{cursor:pointer;background:none;border:0;padding:0}
 #app:empty::before{content:"";display:block;width:min(420px,70%);height:28px;border-radius:var(--r-pill);background:var(--mist);box-shadow:0 56px 0 -8px var(--mist),0 96px 0 -8px var(--mist)}
 @media (max-width:640px){#app:empty{padding:32px 16px}}
 @media (prefers-reduced-motion:reduce){.skbar,.skcard i,.skstrip i{animation:none}.appear,.appear.pre{transition:none;opacity:1}}
+/* ===== Roadmap #17: compare two picks. Tokens only, no new colour. ===== */
+.fcard .fsel{display:flex;flex-direction:column;gap:var(--s-1);flex:1;cursor:pointer}
+.frl{display:contents}
+.frow .mcmp{grid-column:6;grid-row:1}
+.mcmp,.mcmpclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);cursor:pointer}
+.mcmp[aria-pressed="true"]{font-weight:500}
+.mcmp[aria-disabled="true"]{opacity:.5;cursor:default}
+.mcmp:focus-visible,.mcmpclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.fcard .mcmp{align-self:flex-start;margin-top:var(--s-1)}
+.hrow .mcmp{margin-left:var(--s-4)}
+.mcmpp{margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);animation:mstepIn var(--dur-hover) var(--ease)}
+.mcmphd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4)}
+.mcmph{margin:0;font-size:var(--fs-body);font-weight:500}
+.mcmpd{margin:var(--s-1) 0 0;font-size:var(--fs-ui)}
+.mcmpt{width:100%;margin-top:var(--s-3);border-collapse:collapse;table-layout:fixed;font-size:var(--fs-ui)}
+.mcmpt th,.mcmpt td{padding:var(--s-2) var(--s-3) var(--s-2) 0;text-align:left;vertical-align:top;border-top:1px solid var(--mist);overflow-wrap:anywhere;font-weight:400;font-variant-numeric:tabular-nums}
+.mcmpt thead th{border-top:0;font-weight:500;color:var(--ink)}
+.mcmpt th[scope="row"]{width:28%;color:var(--ash)}
+.mcmpt tbody td{color:var(--ash)}
+.mcmpt tr.dif th,.mcmpt tr.dif td{color:var(--ink)}
+.mcmpt tr.dif td{font-weight:500}
+.mcmpt .dotnote{margin-right:6px}
+.mcmpk{display:none}
+.mcmpt .mcmpact td{border-top:0;padding-top:var(--s-3)}
+.mcmpact .btn{min-height:44px}
+.mcmpkey{margin-top:var(--s-2)}
+@media (max-width:640px){
+  /* Phones: each fact on its own line, the two values side by side under it; no sideways scroll. */
+  .mcmpp{padding:var(--s-3) var(--s-4)}
+  .mcmpt,.mcmpt tbody{display:block}
+  .mcmpt thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .mcmpt tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--mist)}
+  .mcmpt th,.mcmpt td{padding:0;border-top:0}
+  .mcmpt th[scope="row"]{grid-column:1 / -1;width:auto;padding-bottom:2px;font-size:var(--fs-micro)}
+  .mcmpk{display:block;font-size:var(--fs-micro);font-weight:400;color:var(--ash)}
+  .mcmpt .mcmpact{border-top:0}
+  .mcmpact th{display:none}
+  .mcmpact .btn{width:100%;justify-content:center;white-space:normal}
+  .frow .mcmp{grid-column:2 / -1;grid-row:auto;justify-self:end}
+}

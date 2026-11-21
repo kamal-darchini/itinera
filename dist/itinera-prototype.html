@@ -1387,13 +1387,47 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mneart{font-size:var(--fs-ui);line-height:var(--lh-ui)}
 .mnear .small{margin-top:var(--s-1)}
 .mnear .btn{margin-top:var(--s-2);min-height:44px}
+/* Roadmap #10: Your trips (#/trips). The list of trips kept in this browser, and two of them
+   side by side (the compare panel reuses #17's .mcmpp/.mcmpt, which stacks on phones). Tokens only. */
+.trips .tlist{list-style:none;margin:var(--s-5) 0 0;padding:0;border-top:1px solid var(--mist)}
+.trow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s-2) var(--s-4);padding:var(--s-3) 0;border-bottom:1px solid var(--mist)}
+.tpick{display:inline-flex;align-items:center;gap:var(--s-2);min-height:44px;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.tpick input{width:18px;height:18px;margin:0;accent-color:var(--ink);cursor:pointer}
+.tpick input:disabled{cursor:default}
+.tpick input:disabled + span{opacity:.5}
+.tpick input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trow.on .tpick{color:var(--ink)}
+.tmain{min-width:0}
+.trips .ttl{display:inline-block;font-size:var(--fs-body);font-weight:500;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;padding:var(--s-1) 0}
+.trips .ttl:hover{text-decoration:underline;text-underline-offset:4px}
+.trips .ttl:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trips .tmeta{margin:0;font-size:var(--fs-meta);color:var(--ash);font-variant-numeric:tabular-nums}
+.trm,.tclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.trm:hover,.tclr:hover{color:var(--ink)}
+.trm:focus-visible,.tclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);margin-top:var(--s-2)}
+.trips .tfoot .tstat{margin:0}
+.tcmpp .mcmpt thead a{color:var(--ink);text-underline-offset:4px}
+.tcwait{margin-top:var(--s-5)}
+.tempty{margin-top:var(--s-5);padding:var(--s-6) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring)}
+.trips .tempty p{margin-top:0}
+.trips .tempty .acts{margin-top:var(--s-4)}
+@media (max-width:640px){
+  /* Phones: the checkbox and Remove sit on one line under the title; nothing scrolls sideways. */
+  .trow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main main" "pick rm";row-gap:0}
+  .trow .tmain{grid-area:main}
+  .trow .tpick{grid-area:pick}
+  .trow .trm{grid-area:rm}
+  .tempty{padding:var(--s-5) var(--s-4)}
+}
+@media (max-width:420px){.site nav{gap:var(--s-3)}}
 
 </style>
 </head>
 <body>
 <div class="page">
   <p class="samplebar"><b>Phase 0 prototype</b> · Sample data, not real prices · links go to placeholder sample sites</p>
-  <header class="site"><a class="mark" href="#/" aria-label="Itinera, home"><svg class="markic" viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span class="markw">Itinera</span></a><nav aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a></nav></header>
+  <header class="site"><a class="mark" href="#/" aria-label="Itinera, home"><svg class="markic" viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span class="markw">Itinera</span></a><nav aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a></nav></header>
   <main id="app" tabindex="-1"></main>
   <footer class="foot"><span>Prices and availability aren't guaranteed. Confirm the final price with each provider.</span><span>Sample data</span></footer>
   <div class="srlive" id="announce" aria-live="polite"></div>
@@ -9062,6 +9096,8 @@ function localBackend(data, opts = {}) {
   };
   return {
     sample: true,
+    // Roadmap #10: runs live in this tab (no store), so Your trips keeps its list next to them (sessionStorage).
+    runsInTab: true,
 
     async read(text, today) {
       return { brief: parseTrip(text, data.places, today, { multiCity }), note: '' };
@@ -9420,7 +9456,8 @@ function samePick(a, b) {
 
 /**
  * The screen a hash names. { name, runId, key } (+ pick); name is one of
- * home | trip | search | plans | plan | how | about | trip_missing.
+ * home | trip | search | plans | plan | how | about | trips | trip_missing.
+ * Roadmap #10: '#/trips' is Your trips (the list kept in this browser).
  * '#/trip' (no id) stays "Check your trip"; a '#/trip/<not an id>' is a missing trip.
  * Roadmap #18: a Plans link with a well-formed ?f=&s=&c= also gives { pick }.
  */
@@ -9433,7 +9470,7 @@ function parseRoute(hash) {
   }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
-  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about' };
+  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about', '#/trips': 'trips' };
   return { name: plain[h] || 'home', runId: null, key: null };
 }
 
@@ -9637,6 +9674,334 @@ function placeNote(kind, cabinName, baseName = 'Economy') {
   if (kind === 'cabin') return `${cabinName} prices aren't loaded in this tab, so this shows ${baseName}. Tap ${cabinName} to see its price.`;
   if (kind === 'cabin_off') return `${cabinName} prices aren't available here, so this shows ${baseName}.`;
   return "That pick isn't part of this trip's results, so this shows our suggestion.";
+}
+
+// ---- src/ui/trips.js -------------------------------------------------------
+// Roadmap #10 "Your trips": the pure parts, kept out of app.js so they can be tested in Node.
+//
+// The list: the last 10 trips searched (or opened from a share link) in this browser, in
+// localStorage (the prototype: sessionStorage, next to the sample runs its tab can reopen).
+// Storage can be off, full or throw: every read and write is wrapped and the page works
+// without it. Nothing here leaves the browser; a row only holds what the page already showed.
+//
+// The compare: two trips side by side, each summarised from its stored snapshot (the existing
+// GET /api/runs/<id>/trip read, no search, no provider call). Rows that differ are marked like
+// the #17 compare panel, and the difference in total comes first ("April is $412 less than March").
+
+
+const TRIPS_KEY = 'itinera-trips';
+const TRIPS_MAX = 10;
+const TRIPS_COMPARE = 2;
+
+const TP_RUN_RE = /^[0-9a-f-]{36}$/;
+const TP_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
+const TP_TEXT_MAX = 160;
+const TP_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const tpText = (x) => typeof x === 'string' && x.length > 0;
+const tpShort = (x) => (tpText(x) ? x.slice(0, TP_TEXT_MAX) : null);
+const tpFinite = (n) => Number.isFinite(n);
+const tpIso = (x) => typeof x === 'string' && Number.isFinite(Date.parse(x));
+const tpPlural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/**
+ * Where the list lives: localStorage, or sessionStorage when the backend keeps its runs in
+ * the tab (the prototype). null when the browser refuses it (reading it can throw).
+ */
+function tripsStore(inTab = false) {
+  try {
+    if (inTab) return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One stored row, checked field by field; null when it can't be a trip. */
+function cleanTrip(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (typeof raw.run_id !== 'string' || !TP_RUN_RE.test(raw.run_id)) return null;
+  const t = { run_id: raw.run_id, title: tpShort(raw.title) || 'A trip' };
+  if (tpIso(raw.checked_at)) t.checked_at = raw.checked_at;
+  if (tpIso(raw.seen_at)) t.seen_at = raw.seen_at;
+  if (tpFinite(raw.cheapest) && raw.cheapest >= 0) t.cheapest = Math.round(raw.cheapest);
+  const c = raw.chosen;
+  if (c && typeof c === 'object' && !Array.isArray(c) && typeof c.f === 'string' && typeof c.s === 'string' && TP_ID_RE.test(c.f) && TP_ID_RE.test(c.s)) {
+    t.chosen = { f: c.f, s: c.s };
+    if (tpText(c.flight)) t.chosen.flight = tpShort(c.flight);
+    if (tpText(c.stay)) t.chosen.stay = tpShort(c.stay);
+    if (tpFinite(c.total) && c.total >= 0) t.chosen.total = Math.round(c.total);
+  }
+  return t;
+}
+
+/** The list, newest first, at most 10, one row per run. A corrupt or foreign value reads as []. Never throws. */
+function readTrips(storage) {
+  if (!storage) return [];
+  let raw;
+  try { raw = JSON.parse(storage.getItem(TRIPS_KEY) || 'null'); } catch { return []; }
+  const list = Array.isArray(raw) ? raw : raw && Array.isArray(raw.trips) ? raw.trips : [];
+  const seen = new Set();
+  const out = [];
+  for (const r of list) {
+    const t = cleanTrip(r);
+    if (!t || seen.has(t.run_id)) continue;
+    seen.add(t.run_id);
+    out.push(t);
+    if (out.length === TRIPS_MAX) break;
+  }
+  return out;
+}
+
+/** Keep `list` (cleaned, capped). → true when stored. Never throws. */
+function writeTrips(storage, list) {
+  if (!storage) return false;
+  const clean = [];
+  const seen = new Set();
+  for (const r of list || []) {
+    const t = cleanTrip(r);
+    if (!t || seen.has(t.run_id)) continue;
+    seen.add(t.run_id);
+    clean.push(t);
+    if (clean.length === TRIPS_MAX) break;
+  }
+  try {
+    if (clean.length) storage.setItem(TRIPS_KEY, JSON.stringify({ v: 1, trips: clean }));
+    else if (typeof storage.removeItem === 'function') storage.removeItem(TRIPS_KEY);
+    else storage.setItem(TRIPS_KEY, JSON.stringify({ v: 1, trips: [] }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Record a trip: it moves to the top (one row per run id, the oldest past 10 drops off).
+ * A row already kept keeps its chosen pair unless the new one brings its own. → the new list.
+ */
+function recordTrip(storage, entry) {
+  const t = cleanTrip(entry);
+  const list = readTrips(storage);
+  if (!t) return list;
+  const old = list.find((x) => x.run_id === t.run_id);
+  const merged = { ...(old || {}), ...t, chosen: t.chosen || (old && old.chosen) };
+  if (!merged.chosen) delete merged.chosen;
+  const next = [merged, ...list.filter((x) => x.run_id !== t.run_id)].slice(0, TRIPS_MAX);
+  writeTrips(storage, next);
+  return next;
+}
+
+/** Update a kept row in place (the chosen pair after Plans); no row → nothing changes. → the list. */
+function updateTrip(storage, runId, patch) {
+  const list = readTrips(storage);
+  const i = list.findIndex((x) => x.run_id === runId);
+  if (i < 0) return list;
+  const row = cleanTrip({ ...list[i], ...patch });
+  if (!row) return list;
+  if (patch && patch.chosen === null) delete row.chosen;
+  list[i] = row;
+  writeTrips(storage, list);
+  return list;
+}
+
+/** Remove one row. → the new list. */
+function removeTrip(storage, runId) {
+  const next = readTrips(storage).filter((x) => x.run_id !== runId);
+  writeTrips(storage, next);
+  return next;
+}
+
+/** Clear the list (the trips themselves stay reopenable by their links). → []. */
+function clearTrips(storage) {
+  writeTrips(storage, []);
+  return [];
+}
+
+// ---- The row a trip is kept as ---------------------------------------------------------
+
+const tpCity = (places, k) => (k && places && places.cities && places.cities[k] ? places.cities[k].name : k || null);
+
+/** "2 adults" / "2 adults, 1 child" / null. */
+function travelersLine(b) {
+  const t = b && b.travelers;
+  if (!t || !tpFinite(t.adults) || t.adults <= 0) return null;
+  const kids = Array.isArray(t.children) ? t.children.length : 0;
+  return `${tpPlural(t.adults, 'adult')}${kids ? `, ${kids} ${kids === 1 ? 'child' : 'children'}` : ''}`;
+}
+
+/** "Seattle → Lisbon" (2 cities: "Seattle → Lisbon → Porto"), or ''. */
+function routeLine(b, places) {
+  if (!b) return '';
+  const o = tpCity(places, b.origin && b.origin.value);
+  const ds = [b.destination && b.destination.value, ...(Array.isArray(b.extra_destinations) ? b.extra_destinations : [])].map((k) => tpCity(places, k)).filter(Boolean);
+  return [o, ...ds].filter(Boolean).join(' → ');
+}
+
+/** "Seattle → Lisbon · Feb 24 – Mar 3 · 2 adults" from the brief; the parts it doesn't know are left out. */
+function tripTitle(b, places) {
+  const d = b && b.dates;
+  const dates = d && tpText(d.start) && tpText(d.end) ? fmtDateRange(d.start, d.end) : '';
+  return [routeLine(b, places), dates, travelersLine(b)].filter(Boolean).join(' · ') || 'A trip';
+}
+
+const tpPlans = (result) => (result && Array.isArray(result.plans) ? result.plans : []);
+
+/** The lowest plan total, or null. */
+function cheapestTotal(result) {
+  const ts = tpPlans(result).map((p) => p.total).filter(tpFinite);
+  return ts.length ? Math.min(...ts) : null;
+}
+
+/** The stays the snapshot has for a flight's stay window (the live object or the stored JSON). */
+function tpStaysFor(result, f) {
+  if (!result || !f) return [];
+  if (typeof result.staysFor === 'function') { try { return result.staysFor(f) || []; } catch { return []; } }
+  const k = f.stay_window && f.stay_window.key;
+  return (k && result.stays_by_window && result.stays_by_window[k]) || [];
+}
+
+const tpFlights = (result) => [...((result && result.flights) || []), ...((result && result.upgrade_flights) || [])];
+
+/**
+ * The pair picked on Plans, found in the snapshot: { flight, stay, total } or null. Only a whole
+ * pick counts (a flight and a hotel, 1 city); anything the snapshot doesn't have falls back.
+ */
+function resolvePick(result, chosen) {
+  if (!result || result.multi || !chosen || typeof chosen.f !== 'string' || typeof chosen.s !== 'string') return null;
+  const flight = tpFlights(result).find((f) => f && f.id === chosen.f);
+  if (!flight || !tpFinite(flight.total)) return null;
+  const stay = tpStaysFor(result, flight).find((s) => s && s.id === chosen.s);
+  if (!stay || !tpFinite(stay.total)) return null;
+  return { flight, stay, total: flight.total + stay.total };
+}
+
+/** The row to keep for a run: { run_id, title, checked_at, cheapest, chosen? }. */
+function tripEntry({ runId, brief, result, checkedAt, chosen, places, now }) {
+  const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
+  const c = cheapestTotal(result);
+  if (c !== null) e.cheapest = c;
+  const pick = resolvePick(result, chosen);
+  if (pick) e.chosen = { f: chosen.f, s: chosen.s, flight: pick.flight.airline || null, stay: pick.stay.name || null, total: pick.total };
+  return e;
+}
+
+/** "Prices checked 2 days ago" / "3 h ago" / "just now", or ''. */
+function checkedAgo(checkedAt, nowMs) {
+  const t = Date.parse(checkedAt);
+  if (!tpFinite(t)) return '';
+  const min = (nowMs - t) / 60000;
+  if (min < 1) return 'Prices checked just now';
+  return `Prices checked ${fmtAge(min)} ago`;
+}
+
+/** The quiet line under a row: "From $2,492 · Your pick: United, Casa Graça · Prices checked 2 days ago". */
+function tripMeta(t, nowMs) {
+  return [
+    tpFinite(t.cheapest) ? `From ${fmtMoney(t.cheapest)}` : '',
+    t.chosen && (t.chosen.flight || t.chosen.stay) ? `Your pick: ${[t.chosen.flight, t.chosen.stay].filter(Boolean).join(', ')}` : '',
+    checkedAgo(t.checked_at, nowMs),
+  ].filter(Boolean).join(' · ');
+}
+
+// ---- The compare -----------------------------------------------------------------------
+
+/**
+ * One trip's facts from its stored run ({ id, checked_at, brief, result }), and the chosen pair
+ * kept with its row. Every number is the snapshot's own. → the summary the table is built from.
+ */
+function tripSummary(run, chosen, places) {
+  const b = (run && run.brief) || {};
+  const r = (run && run.result) || {};
+  const plans = tpPlans(r);
+  const lead = plans.find((p) => tpFinite(p.total)) || null;
+  const pick = resolvePick(r, chosen);
+  const flightsOf = (p) => (p ? (Array.isArray(p.flights) ? p.flights : [p.flight]).filter(Boolean) : []);
+  const staysOf = (p) => (p ? (Array.isArray(p.stays) ? p.stays : [p.stay]).filter(Boolean) : []);
+  // Cheapest flight: the lowest priced flight of a 1-city trip; a 2-city trip's flights come as a set.
+  let cheapFlight = null;
+  if (!r.multi) {
+    const fs = tpFlights(r).filter((f) => f && tpFinite(f.total));
+    if (fs.length) { const f = fs.reduce((a, x) => (x.total < a.total ? x : a)); cheapFlight = { name: f.airline || 'Flight', total: f.total }; }
+  } else if (lead) {
+    const fs = flightsOf(lead);
+    if (fs.length && fs.every((f) => tpFinite(f.total))) cheapFlight = { name: tpPlural(fs.length, 'flight'), total: fs.reduce((t, f) => t + f.total, 0) };
+  }
+  const stays = pick ? [pick.stay] : staysOf(lead);
+  const nights = stays.reduce((t, s) => t + (tpFinite(s.nights) ? s.nights : 0), 0)
+    || (b.dates && tpFinite(b.dates.nights) ? b.dates.nights : b.dates && tpText(b.dates.start) && tpText(b.dates.end) ? nightsBetween(b.dates.start, b.dates.end) : null);
+  const d = b.dates || {};
+  return {
+    run_id: run && run.id,
+    route: routeLine(b, places),
+    dest: tpCity(places, b.destination && b.destination.value) || '',
+    start: tpText(d.start) ? d.start : null,
+    dates: tpText(d.start) && tpText(d.end) ? fmtDateRange(d.start, d.end) : null,
+    nights: tpFinite(nights) && nights > 0 ? nights : null,
+    travelers: travelersLine(b),
+    cheapest_flight: cheapFlight,
+    hotel: stays.length ? stays.map((s) => s.name).filter(Boolean).join(' + ') : null,
+    hotel_kind: pick ? 'pick' : 'suggested',
+    total: pick ? pick.total : lead ? lead.total : null,
+    total_kind: pick ? 'pick' : 'suggested',
+    checked_at: run && tpIso(run.checked_at) ? run.checked_at : null,
+  };
+}
+
+/** Names that tell two trips apart: the month ("March" / "April"), else the city, else the dates, else Trip 1 / 2. */
+function tripNames(a, b) {
+  const month = (s) => (s.start ? TP_MONTHS[Number(s.start.slice(5, 7)) - 1] : null);
+  const year = (s) => (s.start ? s.start.slice(0, 4) : null);
+  const tries = [
+    (s) => month(s),
+    (s) => (month(s) && year(s) ? `${month(s)} ${year(s)}` : null),
+    (s) => s.dest || null,
+    (s) => (s.dest && month(s) ? `${s.dest} in ${month(s)}` : null),
+    (s) => s.dates,
+  ];
+  for (const f of tries) {
+    const x = f(a);
+    const y = f(b);
+    if (x && y && x !== y) return [x, y];
+  }
+  return ['Trip 1', 'Trip 2'];
+}
+
+const tpRow = (label, values) => ({ label, values, differs: values[0] !== values[1] });
+
+/**
+ * Two trips side by side. a, b: tripSummary()s. The cheaper total comes first (like #17).
+ * → { cols: [{ run_id, name }], rows: [{ label, values, differs }], diff, total_delta }.
+ */
+function compareTrips(s1, s2, nowMs) {
+  const p = (s) => (tpFinite(s.total) ? s.total : Infinity);
+  const [a, b] = p(s2) < p(s1) ? [s2, s1] : [s1, s2];
+  const names = tripNames(a, b);
+  const money = (n) => (tpFinite(n) ? fmtMoney(n) : 'Not priced');
+  const kind = (s) => (s.total_kind === 'pick' ? 'your pick' : 'lowest-price plan');
+  const checked = (s) => {
+    if (!s.checked_at) return 'Not known';
+    const line = pricesCheckedLine(s.checked_at, nowMs).replace(/^Prices checked /, '').replace(/, may have changed\.$/, '');
+    const ago = checkedAgo(s.checked_at, nowMs).replace(/^Prices checked /, '');
+    return `${line} (${ago})`;
+  };
+  const rows = [
+    tpRow('Total', [a, b].map((s) => (tpFinite(s.total) ? `${money(s.total)}, ${kind(s)}` : 'Not priced'))),
+    tpRow('Route', [a.route || 'Not known', b.route || 'Not known']),
+    tpRow('Dates', [a.dates || 'Not known', b.dates || 'Not known']),
+    tpRow('Nights', [a, b].map((s) => (s.nights ? tpPlural(s.nights, 'night') : 'Not known'))),
+    tpRow('Travelers', [a.travelers || 'Not known', b.travelers || 'Not known']),
+    tpRow('Cheapest flight', [a, b].map((s) => (s.cheapest_flight ? `${s.cheapest_flight.name}, ${money(s.cheapest_flight.total)}` : 'None found'))),
+    tpRow('Hotel', [a, b].map((s) => (s.hotel ? `${s.hotel} (${s.hotel_kind === 'pick' ? 'your pick' : 'lowest-price plan'})` : 'None found'))),
+    tpRow('Prices checked', [checked(a), checked(b)]),
+  ];
+  const dt = tpFinite(a.total) && tpFinite(b.total) ? b.total - a.total : null;
+  const dn = a.nights && b.nights ? b.nights - a.nights : 0;
+  let diff;
+  if (dt === null) diff = 'One of these trips has no priced plan to compare';
+  else if (dt === 0) diff = `${names[0]} and ${names[1]} cost the same`;
+  else diff = `${names[0]} is ${fmtMoney(dt)} less than ${names[1]}`;
+  if (dn && dt !== null) diff += `, with ${tpPlural(Math.abs(dn), 'night')} ${dn > 0 ? 'fewer' : 'more'}`;
+  return { cols: [{ run_id: a.run_id, name: names[0] }, { run_id: b.run_id, name: names[1] }], rows, diff, total_delta: dt };
 }
 
 // ---- src/ui/takeaway.js ----------------------------------------------------
@@ -11123,6 +11488,7 @@ function startSearch(o = {}) {
     if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
     S.plansTouched = false;
     S.searchState = 'idle';
+    noteTrip(); // roadmap #10: Your trips
     if (location.hash === '#/search') location.hash = plansHash(S.runId); else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
@@ -11673,6 +12039,7 @@ function openTrip(runId, hash, name) {
     if (token !== S.tripToken || location.hash !== hash) return;
     if (!res.ok) { renderTripUnavailable(res.reason); fadeIn(app().firstElementChild); return; }
     useStoredRun(res.run);
+    noteTrip(); // roadmap #10: a share link opened is kept in Your trips too
     route();
     fadeIn(app().querySelector('.stage, .panel')); // roadmap #13: the trip replaces its shapes calmly
   });
@@ -13467,6 +13834,180 @@ function renderPlan(key) {
   planHotelInfo([plan.stay], () => renderPlan(key)); // decision #78: once, for the plan's stay
 }
 
+// ---- Roadmap #10: Your trips ---------------------------------------------------------------
+// The last 10 trips searched or opened in this browser (src/ui/trips.js), each reopening its
+// share link (no search). Tick two to compare them side by side: each is read from its stored
+// snapshot with the existing loadRun (GET /api/runs/<id>/trip; no provider call). Nothing leaves
+// the browser except those reads. The prototype keeps its runs in the tab, so its list does too.
+
+const TRIPS_UI = { sel: [], runs: new Map(), token: 0, confirmClear: false };
+const myTripsStore = () => tripsStore(Boolean(BACKEND && BACKEND.runsInTab));
+
+/** Keep the trip on screen in Your trips (a search finished, or a share link opened). Never throws. */
+function noteTrip() {
+  if (!S.runId || !S.result || !S.brief) return;
+  try {
+    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now() }));
+  } catch { /* the list is a convenience: the trip itself is unaffected */ }
+}
+
+/** Leaving Plans: keep the pair on screen with the trip's row, when it isn't the lowest-price plan. */
+function noteTripChoice() {
+  try {
+    if (!S.runId || !S.result || S.result.multi || !S.mix || S.mix.for !== S.result) return;
+    const lead = S.result.plans[0];
+    const same = lead && lead.flight && lead.stay && lead.flight.id === S.mix.f && lead.stay.id === S.mix.s;
+    const e = tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, chosen: same ? null : { f: S.mix.f, s: S.mix.s }, places: DATA.places });
+    updateTrip(myTripsStore(), S.runId, { chosen: e.chosen || null });
+  } catch { /* as above */ }
+}
+
+function tripRowHtml(t, now, sel) {
+  const on = sel.includes(t.run_id);
+  const full = !on && sel.length >= TRIPS_COMPARE;
+  const id = `tr_${t.run_id.slice(0, 8)}`;
+  return `<li class="trow${on ? ' on' : ''}">
+    <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare</span></label>
+    <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc(t.run_id)}">${esc(t.title)}</a>
+      <p class="tmeta num">${esc(tripMeta(t, now))}</p></div>
+    <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
+  </li>`;
+}
+
+function tripsStatusText(list, sel) {
+  if (list.length < TRIPS_COMPARE) return '';
+  return sel.length === 0 ? 'Tick two trips to compare them.' : sel.length === 1 ? 'Tick one more to compare.' : 'Comparing two trips below.';
+}
+
+/**
+ * Roadmap #10: the Your trips page (exported for tests). o = { list, sel, now, inTab, confirmClear }.
+ * No trips → the calm empty state with Plan a trip.
+ */
+function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false, confirmClear = false }) {
+  const where = inTab ? 'in this tab' : 'in this browser';
+  if (!list.length) {
+    return `<div class="static trips">
+      <h2 tabindex="-1">Your trips</h2>
+      <section class="tempty" aria-label="No trips yet">
+        <p>Trips you plan ${where} will appear here, so you can reopen or compare them.</p>
+        <p class="acts"><a class="btn" href="#/">Plan a trip →</a></p>
+      </section>
+    </div>`;
+  }
+  return `<div class="static trips">
+    <h2 tabindex="-1">Your trips</h2>
+    <p>The last ${TRIPS_MAX} trips you planned ${where}. They stay on this device; open one to see its plans again, no new search.</p>
+    <ul class="tlist" aria-label="Your trips">${list.map((t) => tripRowHtml(t, now, sel)).join('')}</ul>
+    <div class="tfoot"><p class="small ash tstat" id="tstat" tabindex="-1">${esc(tripsStatusText(list, sel))}</p>
+      <button class="ul tclr" type="button" data-tclear="1">${confirmClear ? `Clear all ${list.length}? Tap again` : 'Clear all'}</button></div>
+    <div id="tcmp"></div>
+  </div>`;
+}
+
+function renderTrips(focusSel) {
+  clearTimers();
+  const list = readTrips(myTripsStore());
+  TRIPS_UI.sel = TRIPS_UI.sel.filter((id) => list.some((t) => t.run_id === id));
+  app().innerHTML = tripsPageHtml({ list, sel: TRIPS_UI.sel, now: Date.now(), inTab: Boolean(BACKEND && BACKEND.runsInTab), confirmClear: TRIPS_UI.confirmClear });
+  if (list.length) {
+    wireTrips();
+    if (TRIPS_UI.sel.length === TRIPS_COMPARE) drawTripCompare();
+  }
+  if (focusSel) { const el = app().querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
+}
+
+function wireTrips() {
+  const box = app().querySelector('.trips');
+  if (!box) return;
+  box.addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-tpick]');
+    if (!cb) return;
+    const id = cb.dataset.tpick;
+    TRIPS_UI.sel = cb.checked ? [...TRIPS_UI.sel.filter((x) => x !== id), id].slice(-TRIPS_COMPARE) : TRIPS_UI.sel.filter((x) => x !== id);
+    TRIPS_UI.confirmClear = false;
+    renderTrips(`[data-tpick="${id}"]`);
+    if (TRIPS_UI.sel.length === TRIPS_COMPARE) announce('Comparing two trips. The comparison is below the list.');
+  });
+  box.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-trm]');
+    if (rm) {
+      const list = readTrips(myTripsStore());
+      const i = list.findIndex((t) => t.run_id === rm.dataset.trm);
+      removeTrip(myTripsStore(), rm.dataset.trm);
+      TRIPS_UI.sel = TRIPS_UI.sel.filter((x) => x !== rm.dataset.trm);
+      TRIPS_UI.confirmClear = false;
+      const next = readTrips(myTripsStore());
+      // Focus stays in the list: the next row's Remove (or the previous), else the title.
+      const to = next[Math.min(i, next.length - 1)];
+      renderTrips(to ? `[data-trm="${to.run_id}"]` : 'h2');
+      announce('Trip removed from this list.');
+      return;
+    }
+    if (e.target.closest('[data-tclear]')) {
+      if (!TRIPS_UI.confirmClear) { TRIPS_UI.confirmClear = true; renderTrips('[data-tclear]'); return; }
+      TRIPS_UI.confirmClear = false;
+      TRIPS_UI.sel = [];
+      clearTrips(myTripsStore());
+      renderTrips('h2');
+      announce('List cleared. Each trip still opens from its link.');
+      return;
+    }
+    if (e.target.closest('[data-tcmpclear]')) {
+      TRIPS_UI.sel = [];
+      renderTrips('#tstat');
+    }
+  });
+}
+
+/** Read one kept trip (memory first, for this page), with the backend's own reopen path. */
+function loadTripRun(id) {
+  if (TRIPS_UI.runs.has(id)) return Promise.resolve(TRIPS_UI.runs.get(id));
+  if (S.runId === id && S.result) return Promise.resolve({ ok: true, run: { id, checked_at: S.checkedAt, brief: S.brief, result: S.result } });
+  const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(id)) : Promise.resolve({ ok: false, reason: 'missing' });
+  return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+    if (res && res.ok) TRIPS_UI.runs.set(id, res);
+    return res || { ok: false, reason: 'missing' };
+  });
+}
+
+function drawTripCompare() {
+  const box = document.getElementById('tcmp');
+  if (!box) return;
+  const ids = TRIPS_UI.sel.slice(0, TRIPS_COMPARE);
+  const token = ++TRIPS_UI.token;
+  box.innerHTML = '<p class="small ash tcwait" role="status">Opening both trips…</p>';
+  Promise.all(ids.map(loadTripRun)).then((answers) => {
+    if (token !== TRIPS_UI.token || !document.getElementById('tcmp')) return;
+    const list = readTrips(myTripsStore());
+    const failed = answers.findIndex((a) => !a.ok);
+    if (failed >= 0) {
+      const names = ids.filter((id, i) => !answers[i].ok).map((id) => (list.find((t) => t.run_id === id) || { title: 'A trip' }).title).join(' and ');
+      const m = tripUnavailable(answers[failed].reason);
+      box.innerHTML = `<section class="mcmpp tcmpp" aria-labelledby="tcmpH"><div class="mcmphd"><h3 class="mcmph" id="tcmpH" tabindex="-1">${esc(m.title)}</h3><button class="ul mcmpclr" type="button" data-tcmpclear="1">Clear</button></div>
+        <p class="mcmpd">${esc(`${names}. ${m.message}`)}</p></section>`;
+      return;
+    }
+    const sums = answers.map((a, i) => tripSummary(a.run, (list.find((t) => t.run_id === ids[i]) || {}).chosen, DATA.places));
+    box.innerHTML = tripCompareHtml(compareTrips(sums[0], sums[1], Date.now()));
+    fadeIn(box.firstElementChild);
+  });
+}
+
+/** Roadmap #10: two trips side by side (exported for tests); model = compareTrips(). */
+function tripCompareHtml(model) {
+  return `<section class="mcmpp tcmpp" aria-labelledby="tcmpH">
+    <div class="mcmphd"><h3 class="mcmph" id="tcmpH" tabindex="-1">Comparing two trips</h3><button class="ul mcmpclr" type="button" data-tcmpclear="1">Clear</button></div>
+    <p class="mcmpd num">${esc(model.diff)}.</p>
+    <table class="mcmpt" role="table">
+      <caption class="sr">Two trips side by side. Rows that differ are marked.</caption>
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader"><span class="sr">Fact</span></th>${model.cols.map((col) => `<th scope="col" role="columnheader"><a href="#/trip/${esc(col.run_id)}">${esc(col.name)}</a></th>`).join('')}</tr></thead>
+      <tbody role="rowgroup">${model.rows.map((r) => `<tr role="row"${r.differs ? ' class="dif"' : ''}><th scope="row" role="rowheader">${r.differs ? '<span class="dotnote" aria-hidden="true"></span>' : ''}${esc(r.label)}${r.differs ? '<span class="sr">, differs</span>' : ''}</th>${r.values.map((v, i) => `<td role="cell"><span class="mcmpk" aria-hidden="true">${esc(model.cols[i].name)}</span>${esc(v)}</td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>
+    <p class="small ash mcmpkey"><span class="dotnote" aria-hidden="true"></span>Marked rows differ. Every figure is from each trip's saved search; prices may have changed since.</p>
+  </section>`;
+}
+
 // ---- Static pages ----------------------------------------------------------------------
 
 function renderHow() {
@@ -13524,6 +14065,7 @@ function route() {
   const r = parseRoute(h);
   // Roadmap #18: leaving Plans keeps its place (the old page is still drawn, so this is its scroll).
   if (S.routeName === 'plans' && r.name !== 'plans') savePlace({ scroll: true, leaving: true });
+  if (S.routeName === 'plans' && r.name !== 'plans') noteTripChoice(); // roadmap #10: the pair goes with the trip's row
   S.prevRouteName = S.routeName;
   S.routeName = r.name;
   // Share link: a trip that isn't the one on the page is read from the store first.
@@ -13545,6 +14087,7 @@ function route() {
   else if (r.name === 'trip') renderTrip();
   else if (r.name === 'how') renderHow();
   else if (r.name === 'about') renderAbout();
+  else if (r.name === 'trips') renderTrips();
   else renderHome();
   window.scrollTo(0, 0);
   if (h !== '#/' && h !== '') focusTitle();

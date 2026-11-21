@@ -61,7 +61,8 @@ export function samePick(a, b) {
 
 /**
  * The screen a hash names. { name, runId, key } (+ pick); name is one of
- * home | trip | search | plans | plan | how | about | trip_missing.
+ * home | trip | search | plans | plan | how | about | trips | trip_missing.
+ * Roadmap #10: '#/trips' is Your trips (the list kept in this browser).
  * '#/trip' (no id) stays "Check your trip"; a '#/trip/<not an id>' is a missing trip.
  * Roadmap #18: a Plans link with a well-formed ?f=&s=&c= also gives { pick }.
  */
@@ -74,7 +75,7 @@ export function parseRoute(hash) {
   }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
-  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about' };
+  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about', '#/trips': 'trips' };
   return { name: plain[h] || 'home', runId: null, key: null };
 }
 

@@ -1223,8 +1223,12 @@ function applyLateLayout(ev) {
     // Roadmap #24: the transfer notes come along too (the Plan page reads them when it next draws).
     const xfer = ev.result.layout && ev.result.layout.transfer_notes;
     if (xfer && Object.keys(xfer).length) S.result.layout = { ...(S.result.layout || {}), transfer_notes: xfer };
-    if (notes && Object.keys(notes).length) {
-      S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
+    // "Stays with a story": the category joins the chips row when its stories arrive (the row updates in place).
+    const stories = ev.result.layout && ev.result.layout.stories;
+    const hasStories = Boolean(stories && Object.keys(stories).length);
+    if (hasStories) S.result.layout = { ...(S.result.layout || {}), stories };
+    if ((notes && Object.keys(notes).length) || hasStories) {
+      if (notes && Object.keys(notes).length) S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
       if (onPlansRoute()) {
         // Roadmap #13: no jump: the card at the top of the screen stays put while lines are added; focus stays too.
         const a = readingAnchor();
@@ -2317,6 +2321,8 @@ function watchPlace() {
 /** The badge on a mix card: the suggested plans it belongs to ("Lowest price · More comfort"), from in_plans. */
 /** Roadmap #9: the AI layout's area notes (checked: no numbers), by hotel name. */
 const areaNotes = () => (S.result && S.result.layout && S.result.layout.area_notes) || {};
+/** "Stays with a story": the AI's phrase per hotel name (the category's members), from the same layout call. */
+const storyNotes = () => (S.result && S.result.layout && S.result.layout.stories) || {};
 
 /**
  * Decision #73: a map snapshot of where the hotel is, from OpenStreetMap tiles (no key, no paid call),
@@ -2547,6 +2553,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
       ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.story_on && card.story ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
@@ -3038,7 +3045,7 @@ function mixHtml() {
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
   const cardOf = (h, anchor, place, pt) => {
-    const card = hotelCard(h, anchor, place, areaNotes());
+    const card = hotelCard(h, anchor, place, areaNotes(), storyNotes());
     card.anchor_pt = pt;
     PHOTO_ROWS.set(card.id, card);
     return card;
@@ -3083,6 +3090,7 @@ function mixHtml() {
     const so = {
       ...ro, brief: S.brief, anchor: sh.anchor, multi: Boolean(sh.multi), score: hp.score, picks: hp.picks.map((p) => p.offer),
       budget, budgetLeft: budget !== null && Number.isFinite(sh.spent) ? budget - sh.spent : null,
+      stories: storyNotes(),
     };
     const shelves = hotelShelves(all, S.brief, so);
     const selIn = sel && all.find((s) => sameHotel(s, sel));
@@ -3104,7 +3112,9 @@ function mixHtml() {
     const members = cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
     const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
-    const cards = shown.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
+    // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
+    const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
+    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;

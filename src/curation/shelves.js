@@ -42,6 +42,7 @@ export const SHELF_TOP_REVIEWS = 100;
  *   budget   a budget stay (1), or a trip budget figure / the layout's 'total' emphasis (0.5)
  *   family   children in the party (1), or separate beds, a crib or a kitchen asked (0.5)
  *   cancel   the layout's 'cancel' emphasis
+ *   story    the layout's 'story' emphasis (the model read history, culture or character in the traveler's words)
  * Examples (see tests): luxury + walkable → Closest, 5★, Top rated, Best value, Free cancellation;
  * a budget trip → Best value, Within your budget, Closest …; a family → Family rooms, Best value,
  * Free cancellation … With nothing said: Closest, Best value, Top rated, 5★, Free cancellation.
@@ -55,6 +56,9 @@ export const SHELF_TABLE = [
   { key: 'freecancel', base: 1.8, w: { cancel: 3, family: 1.5, luxury: 0.5 }, sort: 'rec' },
   { key: 'family', base: 0, w: { family: 6 }, sort: 'rec' },
   { key: 'underbudget', base: 1, w: { budget: 4 }, sort: 'price' },
+  // Kamal: hotels with something interesting (a historic building, a former palace, inside a UNESCO-listed area).
+  // Members are the hotels the AI layout gave a story (opts.stories); with nothing said it sits just after Best value.
+  { key: 'story', base: 2.55, w: { story: 4, luxury: 1.5 }, sort: 'rec' },
 ];
 export const SHELF_KEYS = SHELF_TABLE.map((r) => r.key);
 
@@ -84,6 +88,7 @@ export function readingSignals(brief, { emphasis = [], walkStressed = false } = 
     budget: hc.budget ? 1 : (b.budget && shFinite(b.budget.amount)) || em.has('total') ? 0.5 : 0,
     family: (b.travelers && (b.travelers.children || []).length) ? 1 : on(t.separate_beds) || items.some((x) => ['crib', 'kitchen'].includes(x)) ? 0.5 : 0,
     cancel: em.has('cancel') ? 1 : 0,
+    story: em.has('story') ? 1 : 0,
   };
 }
 
@@ -119,6 +124,7 @@ function shContext(pool, opts) {
     medRating: shMedian(priced.map(shRating).filter((r) => r !== null)),
     budgetLeft: shFinite(opts.budgetLeft) ? opts.budgetLeft : null,
     party: opts.party || 1,
+    stories: opts.stories && typeof opts.stories === 'object' ? opts.stories : {},
   };
 }
 
@@ -133,6 +139,7 @@ function shTestOf(key, cx) {
     freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
     family: (s) => shFamily(s, cx.party),
     underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,
+    story: (s) => typeof cx.stories[s.name] === 'string' && cx.stories[s.name] !== '',
   }[key] || (() => false);
 }
 
@@ -167,6 +174,7 @@ export function shelfLabel(key, opts = {}) {
     freecancel: 'Free cancellation',
     family: 'Apartments and family rooms',
     underbudget: 'Within your budget',
+    story: 'Stays with a story',
   }[key] || key;
 }
 
@@ -177,6 +185,7 @@ function shSub(key, cx, opts) {
   if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
   if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
   if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
+  if (key === 'story') return 'Historic buildings, landmarks and UNESCO-listed areas, as the AI reads them';
   return '';
 }
 
@@ -220,6 +229,14 @@ export function hotelShelves(pool, brief, opts = {}) {
     if (key !== 'closest' && key !== 'value' && key !== 'toprated' && members.length === ok.length) continue;
     const free = members.filter((s) => (uses.get(s.id) || 0) < SHELF_MAX_PER_HOTEL);
     let cards;
+    // "Stays with a story" is defined by a rare trait, not a slice of the pool: it shows when 3+ hotels have one,
+    // whichever other shelves they sit on (and it takes no place from them).
+    if (key === 'story') {
+      if (members.length < SHELF_MIN_CARDS) continue;
+      const row = SHELF_TABLE.find((r) => r.key === key);
+      out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
+      continue;
+    }
     if (!out.length) cards = free.slice(0, SHELF_MAX_CARDS);
     else {
       // After the first shelf, the Recommended row's hotels step aside; they come back only to reach the minimum.

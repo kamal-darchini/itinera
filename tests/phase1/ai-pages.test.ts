@@ -232,32 +232,36 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   const req = JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body);
   const input = JSON.parse(req.messages[0].content);
   assert.deepEqual(Object.keys(input), ['trip', 'plans', 'multi', 'hotels']);
-  // Roadmap #9: the hotels shown, by name, with only the district or address and the city.
-  assert.ok(input.hotels.length >= 1 && input.hotels.length <= 12);
-  assert.ok(input.hotels.every((h: any) => Object.keys(h).join() === 'name,area,city'));
+  // Roadmap #9 + "Stays with a story": the hotels shown, then the category candidates, by name, with the district
+  // or address, the city, the source's type and a short plain excerpt of its own description; the first 12 are shown.
+  assert.ok(input.hotels.length >= 1 && input.hotels.length <= 30);
+  assert.ok(input.hotels.every((h: any) => Object.keys(h).join() === 'name,area,city,type,about,shown'));
+  assert.ok(input.hotels.every((h: any) => h.about === null || (h.about.length <= 241 && !/[<>]/.test(h.about))));
+  assert.deepEqual(input.hotels.map((h: any) => h.shown), input.hotels.map((_: any, i: number) => i < 12));
   // Decision #65: Lowest price plus every candidate alternative, with its caveats, for the model to choose 2.
   assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', '$3,008'], ['fastest', '$3,090'], ['free_cancel', '$3,060']], 'totals are pre-formatted so the model copies them');
   assert.ok(input.plans.every((p: any) => Array.isArray(p.caveats)));
   assert.deepEqual(Object.keys(input.plans[0].flight), ['airline', 'stops', 'out', 'back', 'longest_layover', 'overnight']);
   assert.doesNotMatch(req.messages[0].content, /price_total|booking|https?:/);
-  assert.equal(req.max_tokens, 3000);
+  assert.equal(req.max_tokens, 3500);
   assert.equal(typeof layoutInput, 'function');
 });
 
 // ---- Roadmap #24: transfer notes on the same call -----------------------------------------------
-test('#24: the layout call asks for transfer_notes; the model sees the arrival airport; digits, long lines and unknown hotels are dropped', async () => {
+test('#24: the layout call asks for transfer words (merged into area_notes); the model sees the arrival airport; digits, long lines and unknown hotels are dropped', async () => {
   const schema: any = layoutSchema();
-  assert.ok(schema.required.includes('transfer_notes'));
-  assert.deepEqual(schema.properties.transfer_notes.items.required, ['hotel', 'words']);
-  assert.match(schema.properties.transfer_notes.description, /No numbers/);
+  assert.ok(!('transfer_notes' in schema.properties), 'merged into area_notes (schema cap)');
+  assert.deepEqual(schema.properties.area_notes.items.required, ['hotel', 'words', 'transfer', 'story']);
+  assert.match(schema.properties.area_notes.description, /No numbers/);
   let hotel = '';
+  const item = (h: string, transfer: string) => ({ hotel: h, words: '', transfer, story: '' });
   const reply = (input: any) => {
     hotel = input.hotels[0].name;
-    return { ...STAY_LED, transfer_notes: [
-      { hotel, words: 'Most visitors take the metro or a taxi.' },
-      { hotel: input.hotels[1]?.name || 'x', words: 'bus 744 or a taxi' }, // a digit: dropped
-      { hotel: input.hotels[2]?.name || 'y', words: 'the airport shuttle and then a long walk up the hill past the castle walls' }, // too long
-      { hotel: 'Not a hotel we showed', words: 'a taxi' },
+    return { ...STAY_LED, area_notes: [
+      item(hotel, 'Most visitors take the metro or a taxi.'),
+      item(input.hotels[1]?.name || 'x', 'bus 744 or a taxi'), // a digit: dropped
+      item(input.hotels[2]?.name || 'y', 'the airport shuttle and then a long walk up the hill past the castle walls'), // too long
+      item('Not a hotel we showed', 'a taxi'),
     ] };
   };
   const { calls, result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: (_u: string, init: any) => haikuReply(reply(JSON.parse(JSON.parse(init.body).messages[0].content))) });
@@ -267,5 +271,67 @@ test('#24: the layout call asks for transfer_notes; the model sees the arrival a
   assert.ok((run!.layout as any).dropped.some((d: string) => d.startsWith('transfer:')));
   // checkLayout on its own: no reply field → an empty map (the page shows the distance only).
   assert.deepEqual(checkLayout({}, { plans: [], hotels: [] }).layout!.transfer_notes, {});
-  assert.deepEqual(checkLayout({ transfer_notes: [{ hotel: 'H', words: 'the 2nd metro line' }] }, { plans: [], hotels: [{ name: 'H' }] }).layout!.transfer_notes, {});
+  assert.deepEqual(checkLayout({ area_notes: [{ hotel: 'H', words: 'quiet', transfer: 'the 2nd metro line', story: '' }] }, { plans: [], hotels: [{ name: 'H' }] }).layout!.transfer_notes, {});
+});
+
+// ---- "Stays with a story" (Kamal): one more part of each area_notes item -----------------------
+test('Story: the schema stays in its limits; the model sees each hotel\'s own description excerpt and type, up to 30 hotels', async () => {
+  const schema: any = layoutSchema();
+  assert.equal(schema.properties.area_notes.items.properties.story.type, 'string');
+  assert.match(schema.properties.area_notes.items.properties.story.description, /UNESCO/);
+  assert.ok(schema.properties.emphasis.items.enum.includes('story'));
+  const long = `<p>Housed in a <b>former 18th-century convent</b> &amp; cloister.</p> ${'Quiet rooms around a garden. '.repeat(20)}`;
+  const stay = (i: number, extra: any = {}) => ({ id: `s${i}`, name: `H${i}`, area: 'Alfama', total: 500 + i, stars: 4, type: 'Hotel', review: { score10: 8, count: 100 }, failures: [], description: i === 0 ? long : null, ...extra });
+  const result: any = {
+    plans: [{ key: 'cheapest', label: 'Lowest price', total: 900, flight: { directions: [], stops_max: 0, airline: 'X' }, stay: stay(0) }],
+    hotels: [stay(1)],
+    flights: [{ stay_window: { key: 'w1' } }, { stay_window: { key: 'w1' } }],
+    staysFor: () => Array.from({ length: 40 }, (_, i) => stay(i, i === 39 ? { failures: ['S1'] } : {})),
+  };
+  const input: any = layoutInput(result, { text: 'a historic hotel in Lisbon' });
+  assert.equal(input.hotels.length, 30);
+  assert.deepEqual(input.hotels.slice(0, 2).map((h: any) => h.name), ['H0', 'H1'], 'the plan stays and the hotel list lead');
+  assert.ok(!input.hotels.some((h: any) => h.name === 'H39'), 'a stay failing a check is not a candidate');
+  assert.equal(input.hotels[0].type, 'Hotel');
+  assert.match(input.hotels[0].about, /^Housed in a former 18th-century convent & cloister\. Quiet rooms/);
+  assert.ok(input.hotels[0].about.length <= 241 && input.hotels[0].about.endsWith('…'));
+  assert.equal(input.hotels[1].about, null);
+  assert.equal(input.hotels.filter((h: any) => h.shown).length, 12);
+  // The input stays compact: 30 hotels with excerpts, well under 20,000 characters.
+  assert.ok(JSON.stringify(input).length < 20000, `${JSON.stringify(input).length} chars`);
+});
+
+test('Story: checked like the other notes: digits or a long phrase dropped, the area and transfer parts kept; unknown hotels ignored', () => {
+  const summary = { plans: [{ key: 'cheapest' }], hotels: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }] };
+  const { layout, dropped } = checkLayout({
+    emphasis: ['story', 'walk'],
+    area_notes: [
+      { hotel: 'A', words: 'old town, hilly', transfer: 'the metro or a taxi', story: 'Former royal palace.' },
+      { hotel: 'B', words: 'riverside', transfer: 'a taxi', story: '18th-century palace' }, // a digit: only the story goes
+      { hotel: 'C', words: '', transfer: '', story: 'x'.repeat(60) }, // too long
+      { hotel: 'D', words: '', transfer: '', story: '' },
+      { hotel: 'Z', words: 'x', transfer: 'y', story: 'a castle' },
+    ],
+  }, summary);
+  assert.deepEqual(layout!.stories, { A: 'Former royal palace' });
+  assert.deepEqual(layout!.area_notes, { A: 'Old town, hilly', B: 'Riverside' });
+  assert.deepEqual(layout!.transfer_notes, { A: 'the metro or a taxi', B: 'a taxi' });
+  assert.deepEqual(layout!.emphasis, ['story', 'walk']);
+  assert.ok(dropped.includes('story:B') && dropped.includes('story:C'));
+  assert.deepEqual(checkLayout({}, summary).layout!.stories, {});
+  // The 'story' emphasis lights the Stay row.
+  const out = layoutRows(ROWS, checkLayout({ emphasis: ['story'], compare_rows: ['stay'] }, summary).layout);
+  assert.deepEqual(out.rows.filter((r: any) => r.emph).map((r: any) => r.id), ['stay']);
+});
+
+test('Story: a stubbed layout reply through the real search carries the stories on the late layout event', async () => {
+  let names: string[] = [];
+  const reply = (input: any) => {
+    names = input.hotels.slice(0, 2).map((h: any) => h.name);
+    return { ...STAY_LED, area_notes: names.map((hotel, i) => ({ hotel, words: '', transfer: '', story: ['built in 1755', 'in a UNESCO-listed old town'][i] })) };
+  };
+  const { result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: (_u: string, init: any) => haikuReply(reply(JSON.parse(JSON.parse(init.body).messages[0].content))) });
+  assert.equal(names.length, 2);
+  assert.deepEqual(result.layout.stories, { [names[1]]: 'in a UNESCO-listed old town' }, 'the one with a year is dropped');
+  assert.ok((run!.layout as any).dropped.some((d: string) => d.startsWith('story:')));
 });

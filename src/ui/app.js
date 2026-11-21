@@ -51,7 +51,7 @@ import { currentSplit, searchedSplit, stepSplit, sameSplit, validSplit, splitBri
 import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, tripEntry, tripMeta, tripSummary, compareTrips, TRIPS_MAX, TRIPS_COMPARE } from './trips.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
-import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT, planTransfers, transferText, beforeYouGo, LATE_ARRIVAL_TEXT } from '../curation/handoff.js';
+import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT, planTransfers, transferText, beforeYouGo, entryItem, LATE_ARRIVAL_TEXT } from '../curation/handoff.js';
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
@@ -4181,6 +4181,31 @@ function wireBeforeGo(items) {
     if (next) next.focus({ preventScroll: true });
     announce(hide ? 'Before you go hidden.' : 'Before you go shown.');
   });
+  loadEntrySources(items, box);
+}
+
+/**
+ * North-star #9: a country with no entry page yet (e.g. a city learned before #9) is asked
+ * once per tab (GET /api/entry/<CC>: one Haiku call on the server, once per country ever).
+ * Until then, or if it fails, the line stays neutral with no link.
+ */
+const ENTRY_ASKED = new Map(); // CC -> promise
+function loadEntrySources(items, box) {
+  if (!BACKEND || !BACKEND.entrySource || S.sample) return;
+  for (const x of items) {
+    if (!x.pending) continue;
+    const cc = x.pending;
+    if (!ENTRY_ASKED.has(cc)) ENTRY_ASKED.set(cc, Promise.resolve().then(() => BACKEND.entrySource(cc)).catch(() => null));
+    ENTRY_ASKED.get(cc).then((res) => {
+      if (!res || !res.ok || !res.source) return;
+      const kept = (DATA.places.entry_sources ||= {});
+      if (!kept[cc]) kept[cc] = res.source;
+      const i = items.findIndex((y) => y.id === `entry:${cc}`);
+      if (i < 0) return;
+      items[i] = entryItem(cc, DATA.places);
+      if (box.isConnected && !box.classList.contains('bygh')) box.innerHTML = bygInnerHtml(items, false);
+    });
+  }
 }
 
 /**

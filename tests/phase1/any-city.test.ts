@@ -21,6 +21,8 @@ const ISTANBUL = {
   aliases: ['istanbul', 'constantinople'], region: 'Europe',
 };
 
+// North-star #9: a new country's entry page is looked up with its first city (lib/entry-sources.ts).
+const TURKEY_ENTRY = { found: true, name: 'Türkiye', url: 'https://www.mfa.gov.tr/visa-information-for-foreigners.en.mfa', publisher: 'Türkiye’s Ministry of Foreign Affairs' };
 const anthropicBody = (obj: any, usage = { input_tokens: 400, output_tokens: 300 }) => ({ content: [{ type: 'text', text: JSON.stringify(obj) }], usage, stop_reason: 'end_turn' });
 const reading = (dest: string) => {
   const r = JSON.parse(recorded('anthropic-intake.json').content[1].text);
@@ -30,7 +32,7 @@ const reading = (dest: string) => {
 };
 const routes = (dest: string, lookup: any) => [{
   match: (u: string) => u.includes('anthropic.com'),
-  respond: (_u: string, init: any) => (JSON.parse(init.body).messages[0].content.startsWith('Place:')
+  respond: (_u: string, init: any) => (JSON.parse(init.body).messages[0].content.startsWith('Country:') ? { body: anthropicBody(TURKEY_ENTRY) } : JSON.parse(init.body).messages[0].content.startsWith('Place:')
     ? (typeof lookup === 'function' ? lookup() : { body: anthropicBody(lookup) })
     : { body: { ...recorded('anthropic-intake.json'), content: [{ type: 'text', text: JSON.stringify(reading(dest)) }] } }),
 }];
@@ -71,13 +73,14 @@ test('mergeLearned never overwrites a hand-entered city or airport; knownCity re
   assert.equal(knownCity(d.places, 'Istanbul'), null);
 });
 
-test('readTrip: "Istanbul" is looked up (2 Claude calls, both charged) and becomes the destination', async () => {
+test('readTrip: "Istanbul" is looked up (3 Claude calls: reading, city, Türkiye\'s entry page; all charged) and becomes the destination', async () => {
   const settings = liveSettings();
   const { budget, store } = budgetFor(settings);
   const d = fresh();
   const f = fakeFetch(routes('Istanbul', ISTANBUL));
   const r = await readTrip('seattle to istanbul for a week in early october for two', TODAY, { settings, budget, fetch: f.fn as any, places: d.places, data: d, store });
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, 3);
+  assert.equal((r.learned?.entry?.TR as any)?.url, TURKEY_ENTRY.url);
   assert.equal(r.source, 'claude');
   assert.equal(r.brief.destination.value, 'istanbul');
   assert.equal(r.brief.origin.value, 'seattle');
@@ -85,7 +88,7 @@ test('readTrip: "Istanbul" is looked up (2 Claude calls, both charged) and becom
   assert.ok(!r.brief.notes.some((n: string) => /couldn't find/.test(n)));
   assert.equal(r.brief.anchor.value, 'Sultanahmet');
   const month = (await budget.usage()).llm_usd_month;
-  assert.ok(Math.abs(month - r.usd) < 1e-9 && r.usd > 0.000455, 'both calls are in the $ guard');
+  assert.ok(Math.abs(month - r.usd) < 1e-9 && r.usd > 0.000455, 'every call is in the $ guard');
   // Kept: a second reading of the same city costs one call only.
   const f2 = fakeFetch(routes('Istanbul', () => { throw new Error('no second lookup'); }));
   const r2 = await readTrip('seattle to istanbul', TODAY, { settings, budget, fetch: f2.fn as any, places: d.places, data: d, store });

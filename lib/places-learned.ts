@@ -12,6 +12,10 @@
 //   - kept               one document in run_results (`places_learned`), read once per instance;
 //                        a city already learned costs nothing again
 // The 13 hand-entered cities stay as they are and always win over a learned one.
+//
+// North-star #9: the same document keeps, per country, the official entry-rules page Claude
+// named for "Before you go" (lib/entry-sources.ts), looked up when a city in a new country is
+// learned, so a Plan page needs no extra call. data.places.entry_sources[CC] holds them.
 
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
@@ -21,6 +25,9 @@ import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
 import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
+import type { EntrySource } from './entry-sources.ts';
+import { lookupEntry } from './entry-sources.ts';
+import { ENTRY_SOURCES } from '../src/curation/handoff.js';
 
 export const CITY_MAX_TOKENS = 900;
 export const CITY_TIMEOUT_MS = 12_000;
@@ -29,7 +36,7 @@ export const MAX_NEW_CITIES = 3;
 export const LEARNED_DOC = 'places_learned';
 
 export type LearnDeps = { settings: Settings; budget: Budget; fetch: FetchLike; store?: Store | null; data: { places: any; airports: any } };
-export type Learned = { cities: Record<string, any>; airports: Record<string, any> };
+export type Learned = { cities: Record<string, any>; airports: Record<string, any>; entry?: Record<string, EntrySource> };
 
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
@@ -145,6 +152,11 @@ export function mergeLearned(data: { places: any; airports: any }, learned: Lear
     if (!taken) data.places.cities[k] = c;
   }
   for (const [code, a] of Object.entries(learned.airports || {})) if (!data.airports[code]) data.airports[code] = a;
+  for (const [cc, e] of Object.entries(learned.entry || {})) {
+    if ((ENTRY_SOURCES as any)[cc] || !/^[A-Z]{2}$/.test(cc) || !e || typeof (e as any).name !== 'string') continue; // hand-checked pages win
+    const kept = (data.places.entry_sources ||= {});
+    if (!kept[cc]) kept[cc] = e;
+  }
 }
 
 /** The learned cities and their airports now in `data` (what the page sends the browser). */
@@ -156,7 +168,7 @@ export function learnedIn(data: { places: any; airports: any }): Learned {
     cities[k] = c;
     if (data.airports[c.airport]) airports[c.airport] = data.airports[c.airport];
   }
-  return { cities, airports };
+  return { cities, airports, entry: { ...(data.places.entry_sources || {}) } };
 }
 
 let loaded: Promise<void> | null = null;
@@ -201,6 +213,50 @@ export function knownCity(places: any, name: string): string | null {
 }
 
 const inFlight = new Map<string, Promise<any>>();
+const entryInFlight = new Map<string, Promise<any>>();
+
+/** The entry page we have for `cc`: hand-checked, learned, or null (not asked yet). */
+export function entryKnown(data: { places: any }, cc: string): EntrySource | { name: string; url: string; by: string } | null {
+  return (ENTRY_SOURCES as any)[cc] || (data.places.entry_sources && data.places.entry_sources[cc]) || null;
+}
+
+/** Ask Claude for each country we have no page for yet (one call per country, ever). Never throws. */
+async function learnEntries(countries: string[], deps: LearnDeps): Promise<{ entry: Record<string, EntrySource>; usd: number }> {
+  const entry: Record<string, EntrySource> = {};
+  let usd = 0;
+  const todo = [...new Set(countries)].filter((cc) => typeof cc === 'string' && /^[A-Z]{2}$/.test(cc) && !entryKnown(deps.data, cc));
+  await Promise.all(todo.map(async (cc) => {
+    let p = entryInFlight.get(cc);
+    if (!p) { p = lookupEntry(cc, deps); entryInFlight.set(cc, p); }
+    let r: any;
+    try { r = await p; } finally { entryInFlight.delete(cc); }
+    usd += r.usd || 0;
+    if (!r.ok) { console.warn(`[entry] ${cc} not looked up: ${r.reason}`); return; }
+    if (r.reason) console.warn(`[entry] ${cc}: no official link (${r.reason})`);
+    if (!entryKnown(deps.data, cc)) {
+      mergeLearned(deps.data, { cities: {}, airports: {}, entry: { [cc]: r.source } });
+      entry[cc] = deps.data.places.entry_sources[cc];
+    }
+  }));
+  return { entry, usd };
+}
+
+/**
+ * On demand (GET /api/entry/<CC>): the entry page for a destination country we plan for, for a
+ * Plan page opened before its country had one (e.g. a city learned before north-star #9).
+ * Only countries of cities we have; one call per country, ever. Never throws.
+ */
+export async function entrySourceFor(cc: string, deps: LearnDeps): Promise<{ status: number; body: any }> {
+  const code = String(cc || '').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return { status: 400, body: { reason: 'bad_country' } };
+  const have = entryKnown(deps.data, code);
+  if (have) return { status: 200, body: { country: code, source: have } };
+  if (!Object.values(deps.data.places.cities).some((c: any) => c && c.country === code)) return { status: 404, body: { reason: 'unknown_country' } };
+  const r = await learnEntries([code], deps);
+  if (r.entry[code] && deps.store) await keep(deps.store, deps.data);
+  const now = entryKnown(deps.data, code);
+  return now ? { status: 200, body: { country: code, source: now } } : { status: 503, body: { reason: 'unavailable' } };
+}
 
 async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key: string; city: any; airport: any; usd: number } | { ok: false; reason: string; usd: number }> {
   const s = deps.settings;
@@ -265,6 +321,12 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     if (deps.data.airports[r.city.airport] === r.airport) added.airports[r.city.airport] = r.airport;
     keys[fk] = r.key;
   }
-  if (Object.keys(added.cities).length && deps.store) await keep(deps.store, deps.data);
+  // North-star #9: the entry page for each new country, now, so the Plan page needs no call.
+  if (Object.keys(added.cities).length) {
+    const e = await learnEntries(Object.values(added.cities).map((c: any) => c.country), deps);
+    usd += e.usd;
+    if (Object.keys(e.entry).length) added.entry = e.entry;
+  }
+  if ((Object.keys(added.cities).length || added.entry) && deps.store) await keep(deps.store, deps.data);
   return { added, failed, usd, keys };
 }

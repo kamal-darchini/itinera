@@ -12,7 +12,8 @@
 import type { Settings } from '../settings.ts';
 import type { FlightSource, StaySource, LiveCheck } from './types.ts';
 import { fixtureFlights, fixtureStays } from './fixtures.ts';
-import { travelpayoutsFlights } from './travelpayouts.ts';
+import { travelpayoutsFlights, travelpayoutsMonthFares } from './travelpayouts.ts';
+import type { MonthFareSource } from './travelpayouts.ts';
 import { ignavFlights, ignavLiveCheck } from './ignav.ts';
 import { liteapiStays } from './liteapi.ts';
 
@@ -25,6 +26,8 @@ export type Sources = {
   // Roadmap #6: when Ignav is the flight source and fails (twice), the cached
   // Travelpayouts fares if a token is set, labelled as cached. Null otherwise.
   fallbackFlights?: FlightSource | null;
+  // Roadmap #3: cached month fares for nearby dates (±2 days), when a Travelpayouts token is set. Null otherwise.
+  nearby?: MonthFareSource | null;
   sample: boolean;
   why: string; // shown in /api/health and the run trace
 };
@@ -47,6 +50,7 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
     liveCheck,
     upgrade: s.keys.ignav ? (flights.name === 'Ignav' ? flights : ignavFlights(s.keys.ignav)) : null,
     fallbackFlights: s.flightSearchSource === 'ignav' && s.keys.travelpayouts ? travelpayoutsFlights(s.keys.travelpayouts) : null,
+    nearby: s.keys.travelpayouts ? travelpayoutsMonthFares(s.keys.travelpayouts) : null,
     sample: false,
     why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,
   };

@@ -104,3 +104,49 @@ export const travelpayoutsFlights = (token: string): FlightSource => ({
     return body.data.map((it: any) => mapTravelpayoutsItem(it, ctx.data.airports, ctx.now)).filter(Boolean);
   },
 });
+
+// ---- Roadmap #3: nearby dates (±2 days) ------------------------------------------
+// One month-level query covers every departure in the month: departure_at=YYYY-MM,
+// return_at=YYYY-MM. Same endpoint and cached data as above, so the same facts
+// hold: `price` is for ONE adult passenger incl. taxes (the endpoint has no
+// passenger-count parameter; the docs describe the fare of one ticket), economy
+// only, found by users in the last 48 hours.
+
+/** The month-level URL. Months as YYYY-MM; limit is the API's largest page (1,000). */
+export function travelpayoutsMonthUrl(origin: string, destination: string, departMonth: string, returnMonth: string): string {
+  const q = new URLSearchParams({
+    origin,
+    destination,
+    departure_at: departMonth,
+    return_at: returnMonth,
+    one_way: 'false',
+    direct: 'false',
+    sorting: 'price',
+    unique: 'false',
+    currency: 'usd',
+    market: 'us',
+    limit: '1000',
+    page: '1',
+  });
+  return `${BASE}?${q}`;
+}
+
+export type MonthFareQuery = { origin: string; destination: string; departMonth: string; returnMonth: string };
+
+export interface MonthFareSource {
+  name: string;
+  /** Raw Data API items for one month pair: one call, through the cost guard (a refusal throws BudgetRefused before any call). */
+  monthFares(q: MonthFareQuery, ctx: SourceContext): Promise<any[]>;
+}
+
+export const travelpayoutsMonthFares = (token: string): MonthFareSource => ({
+  name: 'Aviasales',
+  async monthFares(q: MonthFareQuery, ctx: SourceContext) {
+    const ok = await ctx.budget.allowCall('travelpayouts');
+    if (!ok.ok) throw new BudgetRefused('Aviasales', ok.reason!);
+    const body = await fetchJson(ctx.fetch, travelpayoutsMonthUrl(q.origin, q.destination, q.departMonth, q.returnMonth), { headers: { 'X-Access-Token': token, Accept: 'application/json' } }, ctx.timeoutMs);
+    if (!body || body.success !== true || !Array.isArray(body.data)) throw new Error('Aviasales: unexpected response');
+    if (body.currency && String(body.currency).toLowerCase() !== 'usd') throw new Error(`Aviasales: prices in ${body.currency}, expected USD`);
+    return body.data;
+  },
+});

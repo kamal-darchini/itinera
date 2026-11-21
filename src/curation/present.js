@@ -1268,3 +1268,39 @@ export function titleFor(count, closest = false) {
   if (closest && count) return count === 1 ? 'The closest option.' : `The ${['', 'one', 'two', 'three'][count]} closest options.`;
   return ['No plan passes every check.', 'One plan passed every check.', 'Two ways to go.', 'Three ways to go.'][count];
 }
+
+// ---- Roadmap #3: nearby dates (±2 days) --------------------------------------
+
+/** Below this, a nearby date is not worth a suggestion (the server drops it too: lib/nearby-dates.ts). */
+export const NEARBY_MIN_SAVING = 50;
+
+/**
+ * The nearby-date suggestions as plain lines for the flight step: at most 2, never
+ * for another cabin or a 2-city trip. The saving is rounded down to $10 ("about");
+ * the fare is cached and per adult, multiplied for the party, and the copy says so.
+ * nearby: the {type:"nearby"} event's payload; cabin: the cabin shown.
+ * → [{ start, end, text, sub, aria }]
+ */
+export function nearbyLines(nearby, brief, cabin = 'economy') {
+  if (!nearby || !Array.isArray(nearby.options) || !brief || !brief.dates) return [];
+  if (cabin !== 'economy' || (brief.cabin && brief.cabin.value !== 'economy')) return [];
+  if (Array.isArray(brief.cities) && brief.cities.length > 1) return [];
+  const age = Number.isFinite(nearby.age_max_h) ? nearby.age_max_h : 48;
+  const n = Number.isInteger(nearby.travelers) && nearby.travelers > 0 ? nearby.travelers : partySize(brief);
+  const kids = Number.isInteger(nearby.children) ? nearby.children : 0;
+  const who = n === 1 ? 'For 1 traveler' : `For ${n} travelers${kids ? ', children at the adult fare' : ''}`;
+  return nearby.options
+    .filter((o) => o && o.start && o.end && Number.isFinite(o.saving) && o.saving >= NEARBY_MIN_SAVING && o.start !== brief.dates.start)
+    .slice(0, 2)
+    .map((o) => {
+      const about = fmtMoney(Math.floor(o.saving / 10) * 10);
+      const when = `${fmtDay(o.start)} – ${fmtDay(o.end)}`;
+      return {
+        start: o.start,
+        end: o.end,
+        text: `Fly ${when} instead: about ${about} less (cached fare, up to ${age} h old)`,
+        sub: `${who}, flights only, before bags. Search these dates to see live prices and hotels.`,
+        aria: `Search ${when}, about ${about} less on flights`,
+      };
+    });
+}

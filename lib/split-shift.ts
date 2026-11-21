@@ -136,7 +136,7 @@ export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number
     await runStore.createRun({ id, created_at: new Date(started).toISOString(), text: base.text, brief, config_version: config.version, status: 'running', sample, steps: [], usd: 0, cache: 'miss', brief_key: key, shift_of: baseId, split: nights });
     const ctx = {
       budget: meter.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, now: started,
-      data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: deps.settings.limits.hotelsPerSearch } as any,
+      data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: Math.min(deps.settings.limits.hotelsPerSearch, deps.settings.limits.hotelsPerSearchMulti) } as any,
     };
     const fail = async (a: SplitAnswer, stepNote: string) => {
       await runStore.addStep(id, { step: 'split_shift', status: 'failed', ms: now() - started, calls: meter.cost(0).calls.ignav + meter.cost(0).calls.liteapi, note: stepNote, details: { from: currentSplit(baseBrief), to: nights, of_run: baseId, calls: { ignav: meter.cost(0).calls.ignav, liteapi: meter.cost(0).calls.liteapi } }, at: new Date(now()).toISOString() });

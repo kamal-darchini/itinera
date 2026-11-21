@@ -34,6 +34,8 @@ export type Settings = {
      * priced in batches of hotelsPerRatesCall (200 / 50 = 4 rates calls).
      */
     hotelsPerSearch: number;
+    /** Live rev 00083: a 2-city trip searches up to 4 windows one at a time; 100 hotels each keeps it inside the time limit. */
+    hotelsPerSearchMulti: number;
     /** Roadmap #1: minutes a finished live search is reused for the same brief (0 = off). */
     resultCacheMin: number;
   };
@@ -100,6 +102,7 @@ export function readSettings(env: Env = process.env): Settings {
       stayWindowsPerSearch: num(env, 'ITINERA_STAY_WINDOWS_PER_SEARCH', 2),
       hotelsPerRatesCall: num(env, 'ITINERA_HOTELS_PER_RATES_CALL', 50),
       hotelsPerSearch: num(env, 'ITINERA_HOTELS_PER_SEARCH', 200),
+      hotelsPerSearchMulti: num(env, 'ITINERA_HOTELS_PER_SEARCH_MULTI', 100),
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
     },
     timeouts: {

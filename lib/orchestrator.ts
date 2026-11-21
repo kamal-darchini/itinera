@@ -254,7 +254,8 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   };
   // Roadmap #23: "Check prices again" reads the earlier run's stored record while this one searches (0 calls).
   const previous = opts.fresh && opts.compareTo && opts.compareTo !== runId ? loadPrevious(deps.store, opts.compareTo, opts.pick || null) : Promise.resolve(null);
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous });
+  // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous });
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a

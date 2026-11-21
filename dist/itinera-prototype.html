@@ -18,31 +18,32 @@
   --sheet-2:#FFFFFF;   /* raised: popovers, Book drawer (differs in dark) */
   --ink:#151515;       /* text, primary button */
   --ink-hover:#3A3A38; /* primary button hover (replaces terra hover) */
-  --ash:#6E6E6A;       /* secondary text, labels: 4.6:1 on bg */
+  --ash:#666662;       /* secondary text, labels: 5.2:1 on bg, 4.6:1 on mist (roadmap #21) */
   --mist:#E7E5DF;      /* hairlines, chip fill */
   --line-strong:#D3D0C8;/* guessed-chip outline, inputs, ghost button rest */
   --tint:#FAF9F6;      /* row hover */
-  --terra:#AC4F2A;     /* accent: "the one" + "costs you something" + focus ring */
+  --terra:#A44A27;     /* accent: "the one" + "costs you something" + focus ring; 4.6:1 on mist (roadmap #21) */
   --accent:var(--terra);
   --warn:var(--terra); /* same hue; always paired with words */
   --fill:var(--bg);    /* chip / segmented control fill inside a sheet */
 
-  /* Type: Hanken Grotesk 300/400/500/600. Nine sizes; nothing else. */
+  /* Type: Hanken Grotesk 300/400/500/600. Nine sizes; nothing else. In rem (16px = 1rem) so the
+     browser's text size and 200% text zoom scale them (roadmap #21); the px in the notes are at 100%. */
   --f:"Hanken Grotesk", system-ui, sans-serif;
-  --fs-display:clamp(44px,6vw,80px);   /* Home headline (was 48–104) */
-  --fs-h1:clamp(34px,4vw,52px);        /* screen titles (Plans, Searching, How) */
-  --fs-h2:40px;                        /* Plan title (phone 30px) */
-  --fs-h3:24px;                        /* section heads: Journey, Flight, Stay (was 22) */
-  --fs-title:20px;                     /* totals in tables, Price L (unchanged) */
-  --fs-lead:18px;                      /* lede, rail words */
-  --fs-body:16px;                      /* body; sub-heads at weight 500 */
-  --fs-ui:14px;                        /* tables, chips, controls, buttons (was 14/15) */
-  --fs-meta:13px;                      /* sublines, notes, dt labels */
-  --fs-micro:12px;                     /* column heads, fine print, tags (was 10/11/12) */
+  --fs-display:clamp(2.75rem,6vw,5rem);   /* Home headline (was 48–104) */
+  --fs-h1:clamp(2.125rem,4vw,3.25rem);        /* screen titles (Plans, Searching, How) */
+  --fs-h2:2.5rem;                        /* Plan title (phone 30px) */
+  --fs-h3:1.5rem;                        /* section heads: Journey, Flight, Stay (was 22) */
+  --fs-title:1.25rem;                     /* totals in tables, Price L (unchanged) */
+  --fs-lead:1.125rem;                      /* lede, rail words */
+  --fs-body:1rem;                      /* body; sub-heads at weight 500 */
+  --fs-ui:.875rem;                        /* tables, chips, controls, buttons (was 14/15) */
+  --fs-meta:.8125rem;                      /* sublines, notes, dt labels */
+  --fs-micro:.75rem;                     /* column heads, fine print, tags (was 10/11/12) */
   --lh-tight:1.04; --lh-snug:1.3; --lh-ui:1.45; --lh-body:1.6;
   --track-display:-.035em; --track-title:-.02em; --track-body:-.005em;
   /* Price XL in the plan bar stays 34px/1, weight 300, -.04em (one-off token): */
-  --fs-total:34px;
+  --fs-total:2.125rem;
 
   /* Spacing: 4/8 grid only. */
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:64px; --s-9:96px;
@@ -94,7 +95,7 @@ p{margin:0}
 a{color:inherit}
 button,textarea,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
-:focus-visible{outline:2px solid var(--terra);outline-offset:3px}
+:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .num{font-variant-numeric:tabular-nums}
 .ash{color:var(--ash)}
 .small{font-size:var(--fs-meta)}
@@ -107,7 +108,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* Site chrome */
 .site{display:flex;align-items:center;padding:var(--s-6) var(--s-7)}
-.mark{font:500 19px/1 var(--f) /* scale: the 19px logo mark is exempt (polish-1 §2) */;letter-spacing:.01em;text-decoration:none;display:flex;align-items:center;gap:var(--s-2)}
+.mark{font:500 1.1875rem/1 var(--f) /* scale: the 19px logo mark is exempt (polish-1 §2) */;letter-spacing:.01em;text-decoration:none;display:flex;align-items:center;gap:var(--s-2)}
 /* The logo (Kamal round 10): a dotted route from an origin ring to a terra destination, beside the wordmark. */
 .markic{flex:none;color:var(--ink)}
 .markw{font-weight:600;letter-spacing:-.02em}
@@ -124,8 +125,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Writing sheet */
 .sheetbox{background:var(--sheet);border-radius:var(--r-l);padding:var(--s-6) var(--s-6) var(--s-6);box-shadow:var(--shadow-2);position:relative}
 [data-theme="dark"] .sheetbox{box-shadow:var(--shadow-2)}
-.sheetbox textarea{width:100%;border:0;background:transparent;resize:none;outline:none;font:300 clamp(24px,2.7vw,32px)/1.35 var(--f);letter-spacing:-.02em;min-height:150px;color:var(--ink)}
-.sheetbox textarea::placeholder{color:var(--ash);opacity:.6}
+.sheetbox textarea{width:100%;border:0;background:transparent;resize:none;outline:none;font:300 clamp(1.5rem,2.7vw,2rem)/1.35 var(--f);letter-spacing:-.02em;min-height:9.375rem;color:var(--ink)}
+.sheetbox textarea::placeholder{color:var(--ash);opacity:.75}
 .heard{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-4);min-height:38px;align-items:center}
 .chip{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-2) var(--s-4);border-radius:var(--r-pill);background:var(--bg);font-size:var(--fs-ui);transition:background var(--dur-reveal)}
 .chip:hover{background:var(--mist)}
@@ -298,10 +299,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .site{padding:var(--s-4) var(--s-5)}.site nav{gap:var(--s-4);font-size:var(--fs-meta)}
   .home,.compose{padding:var(--s-6) var(--s-4) var(--s-7);gap:var(--s-4)}
   .sheetbox{padding:var(--s-5) var(--s-4) var(--s-4);border-radius:var(--r-m)}
-  .sheetbox textarea{min-height:190px}
+  .sheetbox textarea{min-height:11.875rem}
   .seg{border-radius:var(--r-m)}
   .ph,.pbody{padding-left:var(--s-4);padding-right:var(--s-4)}
-  .pbody h3{font-size:30px /* scale: phone Plan title (polish-1 §2: --fs-h2, 30px on phones) */}
+  .pbody h3{font-size:1.875rem /* scale: phone Plan title (polish-1 §2: --fs-h2, 30px on phones) */}
   .pbar{padding:var(--s-4) var(--s-4)}
   .book .in{padding:var(--s-1) var(--s-4) var(--s-4)}
   /* Pattern A — stacked rows (plans, itinerary, progress, breakdown, booking) */
@@ -344,7 +345,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .q .inline input{border:1px solid var(--mist);border-radius:var(--r-s);padding:var(--s-2) var(--s-3);background:var(--sheet);font-size:var(--fs-ui)}
 .switches{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-2) var(--s-6);margin-top:var(--s-4);max-width:620px}
 .switch{display:flex;justify-content:space-between;align-items:center;gap:var(--s-3);font-size:var(--fs-ui);padding:var(--s-2) 0;border-bottom:1px solid var(--mist)}
-.switch button{width:44px;height:26px;border-radius:var(--r-pill);background:var(--mist);position:relative;flex:none;transition:background var(--dur-reveal)}
+.switch button{width:44px;height:26px;border-radius:var(--r-pill);background:var(--mist);box-shadow:var(--ring-ash);position:relative;flex:none;transition:background var(--dur-reveal)}
 .switch button::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:var(--r-pill);background:var(--sheet);transition:transform var(--dur-reveal) var(--ease)}
 .switch button[aria-checked="true"]{background:var(--ink)}
 .switch button[aria-checked="true"]::after{transform:translateX(18px)}
@@ -366,7 +367,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* ===== P1 fixes (2026-11-16) ===== */
 /* D-11: a visible focus ring on the writing sheet, without boxing the big text in */
-.sheetbox:has(textarea:focus){outline:2px solid var(--terra);outline-offset:3px}
+.sheetbox:has(textarea:focus){outline:2px solid var(--terra);outline-offset:2px}
 /* D-23: the journey's time joins the day line on phones */
 .itin .tphone{display:none}
 @media (max-width:640px){
@@ -523,10 +524,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Kamal round 11: each flight direction as a route line: big times at the ends, the journey
    above, stops as dots with their airport and wait; flying solid, waiting dotted, sized by time. */
 .fvls{display:flex;flex-direction:column;gap:var(--s-4);margin:var(--s-3) 0 var(--s-1)}
-.fvl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:var(--s-3);row-gap:var(--s-1)}
-.fvlab{grid-column:1 / -1;font-size:var(--fs-micro);font-weight:500}
-.fvend{display:flex;flex-direction:column;min-width:0}
-.fvarr{align-items:flex-end;text-align:right}
+/* Roadmap #21: a row that wraps instead of a fixed grid, so with large text (200% zoom) the arrival
+   moves under the line rather than over the departure. At normal sizes it is one row, as before. */
+.fvl{display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:var(--s-3);row-gap:var(--s-1)}
+.fvlab{flex:0 0 100%;font-size:var(--fs-micro);font-weight:500}
+.fvend{display:flex;flex-direction:column;flex:none;min-width:0}
+.fvmid{flex:1 1 4rem;min-width:4rem}
+.fvarr{align-items:flex-end;text-align:right;margin-left:auto}
 .fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
 .fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
 .fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
@@ -556,7 +560,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tn .strong{font-weight:500}
 .tn small{display:block;color:var(--ash);font-size:var(--fs-micro);white-space:nowrap}
 .tn small.tdep{color:var(--ink)}
-.ts{flex:1 1 90px;max-width:220px;padding:0 var(--s-2);text-align:center;font-size:var(--fs-micro);line-height:1.35}
+.ts{flex:1 1 5.625rem;max-width:13.75rem;padding:0 var(--s-2);text-align:center;font-size:var(--fs-micro);line-height:1.35}
 .ts .tf{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ts .td{display:block;color:var(--ash)}
 .ts .td small{display:block;white-space:normal}
@@ -635,7 +639,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .book.open,.book.multi.open{max-height:min(70vh,640px);overflow:auto;overscroll-behavior:contain;box-shadow:var(--shadow-3);border-top:1px solid var(--mist);border-radius:var(--r-m) var(--r-m) 0 0}
 .book .in{padding-top:var(--s-4)}
 .book p.lead:focus{outline:none}
-.book p.lead:focus-visible{outline:2px solid var(--terra);outline-offset:3px}
+.book p.lead:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 @media (max-width:640px){.book.open,.book.multi.open{max-height:72vh}}
 
 /* 4 · P1-3: the no-plan page ends in an action. */
@@ -750,9 +754,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .home h1 span{color:inherit}
 .home .lede{font-size:var(--fs-lead);max-width:36em}
 .home .side{align-self:start;margin-top:var(--s-8);padding-bottom:0}
-.home .sheetbox textarea{min-height:120px}
+.home .sheetbox textarea{min-height:7.5rem}
 @media (max-width:980px){.home .side{margin-top:0}}
-@media (max-width:640px){.home .sheetbox textarea{min-height:150px}}
+@media (max-width:640px){.home .sheetbox textarea{min-height:9.375rem}}
 /* P1-21: dark elevation: sheet and panel on level 2, popovers and the drawer on level 3. */
 [data-theme="dark"] .sheetbox,[data-theme="dark"] .panel{box-shadow:var(--shadow-2)}
 
@@ -844,7 +848,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .copied:empty{display:none}
 /* Roadmap #7: the rating card after Plans. Quiet: sheet, hairline, no shadow; 44 px targets. */
 .ratecard{max-width:560px;margin-top:var(--s-6,32px);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring)}
-.ratecard h3{font-size:var(--fs-body,16px);font-weight:500;margin:0}
+.ratecard h3{font-size:var(--fs-body,1rem);font-weight:500;margin:0}
 .ratecard h4{font-size:var(--fs-meta);font-weight:500;color:var(--ash);margin:var(--s-4) 0 var(--s-2)}
 .ratecard .rch{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3)}
 .ratecard .rclose{font-size:var(--fs-meta);min-height:44px}
@@ -855,7 +859,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .rends{display:flex;justify-content:space-between;margin:var(--s-1,4px) 0 0;font-size:var(--fs-meta);color:var(--ash)}
 .rchoose{display:flex;flex-wrap:wrap;gap:var(--s-2)}
 .rchip{min-height:44px;padding:0 var(--s-4);border-radius:var(--r-pill);border:0;background:transparent;box-shadow:var(--ring);color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;transition:background var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
-.rpill:focus-visible,.rchip:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.rpill:focus-visible,.rchip:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .rstatus{min-height:1.4em;margin:var(--s-3) 0 0;font-size:var(--fs-meta);color:var(--ash)}
 .rstatus.err{color:var(--terra)}
 .ratecard.done{padding:var(--s-3) var(--s-5)}
@@ -947,12 +951,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* ===== Decision #71 (round 6): photos, grouped hotel facts, the flight line. Tokens only. ===== */
 /* Summary strip: five cells now (Leave home joins); wraps to 2 on phones. */
-.tripstrip{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.tripstrip{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.375rem),1fr))}
 /* The stay header: photo at a fixed 3:2 (no layout shift), name, type, "Photos and details". */
 .shead{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:var(--s-5);align-items:end;margin:0 0 var(--s-5)}
 .shead:not(:has(.sphoto)){grid-template-columns:minmax(0,1fr)}
 .sphoto{display:block;padding:0;border:0;background:none;cursor:pointer;border-radius:var(--r-m);overflow:hidden}
-.sphoto:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.sphoto:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .pimg{display:block;width:100%;height:auto;aspect-ratio:3 / 2;object-fit:cover;background:var(--mist)}
 .pholder{background:linear-gradient(135deg,var(--mist),var(--tint) 55%,var(--mist))}
 .hcard .pholder{position:relative}
@@ -963,6 +967,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (max-width:640px){.shead{grid-template-columns:minmax(0,1fr);gap:var(--s-3)}}
 /* Other options' stay rows: a square thumbnail before the name. */
 .srow .sn{display:flex;gap:var(--s-3);align-items:flex-start;min-width:0}
+.frow .sn{flex-wrap:wrap} /* a flight alternative's name lines wrap at large text instead of running into the times (roadmap #21) */
 .srow .snt{min-width:0}
 .sthumb{flex:0 0 48px;width:48px;border-radius:var(--r-s);overflow:hidden}
 .sthumb .pimg{aspect-ratio:1 / 1}
@@ -975,7 +980,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sg dl > div:first-child{border-top-color:var(--ink)}
 .sg dt{margin-bottom:var(--s-1)}
 @media (max-width:640px){.sg dl > div{display:block}}
-.sdet .sfacts{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.sdet .sfacts{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.375rem),1fr))}
 /* The flight line: the layover sits under its connection airport, in the node's column. */
 /* Hung below the node, so every airport keeps the line's centre; the line leaves room under it. */
 .tn{position:relative}
@@ -1016,13 +1021,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sugs .small{margin-right:var(--s-1)}
 .sug{min-height:36px;padding:0 var(--s-4);border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
 .sug[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
-.sug:focus-visible,.mcard:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.sug:focus-visible,.mcard:has(.mradio:focus-visible){outline:2px solid var(--terra);outline-offset:2px}
 .msec{margin-top:var(--s-7)}
 .mixh{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);margin:0}
 .mwin{margin-top:var(--s-2)}
 .mgrid{display:grid;gap:var(--s-4);margin-top:var(--s-4)}
-.mflights{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
-.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.mflights{grid-template-columns:repeat(auto-fill,minmax(min(100%,18.75rem),1fr))}
+.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,16.25rem),1fr))}
 .mcard{position:relative;display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring);cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
 .mcard:hover{box-shadow:var(--ring-strong)}
 .mcard.sel{box-shadow:var(--ring-sel)} /* outside the card, so a hotel photo never covers it */
@@ -1051,7 +1056,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .shlinks .shopen{margin-top:0}
 .pdmaps{margin-top:var(--s-2);font-size:var(--fs-ui)}
 /* Map snapshot (decision #73): OSM tiles, calm greys, a pin for the hotel and a dot for where the walk is measured to. */
-.msnap{position:relative;display:block;margin:0 var(--s-4) var(--s-1);height:96px;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
+.msnap{position:relative;display:block;margin:0 var(--s-4) var(--s-1);height:6rem;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
 .msnap-dialog{margin:var(--s-3) 0 0;height:220px}
 .msin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .mtile{position:absolute;width:256px;height:256px;max-width:none;filter:grayscale(1) contrast(.92) brightness(1.04)}
@@ -1076,7 +1081,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .cabseg .cab{flex:1 1 0;min-width:0;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s-1);padding:var(--s-2) var(--s-3);border:0;background:none;font:400 var(--fs-ui)/1.2 var(--f);color:var(--ash);text-align:center;cursor:pointer}
 .cabseg .cab[aria-checked="true"]{background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-1)}
 [data-theme="dark"] .cabseg .cab[aria-checked="true"]{box-shadow:var(--ring-strong)}
-.cabseg .cab:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.cabseg .cab:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .cabseg .cab[aria-busy="true"]{cursor:progress}
 .cabseg .cab[aria-disabled="true"]{opacity:.55;cursor:default}
 .cabseg .cabn{overflow-wrap:anywhere}
@@ -1118,7 +1123,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @keyframes mstepIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .mfold{display:flex;align-items:center;gap:var(--s-3);width:100%;min-height:52px;padding:var(--s-3) var(--s-4);border:0;border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring);color:var(--ink);font:400 var(--fs-ui)/1.35 var(--f);text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
 .mfold:hover{box-shadow:var(--ring-strong)}
-.mfold:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mfw{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:0 var(--s-2)}
 .mfw .strong{font-weight:500}
 .mfwhat{color:var(--ash);overflow-wrap:anywhere}
@@ -1133,12 +1138,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* "See all N": compact rows on the sheet, hairline separators, numbers tabular and right-aligned. */
 .mall{margin-top:var(--s-3)}
 .mallbtn,.mlmore,.mlnone .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
-.mallbtn:focus-visible,.mlmore:focus-visible,.mchip:focus-visible,.mrph:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mallbtn:focus-visible,.mlmore:focus-visible,.mchip:focus-visible,.mrph:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mlist{margin-top:var(--s-2)}
 .mltools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4)}
 .mlsort{display:inline-flex;align-items:center;gap:var(--s-2)}
 .mlsort select{appearance:none;-webkit-appearance:none;min-height:44px;padding:0 calc(var(--s-6) + var(--s-1)) 0 var(--s-3);border:1px solid var(--line-strong);border-radius:var(--r-s);background-color:var(--sheet);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);background-image:linear-gradient(45deg,transparent 50%,var(--ash) 50%),linear-gradient(135deg,var(--ash) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
-.mlsort select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mlsort select:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mchips{display:flex;flex-wrap:wrap;gap:var(--s-2)}
 .mchip{min-height:44px;padding:0 var(--s-4);border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
 .mchip[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
@@ -1156,15 +1161,15 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrp{text-align:right;font-variant-numeric:tabular-nums}
 .mrp .strong{font-weight:500}
 /* A flight row: radio · airline · out / back (stops, layover) · journey · price. */
-.frow{display:grid;grid-template-columns:40px minmax(120px,1fr) minmax(0,2fr) 96px 104px 56px;align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
-.frow.off{cursor:default}
+.mrow.frow{display:grid;grid-template-columns:40px minmax(7.5rem,1fr) minmax(0,2fr) minmax(96px,6rem) minmax(104px,6.5rem) 56px;align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
+.mrow.frow.off{cursor:default}
 .mra{display:flex;flex-direction:column;min-width:0}
 .mra .rec{font-size:var(--fs-micro)}
 .mrd{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
 .mrdl small{overflow-wrap:anywhere}
 .mrj{text-align:right;white-space:nowrap}
 /* A hotel row: radio · 64 px photo · name, class, rating, walk, cancellation · price · Compare; Details below. */
-.hrow{display:grid;grid-template-columns:40px 64px minmax(0,1fr) 104px 56px;align-items:center;gap:0 var(--s-3);padding:var(--s-2) var(--s-4);font-size:var(--fs-ui)}
+.hrow{display:grid;grid-template-columns:40px 64px minmax(0,1fr) minmax(104px,6.5rem) 56px;align-items:center;gap:0 var(--s-3);padding:var(--s-2) var(--s-4);font-size:var(--fs-ui)}
 .mrl{display:contents;cursor:pointer}
 .hrow.off .mrl{cursor:default}
 .mrth{display:block;width:64px;height:64px}
@@ -1176,12 +1181,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (max-width:640px){
   .msteps{gap:var(--s-1) var(--s-4)}
   /* Phones: a flight row wraps to two lines (times / price). */
-  .frow{grid-template-columns:32px minmax(0,1fr) 88px 44px;padding:var(--s-3)}
-  .frow .mra{grid-column:2;grid-row:1}
-  .frow .mrp{grid-column:3;grid-row:1}
-  .frow .mrd{grid-column:2;grid-row:2}
-  .frow .mrj{grid-column:3;grid-row:2;align-self:start}
-  .frow .mradio{grid-row:1}
+  .mrow.frow{grid-template-columns:32px minmax(0,1fr) minmax(88px,5.5rem) 44px;padding:var(--s-3)}
+  .mrow.frow .mra{grid-column:2;grid-row:1}
+  .mrow.frow .mrp{grid-column:3;grid-row:1}
+  .mrow.frow .mrd{grid-column:2;grid-row:2}
+  .mrow.frow .mrj{grid-column:3;grid-row:2;align-self:start}
+  .mrow.frow .mradio{grid-row:1}
   .hrow{grid-template-columns:32px 56px minmax(0,1fr) 44px;gap:0 var(--s-2);padding:var(--s-2) var(--s-3)}
   .hrow .mrp{grid-column:3;grid-row:2;text-align:left}
   .hrow .mrph{grid-row:3}
@@ -1189,6 +1194,23 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mchip{padding:0 var(--s-3)}
 }
 @media print{.msteps,.mfold{display:none!important}}
+/* Roadmap #21: a "See all" list narrower than its six columns need (a narrow window, or text at
+   200%) takes the two-line phone rows; the threshold is in rem, so it follows the text size. */
+.mlist{container-type:inline-size}
+@container (max-width:45rem){
+  .mlist .mrow.frow{grid-template-columns:32px minmax(0,1fr) minmax(88px,5.5rem) 44px;padding:var(--s-3)}
+  .mlist .mrow.frow .mra{grid-column:2;grid-row:1}
+  .mlist .mrow.frow .mrp{grid-column:3;grid-row:1}
+  .mlist .mrow.frow .mrd{grid-column:2;grid-row:2}
+  .mlist .mrow.frow .mrj{grid-column:3;grid-row:2;align-self:start}
+  .mlist .mrow.frow .mradio{grid-row:1}
+  .mlist .mrow.frow .mrc{grid-column:4;grid-row:1}
+  .mlist .hrow{grid-template-columns:32px 56px minmax(0,1fr) 44px;gap:0 var(--s-2);padding:var(--s-2) var(--s-3)}
+  .mlist .hrow .mrp{grid-column:3;grid-row:2;text-align:left}
+  .mlist .hrow .mrph{grid-row:3}
+  .mlist .hrow .mrc{grid-column:4;grid-row:1}
+}
+
 /* Flight line (decision #72): Arrive → Layover → Depart, top to bottom, in the connection node. */
 .tline{align-items:flex-start}
 .ts{padding-top:var(--s-2)}
@@ -1207,7 +1229,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Kamal round 10: no rule between the flights and the price; space and its own label separate them. */
 .tl + .ffacts,.tl ~ .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
 /* ===== Roadmap #15 and #16: the Book hand-off blocks and the day-by-day timeline. Tokens only. ===== */
-.hoffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-4);margin-top:var(--s-3)}
+.hoffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:var(--s-4);margin-top:var(--s-3)}
 .hoff{padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet-2);min-width:0}
 .hoh{font-size:var(--fs-ui);font-weight:500;margin:0 0 var(--s-3)}
 .hoh .bstep{white-space:normal;align-items:center}
@@ -1274,11 +1296,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* ===== Roadmap #17: compare two picks. Tokens only, no new colour. ===== */
 .fcard .fsel{display:flex;flex-direction:column;gap:var(--s-1);flex:1;cursor:pointer}
 .frl{display:contents}
-.frow .mrc{grid-column:6;grid-row:1}
+.mrow.frow .mrc{grid-column:6;grid-row:1}
 .mcmp,.mcmpclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);cursor:pointer}
 .mcmp[aria-pressed="true"]{font-weight:500}
 .mcmp[aria-disabled="true"]{opacity:.5;cursor:default}
-.mcmp:focus-visible,.mcmpclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mcmp:focus-visible,.mcmpclr:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .hrow .mrc{grid-column:5;grid-row:1}
 .mcmpp{margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring);animation:mstepIn var(--dur-hover) var(--ease)}
 .mcmphd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4)}
@@ -1308,7 +1330,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mcmpt .mcmpact{border-top:0}
   .mcmpact th{display:none}
   .mcmpact .btn{width:100%;justify-content:center;white-space:normal}
-  .frow .mrc{grid-column:4;grid-row:1}
+  .mrow.frow .mrc{grid-column:4;grid-row:1}
   .hrow .mrc{grid-column:4;grid-row:1}
 }
 
@@ -1327,7 +1349,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tcm tr td.tcs:last-child,.tcm td.tcz{border-radius:0 var(--r-s) var(--r-s) 0}
 .tcm td.tcf .num{font-weight:500}
 .tcm{overflow:visible}
-.tccity{position:absolute;left:var(--s-1);top:var(--s-1);font-size:10px /* scale: city label inside a 36px day cell */;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
+.tccity{position:absolute;left:var(--s-1);top:var(--s-1);font-size:.625rem /* scale: city label inside a 36px day cell */;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
 .tcm tbody{row-gap:0}
 .tcplane{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px /* scale: centres a 5px dot */;border-radius:50% /* scale: a round dot marker */;background:var(--terra)}
 .tcleg{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4)}
@@ -1352,18 +1374,18 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mcat[aria-selected="true"]{background:var(--ink);color:var(--sheet)}
 .mcatn{color:var(--ash)}
 .mcat[aria-selected="true"] .mcatn{color:inherit;opacity:.72}
-.mcat:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mcat:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mcatp{margin-top:var(--s-3);container-type:inline-size}
 .mcatsub{margin:0}
 .mcatp .mhotels{margin-top:var(--s-3)}
 .mcatmore{display:flex;flex-wrap:wrap;gap:0 var(--s-5);margin-top:var(--s-2)}
 .mshall{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
-.mshall:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mshall:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mshchip{display:inline-flex;align-items:center;gap:var(--s-1)}
 /* One grid: 3 columns when the step is wide, 2 on a tablet, 1 on a phone (no orphan third card in a row of 3). */
 .mcatp .mhotels{grid-template-columns:minmax(0,1fr)}
-@container (min-width:420px){.mcatp .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (min-width:640px){.mcatp .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (min-width:26.25rem){.mcatp .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:40rem){.mcatp .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:640px){
   /* Phones: only the chip row scrolls sideways (the page never does), with a fade at its edge. */
   .mcats{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:calc(-1 * var(--gutter));padding-inline:var(--gutter);-webkit-mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent);mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent)}
@@ -1383,7 +1405,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .starts .startcard::after{content:none}
 .starts .startcard:hover{border-color:var(--line-strong);color:var(--ink)}
 .starts .startcard:active{opacity:.6}
-.starts .startcard:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.starts .startcard:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .startcard .sc-t{font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-snug);max-width:100%}
 .startcard .sc-m{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-snug);max-width:100%}
 /* Once anything is typed the examples step back: same size (nothing shifts), no fill, quieter type. */
@@ -1397,7 +1419,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .homechecks{flex-direction:column;font-size:var(--fs-meta)}
   .startgrid{grid-template-columns:minmax(0,1fr);gap:var(--s-2)}
   /* Designer audit #14: "Plan it" stays above the fold on phones. */
-  .home .sheetbox textarea{min-height:120px}
+  .home .sheetbox textarea{min-height:7.5rem}
 }
 /* Roadmap #3: nearby dates under the flights: calm lines, a ghost button each, never a total. */
 .mnears{margin-top:var(--s-5);padding-top:var(--s-4);border-top:1px solid var(--mist)}
@@ -1414,16 +1436,16 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tpick input{width:18px;height:18px;margin:0;accent-color:var(--ink);cursor:pointer}
 .tpick input:disabled{cursor:default}
 .tpick input:disabled + span{opacity:.5}
-.tpick input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tpick input:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .trow.on .tpick{color:var(--ink)}
 .tmain{min-width:0}
 .trips .ttl{display:inline-block;font-size:var(--fs-body);font-weight:500;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;padding:var(--s-1) 0}
 .trips .ttl:hover{text-decoration:underline;text-underline-offset:4px}
-.trips .ttl:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trips .ttl:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .trips .tmeta{margin:0;font-size:var(--fs-meta);color:var(--ash);font-variant-numeric:tabular-nums}
 .trm,.tclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
 .trm:hover,.tclr:hover{color:var(--ink)}
-.trm:focus-visible,.tclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trm:focus-visible,.tclr:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .tfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);margin-top:var(--s-2)}
 .trips .tfoot .tstat{margin:0}
 .tcmpp .mcmpt thead a{color:var(--ink);text-underline-offset:4px}
@@ -1459,7 +1481,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .shpop{position:absolute;top:100%;right:0;margin-top:var(--s-2);z-index:20;min-width:220px;display:flex;flex-direction:column;padding:var(--s-2);background:var(--sheet-2);border-radius:var(--r-m);box-shadow:var(--shadow-3)}
 .shpop[hidden]{display:none}
 .shitem{display:flex;align-items:center;min-height:44px;padding:0 var(--s-3);border-radius:var(--r-s);font-size:var(--fs-ui);color:var(--ink);text-align:left;white-space:nowrap}
-.shitem:hover,.shitem:focus-visible{background:var(--bg);outline:none}
+.shitem:hover{background:var(--bg)}
+.shitem:focus-visible{background:var(--bg);outline:2px solid var(--terra);outline-offset:-2px}
 /* The plan title's date range never breaks mid-range. */
 .nowrap{white-space:nowrap}
 /* A route change: only the new main section eases in, from .6 and 8 px lower; never from 0. */
@@ -1483,11 +1506,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .samplebar .sbs{display:none}
 @media (max-width:600px){.samplebar .sbl{display:none}.samplebar .sbs{display:inline}}
 /* Radios: 22 px, a 1.5 px ring; chosen: an ink dot in a 2 px ink ring (the tokens flip in dark mode). */
-.mradio{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:22px;height:22px;margin:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:inset 0 0 0 1.5px var(--line-strong) /* scale: the radio's 1.5 px ring */;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
+.mradio{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:22px;height:22px;margin:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:inset 0 0 0 1.5px var(--ash) /* scale: the radio's 1.5 px ring */;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
 .mradio:hover{box-shadow:inset 0 0 0 1.5px var(--ash) /* scale: the radio's 1.5 px ring */}
 .mradio:checked{background:var(--ink);box-shadow:inset 0 0 0 2px var(--ink),inset 0 0 0 6px var(--sheet) /* scale: the ring, then the gap round the 10 px dot */}
 .mradio:disabled{opacity:.4;cursor:default}
-.mradio:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mradio:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 /* On a photo the radio sits on a 32 px scrim circle. */
 .hcard .mrw{position:absolute;top:var(--s-2);right:var(--s-2);z-index:1;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--sheet) 82%,transparent)}
 .hcard .mrw .mradio{position:static}
@@ -1502,7 +1525,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mcmpr{justify-content:center;min-width:44px}
 .mcmpx{width:20px;height:20px;margin:0;accent-color:var(--ink);cursor:pointer}
 .mcmpx[aria-disabled="true"]{opacity:.4;cursor:default}
-.mcmpx:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mcmpx:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .mrc{display:flex;justify-content:center}
 .mrjl{display:block}
 /* Audit 3: the tray above the bottom bar, "2 selected · Compare". */
@@ -1527,7 +1550,7 @@ p.mchk{margin-top:var(--s-3)}
 .pwline + .tripbar.stale{margin-top:var(--s-3)}
 .pwhist{margin-top:var(--s-3)}
 .pwhist summary{display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
-.pwhist summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.pwhist summary:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .pwtab{width:100%;border-collapse:collapse;font-size:var(--fs-ui);font-variant-numeric:tabular-nums}
 .pwtab th{padding:var(--s-2) var(--s-3) var(--s-2) 0;text-align:left;font-size:var(--fs-micro);font-weight:500;color:var(--ash);border-bottom:1px solid var(--mist)}
 .pwtab td{padding:var(--s-2) var(--s-3) var(--s-2) 0;border-bottom:1px solid var(--mist);color:var(--ink)}
@@ -1596,10 +1619,10 @@ p.mchk{margin-top:var(--s-3)}
 .hmtx small{font-size:var(--fs-meta);line-height:1.35}
 .hmpr{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 .hmpr small{font-size:var(--fs-micro);color:var(--ash)}
-@container (min-width:640px){
+@container (min-width:40rem){
   .hmv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
   .hmap{order:0}
-  .hmlist{max-height:520px;overflow-y:auto;overscroll-behavior:contain}
+  .hmlist{max-height:32.5rem;overflow-y:auto;overscroll-behavior:contain}
   .hmbox-desk{display:block;height:520px}
   .hmbox-phone{display:none}
 }
@@ -1609,7 +1632,7 @@ p.mchk{margin-top:var(--s-3)}
 .ibcap{flex:1 1 300px;min-width:0;max-width:560px;display:flex;flex-direction:row;gap:var(--s-1);margin:0;padding:var(--s-1);border-radius:var(--r-pill);background:var(--fill)}
 .ibslot{flex:1 1 0;min-width:0;min-height:44px;display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-1) var(--s-4) var(--s-1) var(--s-1);border:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:var(--shadow-1);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
 .ibslot:hover{box-shadow:var(--ring-strong)}
-.ibslot:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ibslot:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .ibslot.ibempty{background:transparent;box-shadow:none;color:var(--ash)}
 .ibslot.ibempty:hover{background:var(--sheet);box-shadow:var(--ring)}
 .ibic,.ibth{flex:none;width:36px;height:36px;border-radius:var(--r-pill);overflow:hidden}
@@ -11662,6 +11685,33 @@ function announce(text) {
   setTimeout(() => { el.textContent = text; }, 50);
 }
 
+// Roadmap #21: focus traps for the open drawer, menus and pin groups (the photo and compare
+// pop-ups are modal <dialog>s, which trap focus themselves). Tab past the last control goes to
+// the first, Shift+Tab before the first goes to the last; Esc closes and focus returns to the opener.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+/**
+ * Pure: where Tab goes inside a trap of `count` controls, from `index` (-1 = focus is on none of
+ * them, e.g. the drawer's lead line). A number is the control to focus; null lets the browser move.
+ */
+function trapNext(count, index, back) {
+  if (!count) return null;
+  if (index < 0) return back ? count - 1 : 0;
+  if (back && index === 0) return count - 1;
+  if (!back && index === count - 1) return 0;
+  return null;
+}
+function focusablesIn(box) {
+  return [...box.querySelectorAll(FOCUSABLE)].filter((el) => !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
+}
+function trapTab(box, e) {
+  if (e.key !== 'Tab') return;
+  const items = focusablesIn(box);
+  const to = trapNext(items.length, items.indexOf(document.activeElement), e.shiftKey);
+  if (to === null) { if (!items.length) e.preventDefault(); return; }
+  e.preventDefault();
+  items[to].focus();
+}
+
 function travelersText(b) {
   const t = b.travelers;
   if (t.adults === null) return null;
@@ -12073,6 +12123,7 @@ function openDatePanel(btn) {
   btn.setAttribute('aria-expanded', 'true');
   const close = (refocus) => {
     pop.classList.remove('open', 'dp-pop');
+    pop.onkeydown = null;
     pop.innerHTML = '';
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', off);
@@ -12081,6 +12132,7 @@ function openDatePanel(btn) {
   const off = (e) => { if (!pop.contains(e.target)) close(false); };
   setTimeout(() => document.addEventListener('click', off), 0);
   pop.onclick = null;
+  pop.onkeydown = (e) => trapTab(pop, e); // roadmap #21: Tab stays in the open panel; Esc closes it
   mountDatePanel(document.getElementById('dpPop'), {
     focus: true,
     onPick: (start, end) => { close(false); S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places); renderTrip('dates'); },
@@ -12110,12 +12162,14 @@ function openChipMenu(btn) {
   btn.setAttribute('aria-expanded', 'true');
   const close = (refocus) => {
     pop.classList.remove('open');
+    pop.onkeydown = null;
     btn.setAttribute('aria-expanded', 'false');
     document.removeEventListener('keydown', onKey);
     if (refocus) btn.focus();
   };
   const onKey = (e) => { if (e.key === 'Escape') close(true); };
   document.addEventListener('keydown', onKey);
+  pop.onkeydown = (e) => trapTab(pop, e); // roadmap #21: Tab stays in the open menu; Esc closes it
   pop.onclick = (e) => {
     e.stopPropagation();
     const item = e.target.closest('[data-item]');
@@ -13183,7 +13237,9 @@ function wireShareMenu() {
     if (i < 0) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
     else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
-    else if (e.key === 'Tab') close(m, false);
+    // Roadmap #21: focus never leaves an open menu for the page behind it: Tab closes it and focus
+    // goes back to Share (the button that opened it).
+    else if (e.key === 'Tab') { e.preventDefault(); close(m, true); }
   });
 }
 
@@ -13397,7 +13453,7 @@ function renderPlans() {
     const dead = deadEndLine(r);
     app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
       <h2 tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash" style="margin-top:12px;font-size:15px">${esc(blockingSentence(r.blocking))}</p>${tripBarHtml()}${relaxedLine}
+      <p class="ash" style="margin-top:12px;font-size:.9375rem">${esc(blockingSentence(r.blocking))}</p>${tripBarHtml()}${relaxedLine}
       <div class="notes" style="margin-top:12px">${asideNotes.map((n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`).join('')}</div>
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
@@ -13464,7 +13520,7 @@ function renderPlans() {
   if (link && !samePick(link, pickOf(st))) applyPick(st, link);
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n, S.result.plans.some((p) => p.closest)))}</h2>
-    <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
+    <p class="ash" style="margin-top:12px;font-size:.9375rem">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
     ${top.map((id) => sections[id]).join('\n    ')}
     <div id="mixWrap">${mixHtml()}</div>
@@ -15159,9 +15215,16 @@ function wireHotelMap(box, st) {
     const g = b.closest('.hmg');
     const panel = g.querySelector('.hmgl');
     const set = (open) => { b.setAttribute('aria-expanded', String(open)); panel.hidden = !open; g.classList.toggle('open', open); };
-    b.addEventListener('click', () => set(b.getAttribute('aria-expanded') !== 'true'));
+    b.addEventListener('click', () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      set(open);
+      // Roadmap #21: an opened group takes focus to its first hotel; Tab cycles inside it until Esc.
+      if (open) { const first = panel.querySelector('button'); if (first) first.focus({ preventScroll: true }); }
+    });
     g.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Escape' || b.getAttribute('aria-expanded') !== 'true') return;
+      if (b.getAttribute('aria-expanded') !== 'true') return;
+      if (ev.key === 'Tab') { trapTab(g, ev); return; }
+      if (ev.key !== 'Escape') return;
       ev.stopPropagation();
       set(false);
       b.focus();
@@ -15738,7 +15801,7 @@ function renderMultiPlan(key) {
         </details>
       </div>
 
-      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
         ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(multiHandoffBlocks(plan, c))}
@@ -15775,13 +15838,17 @@ function wireBook() {
     drawer.classList.toggle('open', open);
     panel.classList.toggle('bookon', open);
     btn.setAttribute('aria-expanded', String(open));
+    drawer.inert = !open; // roadmap #21: a closed drawer's links are never reached by Tab
     if (!focus) return;
     if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
   };
   if (S.bookOpen) setOpen(true, false);
   btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
   drawer.querySelector('[data-bookclose]').addEventListener('click', () => setOpen(false, true));
-  drawer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); } });
+  drawer.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); return; }
+    if (S.bookOpen) trapTab(drawer, e); // roadmap #21: Tab stays in the open drawer (Esc or × leaves it)
+  });
 }
 
 function renderPlan(key) {
@@ -15861,7 +15928,7 @@ function renderPlan(key) {
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
-      <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
+      <div class="book${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
         ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(handoffBlocks(plan, { ...c, places: DATA.places }))}

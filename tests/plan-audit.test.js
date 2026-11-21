@@ -64,7 +64,7 @@ test('Share menu: Esc closes and returns focus to Share; arrows, Home and End mo
   assert.match(m, /if \(focus\) m\.querySelector\('\.shbtn'\)\.focus\(\)/);
   assert.match(m, /e\.key === 'ArrowDown' \|\| e\.key === 'ArrowUp'/);
   assert.match(m, /e\.key === 'Home' \|\| e\.key === 'End'/);
-  assert.match(m, /e\.key === 'Tab'\) close\(m, false\)/);
+  assert.match(m, /e\.key === 'Tab'\) \{ e\.preventDefault\(\); close\(m, true\); \}/); // roadmap #21: focus goes back to Share
   assert.match(m, /document\.querySelectorAll\('\.shmenu'\)\.forEach\(\(x\) => \{ if \(x !== m\) close\(x, false\); \}\)/);
   assert.match(app, /wireShare\(\);\n\s*wireShareMenu\(\);/);
   // Back to plans stays its own button.

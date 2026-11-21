@@ -59,9 +59,9 @@ test('audit 1: plan names only on the Suggested chips; cards and rows carry thei
 });
 
 test('audit 3: See all rows sit on fixed grid tracks; Compare is a 20 px tick in its own column, so ticking changes nothing else', () => {
-  assert.match(css, /\.frow\{display:grid;grid-template-columns:40px minmax\(120px,1fr\) minmax\(0,2fr\) 96px 104px 56px;/);
-  assert.match(css, /\.hrow\{display:grid;grid-template-columns:40px 64px minmax\(0,1fr\) 104px 56px;/);
-  assert.match(css, /\.frow \.mrc\{grid-column:6;grid-row:1\}/);
+  assert.match(css, /\.mrow\.frow\{display:grid;grid-template-columns:40px minmax\(7\.5rem,1fr\) minmax\(0,2fr\) minmax\(96px,6rem\) minmax\(104px,6\.5rem\) 56px;/); // roadmap #21: rem-safe, and scoped so the Plan page's .srow.frow keeps its own grid
+  assert.match(css, /\.hrow\{display:grid;grid-template-columns:40px 64px minmax\(0,1fr\) minmax\(104px,6\.5rem\) 56px;/);
+  assert.match(css, /\.mrow\.frow \.mrc\{grid-column:6;grid-row:1\}/);
   assert.match(css, /\.hrow \.mrc\{grid-column:5;grid-row:1\}/);
   assert.match(css, /\.mcmpx\{width:20px;height:20px;margin:0;accent-color:var\(--ink\)/);
   assert.match(css, /@media \(max-width:640px\)\{[\s\S]*\.hrow\{grid-template-columns:32px 56px minmax\(0,1fr\) 44px/);
@@ -164,7 +164,7 @@ test('audit 7: one "Checked" line per section (providers in the tooltip), no per
   assert.match(css, /@media \(max-width:600px\)\{:root\{--gutter:16px\}\}/);
   assert.match(css, /\.rail \.edit,\.copylink\{align-items:center;min-height:44px\}/);
   // Radios: 22 px, a 1.5 px ring; selected an ink dot in a 2 px ink ring; on photos a 32 px scrim.
-  assert.match(css, /\.mradio\{appearance:none;[^}]*width:22px;height:22px;[^}]*box-shadow:inset 0 0 0 1\.5px var\(--line-strong\)/);
+  assert.match(css, /\.mradio\{appearance:none;[^}]*width:22px;height:22px;[^}]*box-shadow:inset 0 0 0 1\.5px var\(--ash\)/); // roadmap #21: a 3:1 ring
   assert.match(css, /\.mradio:checked\{background:var\(--ink\);box-shadow:inset 0 0 0 2px var\(--ink\),inset 0 0 0 6px var\(--sheet\)/);
   assert.match(css, /\.hcard \.mrw\{[^}]*width:32px;height:32px;/);
 });

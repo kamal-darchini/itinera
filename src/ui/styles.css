@@ -511,6 +511,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+/* Kamal round 11: the break between flights and hotels: space, a full-width rule, the step's name on it. */
+.mdivide{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-8) 0 var(--s-5)}
+.mdivide::before,.mdivide::after{content:"";flex:1;height:1px;background:var(--line-strong)}
+.mdivide::before{flex:0 0 var(--s-5)}
+.mdivl{display:inline-flex;align-items:center;gap:var(--s-2);font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);color:var(--ink)}
 /* Kamal round 11: each flight direction as a route line: big times at the ends, the journey
    above, stops as dots with their airport and wait; flying solid, waiting dotted, sized by time. */
 .fvls{display:flex;flex-direction:column;gap:var(--s-4);margin:var(--s-3) 0 var(--s-1)}

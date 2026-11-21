@@ -521,6 +521,11 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+/* Kamal round 11: the break between flights and hotels: space, a full-width rule, the step's name on it. */
+.mdivide{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-8) 0 var(--s-5)}
+.mdivide::before,.mdivide::after{content:"";flex:1;height:1px;background:var(--line-strong)}
+.mdivide::before{flex:0 0 var(--s-5)}
+.mdivl{display:inline-flex;align-items:center;gap:var(--s-2);font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);color:var(--ink)}
 /* Kamal round 11: each flight direction as a route line: big times at the ends, the journey
    above, stops as dots with their airport and wait; flying solid, waiting dotted, sized by time. */
 .fvls{display:flex;flex-direction:column;gap:var(--s-4);margin:var(--s-3) 0 var(--s-1)}
@@ -14748,6 +14753,11 @@ function stepsHtml(st, multi) {
 }
 
 /** A folded step: one summary row, a button with aria-expanded, "Change". */
+/** Kamal round 11: a clear break between the flight step and the hotel step: a full-width rule with the step's name. */
+function stepDivider(num, name) {
+  return `<div class="mdivide" role="separator" aria-label="${esc(`Step ${num}: ${name}`)}"><span class="mdivl"><span class="msn num">${num}</span>${esc(name)}</span></div>`;
+}
+
 function foldHtml(step, num, title, what, price) {
   return `<section class="msec mstep folded" aria-label="${esc(`Step ${num}, ${title}`)}">
     <button type="button" class="mfold" data-step="${step}" aria-expanded="false"><span class="msn num">${num}</span><span class="mfw"><span class="strong">${esc(title)}</span><span class="mfwhat">${esc(what)}</span></span>${price ? `<span class="mfp num">${esc(price)}</span>` : ''}<span class="ul mfch">Change</span></button>
@@ -15013,6 +15023,7 @@ function mixHtml() {
     const anchorPt = anchorPoint(DATA.places, S.brief);
     const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0' });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
+    body += stepDivider(2, 'Hotels');
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
       <p class="small ash mwin">${esc(hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
@@ -15060,6 +15071,7 @@ function mixHtml() {
         { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
+      if (i === 0) body += stepDivider(2, 'Hotels');
       if (st.step === 'hotel') {
         body += `<section class="msec mstep" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}" tabindex="-1">Choose your hotel in ${esc(cityName(city.city))}</h3>
         <p class="small ash mwin">${esc(hotelWindowLine(windowText(w.check_in, w.check_out, nights), pool.length, true))}${checkedHtml(hb.checked)}</p>
@@ -15087,7 +15099,7 @@ function mixHtml() {
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
   // Same picks on a repeat search: one quiet line when every earlier Recommended kept its place.
   const same = r.sticky && r.sticky.held ? '<p class="small ash msame">Same picks as your last search.</p>' : '';
-  return `<div class="mix" id="mix">${note}${same}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  return `<div class="mix" id="mix">${note}${same}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**

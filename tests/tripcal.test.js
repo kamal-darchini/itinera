@@ -96,3 +96,10 @@ test('Kamal round 11: flight cards draw each direction as a route line sized by 
   assert.match(app, /role="img" aria-label="\$\{esc\(sr\)\}"/);
   assert.match(css, /\.fvwait\{[^}]*repeating-linear-gradient/);
 });
+
+test('Kamal round 11: "Nights in each city" is not on the page; a clear divider separates flights from hotels', () => {
+  assert.doesNotMatch(app, /\$\{r\.multi \? splitHtml\(st\) : ''\}/);
+  assert.match(app, /body \+= stepDivider\(2, 'Hotels'\);/);
+  assert.match(app, /if \(i === 0\) body \+= stepDivider\(2, 'Hotels'\);/);
+  assert.match(css, /\.mdivide\{display:flex/);
+});

@@ -3,6 +3,12 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (night 3): live is still rev 00100. Ask Itinera canary = rev 00102 (main `876c2f6`), ready; traffic NOT switched.**
+  - Fixed in code: undo works from the tab's change stack, as data, so it also works after a reload. A reply may say a change only when a tool made it (G2b: one nudge round, then an honest line). "Only nonstop" filters every leg and city on 2-city trips. A swap on Plans now redraws in place (before, the page kept the old hotel).
+  - 822/822 tests (Node 22 + 26), tsc, next build.
+  - Local live check: localhost, real keys, memory store (Firestore is denied to the local user's ADC). Kamal's Lisbon+Porto text → 2-city brief, no "Come"; 1 search. Swap to Timbre Virtudes then "Undo that" → Carris back (undo_last_change ran). "Only nonstop" → per-leg check, none nonstop, page unchanged. "4 nights in Porto" → proposal; "No" → no search. No console errors; the chat stays in view at 1280 and 375. The Plans-page redraw fix was checked on a sample run with stubbed chat replies.
+  - Canary 00102 without sign-in: /login 200, /api/ask and /api/trips 401, /api/health 200.
+  - **Waiting (the agent's traffic switch was refused by the permission check; needs Kamal or the PL):** `gcloud run services update-traffic itinera --region us-west1 --to-revisions itinera-00102-4rk=100 --remove-tags canary`, then `gcloud run services update-traffic itinera --region us-west1 --update-tags stable=itinera-00102-4rk`, then `git tag stable-2026-11-21 876c2f6 && git push origin stable-2026-11-21`. Rollback after that: `gcloud run services update-traffic itinera --region us-west1 --to-tags stable=100`.
 - **2026-11-21 (night 2) — live = rev 00100 still. Ask Itinera (#29) canary = rev 00101 (`4852a65`), NOT promoted.**
   - Merged the chat onto sign-in + the come-back hotfix; 816/816 tests (Node 22 and 26), tsc and next build clean. The image build first failed: Ask UI tests awaited fake-dom's unref'd timer, which ends the event loop on Node 22; fixed in the test.
   - Canary without sign-in: /login renders, /api/ask and /api/trips → 401, /api/health OK.

@@ -1217,7 +1217,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld.tdir + .tld.tdir .tdh::before{background:transparent;box-shadow:inset 0 0 0 2px var(--terra) /* scale: the return dot's ring */}
 @media (max-width:640px){.tld.tdir{padding:var(--s-3) var(--s-4) var(--s-4)}}
 /* Kamal round 10: no rule between the flights and the price; space and its own label separate them. */
-.tl + .ffacts,.tl ~ .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
+.tl + .ffacts,.tl ~ .ffacts,.tld.tdir .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
 /* ===== Roadmap #15 and #16: the Book hand-off blocks and the day-by-day timeline. Tokens only. ===== */
 .hoffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:var(--s-4);margin-top:var(--s-3)}
 .hoff{padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet-2);min-width:0}

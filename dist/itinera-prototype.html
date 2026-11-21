@@ -1227,7 +1227,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld.tdir + .tld.tdir .tdh::before{background:transparent;box-shadow:inset 0 0 0 2px var(--terra) /* scale: the return dot's ring */}
 @media (max-width:640px){.tld.tdir{padding:var(--s-3) var(--s-4) var(--s-4)}}
 /* Kamal round 10: no rule between the flights and the price; space and its own label separate them. */
-.tl + .ffacts,.tl ~ .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
+.tl + .ffacts,.tl ~ .ffacts,.tld.tdir .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
 /* ===== Roadmap #15 and #16: the Book hand-off blocks and the day-by-day timeline. Tokens only. ===== */
 .hoffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:var(--s-4);margin-top:var(--s-3)}
 .hoff{padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet-2);min-width:0}
@@ -15755,15 +15755,17 @@ function renderMultiPlan(key) {
   const stays = multiStayRows(plan, b, places, c);
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
-  const flightGroup = (g) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(g.caption)}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
+  // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
+  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir">
+    <p class="tdh">${esc(legName)}</p>
+    <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
     <dl class="ffacts">
       <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
       <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
       <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
     </dl>
-  </div>`;
+  </div>`; };
   // Polish 2: each stay under its city; "To Chiado" like a 1-city plan (fallback: "To your place").
   const xfers = planTransfers(plan, c); // roadmap #24: the first landing, then the hop between cities
   const byg = beforeYouGo(plan, c); // roadmap #28

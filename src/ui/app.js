@@ -4186,15 +4186,17 @@ function renderMultiPlan(key) {
   const stays = multiStayRows(plan, b, places, c);
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
-  const flightGroup = (g) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(g.caption)}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
+  // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
+  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir">
+    <p class="tdh">${esc(legName)}</p>
+    <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
     <dl class="ffacts">
       <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
       <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
       <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
     </dl>
-  </div>`;
+  </div>`; };
   // Polish 2: each stay under its city; "To Chiado" like a 1-city plan (fallback: "To your place").
   const xfers = planTransfers(plan, c); // roadmap #24: the first landing, then the hop between cities
   const byg = beforeYouGo(plan, c); // roadmap #28

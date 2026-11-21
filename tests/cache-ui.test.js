@@ -39,7 +39,9 @@ test('Cache UI: the backend posts fresh only when asked, and passes `cached` thr
 });
 
 test('Cache UI: Check prices again forces a fresh search; a cached result shows when its prices were checked', () => {
-  assert.match(app, /data-recheck\]'\)\) \{ S\.undo = \[\]; startSearch\(\{ fresh: true \}\)/);
+  // Roadmap #23: the options also name the run on screen and the kept pair, for the price compare.
+  assert.match(app, /data-recheck\]'\)\) \{ S\.undo = \[\]; startSearch\(recheckOpts\(\)\)/);
+  assert.match(app, /function recheckOpts\(\) \{[\s\S]*?return \{ fresh: true, compareTo: S\.runId/);
   assert.match(app, /fresh: Boolean\(o\.fresh\)/);
   assert.match(app, /if \(res\.cached\) \{ S\.checkedAt = res\.cached\.checked_at; S\.reopened = true; \}/);
 });

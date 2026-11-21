@@ -66,7 +66,23 @@ export type RunRecord = {
  * the Plans page with no new search. Kept apart from the run record (Firestore
  * caps a document at 1 MiB, and the trace reads stay small).
  */
-export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string };
+export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string; prices?: PriceRecord };
+
+/** One flight or stay of a stored plan: its id, its match key and its total. */
+export type PricePart = { id: string; sig: string | null; total: number | null; name?: string };
+export type PriceEntry = { key: string | null; f: PricePart[]; s: PricePart[]; total: number | null };
+/**
+ * Roadmap #23 (lib/price-watch.ts): the small price record a finished run keeps as a field
+ * of its snapshot document. `change` is the compare with the run it re-checked, `history`
+ * the checks of that one pair (newest last).
+ */
+export type PriceRecord = {
+  v: number; run_id: string; checked_at: string; sample: boolean; brief_sig: string;
+  plans: PriceEntry[]; pick: PriceEntry | null;
+  history: { at: string; total: number | null; flight: number | null; hotel: number | null; gone: boolean }[];
+  history_sig?: string;
+  change: any;
+};
 
 /**
  * Roadmap #1 (lib/result-cache.ts): the same brief within 3 h reuses a run's

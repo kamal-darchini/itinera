@@ -40,6 +40,7 @@ const MODULES = [
   'src/curation/rank.js',
   'src/curation/shelves.js',
   'src/curation/compare.js',
+  'src/curation/price-watch.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',

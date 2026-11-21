@@ -77,3 +77,12 @@ export async function remember(store: Store, key: string, runId: string, checked
     return false;
   }
 }
+
+/**
+ * Roadmap #23: the same trip, for "prices changed since you looked". The brief as the
+ * search reads it, without the deploy, sources or relaxations (those don't change which
+ * flight and hotel are compared). Read from the stored record, never from the page.
+ */
+export function briefSig(brief: any): string {
+  return createHash('sha256').update(stable({ v: CACHE_VERSION, brief: normalizeBrief(brief) })).digest('hex').slice(0, 32);
+}

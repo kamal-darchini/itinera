@@ -1507,3 +1507,21 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Audit 7: one "Checked 2 h ago" per section. */
 .mchk{cursor:help}
 p.mchk{margin-top:var(--s-3)}
+/* Roadmap #23: "Prices changed since you looked", one calm line at the top of Plans after
+   Check prices again; both checks' times under it; from the third check a "Price history"
+   disclosure with a small tabular list (no chart). Direction is in words, never colour alone. */
+.pwline{max-width:880px;margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring)}
+.pwline .pwhead{margin:0;font-size:var(--fs-body);font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.pwline .pwmeta{margin:var(--s-1) 0 0;font-variant-numeric:tabular-nums}
+.pwline + .tripbar.stale{margin-top:var(--s-3)}
+.pwhist{margin-top:var(--s-3)}
+.pwhist summary{display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.pwhist summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.pwtab{width:100%;border-collapse:collapse;font-size:var(--fs-ui);font-variant-numeric:tabular-nums}
+.pwtab th{padding:var(--s-2) var(--s-3) var(--s-2) 0;text-align:left;font-size:var(--fs-micro);font-weight:500;color:var(--ash);border-bottom:1px solid var(--mist)}
+.pwtab td{padding:var(--s-2) var(--s-3) var(--s-2) 0;border-bottom:1px solid var(--mist);color:var(--ink)}
+.pwtab td:first-child{color:var(--ash)}
+@media (max-width:640px){
+  .pwline{padding:var(--s-3) var(--s-4)}
+  .pwtab th:nth-child(3),.pwtab td:nth-child(3),.pwtab th:nth-child(4),.pwtab td:nth-child(4){display:none}
+}

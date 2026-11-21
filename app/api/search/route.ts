@@ -2,10 +2,12 @@
 //   {type:"step",...} as the search runs, then one {type:"result"|"blocked"|"error"}.
 // The brief comes from the browser, so it is validated before anything runs.
 // fresh: true ("Check prices again") skips the saved result of the same search (roadmap #1).
+// With fresh, compare_to (the run on screen) and pick ({ f, s } ids) ask for the price compare (roadmap #23, 0 calls).
 
 import { serverDeps, todayFrom, jsonError } from '../../../lib/server.ts';
 import { runSearch } from '../../../lib/orchestrator.ts';
 import { validateBrief, BadBrief } from '../../../lib/validate.ts';
+import { cleanPick, cleanRunId } from '../../../lib/price-watch.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,7 +31,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (e: unknown) => controller.enqueue(encoder.encode(JSON.stringify(e) + '\n'));
       try {
-        await runSearch(brief, { relaxations, intakeId: body?.intake_id, ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
+        await runSearch(brief, { relaxations, intakeId: body?.intake_id, ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
       } catch (e: any) {
         send({ type: 'error', run_id: null, message: 'The search failed unexpectedly.' });
         console.error('search failed', e?.message);

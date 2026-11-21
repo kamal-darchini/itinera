@@ -36,6 +36,7 @@ import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout } from './layout.ts';
 import { saveSnapshot } from './trip.ts';
+import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
@@ -47,7 +48,7 @@ export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
   | { type: 'blocked'; reason: string; message: string }
   // Roadmap #1: `cached` when the result is a saved one (run_id is then the run that searched).
-  | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string } }
+  | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string }; price_change?: any }
   // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
   | { type: 'layout'; run_id: string; layout: any; result: any }
   // Roadmap #3: cheaper nearby dates (cached fares), after the plans; sent only when there is one.
@@ -150,7 +151,8 @@ async function nearbyAfterResult(result: any, brief: any, d: { sources: Sources;
   }
 }
 
-type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean };
+// Roadmap #23: compareTo / pick, sent with fresh ("Check prices again"): the run on screen and the pair kept on it.
+type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
 export function sourcesTag(s: Sources): string {
@@ -250,7 +252,9 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const keep = async (checkedAt: number, kept: boolean) => {
     if (kept && cacheable && cacheKey) await remember(deps.store, cacheKey, runId, checkedAt);
   };
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake });
+  // Roadmap #23: "Check prices again" reads the earlier run's stored record while this one searches (0 calls).
+  const previous = opts.fresh && opts.compareTo && opts.compareTo !== runId ? loadPrevious(deps.store, opts.compareTo, opts.pick || null) : Promise.resolve(null);
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, ctx, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous });
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -421,16 +425,20 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
 
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
-    // Polish 3: the plans go out first, in the default layout; the AI layout follows.
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
     const checkedAt = now();
+    const shown = serializeResult(result);
+    const compared = compareWith(await previous, shown, brief, { checkedAt, sample: sources.sample });
+    // Polish 3: the plans go out first, in the default layout; the AI layout follows.
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
     const resultMs = checkedAt - started;
     // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
     const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     await nearbyDone;
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    await keep(checkedAt, await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations }));
+    const kept = serializeResult(result);
+    const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
+    await keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
@@ -454,7 +462,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
 async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
-  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any } = { fail: () => {}, keep: async () => {} }): Promise<void> {
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -558,13 +566,17 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   };
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
     const checkedAt = now();
+    const shown = serializeResult(result);
+    const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
     const resultMs = checkedAt - started;
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    await reuse.keep(checkedAt, await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations }));
+    const kept = serializeResult(result);
+    const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
+    await reuse.keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),

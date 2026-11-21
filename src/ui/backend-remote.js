@@ -66,7 +66,8 @@ export function remoteBackend({ sample, data }) {
       // Decision #59: `?layout=ai` on the page asks for the AI layout even with the switch off (the PL's live checks).
       const ai = typeof location !== 'undefined' && new URLSearchParams(location.search).get('layout') === 'ai';
       // Roadmap #1: fresh skips the saved result of the same search ("Check prices again").
-      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}), ...(opts.fresh ? { fresh: true } : {}) });
+      // Roadmap #23: with it, the run on screen and the kept pair, for the price compare (0 calls).
+      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}), ...(opts.fresh ? { fresh: true, ...(opts.compareTo ? { compare_to: opts.compareTo, pick: opts.pick || null } : {}) } : {}) });
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -85,7 +86,7 @@ export function remoteBackend({ sample, data }) {
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
             if (opts.onLayout || opts.onNearby) readLayout(reader, decoder, buf, opts.onLayout, opts.onNearby);
-            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, ratingOpen: ev.rating_open === true };
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, priceChange: ev.price_change || null, ratingOpen: ev.rating_open === true };
           }
         }
         if (done) throw new Error('The search ended without a result.');

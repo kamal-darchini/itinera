@@ -8,7 +8,7 @@
 // should stop returning the brief's raw text.
 
 import { gzipSync, gunzipSync } from 'node:zlib';
-import type { Store, ResultSnapshot } from './store/types.ts';
+import type { Store, ResultSnapshot, PriceRecord } from './store/types.ts';
 
 /** Firestore caps a document at 1 MiB; leave room for the other fields. Checked on the stored (compressed) text. */
 export const MAX_SNAPSHOT_BYTES = 900_000;
@@ -29,7 +29,7 @@ export function snapshotResult(snap: { json: string }): any {
  * Keep the result of a finished run. Never throws: a run whose result can't be
  * kept still worked, its link just says it can't be reopened.
  */
-export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[] }): Promise<boolean> {
+export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[]; prices?: PriceRecord | null }): Promise<boolean> {
   try {
     const json = packJson(JSON.stringify(result));
     const bytes = Buffer.byteLength(json, 'utf8');
@@ -37,7 +37,7 @@ export async function saveSnapshot(store: Store, runId: string, result: unknown,
       console.warn(`[run ${runId}] result not kept for the share link: ${bytes} bytes`);
       return false;
     }
-    const snap: ResultSnapshot = { run_id: runId, checked_at: new Date(o.checkedAt).toISOString(), sample: o.sample, relaxations: o.relaxations || [], json };
+    const snap: ResultSnapshot = { run_id: runId, checked_at: new Date(o.checkedAt).toISOString(), sample: o.sample, relaxations: o.relaxations || [], json, ...(o.prices ? { prices: o.prices } : {}) };
     await store.saveResult(snap);
     return true;
   } catch (e: any) {
@@ -48,7 +48,7 @@ export async function saveSnapshot(store: Store, runId: string, result: unknown,
 
 /**
  * GET /api/runs/:id/trip as a plain function.
- *   200 { id, status:'done', checked_at, sample, relaxations, text, brief, result }
+ *   200 { id, status:'done', checked_at, sample, relaxations, text, brief, result, price_change }
  *   404 { reason:'missing' }            no such run
  *   409 { reason:'unfinished'|'failed'|'not_kept', status }   a run with nothing to reopen
  */
@@ -65,6 +65,8 @@ export async function readTrip(store: Store, id: string): Promise<{ status: numb
   return {
     status: 200,
     // Roadmap #7: the earlier answers, so the rating card opens as the traveler left it.
-    body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result, rated: { value: run.rating ? run.rating.value : null, chosen: run.chosen_plan ?? null } },
+    body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result, rated: { value: run.rating ? run.rating.value : null, chosen: run.chosen_plan ?? null },
+      // Roadmap #23: the compare this run made when it re-checked an earlier one (stored numbers only).
+      price_change: (snap.prices && snap.prices.change) || null },
   };
 }

@@ -43,6 +43,7 @@ import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDi
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
+import { pwHeadline, pwAgesLine, pwTrackedLine, pwHistoryRows } from '../curation/price-watch.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
 import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, tripEntry, tripMeta, tripSummary, compareTrips, TRIPS_MAX, TRIPS_COMPARE } from './trips.js';
@@ -75,6 +76,7 @@ const S = {
   now: 0,
   runId: null, // share link: the run behind S.result (#/trip/<runId>), when the backend gave one
   checkedAt: '', // when its prices were checked (ISO)
+  priceChange: null, // roadmap #23: the compare with the run it re-checked (stored numbers, built by code)
   reopened: false, // S.result came from the store, not a search in this tab
   tripToken: 0, // bumped per reopen, so a slow load can't replace a newer screen
   swaps: {}, // plan key → plan after "Change flight / stay"
@@ -1146,10 +1148,11 @@ function startSearch(o = {}) {
   S.runId = null;
   S.reopened = false;
   S.nearby = null;
+  S.priceChange = null;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
   const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh) }, (ev) => {
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
@@ -1170,10 +1173,13 @@ function startSearch(o = {}) {
     S.checkedAt = new Date(res.now || Date.now()).toISOString();
     // Roadmap #1: a saved result of the same search shows when its prices were checked, and Check prices again.
     if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
+    // Roadmap #23: Check prices again compared with the run on screen; open on the same pair.
+    S.priceChange = res.priceChange || null;
+    const samePair = S.priceChange && S.priceChange.now_ids;
     S.plansTouched = false;
     S.searchState = 'idle';
     noteTrip(); // roadmap #10: Your trips
-    if (location.hash === '#/search') location.hash = plansHash(S.runId); else renderPlans();
+    if (location.hash === '#/search') location.hash = plansHash(S.runId, samePair || undefined); else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
     S.searchState = 'error';
@@ -1525,8 +1531,32 @@ function copyLinkHtml(hash, withPick) {
   return `<span class="copyrow"><button class="ul ash copylink" type="button" data-copy="${esc(hash)}"${withPick ? ' data-copy-pick' : ''}>Copy link</button><span class="copied" role="status" aria-live="polite"></span></span>`;
 }
 
+/**
+ * Roadmap #23: one calm line at the top of Plans after Check prices again, with both
+ * checks' times and, from the third check, a "Price history" list. Words carry the
+ * direction (up / down), never colour alone. Sample prices are never compared.
+ */
+function priceChangeHtml() {
+  const c = S.priceChange;
+  if (!c || S.sample) return '';
+  const now = Date.now();
+  const head = pwHeadline(c, { nowMs: now });
+  if (!head) return '';
+  const rows = pwHistoryRows(c, now);
+  const hist = rows.length ? `<details class="pwhist"><summary class="ul">Price history</summary>
+      <table class="pwtab"><caption class="sr">Each check of these prices, newest first</caption>
+        <thead><tr><th scope="col">Checked</th><th scope="col">Total</th><th scope="col">Flight</th><th scope="col">Hotel</th><th scope="col">Change</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr><td>${esc(r.when)}</td><td>${esc(r.total)}</td><td>${esc(r.flight)}</td><td>${esc(r.hotel)}</td><td>${esc(r.change)}</td></tr>`).join('')}</tbody>
+      </table></details>` : '';
+  return `<div class="pwline" role="status"><p class="pwhead">${esc(head)}</p><p class="small ash pwmeta">${esc(pwTrackedLine(c))} ${esc(pwAgesLine(c, now))}</p>${hist}</div>`;
+}
+
 function tripBarHtml() {
   if (!S.runId) return '';
+  return priceChangeHtml() + tripBarOnly();
+}
+
+function tripBarOnly() {
   const copy = copyLinkHtml(plansHash(S.runId), true); // roadmap #18: the link opens on the pair chosen when it's copied
   if (!S.reopened) return `<p class="tripbar">${copy}</p>`;
   // Roadmap #4: 24 h or older → the "prices may have changed" bar, a status the screen reader hears.
@@ -1612,6 +1642,12 @@ function planStaleHtml() {
   return `<p class="small info pstale"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
 }
 
+/** Roadmap #23: Check prices again sends the run on screen and the pair kept on it (ids only), for the compare. */
+function recheckOpts() {
+  const kept = S.result && S.mix && S.mix.for === S.result && S.result.plans.length ? pickOf(S.mix) : null;
+  return { fresh: true, compareTo: S.runId || null, pick: kept && kept.f && kept.s ? { f: kept.f, s: kept.s } : null };
+}
+
 /** Where a copy or send says "Copied": next to the link, or beside the Share menu. */
 const feedbackSpot = (el) => el.parentElement.querySelector('.copied') || (el.closest('.shmenu') && el.closest('.shmenu').querySelector('.copied'));
 
@@ -1632,7 +1668,7 @@ function wireShare() {
       return;
     }
     if (t && t.closest('[data-backplans]')) { backToPlans(); return; }
-    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch({ fresh: true }); return; }
+    if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch(recheckOpts()); return; }
     const rate = t && t.closest('#rateCard [data-rate],#rateCard [data-choose],#rateCard [data-rate-close],#rateCard [data-rate-edit]');
     if (rate) { await onRateTap(rate); return; }
     const take = t && t.closest('[data-ics],[data-send]');
@@ -1714,6 +1750,7 @@ function useStoredRun(run) {
   S.now = Date.now(); // price ages are told from now, honestly
   S.runId = run.id;
   S.checkedAt = run.checked_at;
+  S.priceChange = run.price_change || null; // roadmap #23: the compare this run made, as stored
   S.ratingOpen = run.rating_open === true;
   S.rate = { ...rateStart(run.id), value: (run.rated && run.rated.value) || null, chosen: (run.rated && run.rated.chosen) || null };
   S.reopened = true;

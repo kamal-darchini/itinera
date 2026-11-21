@@ -101,7 +101,7 @@ def run(width):
         # --- Seattle → Lisbon: question, three plans, swaps, book ---------------
         page.goto(PAGE)
         shot(page, f"{width}-1-home")
-        start(page, "Seattle to Lisbon, early October →")
+        start(page, "Seattle to Lisbon, early October")
         check(f"{tag} Lisbon read-back asks one question", page.locator("main h2").inner_text() == "One thing to check.")
         chips = page.locator(".heard .chip").all_inner_texts()
         check(f"{tag} chips show route, guesses and defaults", any("Seattle → Lisbon" in c for c in chips) and any("Prefer no overnight flights" in c for c in chips), str(chips))
@@ -200,7 +200,7 @@ def run(width):
         # --- AC28b: traveler sets No overnight flights → no plans + relaxation ---
         # The week answer starts the search, so set the switch first.
         page.goto(PAGE + "#/")
-        start(page, "Seattle to Lisbon, early October →")
+        start(page, "Seattle to Lisbon, early October")
         page.get_by_role("button", name="More options").click()
         sw = page.locator('[data-switch="no_overnight"]')
         sw.click()  # inferred on → set off
@@ -221,7 +221,7 @@ def run(width):
         check(f"{tag} AC28b: relaxation 'Allow overnight flights' from $2,492", re.search(r"Allow overnight flights\s+3\s+\$2,492", body) is not None)
 
         # --- Denver → Mexico City: one plan ------------------------------------
-        start(page, "Denver to Mexico City, solo →")
+        start(page, "Denver to Mexico City, solo")
         check(f"{tag} Denver asks which week in March", "Which week in March?" in page.locator("main").inner_text())
         page.locator("#dpInline .dp-week").first.click()  # the date panel (decision #55)
         wait_plans(page)
@@ -233,7 +233,7 @@ def run(width):
         check(f"{tag} D-08: no-budget copy", "within your budget" not in body)
 
         # --- Boston → Osaka: no plan, relax, three plans ------------------------
-        start(page, "Boston to Osaka, family of four →")
+        start(page, "Boston to Osaka, family of four")
         wait_plans(page)  # nothing to ask, guess or flag: straight to the search (1 tap)
         body = page.locator("main").inner_text()
         check(f"{tag} Osaka: Nonstop only ruled out every flight", "Nonstop only ruled out every flight." in body)
@@ -281,7 +281,7 @@ def run(width):
               "Itinera can plan one destination" in body and "We read 2 destinations: Lisbon and Rome." in body, body[:300])
         check(f"{tag} PM-3: 'for two' → 2 adults, no travelers question",
               "2 adults" in page.locator(".heard").inner_text() and "How many travelers?" not in body)
-        start(page, "Seattle to Lisbon, early October →")
+        start(page, "Seattle to Lisbon, early October")
         page.locator("[data-defaults]").click()
         check(f"{tag} D-10: the defaults chip opens More options", page.locator("#moreBox").is_visible() and page.locator("#more").get_attribute("aria-expanded") == "true")
 
@@ -299,7 +299,7 @@ def run(width):
         check(f"{tag} AC34: the cabin chip menu changes the cabin", page.locator("[data-chip='cabin']").inner_text() == "Business")
 
         # --- PM-5: the cursor stays put while the brief is re-read ------------------
-        start(page, "Seattle to Lisbon, early October →")
+        start(page, "Seattle to Lisbon, early October")
         box = page.locator("#t2")
         box.click()
         page.keyboard.press("Control+End")
@@ -322,7 +322,7 @@ def run(width):
         check(f"{tag} no 'package'/'bundle' wording", not re.search(r"package|bundle", text_everywhere, re.I))
         if width <= 640:
             page.goto(PAGE)
-            start(page, "Seattle to Lisbon, early October →")
+            start(page, "Seattle to Lisbon, early October")
             pick_dates(page, "2027-10-04")
             over = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
             check(f"{tag} no page-wide horizontal scroll on plans", over <= 1, f"overflow {over}px")

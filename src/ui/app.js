@@ -568,11 +568,21 @@ function openChipMenu(btn) {
 
 // ---- 1 · Home -----------------------------------------------------------------
 
+// Roadmap #22: each example is [the card's line, the trip as typed, a small meta].
+// A tap only fills the box, as typing would; nothing is searched until "Plan it".
 const STARTERS = [
-  ['Seattle to Lisbon, early October →', 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in. We love food and walkable neighborhoods. No red-eyes, please.'],
-  ['Denver to Mexico City, solo →', 'Denver to Mexico City, 5 nights in March, just me, near Roma Norte.'],
-  ['Boston to Osaka, family of four →', 'Boston to Osaka, Apr 3 – 10, 2 adults and 2 kids (8 and 11), nonstop only.'],
+  ['Seattle to Lisbon, early October', 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in. We love food and walkable neighborhoods. No red-eyes, please.', '2 adults · 7 nights · Lisbon'],
+  ['Denver to Mexico City, solo', 'Denver to Mexico City, 5 nights in March, just me, near Roma Norte.', '1 adult · 5 nights · Mexico City'],
+  ['Boston to Osaka, family of four', 'Boston to Osaka, Apr 3 – 10, 2 adults and 2 kids (8 and 11), nonstop only.', '2 adults, 2 kids · 7 nights · Osaka'],
 ];
+// Roadmap #22: Home's first-run line and empty states (docs/copy.md).
+const HOME_COPY = {
+  checks: ['Real flight and hotel prices', 'Connections, walk times and reviews checked', 'You book with the airline and hotel'],
+  examples: 'Or start from an example',
+  exampleNote: 'Fills the box. Nothing is searched until you press Plan it.',
+  emptyBox: 'We\'ll pick out where, when and who as you write.',
+  nothingPicked: 'We\'ll read all of it when you press Plan it. Where from, where to and when help most.',
+};
 const DEMO = 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…';
 let demoDone = false;
 
@@ -580,43 +590,54 @@ function renderHome() {
   app().innerHTML = `
   <div class="home">
     <h1 tabindex="-1">Where to next? <span>Just describe it.</span></h1>
-    <p class="lede">We check flights and hotels and bring back up to three plans, each one flight and one stay, lowest price first.</p>
+    <p class="lede">Tell us the trip. We check the flights and hotels and show you the best few first, with everything else one tap away.</p>
+    <ul class="homechecks" aria-label="What we check">${HOME_COPY.checks.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
     <form class="sheetbox" id="homeForm">
       <label for="t1" class="small ash">Your trip, in your words</label>
       <textarea id="t1" maxlength="1000" placeholder="${esc(DEMO)}">${esc(S.text)}</textarea>
       <p class="counter" id="count" hidden></p>
       <div class="heard" id="heard1" aria-live="polite"></div>
-      <div class="sheetfoot"><span class="small ash">Free · no account · you book directly with the airline and hotel</span><button class="btn" type="submit" id="planIt">Plan it →</button></div>
+      <div class="sheetfoot"><span class="small ash">Free · no account needed</span><button class="btn" type="submit" id="planIt">Plan it →</button></div>
     </form>
     <aside class="side">
-      <p><b>Three plans, not three hundred.</b>Each one a flight and a stay that pass our checks.</p>
+      <p><b>A few clear picks, never a wall of results.</b>Each one a flight and a stay that pass our checks.</p>
       <p><b>Every price shows its source and age.</b>Confirm the final price with the provider.</p>
     </aside>
-    <div class="starts" aria-label="Start from an example">
-      ${STARTERS.map(([label, text], i) => `<button type="button" data-ex="${i}">${esc(label)}</button>`).join('')}
+    <div class="starts" id="starts" role="group" aria-labelledby="startsH">
+      <p class="startsh" id="startsH">${esc(HOME_COPY.examples)}</p>
+      <div class="startgrid">
+        ${STARTERS.map(([label, , meta], i) => `<button type="button" class="startcard" data-ex="${i}" aria-describedby="startsNote"><span class="sc-t">${esc(label)}</span><span class="sc-m">${esc(meta)}</span></button>`).join('')}
+      </div>
+      <p class="sr" id="startsNote">${esc(HOME_COPY.exampleNote)}</p>
     </div>
   </div>`;
   const t = document.getElementById('t1');
   const heard = document.getElementById('heard1');
   const btn = document.getElementById('planIt');
   const count = document.getElementById('count');
-  const hint = '<span class="small ash">We\'ll pick out where, when and who as you write.</span>';
+  const starts = document.getElementById('starts');
+  const hint = `<span class="small ash">${esc(HOME_COPY.emptyBox)}</span>`;
+  const nothing = `<span class="small ash">${esc(HOME_COPY.nothingPicked)}</span>`;
   // Phase 0 parses locally, so chips can appear as the traveler types (design §4.1).
   const read = () => {
     const v = t.value;
     btn.disabled = v.trim().length === 0;
     count.hidden = v.length <= 900;
     count.textContent = `${v.length} of 1,000`;
+    // Roadmap #22: once anything is typed, the examples step back (same size, quieter: no shift).
+    starts.classList.toggle('quiet', v.trim().length > 0);
     if (!v.trim()) { heard.innerHTML = hint; return; }
     const b = parseTrip(v, DATA.places, todayLocal());
     const html = chipsHtml(b, false, true);
-    heard.innerHTML = html || hint;
+    heard.innerHTML = html || nothing;
   };
   let typing = null;
   t.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(read, 120); });
   read();
   t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitHome(); } });
   document.getElementById('homeForm').addEventListener('submit', (e) => { e.preventDefault(); submitHome(); });
+  // Roadmap #22: a tap fills the box exactly as typing would (the chips update locally).
+  // It makes no request: only "Plan it" (submitHome) calls the backend.
   document.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', () => {
     stopDemo();
     t.value = STARTERS[Number(b.dataset.ex)][1];

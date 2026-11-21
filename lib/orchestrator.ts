@@ -130,7 +130,7 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' 
 type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
-function sourcesTag(s: Sources): string {
+export function sourcesTag(s: Sources): string {
   return [s.sample ? 'sample' : 'live', s.flights.name, s.liveCheck?.name || '-', s.stays.name, s.upgrade?.name || '-'].join('|');
 }
 

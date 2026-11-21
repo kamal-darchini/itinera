@@ -31,6 +31,20 @@ import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
 import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest } from './options.js';
 
+/**
+ * Flights in another cabin than the search's (decision #65 upgrade pool, #73 cabin
+ * choice): normalized and judged by the same flight checks, against the main
+ * search's fastest journeys (F2) and its set-aside wishes, each with its stay
+ * window and cabin. Plain code, no call.
+ */
+export function judgeCabinFlights(raws, { brief, config, airports, now, fastest, suspended, cabin }) {
+  const flights = raws.map((r) => normalizeFlight(r, brief, config, airports));
+  const fast = fastest || fastestPerDirection(flights);
+  const ctx = { config, brief, now, fastest: fast, suspended: suspended || new Set() };
+  for (const f of flights) { f.failures = flightFailures(f, ctx); f.fastest_journey_min = fast; f.stay_window = stayWindow(f, brief); f.cabin = cabin; }
+  return flights;
+}
+
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;
@@ -76,9 +90,7 @@ function evaluate(input, rawFlights, suspended) {
   let upgrade = null;
   if (input.upgradeFlights && input.upgradeFlights.length) {
     const ids = new Set(flights.map((f) => f.id));
-    const ups = input.upgradeFlights.map((r) => normalizeFlight(ids.has(r.id) ? { ...r, id: `up:${r.id}` } : r, brief, config, airports));
-    const uctx = { config, brief, now, fastest, suspended };
-    for (const f of ups) { f.failures = flightFailures(f, uctx); f.fastest_journey_min = fastest; f.stay_window = stayWindow(f, brief); f.cabin = input.upgradeCabin; }
+    const ups = judgeCabinFlights(input.upgradeFlights.map((r) => (ids.has(r.id) ? { ...r, id: `up:${r.id}` } : r)), { brief, config, airports, now, fastest, suspended, cabin: input.upgradeCabin });
     upgrade = { cabin: input.upgradeCabin, flights: ups, good: ups.filter((f) => f.failures.length === 0), near: ups.filter((f) => isNearMiss(f, brief)) };
   }
   let candidates = [];

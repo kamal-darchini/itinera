@@ -37,7 +37,7 @@ import {
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
-import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT } from '../curation/mix.js';
+import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
@@ -73,6 +73,7 @@ const S = {
   timers: [],
   ratingOpen: false, // roadmap #7: the server allows rating from the page (ITINERA_RATING_OPEN)
   rate: null, // roadmap #7: the rating card's state for S.runId (src/ui/rating.js)
+  cabins: { runId: null, map: {} }, // decision #73: cabins loaded on tap for S.runId (cabin → entry)
 };
 
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
@@ -1866,9 +1867,129 @@ function mixState() {
     S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds] };
   } else {
     const m = mixOneCity(r, ctx(), cityName(S.brief.destination.value));
-    S.mix = { for: r, m, f: m.pick.flightId, s: m.pick.stayId };
+    // Decision #73: the cabin shown starts as the search's own (the brief's, else Economy).
+    S.mix = { for: r, m, f: m.pick.flightId, s: m.pick.stayId, cabin: baseCabin(S.brief), pending: null, msg: null };
   }
   return S.mix;
+}
+
+// ---- Decision #73: the cabin choice above "Choose your flight" (1 city) ----------------------
+
+/** Cabins loaded on tap, for the run on screen (a new run starts empty). */
+function cabinStore() {
+  if (S.cabins.runId !== S.runId) S.cabins = { runId: S.runId, map: {} };
+  return S.cabins.map;
+}
+
+/** May the page ask the server for a cabin it doesn't have (one Ignav call, on tap only)? */
+const canLoadCabin = () => Boolean(BACKEND && BACKEND.searchCabin && S.runId && !S.sample);
+
+/**
+ * What the page knows of one cabin: undefined (not loaded) | { status: 'loading' | 'error' }
+ * | { status: 'ready', flights, closest }. The search's cabin and the upgrade search's (#65)
+ * come with the result; any other comes from POST /api/cabin.
+ */
+function cabinEntry(st, cabin) {
+  const r = S.result;
+  const base = baseCabin(S.brief);
+  if (cabin === base) return { status: 'ready', flights: st.m.flights.filter((f) => !f.cabin || f.cabin === base), closest: false };
+  if (r.upgrade && r.upgrade.cabin === cabin && (r.upgrade_flights || []).length) {
+    const own = cabinFlightList(r.upgrade_flights, S.brief);
+    const fromPlans = r.plans.map((p) => p.flight).filter((f) => f.cabin === cabin);
+    const flights = [...fromPlans, ...own.flights].filter((f, i, a) => a.findIndex((x) => x.id === f.id) === i).slice(0, Math.max(MIX_FLIGHTS, fromPlans.length));
+    return { status: 'ready', flights, closest: own.closest && !fromPlans.length };
+  }
+  return cabinStore()[cabin];
+}
+
+/** The flight cards for the cabin shown. */
+function cabinList(st) {
+  const e = cabinEntry(st, st.cabin);
+  return e && e.status === 'ready' && e.flights.length ? e.flights : st.m.flights;
+}
+
+/** Show the control: 1 city, and either a cabin can be loaded or more than one is already known. */
+function showCabins(st) {
+  if (S.result.multi) return false;
+  return canLoadCabin() || cabinOptions(S.brief).filter((c) => { const e = cabinEntry(st, c); return e && e.status === 'ready' && e.flights.length; }).length > 1;
+}
+
+function cabinsHtml(st) {
+  if (!showCabins(st)) return '';
+  const opts = cabinOptions(S.brief);
+  const btns = opts.map((c) => {
+    const e = cabinEntry(st, c);
+    const lab = cabinButton(c, e);
+    const on = c === st.cabin;
+    const none = e && e.status === 'ready' && !e.flights.length;
+    const off = !on && !none && !(e && e.status === 'ready') && !canLoadCabin();
+    return `<button type="button" class="cab" role="radio" data-cabin="${esc(c)}" aria-checked="${on}" tabindex="${on ? 0 : -1}"${e && e.status === 'loading' ? ' aria-busy="true"' : ''}${none || off ? ' aria-disabled="true"' : ''} aria-label="${esc(lab.text)}"><span class="cabn">${esc(lab.name)}</span><small class="cabp num">${esc(lab.sub)}</small></button>`;
+  }).join('');
+  const shown = cabinEntry(st, st.cabin);
+  let msg = '';
+  if (st.msg && st.msg.kind === 'error') msg = `${esc(cabinErrorText(st.msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(st.msg.cabin)}">Try again</button>`;
+  else if (st.msg && st.msg.kind === 'none') msg = esc(`No ${CABIN_TEXT[st.msg.cabin].toLowerCase()} fares came back for these dates.`);
+  else if (shown && shown.closest) msg = esc(`No ${CABIN_TEXT[st.cabin].toLowerCase()} fare meets every check; these come closest.`);
+  return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin">${btns}</div><p class="small ash cabmsg" aria-live="polite">${msg}</p>`;
+}
+
+/** Show a cabin: switch at once when it is known, else load it (one call) and switch when it arrives. */
+async function chooseCabin(st, cabin) {
+  const e = cabinEntry(st, cabin);
+  if (e && e.status === 'loading') return;
+  if (e && e.status === 'ready') {
+    if (!e.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`); return; }
+    st.cabin = cabin;
+    st.pending = null;
+    st.msg = null;
+    st.f = cabin === baseCabin(S.brief) ? st.m.pick.flightId : e.flights[0].id;
+    redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`);
+    const f = cabinList(st).find((x) => x.id === st.f);
+    announce(`${CABIN_TEXT[cabin]} selected.${f ? ` Flight ${fmtMoney(f.total)}.` : ''}`);
+    return;
+  }
+  if (!canLoadCabin()) return;
+  const map = cabinStore();
+  const runId = S.runId;
+  map[cabin] = { status: 'loading' };
+  st.pending = cabin;
+  st.msg = null;
+  redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`);
+  const res = await BACKEND.searchCabin(runId, cabin);
+  if (S.cabins.runId !== runId) return; // another trip is on screen now
+  map[cabin] = res.ok ? { status: 'ready', flights: res.flights, closest: res.closest } : { status: 'error' };
+  if (S.mix !== st || !document.getElementById('mixWrap')) return; // the page moved on; the prices stay for later
+  const focusIn = document.activeElement && document.activeElement.closest && document.activeElement.closest('.cabseg, .cabmsg');
+  const sel = focusIn ? `[data-cabin="${CSS.escape(cabin)}"]` : null;
+  if (st.pending !== cabin) { redrawMix(sel); return; } // the traveler chose another cabin meanwhile
+  st.pending = null;
+  if (!res.ok) { st.msg = { kind: 'error', cabin }; redrawMix(sel); announce(cabinErrorText(cabin)); return; }
+  if (!res.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(sel); return; }
+  st.cabin = cabin;
+  st.f = res.flights[0].id;
+  redrawMix(sel);
+  announce(`${CABIN_TEXT[cabin]} prices loaded. ${cabinButton(cabin, map[cabin]).sub}.`);
+}
+
+function wireCabins(box, st) {
+  const btns = [...box.querySelectorAll('.cab')];
+  btns.forEach((b, i) => {
+    b.addEventListener('click', () => chooseCabin(st, b.dataset.cabin));
+    // A radiogroup: arrows move between cabins; Space or Enter shows one (a load is never started by an arrow).
+    b.addEventListener('keydown', (ev) => {
+      const k = ev.key;
+      const to = k === 'ArrowRight' || k === 'ArrowDown' ? (i + 1) % btns.length : k === 'ArrowLeft' || k === 'ArrowUp' ? (i - 1 + btns.length) % btns.length : k === 'Home' ? 0 : k === 'End' ? btns.length - 1 : -1;
+      if (to < 0) return;
+      ev.preventDefault();
+      btns.forEach((x, j) => x.setAttribute('tabindex', j === to ? '0' : '-1'));
+      btns[to].focus();
+    });
+  });
+  box.querySelectorAll('[data-cabretry]').forEach((b) => b.addEventListener('click', () => {
+    const c = b.dataset.cabretry;
+    delete cabinStore()[c];
+    chooseCabin(st, c);
+  }));
 }
 
 const recBadge = '<span class="rec">Recommended</span>';
@@ -1913,13 +2034,16 @@ function mixHtml() {
   let pick = null;
   if (!r.multi) {
     const m = st.m;
-    const flight = m.flights.find((f) => f.id === st.f) || m.flights[0];
+    // Decision #73: the cards are the shown cabin's flights; hotels re-price for the chosen one's window.
+    const list = cabinList(st);
+    const flight = list.find((f) => f.id === st.f) || list[0];
     const pool = m.staysFor(flight) || [];
     const recF = r.plans[0].flight.id;
     const recS = r.plans[0].stay.id;
     const w = flight.stay_window;
     body += `<section class="msec" aria-labelledby="mfH"><h3 class="mixh" id="mfH">Choose your flight</h3>
-      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${m.flights.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, f.id === recF, n)).join('')}</div></section>`;
+      ${cabinsHtml(st)}
+      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${list.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, f.id === recF, n)).join('')}</div></section>`;
     const cards = m.hotels.map((h) => {
       const card = hotelCard(h, m.anchor, m.place);
       PHOTO_ROWS.set(card.id, card);
@@ -1930,7 +2054,8 @@ function mixHtml() {
       <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, x.card.id === recS, x.priced)).join('')}</div></section>`;
     const hp = cards.find((x) => x.card.id === st.s);
     const fc = flightCard(flight, c);
-    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
+    const cab = flight.cabin || baseCabin(S.brief);
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
   } else {
     const m = st.m;
     const dates = multiCityDates(S.brief);
@@ -1993,12 +2118,20 @@ function wireMix() {
   }));
   box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
     const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
-    if (S.result.multi) { st.f = [...sg.flightIds]; st.s = [...sg.stayIds]; } else { st.f = sg.flightId; st.s = sg.stayId; }
+    if (S.result.multi) { st.f = [...sg.flightIds]; st.s = [...sg.stayIds]; } else {
+      // Decision #73: a suggested pair shows its flight's cabin (the Better cabin plan's, or the search's).
+      const pf = (S.result.plans.find((p) => p.key === sg.key) || {}).flight;
+      st.cabin = (pf && pf.cabin) || baseCabin(S.brief);
+      st.pending = null;
+      st.msg = null;
+      st.f = sg.flightId; st.s = sg.stayId;
+    }
     redrawMix(`[data-sug="${CSS.escape(sg.key)}"]`);
     announce(`${sg.label} selected. Total ${fmtMoney(sg.total)}.`);
   }));
   const rv = document.getElementById('mixReview');
   if (rv) rv.addEventListener('click', reviewMix);
+  if (!S.result.multi) wireCabins(box, st);
   wirePhotos(box);
 }
 
@@ -2010,7 +2143,8 @@ function reviewMix() {
   const b = S.brief;
   const go = (key) => { location.hash = planHash(S.runId, key); };
   if (!r.multi) {
-    const f = st.m.flights.find((x) => x.id === st.f);
+    const f = cabinList(st).find((x) => x.id === st.f);
+    if (!f) return;
     const pr = hotelPrice(st.m.hotels.find((h) => h.id === st.s), st.m.staysFor(f) || [], ctx());
     if (!f || pr.unpriced) return;
     const s = pr.offer;

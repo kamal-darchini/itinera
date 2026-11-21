@@ -43,6 +43,7 @@ const MODULES = [
   'src/curation/price-watch.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
+  'src/curation/split.js',
   'src/ui/backend-local.js',
   'src/ui/dates.js',
   'src/ui/share.js',

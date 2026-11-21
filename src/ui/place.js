@@ -5,7 +5,7 @@
 // in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
-// dates, prices or anything the traveler typed.
+// dates, prices or anything the traveler typed. Roadmap #27: also a 2-city split chosen but not updated yet (pend).
 
 const PLACE_PREFIX = 'itinera-place-';
 const PLACE_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
@@ -79,6 +79,8 @@ export function cleanPlace(raw) {
     p.views = views;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
+  // Roadmap #27: a 2-city split chosen on the stepper but not updated yet (nights per city).
+  if (Array.isArray(raw.pend) && raw.pend.length === 2 && raw.pend.every((n) => Number.isInteger(n) && n >= 1 && n <= 99)) p.pend = [...raw.pend];
   return p;
 }
 

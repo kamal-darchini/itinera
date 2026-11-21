@@ -10,9 +10,18 @@ const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?(?:\
 // Roadmap #18: the Plans link may carry the chosen pair, ids only (never names, dates or
 // prices): #/trip/<id>?f=<flightId>&s=<stayId>&c=<cabin>. Two cities: comma-joined ids.
 // An id the page doesn't know falls back to the suggestion with a calm note (app.js).
+// Roadmap #27: a 2-city link also carries the nights per city on screen, n=<n1>-<n2>.
 const PICK_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
 const PICK_CABINS = ['economy', 'premium_economy', 'business', 'first'];
 const PICK_MAX_PARTS = 4;
+const PICK_SPLIT_RE = /^([1-9]\d?)-([1-9]\d?)$/;
+
+/** Roadmap #27: "4-3" → [4, 3] (each city 1–99 nights), else null. */
+export function parseSplit(v) {
+  const m = typeof v === 'string' ? PICK_SPLIT_RE.exec(v) : null;
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+const splitParam = (n) => (Array.isArray(n) && n.length === 2 && n.every((x) => Number.isInteger(x) && x >= 1 && x <= 99) ? `${n[0]}-${n[1]}` : '');
 
 function pickIds(v) {
   if (typeof v !== 'string' || !v) return null;
@@ -32,9 +41,10 @@ export function parsePick(query) {
   const f = pickIds(q.get('f'));
   const s = pickIds(q.get('s'));
   const c = PICK_CABINS.includes(q.get('c')) ? q.get('c') : null;
-  if (!f && !s && !c) return null;
+  const n = parseSplit(q.get('n'));
+  if (!f && !s && !c && !n) return null;
   const one = (ids) => (!ids ? null : ids.length === 1 ? ids[0] : ids);
-  return { f: one(f), s: one(s), c };
+  return { f: one(f), s: one(s), c, ...(n ? { n } : {}) };
 }
 
 /** The query for a pick ('' when there's nothing to carry). Only well-formed ids go in. */
@@ -51,10 +61,12 @@ export function pickQuery(pick) {
   if (f) parts.push(`f=${f}`);
   if (s) parts.push(`s=${s}`);
   if (PICK_CABINS.includes(pick.c)) parts.push(`c=${pick.c}`);
+  const n = splitParam(pick.n);
+  if (n) parts.push(`n=${n}`);
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** Two picks name the same pair and cabin. */
+/** Two picks name the same pair, cabin and split. */
 export function samePick(a, b) {
   return pickQuery(a) === pickQuery(b);
 }

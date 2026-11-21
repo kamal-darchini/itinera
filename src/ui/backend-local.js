@@ -3,8 +3,10 @@
 
 import { parseTrip, sampleRouteFor, isMultiCity, multiCityDates } from '../intake/parse.js';
 import { searchSample, searchSampleOneWay, sampleCityStays } from '../search/sample-adapter.js';
-import { runCuration } from '../curation/engine.js';
+import { runCuration, configWithRelaxations } from '../curation/engine.js';
 import { runMultiCuration, multiLegs, cityBrief } from '../curation/multi.js';
+import { normalizeFlight } from '../curation/normalize.js';
+import { currentSplit, validSplit, sameSplit, shiftPlan, cityTwoWindows, rebuildSplit } from '../curation/split.js';
 import { searchNote } from '../curation/present.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,6 +96,34 @@ export function localBackend(data, opts = {}) {
       if (!run) return { ok: false, reason: 'missing' };
       return { ok: true, run: { ...run, result: withStays(JSON.parse(run.json)) } };
     },
+
+    /**
+     * Roadmap #27: move a night between the two cities, on sample data (no call). The same steps
+     * as POST /api/split: the hop on the new day (when flying between), each city's stays for the
+     * new dates, the flights out and home kept from the run. Same answer shape as the remote backend.
+     */
+    async shiftSplit(runId, nights, keep) {
+      const was = runs.get(runId) || readKept(runId);
+      const base = was && was.shift_of ? runs.get(was.shift_of) || readKept(was.shift_of) : was;
+      if (!base || !isMultiCity(base.brief)) return { ok: false, reason: 'missing', message: '' };
+      if (!validSplit(nights, base.brief.dates.nights)) return { ok: false, reason: 'bad_split', message: '' };
+      const baseResult = JSON.parse(base.json);
+      if (sameSplit(nights, currentSplit(base.brief))) return { ok: true, run: { ...base, of_run: base.id, result: baseResult, calls: {}, same: true } };
+      const now = Date.now();
+      const plan = shiftPlan(base.brief, baseResult, nights, { maxWindows: 2, keepOut: keep && keep.f ? keep.f[0] : null });
+      const brief = plan.brief;
+      const hopRaws = plan.hop ? searchSampleOneWay(brief, plan.hop, data.offers, data.airports, now) : null;
+      const config = configWithRelaxations(data.config, base.relaxations || []);
+      const hopFlights = hopRaws ? hopRaws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean) : null;
+      const windows = [plan.windows1, cityTwoWindows(hopFlights, plan.dates, 2)];
+      const result = rebuildSplit({
+        brief, baseResult, config, airports: data.airports, places: data.places, now: Date.parse(base.checked_at) || now,
+        dates: plan.dates, hopRaws, windows, maxWindows: 2,
+        cityStays: (city, w) => sampleCityStays(cityBrief(brief, city, data.places), city, w, data.offers, now),
+      });
+      const id = keepRun(brief, { relaxations: base.relaxations }, result, now, { shift_of: base.id, split: nights });
+      return { ok: true, run: { ...runs.get(id), of_run: base.id, result, calls: {} } };
+    },
   };
 
   /**
@@ -101,9 +131,9 @@ export function localBackend(data, opts = {}) {
    * (memory, plus sessionStorage when the browser allows it, so a reload works).
    * Stored as JSON, like the server's run_results, so the reopen path is the same.
    */
-  function keepRun(brief, opts, result, now) {
+  function keepRun(brief, opts, result, now, extra = {}) {
     const id = newRunId();
-    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)) };
+    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)), ...extra };
     runs.set(id, run);
     try { sessionStorage.setItem(`itinera-run-${id}`, JSON.stringify(run)); } catch { /* storage off: memory only */ }
     return id;

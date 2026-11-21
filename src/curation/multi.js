@@ -74,7 +74,8 @@ function setAsideFor(brief, names, base, works) {
 /** One leg: normalize, check, and set aside soft flight toggles for this leg only. */
 function evaluateLeg(input, leg) {
   const { brief, config, airports, now } = input;
-  const flights = leg.raws.map((r) => normalizeFlight(r, brief, config, airports));
+  // Roadmap #27: a leg kept from an earlier result comes already normalized (its checks run again here).
+  const flights = leg.normalized ? leg.normalized.map((f) => ({ ...f, failures: [] })) : leg.raws.map((r) => normalizeFlight(r, brief, config, airports));
   const fastest = flights.length ? fastestPerDirection(flights) : [];
   const judge = (susp) => {
     for (const f of flights) f.failures = flightFailures(f, { config, brief, now, fastest, suspended: susp });
@@ -360,7 +361,9 @@ export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
  * input = { brief, config, airports, places, now, dates: {start, change, end},
  *           legs: [{ key, from, to, date, raws }],          (from multiLegs + the search)
  *           cityStays(city, window) → raw stays,            (searched by the orchestrator)
- *           maxWindows, skipRelaxations? }
+ *           maxWindows, skipRelaxations?,
+ *           windows? }                                       (roadmap #27: [city 1 windows, city 2 windows], fixed)
+ * A leg may carry `normalized` (flights from an earlier result) instead of `raws`.
  */
 export function runMultiCuration(input) {
   input = { ...input, config: effectiveConfig(input.config, input.brief) }; // Loop 10 (R65)
@@ -373,8 +376,10 @@ export function runMultiCuration(input) {
   const [c1, c2] = brief.cities.map((c) => c.value);
   // Decision #65: a leg with no passing flight takes its stay windows from the flights closest mode may show.
   const inbound = (l) => (l.good.length || input.skipRelaxations ? l.good : l.flights.filter((f) => closestFlightOk(f, config)));
-  const city1 = evaluateCity(input, c1, cityWindows(inbound(out), input.dates.change, maxW));
-  const city2 = evaluateCity(input, c2, between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
+  // Roadmap #27: a night shift names the windows it searched (input.windows), so the kept flights' days lead.
+  const fixed = Array.isArray(input.windows) ? input.windows : null;
+  const city1 = evaluateCity(input, c1, fixed ? fixed[0] : cityWindows(inbound(out), input.dates.change, maxW));
+  const city2 = evaluateCity(input, c2, fixed ? fixed[1] : between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
   const pick = lowestPrice(legs, [city1, city2], input.dates, mode);
 
   const name = (k) => places.cities[k].name;

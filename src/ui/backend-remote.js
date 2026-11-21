@@ -122,6 +122,23 @@ export function remoteBackend({ sample, data }) {
     },
 
     /**
+     * Roadmap #27: move a night between the two cities (POST /api/split), only on the traveler's
+     * "Update" press. At most 1 Ignav call (the hop flight; none for train/bus or on my own) plus
+     * the two cities' stay windows; 0 on a 3 h cache hit. keep = { f: [flight ids on screen] }.
+     * → { ok: true, run } (run as loadRun gives it) | { ok: false, reason, message }. Never throws.
+     */
+    async shiftSplit(runId, nights, keep) {
+      try {
+        const res = await fetch('/api/split', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run_id: runId, nights, keep: keep || null }) });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body.result || !body.run_id) return { ok: false, reason: body.reason || 'error', message: body.message || '' };
+        return { ok: true, run: { id: body.run_id, of_run: body.of_run, status: 'done', checked_at: body.checked_at, sample: body.sample === true, relaxations: [], brief: body.brief, result: withStaysFor(body.result), calls: body.calls || {}, cached: body.cached || null, same: body.same === true } };
+      } catch {
+        return { ok: false, reason: 'offline', message: '' };
+      }
+    },
+
+    /**
      * Decision #78: one hotel's check-in/check-out times and bed types (GET /api/hotel/<run>/<hotel>),
      * asked for only when "Photos and details" or the Plan page opens. At most 1 LiteAPI call, none
      * on a 7-day cache hit. → { ok: true, details } | { ok: false }. Never throws.

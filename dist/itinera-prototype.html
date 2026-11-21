@@ -148,7 +148,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* 1 · Home */
 .home{padding:var(--s-8) var(--s-7) calc(var(--s-8) + var(--s-2));display:grid;grid-template-columns:repeat(12,1fr);gap:var(--s-5)}
-.home h1{grid-column:1 / span 9;font-size:clamp(48px,7.4vw,104px) /* scale: Home headline keeps its size; --fs-display (44–80) is a visible change for the designer to approve */}
+.home h1{grid-column:1 / span 9;font-size:var(--fs-display) /* Kamal #79: on the scale (44–80 px) */}
 .home h1 span{color:var(--ash)}
 .home .lede{grid-column:1 / span 6;font-size:var(--fs-lead);color:var(--ash);margin-top:var(--s-2)}
 .home .sheetbox{grid-column:1 / span 9;margin-top:var(--s-6)}

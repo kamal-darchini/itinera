@@ -29,4 +29,14 @@ _Owner: PL. 2026-11-20. For Kamal to review: the 10 key strings below._
 - A check we don't have words for yet reads "Misses one of our checks", never its id.
 - Compare (roadmap #17): "Comparing two flights", then "Delta: $186 more, 49 m faster than United." and "Marked rows differ. Every figure is from the offers we found."
 
-Where they live: `src/curation/present.js` (countsLine, ZERO_PASSED_TEXT, deadEndLine, searchFailure, briefProblem, travelerMessage), `src/curation/mix.js` (hotelWindowLine, NO_HOTEL_PASSES_TEXT, UNPRICED_TEXT), `src/curation/labels.js` (SAMPLE_LABEL), `src/ui/share.js` (tripUnavailable), `src/ui/place.js` (placeNote). `tests/compare-copy.test.js` renders the main pages from fixtures and fails on any forbidden string.
+## Home: first run and empty states (roadmap #22, Designer audit #14)
+- Lead: "Tell us the trip. We check the flights and hotels and show you the best few first, with everything else one tap away."
+- Proof line (side): "A few clear picks, never a wall of results." (the second stays "Every price shows its source and age.")
+- What we check (under the lead, three facts): "Real flight and hotel prices" · "Connections, walk times and reviews checked" · "You book with the airline and hotel"
+- Under the box: "Free · no account needed"
+- Examples, heading: "Or start from an example". Each card is a line in the traveler's words plus a meta: "Seattle to Lisbon, early October" / "2 adults · 7 nights · Lisbon"; "Denver to Mexico City, solo" / "1 adult · 5 nights · Mexico City"; "Boston to Osaka, family of four" / "2 adults, 2 kids · 7 nights · Osaka". Screen readers also hear: "Fills the box. Nothing is searched until you press Plan it."
+- Empty box (under it): "We'll pick out where, when and who as you write."
+- Typed, nothing picked out yet: "We'll read all of it when you press Plan it. Where from, where to and when help most."
+- Reserved for roadmap #10 (Your trips, built separately): the empty list says "Your searches will appear here".
+
+Where they live: `src/curation/present.js` (countsLine, ZERO_PASSED_TEXT, deadEndLine, searchFailure, briefProblem, travelerMessage), `src/curation/mix.js` (hotelWindowLine, NO_HOTEL_PASSES_TEXT, UNPRICED_TEXT), `src/curation/labels.js` (SAMPLE_LABEL), `src/ui/share.js` (tripUnavailable), `src/ui/place.js` (placeNote), `src/ui/app.js` (HOME_COPY, STARTERS, renderHome). `tests/compare-copy.test.js` renders the main pages from fixtures and fails on any forbidden string.

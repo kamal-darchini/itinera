@@ -1337,3 +1337,33 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mshelf .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
   .mshelf .hcard .hph .pimg{aspect-ratio:3 / 2;border-radius:0}
 }
+
+/* ===== Roadmap #22: first run and empty states (Home only) ===== */
+/* "What we check": three facts under the lede; one line on desktop, a short list on phones. */
+.homechecks{grid-column:1 / span 9;list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);font-size:var(--fs-ui);color:var(--ash)}
+.homechecks li{display:inline-flex;align-items:center;gap:var(--s-2)}
+.homechecks li::before{content:"";flex:none;width:4px;height:4px;border-radius:var(--r-pill);background:var(--terra)}
+/* The examples: three calm, tappable cards. A tap fills the box; nothing is searched. */
+.starts{display:block;margin-top:var(--s-2)}
+.startsh{font-size:var(--fs-meta);color:var(--ash);margin:0 0 var(--s-3)}
+.startgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s-3)}
+.starts .startcard{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:var(--s-1);min-height:44px;min-width:0;margin:0;padding:var(--s-3) var(--s-4);text-align:left;background:var(--sheet);border:1px solid var(--mist);border-radius:var(--r-s);box-shadow:var(--shadow-1);color:var(--ink);transition:background var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
+.starts .startcard::after{content:none}
+.starts .startcard:hover{border-color:var(--line-strong);color:var(--ink)}
+.starts .startcard:active{opacity:.6}
+.starts .startcard:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.startcard .sc-t{font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-snug);max-width:100%}
+.startcard .sc-m{font-size:var(--fs-meta);color:var(--ash);line-height:var(--lh-snug);max-width:100%}
+/* Once anything is typed the examples step back: same size (nothing shifts), no fill, quieter type. */
+.starts.quiet .startsh{color:var(--ash)}
+.starts.quiet .startcard{background:transparent;box-shadow:none;color:var(--ash)}
+.starts.quiet .startcard .sc-t{font-weight:400}
+.starts.quiet .startcard:hover{color:var(--ink);border-color:var(--line-strong)}
+@media (prefers-reduced-motion:reduce){.starts .startcard{transition:none}}
+@media (max-width:980px){.homechecks{grid-column:1 / -1}}
+@media (max-width:640px){
+  .homechecks{flex-direction:column;font-size:var(--fs-meta)}
+  .startgrid{grid-template-columns:minmax(0,1fr);gap:var(--s-2)}
+  /* Designer audit #14: "Plan it" stays above the fold on phones. */
+  .home .sheetbox textarea{min-height:120px}
+}

@@ -2,6 +2,13 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## North-star #6, reliability: the search stream keeps alive and resumes (2026-11-21, on main, not deployed)
+- **Keep-alive:** while a search works, the stream sends a small ping every 10 s, so it is never quiet for long stretches (a 2-city run can go 30 s or more between steps).
+- **Resume by run id:** the stream names the run as soon as it is stored. If the stream drops, or goes quiet for 30 s, the page reads the run every 2 s until it is done and then opens its saved result. The plans, layout and price compare are the same, and no second search runs.
+- **The run survives a drop:** sending to a browser that has gone away no longer throws into the run, so the run finishes and saves its result.
+- **Cloud Run timeout:** 120 s (`deploy.sh`); the run itself stops at 90 s. Nothing in our setup cuts at 50 s, so the local proxy is the likely culprit (assumption in the workplan).
+- **Spend:** $0 (fake timers and streams only).
+
 ## North-star 1–4: one page, one conversation (2026-11-21, `next` tag rev 00151, no traffic)
 - **Where:** https://next---itinera-1040045265193.us-west1.run.app (sign-in as usual). Live traffic is unchanged (rev 00100). Promote: `--to-tags next=100`; roll back: `--to-tags stable=100` (or `--to-revisions itinera-00100-lhg=100` until `stable` exists).
 - **One page:** a headline and a box; after the first Send the page builds in place: summary line (guesses outlined, open items "to settle"), a quiet status line, the three plans (one radio group), then the chosen plan below with the table folded to one line, and the total bar with Book. No step pages; the URL becomes the trip's link after the search.

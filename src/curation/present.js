@@ -681,6 +681,8 @@ export function stayFacts(row, anchorLabel, priceLabel) {
       { label: 'Room and beds', main: row.room.main, sub: row.room.sub },
       // Decision #71: the check-in and check-out days moved here from the Journey.
       ...(d ? [{ label: 'Check-in', main: d.in, sub: d.in_sub }, { label: 'Check-out', main: d.out, sub: d.out_sub }] : []),
+      // Roadmap #20: the meal plan in the source's words; no board, no row.
+      ...(row.board ? [{ label: 'Meals', main: row.board, sub: row.source_name ? `As ${row.source_name} lists it` : '' }] : []),
     ] },
     { group: 'Cancellation', items: [
       { label: 'Free cancellation', main: freeCancel, sub: row.cancellation_sub || '' },
@@ -707,10 +709,41 @@ export function stayExtras(s) {
     description: known(s.description) ? s.description : '',
     address: known(s.address) ? s.address : '',
     dates: s.check_in_date ? {
-      in: fmtDay(s.check_in_date), in_sub: known(s.check_in) ? `from ${fmtTime(s.check_in)}` : '',
-      out: fmtDay(s.check_out_date), out_sub: known(s.check_out) ? `by ${fmtTime(s.check_out)}` : '',
+      in: fmtDay(s.check_in_date), in_sub: hotelClock(s.check_in) ? `from ${hotelClock(s.check_in)}` : '',
+      out: fmtDay(s.check_out_date), out_sub: hotelClock(s.check_out) ? `by ${hotelClock(s.check_out)}` : '',
     } : null,
+    // Roadmap #20: the meal plan in the source's words, '' when not given.
+    board: boardOf(s),
+    source_name: known(s.source) && String(s.source).trim() ? String(s.source).trim() : '',
+    facts: hotelFacts(s),
   };
+}
+
+/** A hotel's "15:00" / "15:00:00" as "3:00 pm"; '' when absent or not a clock time. */
+export function hotelClock(v) {
+  const t = known(v) ? String(v).trim() : '';
+  return /^\d{1,2}:\d\d(?::\d\d)?$/.test(t) ? fmtTime(t.slice(0, t.indexOf(':') + 3).padStart(5, '0')) : '';
+}
+
+/** The meal plan as the source words it ("Breakfast Included", "Room Only"), else ''. */
+export const boardOf = (s) => (s && known(s.board) && String(s.board).trim() ? String(s.board).trim() : '');
+
+/**
+ * Roadmap #20: a hotel's small facts for cards and list rows, each from the offer
+ * and in the source's words: check-in and check-out times, the meal plan. A field
+ * the source didn't give drops its item (never "Unknown"). Cancellation has its
+ * own line already (cancellationText, with the hotel's local date).
+ * Returns [{ key, label, text }].
+ */
+export function hotelFacts(s) {
+  const out = [];
+  const inAt = hotelClock(s && s.check_in);
+  const outAt = hotelClock(s && s.check_out);
+  if (inAt) out.push({ key: 'check_in', label: 'Check-in', text: `from ${inAt}` });
+  if (outAt) out.push({ key: 'check_out', label: 'Check-out', text: `by ${outAt}` });
+  const board = boardOf(s);
+  if (board) out.push({ key: 'board', label: 'Meals', text: board });
+  return out;
 }
 
 /** Decision #71: the description shortened at a word near `max` chars, with whether there is more. */

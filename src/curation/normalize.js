@@ -314,6 +314,8 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     wish_states: wishStates(raw),
     check_in: orMissing(raw.check_in),
     check_out: orMissing(raw.check_out),
+    // Roadmap #20: the meal plan in the source's own words ("Breakfast Included"); missing drops its row.
+    board: typeof raw.board === 'string' && raw.board.trim() ? raw.board.trim() : MISSING,
     // Decision #71: the hotel's photo (https only) and its own description as plain text.
     photo: {
       main: photoUrl(raw.photo && raw.photo.main),

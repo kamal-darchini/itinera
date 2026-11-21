@@ -2275,6 +2275,15 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
   </label>${cmp}</div>`;
 }
 
+/**
+ * Roadmap #20: a hotel's small facts in one quiet line, "Check-in from 3:00 pm · Meals Room Only",
+ * each label in ash and its value as the source gives it. No facts, no line.
+ */
+function hotelFactsHtml(facts, cls, tag = 'span') {
+  if (!facts || !facts.length) return '';
+  return `<${tag} class="${cls}">${facts.map((f) => `<span class="hfact"><span class="ash">${esc(f.label)}</span> <span${f.key === 'board' ? '' : ' class="num"'}>${esc(f.text)}</span></span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</${tag}>`;
+}
+
 function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
   const off = Boolean(priced.unpriced);
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
@@ -2288,6 +2297,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
       ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
+      ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
         : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small><small class="pbadge">${esc(priced.badge)}</small></span>`}
     </label>
@@ -2363,6 +2373,7 @@ function hotelRowHtml(s, name, checked, rec, priced, card, i, cmp = '') {
       <span class="mrh"><span class="strong">${esc(card.name)}</span>${recBadge(rec)}
         <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''} · ${esc(card.walk)}${card.district ? ` · ${esc(card.district)}` : ''}</small>
         <small>${esc(card.cancel)}</small>
+        ${hotelFactsHtml(card.facts, 'hfacts', 'small')}
         ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}</span>
       <span class="mrp num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
     </label>

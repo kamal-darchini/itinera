@@ -23,6 +23,7 @@ import { fetchJson, HttpError } from '../http.ts';
 // @ts-ignore: plain JS module
 import { anchorPoint } from '../../src/curation/prefs.js';
 import { minutesToAnchor } from '../geo.ts';
+import { localDateIn } from '../time.ts';
 import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
 
@@ -94,6 +95,16 @@ export function breakfastState(rate: any): 'yes' | 'no' | 'unknown' {
   if (['BB', 'HB', 'FB', 'AI'].includes(board) || /breakfast/.test(name)) return 'yes';
   if (board === 'RO' || /room only/.test(name)) return 'no';
   return 'unknown';
+}
+
+/**
+ * Roadmap #20: the meal plan in LiteAPI's own words (`boardName`, e.g. "Breakfast
+ * Included", "Room Only"), or null when no rate names it. Rooms with different
+ * boards list each once ("Room Only / Breakfast Included"). Never a code like "BI".
+ */
+export function boardText(rates: any[]): string | null {
+  const names = [...new Set((rates || []).map((r: any) => String(r?.boardName || '').trim()).filter(Boolean))];
+  return names.length ? names.join(' / ') : null;
 }
 
 /**
@@ -214,7 +225,9 @@ export function multiRoomCounts(byHotel: Map<string, any>, occ: Occ[]): { missin
 }
 
 /** One hotel's rates → up to two raw stays: the cheapest option, and the cheapest refundable one. */
-export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null, allowUnlinked = false): RawStay[] {
+// hotelTz: the hotel's IANA zone (the city's airport zone; LiteAPI's content gives none),
+// so a free-cancellation deadline reads as the hotel's local date (roadmap #20).
+export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null, allowUnlinked = false, hotelTz: string | null = null): RawStay[] {
   const occ = liteapiOccupancies(brief);
   const refundable = (o: any) => o.rates.every((r: any) => r.cancellationPolicies?.refundableTag === 'RFN');
   const options = roomOptions(rates, occ).sort((a: any, b: any) => a.total - b.total);
@@ -227,7 +240,12 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
       ? p.rates.flatMap((r: any) => r.retailRate.taxesAndFees || []).filter((f: any) => f.included === false).reduce((s: number, f: any) => s + Number(f.amount || 0), 0)
       : undefined;
     const isRfn = refundable(p);
-    const deadline = isRfn ? p.rates.flatMap((r: any) => (r.cancellationPolicies.cancelPolicyInfos || []).map((c: any) => c.cancelTime)).filter(Boolean).sort()[0] : null;
+    // Roadmap #20: the first time a charge applies (cancelTime, with its own `timezone`, "GMT" in
+    // the real responses), as the hotel's local date of the last free minute before it.
+    const firstCharge = isRfn ? p.rates.flatMap((r: any) => r.cancellationPolicies.cancelPolicyInfos || [])
+      .filter((c: any) => c && c.cancelTime)
+      .sort((a: any, b: any) => String(a.cancelTime).replace(' ', 'T').localeCompare(String(b.cancelTime).replace(' ', 'T')))[0] : null;
+    const deadline = firstCharge ? localDateIn(String(firstCharge.cancelTime), hotelTz, { zone: firstCharge.timezone, lastFree: true }) : null;
     const link = bookingUrl ? fillTemplate(bookingUrl, {
       hotelId: hotel.id, checkin: win.check_in, checkout: win.check_out,
       adults: String(brief.travelers.adults), children: brief.travelers.children.join(','),
@@ -271,7 +289,9 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
         // Fees paid at the hotel; unknown when the rate lists no taxes/fees at all.
         fees_per_stay: excluded,
       },
-      cancellation: { free: isRfn, deadline: deadline ? String(deadline).slice(0, 10) : null },
+      cancellation: { free: isRfn, deadline },
+      // Roadmap #20: the meal plan as LiteAPI words it; null drops the row.
+      board: boardText(p.rates),
       amenities: [],
       // R25: what LiteAPI's rates say; everything else is not stated (never "no").
       wish_states: {
@@ -361,6 +381,8 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // searches made the LiteAPI sandbox fail, #66). Every batch goes through the cost
     // guard; if the daily cap refuses a later batch, the batches already priced are kept.
     const byHotel = new Map<string, any>();
+    // Roadmap #20: the hotel's zone, from the city's airport (fixtures/airports.json `tz`).
+    const hotelTz: string | null = (city.airport && ctx.data.airports && ctx.data.airports[city.airport] && ctx.data.airports[city.airport].tz) || null;
     for (let i = 0; i < hotels.length; i += batch) {
       let rates;
       try {
@@ -386,7 +408,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     }
     stats.rate_hotels = byHotel.size;
     stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);
-    const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));
+    const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked, hotelTz) : []));
     stats.stays = stays.length;
     // L7-T3: several rooms never fail silently: count hotels with rates but none for all the rooms.
     const occ = liteapiOccupancies(brief);

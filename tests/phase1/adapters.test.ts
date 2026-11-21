@@ -111,7 +111,8 @@ test('LiteAPI: content near the anchor, hotel type names, then one rates call; c
   const low = byId['la-lp1-low'];
   assert.deepEqual([low.price.nightly * 6, low.price.fees_per_stay, low.cancellation.free, low.room.bathroom], [1150, 48, false, 'private']);
   const rfn = byId['la-lp1-rfn'];
-  assert.deepEqual([rfn.cancellation.free, rfn.cancellation.deadline], [true, '2027-10-02']);
+  // Roadmap #20: cancelTime 2027-10-02T23:59Z is 00:59 on Oct 3 in Lisbon (WEST, +01:00): the hotel's local date.
+  assert.deepEqual([rfn.cancellation.free, rfn.cancellation.deadline], [true, '2027-10-03']);
   assert.equal(low.item_url, 'https://stays.example/hotels/lp1?checkin=2027-10-05&checkout=2027-10-11&adults=2');
   assert.ok(low.to_anchor.walk_min <= 3, 'Chiado hotel is a short walk');
   assert.ok(byId['la-lp3-low'].to_anchor.transit_min > 30, 'airport hotel is far');

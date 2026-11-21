@@ -15,7 +15,7 @@ export type SourceContext = {
   fetch: FetchLike;
   timeoutMs: number;
   now: number;
-  data: { places: any; airports: any; offers: any; hotelsPerCall?: number };
+  data: { places: any; airports: any; offers: any; hotelsPerCall?: number; hotelsPerSearch?: number };
   /** Sources report what they got (per stay window) so a run never ends with an unexplained 0. */
   onStats?: (stats: StayStats) => void;
 };
@@ -32,6 +32,9 @@ export type StayStats = {
   rate_entries: number; // rates across them
   stays: number; // raw stays mapped (before the checks)
   retries?: number; // PM-11: timeouts retried once in this window
+  pool?: number; // Kamal #72: hotels asked for in the content call (ITINERA_HOTELS_PER_SEARCH)
+  rate_calls?: number; // Kamal #72: rates calls made (batches of hotelsPerRatesCall)
+  rates_capped?: boolean; // Kamal #72: a later batch was refused by the daily cap; the batches before it are kept
   rooms?: number; // L7-T3: rooms asked for (only when more than 1)
   multi_room_missing?: number; // L7-T3: hotels with rates, but none for all the rooms together
   multi_room_fallback?: number; // L7-T3: hotels kept by matching rooms without occupancyNumber

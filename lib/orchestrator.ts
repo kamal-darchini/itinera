@@ -40,6 +40,7 @@ import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
+import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -207,7 +208,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
-    data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall } as any,
+    data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall, hotelsPerSearch: settings.limits.hotelsPerSearch } as any,
   };
 
   // Loop 10 (R68): the trip's own limits and the thresholds this run uses, for later evaluation (RL log, #54).
@@ -330,7 +331,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     const stayCache = new Map<string, any[]>();
     // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
     const windowStats: any[] = [];
-    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0} pool=${st.pool ?? '-'} rate_calls=${st.rate_calls ?? '-'}${st.rates_capped ? ' rates_capped' : ''}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => {
@@ -368,6 +369,10 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // Kamal #72: the mix-and-match lists: up to 6 varied good hotels (every searched
+    // window) and up to 5 good flights, as plain JSON on the result.
+    result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans });
+    result.flight_choices = flightChoices(result.flights);
     // Roadmap #6: the engine adds "Built from saved prices" only to plans that pass
     // every check; closest plans (#65) built on cached fares say it too.
     if (liveFailed && result.plans.length && !(result.notes as any[]).some((n) => n.code === 'live_failed')) {
@@ -504,6 +509,9 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
       maxWindows: settings.limits.stayWindowsPerSearch,
     });
+    // Kamal #72: the mix-and-match lists per city (≤ 6 varied good hotels) and per leg (≤ 5 good flights).
+    (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
+    (result.legs || []).forEach((l: any) => { l.flight_choices = flightChoices(l.flights); });
     // R52: each flight leg and each city's stay windows in the run record; and each part's final row.
     for (const pt of result.parts) {
       if (pt.type === 'leg') {

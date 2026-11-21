@@ -29,6 +29,11 @@ export type Settings = {
     stayWindowsPerSearch: number;
     /** Hotels sent in one LiteAPI rates call. */
     hotelsPerRatesCall: number;
+    /**
+     * Kamal #72: hotels near the anchor asked for per stay window (one content call),
+     * priced in batches of hotelsPerRatesCall (200 / 50 = 4 rates calls).
+     */
+    hotelsPerSearch: number;
     /** Roadmap #1: minutes a finished live search is reused for the same brief (0 = off). */
     resultCacheMin: number;
   };
@@ -94,6 +99,7 @@ export function readSettings(env: Env = process.env): Settings {
       },
       stayWindowsPerSearch: num(env, 'ITINERA_STAY_WINDOWS_PER_SEARCH', 2),
       hotelsPerRatesCall: num(env, 'ITINERA_HOTELS_PER_RATES_CALL', 50),
+      hotelsPerSearch: num(env, 'ITINERA_HOTELS_PER_SEARCH', 200),
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
     },
     timeouts: {

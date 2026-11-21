@@ -4975,6 +4975,16 @@ function opAfterBrief() {
 async function opFallbackAnswer(message) {
   if (!S.brief) { opStartTrip(message); return; }
   const q = OP.asking;
+  // Without Ask, an answer that names one of the question's own options picks it, as a tap did (no reading of words).
+  const norm = (t) => String(t).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+  const opt = q && (q.options || []).findIndex((o) => o.label && norm(message).includes(norm(o.label)));
+  if (q && opt >= 0) {
+    const o = q.options[opt];
+    if (q.ai) S.brief = answerAiQuestion(S.brief, q, opt, DATA.places);
+    else if (q.id === 'travelers') S.brief = setBriefField(S.brief, 'travelers', { adults: Number(o.value), children: [] }, DATA.places);
+    else if (['dates', 'destination', 'city_nights', 'between'].includes(q.id)) S.brief = setBriefField(S.brief, q.id, o.value, DATA.places);
+    if (S.brief !== null && !opOpenQuestions(S.brief).some((x) => x.id === q.id && x.text === q.text)) { opAfterBrief(); return; }
+  }
   OP.answers.push(q ? `${opQuestionText(q)} ${message}` : message);
   if (q && q.ai) OP.aiDone.push(q.ai);
   const text = `${S.text}\n${OP.answers.join('\n')}`;

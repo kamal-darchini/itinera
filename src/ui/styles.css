@@ -1724,3 +1724,6 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .mseat{display:block;margin:var(--s-1) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
 .mseat.inc{color:var(--ink)}
 .mseatnote{margin:var(--s-2) 0 0}
+
+/* "Stays with a story" (Kamal): the AI's phrase on a hotel card in that category, quiet like the area note. */
+.hstory{font-size:var(--fs-micro);color:var(--ink)}

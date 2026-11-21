@@ -18,7 +18,7 @@ export const LAYOUT_LIBRARY = {
   // Row ids of comparisonTable and multiComparisonTable ("flight" covers "flight:0", "flight:1"…).
   compare_rows: ['total', 'why', 'flight', 'between', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices'],
   plan_page: ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book'],
-  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel'],
+  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel', 'story'],
 };
 
 // Phase 1: `cards` waits for phase 2; `found_flights` only exists on the
@@ -39,7 +39,7 @@ const REQUIRED = {
   plan_page: ['breakdown', 'book'],
 };
 // Emphasis id → the compare row it highlights.
-const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight' };
+const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight', story: 'stay' };
 
 const WHY_MAX_CHARS = 140;
 
@@ -113,6 +113,8 @@ function summaryNumbers(summary) {
  * Returns { layout, dropped }; layout is null when the input is not an object.
  */
 export const AREA_MAX_CHARS = 60;
+/** "Stays with a story": the AI's short phrase on what makes a hotel notable ("former royal palace"). */
+export const STORY_MAX_CHARS = 50;
 
 export function checkLayout(raw, summary) {
   const dropped = [];
@@ -143,30 +145,39 @@ export function checkLayout(raw, summary) {
   }
   // Roadmap #9: area notes, only for hotels in the summary; any number, or a long line, is dropped.
   const names = new Set(((summary && summary.hotels) || []).map((h) => h.name));
+  // One item per hotel carries its area words, its transfer words (roadmap #24) and its story ("Stays with a
+  // story"); each part is checked on its own (no digits, a length cap), so one bad part never drops the others.
   const area = {};
+  const transfer = {};
+  const stories = {};
+  const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '') : '');
   for (const a of Array.isArray(raw.area_notes) ? raw.area_notes : []) {
     const name = a && a.hotel;
-    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '') : '';
-    if (!names.has(name) || !words || name in area) continue;
-    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`area:${String(name).slice(0, 30)}`); continue; }
-    area[name] = words.charAt(0).toUpperCase() + words.slice(1);
-  }
-  // Roadmap #24: how visitors usually reach each hotel from the airport; the same checks (no digits, ≤ 60 characters).
-  // The page writes "most visitors take …", so a repeated lead-in is trimmed; the distance is ours, never the AI's.
-  const transfer = {};
-  for (const a of Array.isArray(raw.transfer_notes) ? raw.transfer_notes : []) {
-    const name = a && a.hotel;
-    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').replace(/^most visitors (take|use)\s+/i, '') : '';
-    if (!names.has(name) || !words || name in transfer) continue;
-    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`transfer:${String(name).slice(0, 30)}`); continue; }
-    transfer[name] = words.replace(/^(The|A|An) /, (m) => m.toLowerCase()); // it follows "most visitors take"
+    if (!names.has(name)) continue;
+    const tag = String(name).slice(0, 30);
+    const words = clean(a.words);
+    if (words && !(name in area)) {
+      if (words.length > AREA_MAX_CHARS || /\d/.test(words)) dropped.push(`area:${tag}`);
+      else area[name] = words.charAt(0).toUpperCase() + words.slice(1);
+    }
+    // The page writes "most visitors take …", so a repeated lead-in is trimmed; the distance is ours, never the AI's.
+    const xfer = clean(a.transfer).replace(/^most visitors (take|use)\s+/i, '');
+    if (xfer && !(name in transfer)) {
+      if (xfer.length > AREA_MAX_CHARS || /\d/.test(xfer)) dropped.push(`transfer:${tag}`);
+      else transfer[name] = xfer.replace(/^(The|A|An) /, (m) => m.toLowerCase()); // it follows "most visitors take"
+    }
+    const story = clean(a.story);
+    if (story && !(name in stories)) {
+      if (story.length > STORY_MAX_CHARS || /\d/.test(story)) dropped.push(`story:${tag}`);
+      else stories[name] = story;
+    }
   }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer, stories },
     dropped,
   };
 }

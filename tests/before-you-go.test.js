@@ -49,10 +49,10 @@ test('#24: every airport has map coordinates; the line is our straight-line dist
 
 test('#24: the AI note (stubbed layout reply) joins the line, labelled; a note with digits never shows', () => {
   const name = oneCity().plan.stay.name;
-  const { layout } = checkLayout({ transfer_notes: [{ hotel: name, words: 'The metro or a taxi' }] }, { plans: [], hotels: [{ name }] });
+  const { layout } = checkLayout({ area_notes: [{ hotel: name, words: '', transfer: 'The metro or a taxi', story: '' }] }, { plans: [], hotels: [{ name }] });
   const { plan, ctx } = oneCity(layout.transfer_notes);
   assert.equal(transferText(planTransfers(plan, ctx)[0]), 'Lisbon airport (LIS) to Graça: about 6 km in a straight line; most visitors take the metro or a taxi (AI note)');
-  const dropped = checkLayout({ transfer_notes: [{ hotel: name, words: 'aerobus 91, about 20 minutes' }] }, { plans: [], hotels: [{ name }] });
+  const dropped = checkLayout({ area_notes: [{ hotel: name, words: '', transfer: 'aerobus 91, about 20 minutes', story: '' }] }, { plans: [], hotels: [{ name }] });
   assert.deepEqual(dropped.layout.transfer_notes, {});
   assert.deepEqual(dropped.dropped, [`transfer:${name.slice(0, 30)}`]);
   // Even a note that skipped the check (an old stored run) is not shown with digits.

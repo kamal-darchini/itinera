@@ -334,3 +334,53 @@ test('#75 the prototype build inlines the categories', () => {
   assert.match(html, /function wireCategories\(/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// ---- "Stays with a story" (Kamal: "hotels that have something interesting") ----------------------
+// Members are the hotels the AI layout gave a story (stubbed here); the reading's structured
+// fields and the layout's 'story' emphasis place it (#57). No calls.
+const STORIES = { 'Hotel h1': 'former royal palace', 'Hotel h4': 'in a UNESCO-listed old town', 'Hotel h7': 'a converted convent', 'Hotel h10': 'landmark Art Deco building', 'Hotel h13': 'former merchant\'s mansion' };
+
+test('Story: a category of the hotels with a story, shown with 3 or more, placed by the reading', () => {
+  const keys = (b, extra) => shelvesFor(b, bigPool(), extra).shelves.map((x) => x.key);
+  assert.equal(shelfLabel('story'), 'Stays with a story');
+  // Nothing said: just after Best value.
+  assert.deepEqual(keys(READINGS.plain, { stories: STORIES }), ['closest', 'value', 'story', 'toprated', 'five']);
+  // The layout read history or character in the traveler's words ('story' emphasis): first.
+  assert.equal(keys(READINGS.plain, { stories: STORIES, emphasis: ['story'] })[0], 'story');
+  // A 5★ ask lifts it too (above Best value).
+  const lux = keys(READINGS.luxuryWalk, { stories: STORIES });
+  assert.ok(lux.indexOf('story') >= 0 && lux.indexOf('story') < lux.indexOf('value'), lux.join());
+  // Fewer than 3 hotels with a story, or no layout: no category.
+  assert.ok(!keys(READINGS.plain, { stories: { 'Hotel h1': 'former royal palace', 'Hotel h4': 'a castle' } }).includes('story'));
+  assert.ok(!keys(READINGS.plain).includes('story'));
+  // Membership: exactly the hotels with a story (a story on a hotel failing a check doesn't count).
+  const pool = [...bigPool(), st('miss', 100, { failures: ['S1'] })];
+  const members = shelfMembers('story', pool, READINGS.plain, { walkMax: 15, stories: { ...STORIES, 'Hotel miss': 'old castle' } });
+  assert.deepEqual(members.map((s) => s.name).sort(), Object.keys(STORIES).sort());
+  assert.equal(shelfTest('story', pool, { stories: STORIES })(pool[1]), true);
+  assert.equal(shelfTest('story', pool, { stories: STORIES })(pool[0]), false);
+  // The signal comes from the layout's emphasis, never the raw words or wishes.
+  assert.equal(readingSignals({ ...READINGS.plain, text: 'historic UNESCO hotel', wishes: ['historic'] }).story, 0);
+  assert.equal(readingSignals(READINGS.plain, { emphasis: ['story'] }).story, 1);
+});
+
+test('Story: the chip, and on each card in that category a small "Story: …" line labelled AI', () => {
+  const { brief, result, data } = richLisbon();
+  const stories = { 'Sample Stay 0': 'former convent', 'Sample Stay 1': 'in a UNESCO-listed old town', 'Sample Stay 2': 'landmark palace', 'Sample Stay 3': 'old merchant house' };
+  result.layout = { stories };
+  const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
+  const chip = chipsOf(h0).find((c) => c.key === 'story');
+  assert.ok(chip, 'the chip shows');
+  assert.equal(chip.label, 'Stays with a story');
+  assert.doesNotMatch(panelOf(h0), /class="hline hstory"/, 'Recommended cards carry no story line');
+  const h = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
+  const panel = panelOf(h);
+  assert.equal(cardIds(panel).length, chip.count);
+  assert.equal((panel.match(/<span class="hline hstory"><span class="ash">Story:<\/span> [^<]+ <span class="ash">· AI<\/span><\/span>/g) || []).length, chip.count);
+  assert.match(panel, /Story:<\/span> former convent <span class="ash">· AI<\/span>/);
+  assert.match(h, /Historic buildings, landmarks and UNESCO-listed areas, as the AI reads them/);
+  assert.doesNotMatch(h, /undefined|NaN|\[object/);
+  // A late layout adds the stories in place (the chips row redraws, the reading position kept).
+  assert.match(app, /if \(hasStories\) S\.result\.layout = \{ \.\.\.\(S\.result\.layout \|\| \{\}\), stories \};/);
+  assert.match(css, /\.hstory\{font-size:var\(--fs-micro\)/);
+});

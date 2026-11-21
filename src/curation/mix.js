@@ -176,8 +176,11 @@ export function districtOf(s) {
   return a && a !== 'Address not listed' && a.length <= 32 && !/\d/.test(a) ? a : '';
 }
 
-/** One hotel as a card (its price filled per flight by hotelPrice). notes = the AI layout's area_notes by hotel name. */
-export function hotelCard(s, anchor, place, notes = {}) {
+/**
+ * One hotel as a card (its price filled per flight by hotelPrice). notes = the AI layout's area_notes by
+ * hotel name; stories = its stories ("Stays with a story": "former royal palace"), by hotel name.
+ */
+export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
   const x = stayExtras(s);
   const cls = classCell(s);
   return {
@@ -196,6 +199,7 @@ export function hotelCard(s, anchor, place, notes = {}) {
     facts: x.facts,
     district: districtOf(s),
     area_note: (notes && notes[s.name]) || '',
+    story: (stories && typeof stories[s.name] === 'string' && !/\d/.test(stories[s.name]) && stories[s.name]) || '',
     lat: Number.isFinite(s.lat) ? s.lat : null,
     lng: Number.isFinite(s.lng) ? s.lng : null,
     // The street address (roadmap #5) and the city, else the area and the city.

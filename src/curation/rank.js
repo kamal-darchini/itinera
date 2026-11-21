@@ -26,6 +26,7 @@
 
 import { fmtMoney, fmtDuration, fmtTime } from './time.js';
 import { isNearMiss } from './options.js';
+import { anchorMinutes } from './present.js';
 
 /** Defaults the reading moves (see rankWeights). Per traveler for flights; hotels in shares of the pool's median price. */
 export const RANK_DEFAULTS = {
@@ -202,7 +203,12 @@ export function hotelScore(s, w, opts) {
 
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
 const ratingWords = (s) => (rkRating(s) === null ? 'no rating yet' : `${rkRating(s).toFixed(1)}/10`);
-const walkWords = (s) => (walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`);
+// Same words as the card's distance line: a stay shown by transit says transit (live: "56 min walk" vs "23 min by transit").
+const walkWords = (s) => {
+  const a = anchorMinutes(s);
+  if (a && a.mode === 'transit' && Number.isFinite(a.min)) return `${a.min} min by transit`;
+  return walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`;
+};
 
 /**
  * Up to 3 hotel cards: { offer, labels, reason }, from the stays priced for one window.

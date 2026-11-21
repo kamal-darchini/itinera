@@ -917,6 +917,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sphoto:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .pimg{display:block;width:100%;height:auto;aspect-ratio:3 / 2;object-fit:cover;background:var(--mist)}
 .pholder{background:linear-gradient(135deg,var(--mist),var(--tint) 55%,var(--mist))}
+.hcard .pholder{position:relative}
+.hcard .pholder::after{content:"No photo from the hotel";position:absolute;inset:0;display:grid;place-items:center;color:var(--ash);font-size:var(--fs-micro)}
 .shname{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:1.2;margin:0}
 .shtext .ash{margin-top:var(--s-1)}
 .shopen{margin-top:var(--s-3);font-size:var(--fs-ui)}
@@ -6483,7 +6485,12 @@ function hotelScore(s, w, opts) {
 
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
 const ratingWords = (s) => (rkRating(s) === null ? 'no rating yet' : `${rkRating(s).toFixed(1)}/10`);
-const walkWords = (s) => (walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`);
+// Same words as the card's distance line: a stay shown by transit says transit (live: "56 min walk" vs "23 min by transit").
+const walkWords = (s) => {
+  const a = anchorMinutes(s);
+  if (a && a.mode === 'transit' && Number.isFinite(a.min)) return `${a.min} min by transit`;
+  return walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`;
+};
 
 /**
  * Up to 3 hotel cards: { offer, labels, reason }, from the stays priced for one window.

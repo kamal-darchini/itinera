@@ -907,6 +907,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sphoto:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .pimg{display:block;width:100%;height:auto;aspect-ratio:3 / 2;object-fit:cover;background:var(--mist)}
 .pholder{background:linear-gradient(135deg,var(--mist),var(--tint) 55%,var(--mist))}
+.hcard .pholder{position:relative}
+.hcard .pholder::after{content:"No photo from the hotel";position:absolute;inset:0;display:grid;place-items:center;color:var(--ash);font-size:var(--fs-micro)}
 .shname{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:1.2;margin:0}
 .shtext .ash{margin-top:var(--s-1)}
 .shopen{margin-top:var(--s-3);font-size:var(--fs-ui)}

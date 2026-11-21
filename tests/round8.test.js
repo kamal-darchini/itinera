@@ -95,3 +95,15 @@ test('round 9: flight cards show each layover with its wait, and the journey is 
   assert.equal(layoverText([{ airport: 'JFK' }]), 'JFK');
   assert.match(app, /· \$\{esc\(d\.stops\)\} · \$\{esc\(d\.journey\)\} total<\/small>/);
 });
+
+test('round 9 live: a hotel reached by transit says transit in its reason too; a hotel with no photo says so', async () => {
+  const { hotelPicks } = await import('../src/curation/rank.js');
+  const brief = { prefs: {}, toggles: {}, travelers: { adults: 1, children: [] }, budget: {}, anchor: { value: 'Chiado' } };
+  const mk = (id, total, extra) => ({ id, name: id, total, nights: 2, stars: 3, review: { score10: 8, count: 500 }, failures: [], cancellation: { free: false }, ...extra });
+  const out = hotelPicks([mk('near', 200, { minutes_to_anchor: 6, anchor_mode: 'walk' }), mk('far', 100, { minutes_to_anchor: 23, anchor_mode: 'transit' })], brief);
+  const far = out.picks.find((p) => p.offer.id === 'far');
+  assert.ok(far, JSON.stringify(out.picks.map((p) => p.offer.id)));
+  assert.match(far.reason, /23 min by transit/);
+  assert.doesNotMatch(far.reason, /min walk/);
+  assert.match(css, /\.hcard \.pholder::after\{content:"No photo from the hotel"/);
+});

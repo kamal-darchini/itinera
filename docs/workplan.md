@@ -13,6 +13,12 @@ _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
 
+- **2026-11-22: Kamal's round 4 (themes through the journey) on `next`, rev 00156. 100% traffic still rev 00100; `classic` (00102) untouched. Stopped for Kamal's live review.**
+  - Each theme: a faint scene (Coastal waves, Alpine ridgelines, Desert dunes, City skyline, Classic paper grid) as an SVG mask over the theme colour at 7%, fixed at the bottom; its ink (≥ 4.5:1 everywhere, light and dark) on the steps bar, folded step rows, Choose buttons, the chosen card's ring, the total bar and Book, the send button, links and focus rings; the emoji beside the theme's name; a themed searching line (replaced by the outcome); a small flourish above the final plan. Ideas, built and rejected: `docs/design/themes.md`.
+  - Assumption (PL): "by each nte use an emoji" read as "by each theme"; emoji kept to the picker, the confirmation, the AI avatar and the plan flourish (not on every row: clutter).
+  - polish-shots 1280/1520 × light/dark × 5 themes: 0 contrast issues, 0 sideways scroll, logo/column Δx 0, pinned ≤ 15%, CLS ≤ 0.05 except a saved-trip link at 1280 (0.055).
+  - Tests 915/915 (Node 22 copy, Node 26), tsc, next build. Live (local, real keys): 1 reading, 1 search, 1 chat message ("change theme" → picker) ≈ $0.01.
+
 - **2026-11-22: one page desktop polish (polish-findings #2, #3, #5–#10, #12, #14, #16) + Kamal's round 3 (4 items) on `next`, rev 00155. 100% traffic still rev 00100; `classic` (00102) untouched. Kamal: stop here for his live demo.**
   - Before → after (scripts/polish-shots.mjs, 1280/1440/1520, light/dark, all 5 themes): pinned chrome 33% → 15% (1280) / 28% → 13% (1520); total + Book pinned (bar top y 3,358 → 728 of 800); summary one calm line (no defaults, no raw ids, labels never break); one left edge: logo vs column |Δx| 60/180 px → 0 at 1280/1440/1520; right margin to the docked chat 108/228 → 48 px (same as the left); avatar once per run; "Searching now" replaced by its outcome; straight step underline; theme picker with Skip (Classic); CLS asking-dates 0.15 → 0.05, theme picker 0.07 → 0.03, saved-trip link 0.52–0.57 → 0.03–0.07 (1440 still 0.069 over the 0.05 target).
   - Round 3: clicks on the hotel step never move the page (height held, clicked control anchored; tested); finished steps fold to one row each (aria-expanded, reopen on click, only the current step open); a full-width "Choose …" button on every flight and hotel card (picks and moves on); the column widens beside the docked chat (hotels 3–4 a row).

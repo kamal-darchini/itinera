@@ -2,6 +2,9 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## One page: themes through the journey (2026-11-22, `next` rev 00156, no traffic)
+- Each theme now has a faint scene at the bottom of the page and its own colour on everything that marks the journey (steps, rows, Choose, the chosen card, Book, links, focus), checked for contrast in light and dark; the emoji sits beside the theme's name; the searching line and a small plan flourish speak in the theme. What was rejected and why: `docs/design/themes.md`. Spend ≈ $0.01.
+
 ## One page: desktop polish + Kamal round 3 (2026-11-22, `next` rev 00155, no traffic)
 - Calmer frame on desktop: the total and Book stay pinned; one slim pinned strip (steps + the trip in one line) instead of three stacked bars; one left edge from the logo down; no jumps while things load; a Skip on the theme picker.
 - Kamal's round 3: clicking on a step never moves the page; finished steps fold to one row each; a clear "Choose …" button on every card; the page uses the width beside the chat. Spend ≈ $0.01.

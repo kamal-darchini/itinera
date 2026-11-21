@@ -123,7 +123,7 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **13 · ✅ Live rev 00064. Calm loading and empty states.** Plans, Plan, share-link open and trips list open with quiet placeholder shapes in the real layout, then fade in. No layout jump.
 - Size S · Calls: none · Kamal: no. Checks: (a) layout shift under 0.02; (b) a slow share link shows placeholders, never blank; (c) no animation with reduced motion.
 
-**14 · One type and spacing scale.** A 4 px grid, 5 text sizes, 2 weights, tabular numerals on every price, one set of radii and elevations.
+**14 · ✅ Live rev 00067. One type and spacing scale.** A 4 px grid, 5 text sizes, 2 weights, tabular numerals on every price, one set of radii and elevations.
 - Size M · Calls: none · Kamal: no. Checks: (a) a script finds no off-scale values (or each is justified); (b) prices line up at 375, 768 and 1280 px; (c) before and after screenshots of all screens.
 
 **15 · ✅ Live rev 00063. Book it: a clear hand-off.** Before leaving, one block per flight and stay says what to pick on the other site (flight numbers, room, rate, cancellation), and each button says where it opens.
@@ -141,7 +141,7 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **19 · ✅ Live rev 00065. Honest wording and errors.** One voice ("We checked 40 hotels", never "No results"), a designed message for every odd state, and a one-line "what we did not check" under the totals.
 - Size S · Calls: none · Kamal: no. Checks: (a) no "undefined", "null" or raw ids in the UI; (b) each stubbed edge case names a next step; (c) Kamal reads the 10 key strings.
 
-**20 · Hotel facts in plain rows.** Check-in time, free cancellation until a date, breakfast, bed type, from fields the search already returns.
+**20 · ✅ Live rev 00067 (meals, refund date; check-in times and bed type need a new call). Hotel facts in plain rows.** Check-in time, free cancellation until a date, breakfast, bed type, from fields the search already returns.
 - Size M · Calls: none if the fields are already in the rates response; otherwise stop and ask · Kamal: only if a new endpoint is needed. Checks: (a) fields confirmed in a recorded fixture first; (b) a missing field shows no row; (c) refundable date in hotel local time.
 
 ## Later / needs Kamal

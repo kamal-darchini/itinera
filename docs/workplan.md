@@ -3,6 +3,7 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (later): live = rev 00068** (round 10: calendar, flight cards, no Leave home; #14, #20; hotel list dedupe). In build: #75 hotel shelves. The roadmap queue is empty after #75: ask the PM for a refill.
 - **2026-11-21: live = rev 00065** (#17 compare two, #19 wording + docs/copy.md for Kamal). In build: #14 type scale and #20 hotel facts. Queue after that: PM refill.
 - **2026-11-21 (earlier): live = rev 00064** (#13 calm loading, #18 keep my place). In build: #17 compare two picks and #19 wording. Then #14 type scale and #20 hotel facts.
 - **2026-11-20 (late night): live = rev 00063** (Book hand-off #15 and day-by-day #16 added). Next: #13 calm loading, #18 keep my place, #19 wording.

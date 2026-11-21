@@ -2,6 +2,15 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Round 10 and roadmap #14 / #20 (2026-11-21, live rev 00068)
+- **Plan page:**
+  - a trip calendar beside Day by day: flight days dotted, nights banded per city (Lisbon and Porto apart, named on their first night), with a legend;
+  - "Leave home" removed;
+  - outbound and return are separate cards, and the price sits below with no rule.
+- **Hotels:** "See all" counts hotels, not room rates (331 → one row per hotel). Meals ("Breakfast Included") and the free-cancellation date are shown in the hotel's local date. Category shelves (#75) are in build.
+- **#14:** one type and spacing scale (375 off-scale values → 0, a script and a test keep it there), and tabular numerals on every price and time.
+- **Needs Kamal:** check-in times and bed type need a new LiteAPI call (/data/hotel); the Home headline size change needs a design OK.
+
 ## Roadmap #17 and #19 (2026-11-21, live rev 00065)
 - **Compare two:** tap "Compare" on any two flights or hotels. A side-by-side table shows the difference first ("British Airways: $187 more, 49 m faster than Delta"), marks only the rows that differ, and offers "Choose this one" on each side. It survives Back and refresh.
 - **Wording:** one calm voice ("We checked N flights and M places to stay …"). Every odd state (past dates, too long, party too big, city not covered, cap reached, searches paused, no hotels for these dates) has a named message and a next step. Raw server text and ids never reach the page, and a test guards it. Voice guide: `docs/copy.md` (10 key strings for Kamal).

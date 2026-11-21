@@ -1,4 +1,24 @@
-# Itinera roadmap: the next 12
+# Itinera roadmap
+
+## North-star queue (Kamal, 2026-11-21): this list wins over the older items below
+North star: a very easy flow, a clean and sleek UI, the fewest buttons and controls, and the AI in charge of changing the page whenever the traveler asks.
+
+1. **One page, one conversation.** Home → trip check → Plans → Plan become one page that builds in place as the conversation goes. No step pages; the URL still opens a saved trip.
+2. **The chat asks the questions.** "Three things to check" and its option lists become chat turns ("Which dates in late February?"). The traveler answers in words.
+3. **The AI arranges the page.** One tool, `show(...)`: the chat can focus, expand, hide, reorder or compare sections ("only nonstop", "put the two cheapest side by side", "show me the Porto hotel") and scroll to them. The page follows what the traveler asked.
+4. **Controls diet.** Designer audit: count every visible control per screen and remove what the chat can do. Keep Book, the chat box and a few essentials (target ≤ 3 visible controls per screen). Chips become a read-only summary.
+5. **Sleek visual pass.** Designer review against Apple HIG: motion (calm transitions as the page changes), type, spacing, dark mode, phone first.
+6. **Search progress in the chat.** While a search runs, the chat shows calm progress and the first results as they land. Fix the stream that dropped at about 50 s on long searches (keep-alive and resume).
+7. **Chat remembered per trip.** Reopening a trip brings its conversation back (store, not only the tab).
+8. **Voice input on phones.** The browser's speech input in the chat box (free, no new service).
+9. **Every trip question answered by chat.** Entry rules for any country (AI, labelled, with the official link), airport-to-hotel, weather, what to pack.
+10. **Chat evals, live.** Run the 32 evals against the real model once per release (about $0.05; needs Kamal's OK) and track the score.
+11. **Trains between cities** (backlog): the chat offers a train for the hop where it makes sense.
+12. **Which would you book?** The rating card becomes one question in the chat (closes the rating-card decision).
+
+---
+
+## Earlier queue: the next 12
 
 _Owner: PM. 2026-11-20. Queue for decision #70 (never idle). Goal #67: a professional planner a traveler trusts and enjoys. Ranked by value ÷ cost, with no-new-cost items first. Size: S < one build, M = one engineer build, L > one build. "Calls" = paid API calls added per search. Already live, so not listed: share link (#69), print, trip strip (Polish 4)._
 

@@ -62,8 +62,8 @@ test('L4-D3: an estimated price reads "Our estimate, not a live price"; a test-m
   assert.equal(p.rows[1].no_link, 'No booking link (test mode)');
   // Roadmap #15: the page renders one hand-off block per part (it replaced the 4-column table), the "Book →" label unchanged.
   assert.match(app, /<section class="hoff">/);
-  assert.match(app, /esc\(NO_LINK_TEST_TEXT\)/);
-  assert.match(app, /'Close' : 'Book →'/);
+  assert.match(app, /esc\(HANDOFF_NO_LINK_TEXT\)/); // Designer audit: the page says "Booking link not available yet"
+  assert.match(app, /aria-controls="book">Book →<\/button>/); // Designer audit: Close is the drawer's × now
 });
 
 // ---- L4-D8: why this plan, on the Plan page ----------------------------------------------
@@ -137,7 +137,7 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   assert.equal(panel(st({ room: { ...base.stay.room, rooms: 3 } })).rows[1].hint2, "Choose 3 rooms on the site; the link doesn't set the room count.");
   assert.equal(panel(base).rows[1].hint2, '');
   // Roadmap #15: the hand-off block shows the link's hint under it; the room count sits on the Room line (tests/handoff-timeline.test.js).
-  assert.match(app, /\$\{link\(x\.button\)\}\$\{x\.hint \? `<small>\$\{esc\(x\.hint\)\}<\/small>` : ''\}/);
+  assert.match(app, /\$\{hoButton\(x\.button\)\}\$\{x\.hint \? `<small>\$\{esc\(x\.hint\)\}<\/small>` : ''\}/);
   const all = [result.plans[1], base, st({ price_type: 'estimate' }), st({ unconfirmed: ['pets'] })].map((x) => JSON.stringify(panel(x)));
   for (const [i, j] of all.entries()) {
     assert.equal(/Book on/.test(j), i === 0, `"Book on" only in (a): ${i}`);

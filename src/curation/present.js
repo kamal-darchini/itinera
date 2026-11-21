@@ -583,10 +583,10 @@ export function timelineLine(d, offer, ctx) {
  */
 const PARTY_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
 
-/** Polish 4 (P4-1): the plan bar's line under the total. One traveler: "for one", no "each". */
+/** Polish 4 (P4-1): the plan bar's line under the total. One traveler: "for 1" (Designer audit), no "each". */
 export function partyTotalLine(n, perPerson) {
   const who = PARTY_WORDS[n] || String(n);
-  return n === 1 ? `for ${who}` : `for ${who} · ${fmtMoney(perPerson)} each`;
+  return n === 1 ? 'for 1' : `for ${who} · ${fmtMoney(perPerson)} each`;
 }
 
 /** Polish 4 (P4-4): the Plans lead without the stutter ("Lowest price: Lowest total. …" → "Lowest price · …"). */

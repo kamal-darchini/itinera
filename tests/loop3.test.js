@@ -120,8 +120,8 @@ test('D-3: the class cell reads "4★" with "as listed on <source>" as a subline
   assert.equal(classText(plan.stay), '4★ (as listed on StaySite)');
   const none = r.stays.find((s) => s.id === 'none');
   assert.deepEqual(classCell(none), { main: 'Class not listed', sub: '' });
-  // The page renders the split cell in the Stay table.
-  assert.match(read('src/ui/app.js'), /esc\(row\.class_cell\.main\)\}\$\{sub\(row\.class_cell\.sub\)\}/);
+  // The Plan page reads "Hotel class 4★" with "As listed on <source>" as its title (Designer audit).
+  assert.match(read('src/ui/app.js'), /title="\$\{esc\(classTitle\(row\.class_cell\.sub\)\)\}"` : ''\}>\$\{row\.class_cell\.sub \? `Hotel class \$\{esc\(row\.class_cell\.main\)\}`/);
 });
 
 // ---- D-4: swipe hint above the comparison, right-edge fade while it can scroll ----

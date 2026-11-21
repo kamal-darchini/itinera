@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts, NO_LINK_TEST_TEXT,
+  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -47,7 +47,7 @@ import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead
 import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
-import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
+import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT } from '../curation/handoff.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -132,12 +132,30 @@ function link(l) {
   return `<a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener"${title}>${esc(l.text)} ↗</a>`;
 }
 
-/** Source cell: a small "Sample" tag + the simulated label, at most two lines, then the link (D-02). */
+/**
+ * Designer audit: "Checked live on LiteAPI, 2 h ago" reads "Checked 2 h ago" (and "Seen on
+ * Aviasales 3 h ago" reads "Seen 3 h ago"), the full line with the provider kept as a title.
+ */
+export function shortChecked(main) {
+  const m = /^Checked live on .+, (.+ ago)$/.exec(main) || /^Seen on .+? (\d.* ago)$/.exec(main);
+  if (!m) return main;
+  return `${main.startsWith('Seen') ? 'Seen' : 'Checked'} ${m[1]}`;
+}
+
+/** Source cell (Plan page only): a small "Sample" tag + the short checked line (provider as its title), then the link (D-02). */
 function sourceCell(src) {
   const tag = src.sample ? '<span class="stag" title="Sample data, not real prices">Sample</span>' : '';
-  const noLink = src.no_link ? `<small>${esc(src.no_link)}</small>` : '';
-  return `${tag}<span class="${src.sample ? 'ash' : ''}">${esc(src.main)}</span>${sub(src.sub)}${link(src.link)}${noLink}`;
+  const noLink = src.no_link ? `<small>${esc(HANDOFF_NO_LINK_TEXT)}</small>` : '';
+  const short = shortChecked(src.main);
+  const title = short !== src.main ? ` title="${esc(src.main)}"` : '';
+  return `${tag}<span class="${src.sample ? 'ash' : ''}"${title}>${esc(short)}</span>${sub(src.sub)}${link(src.link)}${noLink}`;
 }
+
+/** "as listed on LiteAPI" → "As listed on LiteAPI" (the class's source, kept as a tooltip). */
+const classTitle = (t) => (t ? t[0].toUpperCase() + t.slice(1) : '');
+
+/** Designer audit: Plan page wording for facts the curation words for its tables. */
+const planWords = (t) => String(t || '').replace(/private bathroom \(assumed, hotel\)/, 'Private bathroom').replace(/^private bathroom$/, 'Private bathroom');
 
 function clearTimers() {
   S.timers.forEach(clearTimeout);
@@ -1482,10 +1500,60 @@ function backToPlans() {
   location.hash = plansHash(S.runId);
 }
 
+/**
+ * Designer audit: Copy link, Add to calendar, Send to my partner and Print sit in one
+ * "Share" menu (a button with aria-haspopup; arrows move, Esc closes, focus returns).
+ * The items keep their data-* hooks, so wireShare and takeAway handle them as before.
+ */
 function planHeadActs(key) {
-  // Roadmap #5: two quiet hand-offs, made in the browser (src/ui/takeaway.js).
-  const take = `<button class="ul ash takelink" type="button" data-ics="${esc(key)}">Add to calendar</button><span class="copyrow"><button class="ul ash takelink" type="button" data-send="${esc(key)}">Send to my partner</button><span class="copied" role="status" aria-live="polite"></span></span>`;
-  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}${take}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button></span>`;
+  const item = (attr, text) => `<button class="shitem" type="button" role="menuitem" tabindex="-1" ${attr}>${text}</button>`;
+  const items = [
+    S.runId ? item(`data-copy="${esc(planHash(S.runId, key))}"`, 'Copy link') : '',
+    item(`data-ics="${esc(key)}"`, 'Add to calendar'),
+    item(`data-send="${esc(key)}"`, 'Send to my partner'),
+    item('data-print', 'Print or save as PDF'),
+  ].join('');
+  return `<span class="phacts shmenu"><span class="copied" role="status" aria-live="polite"></span><button class="btn ghost sm shbtn" type="button" id="shareBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="shareMenu">Share</button><span class="shpop" id="shareMenu" role="menu" aria-labelledby="shareBtn" hidden>${items}</span></span>`;
+}
+
+/** The Share menu's keyboard and pointer behaviour (one listener set, for every plan page). */
+function wireShareMenu() {
+  const menuOf = (t) => t && t.closest && t.closest('.shmenu');
+  const close = (m, focus) => {
+    const pop = m.querySelector('.shpop');
+    if (pop.hidden) return;
+    pop.hidden = true;
+    m.querySelector('.shbtn').setAttribute('aria-expanded', 'false');
+    if (focus) m.querySelector('.shbtn').focus();
+  };
+  const open = (m, at) => {
+    const pop = m.querySelector('.shpop');
+    pop.hidden = false;
+    m.querySelector('.shbtn').setAttribute('aria-expanded', 'true');
+    const items = [...pop.querySelectorAll('[role="menuitem"]')];
+    if (items.length) items[at === 'last' ? items.length - 1 : 0].focus();
+  };
+  document.addEventListener('click', (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    const m = menuOf(t);
+    document.querySelectorAll('.shmenu').forEach((x) => { if (x !== m) close(x, false); });
+    if (!m) return;
+    if (t.closest('.shbtn')) { if (m.querySelector('.shpop').hidden) open(m); else close(m, true); return; }
+    if (t.closest('[role="menuitem"]')) close(m, true); // the item's own action runs in wireShare
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    const m = menuOf(e.target);
+    if (!m) return;
+    const pop = m.querySelector('.shpop');
+    const items = [...pop.querySelectorAll('[role="menuitem"]')];
+    const i = items.indexOf(e.target);
+    if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); e.stopPropagation(); close(m, true); return; }
+    if (e.target.closest('.shbtn') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); open(m, e.key === 'ArrowUp' ? 'last' : 'first'); return; }
+    if (i < 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
+    else if (e.key === 'Tab') close(m, false);
+  });
 }
 
 function planStaleHtml() {
@@ -1495,6 +1563,9 @@ function planStaleHtml() {
   return `<p class="small info pstale"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
 }
 
+/** Where a copy or send says "Copied": next to the link, or beside the Share menu. */
+const feedbackSpot = (el) => el.parentElement.querySelector('.copied') || (el.closest('.shmenu') && el.closest('.shmenu').querySelector('.copied'));
+
 /** One listener for every screen: Copy link and Check prices again. */
 function wireShare() {
   document.addEventListener('click', async (e) => {
@@ -1503,7 +1574,7 @@ function wireShare() {
     if (copy) {
       const withPick = copy.hasAttribute('data-copy-pick') && S.result && S.mix && S.mix.for === S.result && S.result.plans.length;
       const ok = await copyText(shareUrl(location.href, withPick ? plansHash(S.runId, pickOf(S.mix)) : copy.dataset.copy));
-      const out = copy.parentElement.querySelector('.copied');
+      const out = feedbackSpot(copy);
       if (!out) return;
       out.textContent = copyFeedback(ok);
       out.classList.add('on');
@@ -1573,7 +1644,7 @@ async function takeAway(btn) {
   const url = S.runId ? shareUrl(location.href, planHash(S.runId, key)) : '';
   if (btn.dataset.ics) { downloadIcs(planIcs(plan, S.brief, DATA, { now: Date.now(), url }), icsFileName(plan, S.brief, DATA.places)); return; }
   const text = planSummaryText(plan, S.brief, DATA, { url, checkedAt: S.checkedAt, now: Date.now() });
-  const out = btn.parentElement.querySelector('.copied');
+  const out = feedbackSpot(btn);
   const said = sendFeedback(await sendSummary(text, 'Our trip plan'));
   if (!out || !said) return;
   out.textContent = said;
@@ -2982,7 +3053,7 @@ function stayHeadHtml(row, city) {
   const maps = `<a class="ul ext shmaps" href="${esc(mapsFor(row, city))}" target="_blank" rel="noopener">Open in Google Maps</a>`;
   return `<div class="shead">
     ${media ? `<button class="sphoto" type="button" tabindex="-1" data-photo="${esc(row.id)}" aria-haspopup="dialog">${photoHtml(row, 'main')}</button>` : ''}
-    <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type ? `<p class="small ash">${esc(row.type)}</p>` : ''}<p class="shlinks">${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}${maps}</p></div>
+    <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type && !/^hotels?$/i.test(row.type) ? `<p class="small ash">${esc(row.type)}</p>` : ''}<p class="shlinks">${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}${maps}</p></div>
   </div>`;
 }
 
@@ -3044,7 +3115,10 @@ function wirePhotos(root = app()) {
  * grouped Hotel · Location · Room · Cancellation · Price. No wide table.
  */
 function stayFactsHtml(groups) {
-  const item = (x) => `<div><dt>${esc(x.label)}</dt><dd${x.label === 'Hotel class' && !x.sub ? ' class="ash"' : ''}>${x.source ? sourceCell(x.source) : `${esc(x.main)}${sub(x.sub)}`}</dd></div>`;
+  // Designer audit: "Hotel class 2★"; the source's "as listed on …" moves from a subline to the title.
+  const isClass = (x) => x.label === 'Hotel class';
+  const ddAttr = (x) => (isClass(x) ? `${x.main === 'Class not listed' ? ' class="ash"' : ''}${x.sub ? ` title="${esc(classTitle(x.sub))}"` : ''}` : '');
+  const item = (x) => `<div><dt>${esc(x.label)}</dt><dd${ddAttr(x)}>${x.source ? sourceCell(x.source) : `${esc(planWords(x.main))}${isClass(x) ? '' : sub(planWords(x.sub))}`}</dd></div>`;
   return `<div class="sfacts">${groups.map((g) => `<section class="sg"><h5>${esc(g.group)}</h5><dl>${g.items.map(item).join('')}</dl></section>`).join('')}</div>`;
 }
 
@@ -3053,7 +3127,7 @@ function stayAltHtml(row, anchorLabel, priceLabel) {
   return `<li class="salt">
     <div class="srow">
       <span class="sn">${thumbHtml(row)}<span class="snt"><span class="tagc">${esc(row.tag)}</span><span class="strong">${esc(row.stay.main)}</span></span></span>
-      <span class="sc${row.class_cell.sub ? '' : ' ash'}">${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</span>
+      <span class="sc${row.class_cell.sub ? '' : ' ash'}"${row.class_cell.sub ? ` title="${esc(classTitle(row.class_cell.sub))}"` : ''}>${row.class_cell.sub ? `Hotel class ${esc(row.class_cell.main)}` : esc(row.class_cell.main)}</span>
       <span class="sw num">${esc(row.to_anchor.main)}<small>${esc(anchorLabel.replace(/^To /, 'to '))} · our estimate</small></span>
       <span class="sv num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</span>
       <span class="sp num"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.delta)}</small>${row.source && row.source.badge ? `<small class="pbadge">${esc(row.source.badge)}</small>` : ''}<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button></span>
@@ -3067,13 +3141,19 @@ function stayAltHtml(row, anchorLabel, priceLabel) {
  * pick on the other site, the price we saw (source and age), and a button that says
  * where it opens (new tab, rel=noopener, ↗). Lines come from src/curation/handoff.js.
  */
+/** Designer audit: the hand-off's action is a full-width primary button, opening in a new tab. */
+function hoButton(l) {
+  const title = S.sample ? ' title="Sample link to a placeholder site"' : '';
+  return `<a class="btn hobtn" href="${esc(l.url)}" target="_blank" rel="noopener"${title}>${esc(l.text)} <span aria-hidden="true">↗</span><span class="sr"> (opens in a new tab)</span></a>`;
+}
+
 function handoffHtml(blocks) {
   const line = (x) => `<div><dt>${esc(x.label)}</dt><dd>${nwText(x.text)}${x.sub ? `<small>${nwText(x.sub)}</small>` : ''}</dd></div>`;
   return `<div class="hoffs">${blocks.map((x) => `<section class="hoff">
     <h4 class="hoh">${bookStepHtml(x.title)}</h4>
     <dl class="hol">${x.lines.map(line).join('')}</dl>
     <p class="hop"><span class="strong num">${esc(x.price.main)}</span>${x.price.subs.map((t) => `<small>${esc(t)}</small>`).join('')}</p>
-    <p class="hoa">${x.button ? `${link(x.button)}${x.hint ? `<small>${esc(x.hint)}</small>` : ''}` : `<span class="small ash">${esc(NO_LINK_TEST_TEXT)}</span>`}</p>
+    <p class="hoa">${x.button ? `${hoButton(x.button)}${x.hint ? `<small>${esc(x.hint)}</small>` : ''}` : `<span class="small ash">${esc(HANDOFF_NO_LINK_TEXT)}</span>`}</p>
     <p class="hon">${esc(x.note)}</p>
   </section>`).join('')}</div>`;
 }
@@ -3122,6 +3202,11 @@ function tripDaysHtml(days, cal = '') {
  * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
  * Phase 2 shows Lowest price only, so there are no swaps here yet (L9).
  */
+/** A plan title whose date range ends it: the range is one unbreakable span. */
+function rangeTitleHtml(title, range) {
+  return title.endsWith(range) ? `${esc(title.slice(0, title.length - range.length))}<span class="nowrap">${esc(range)}</span>` : esc(title);
+}
+
 function renderMultiPlan(key) {
   clearTimers();
   const r = S.result;
@@ -3160,7 +3245,7 @@ function renderMultiPlan(key) {
       ${backToPlansHtml()}
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
-        <h3 tabindex="-1">${esc(head.title)}</h3>
+        <h3 tabindex="-1">${rangeTitleHtml(head.title, fmtDateRange(b.dates.start, b.dates.end))}</h3>
         ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
@@ -3186,7 +3271,7 @@ function renderMultiPlan(key) {
       </div>
 
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <h3 class="bookh">Book in ${book.rows.length} steps</h3>
+        ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(multiHandoffBlocks(plan, c))}
         ${book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
@@ -3194,7 +3279,7 @@ function renderMultiPlan(key) {
       </div></div>
       <div class="pbar">
         <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small></p>
-        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
+        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
   </div>`;
@@ -3202,23 +3287,29 @@ function renderMultiPlan(key) {
   wirePhotos();
 }
 
-// Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
-// screen wherever the reader is; focus moves into it and Esc closes it.
+/** Designer audit: the drawer's head: its title and a × Close at the top-right. */
+function bookHeadHtml(steps) {
+  return `<div class="bookhd"><h3 class="bookh">Book in ${steps} steps</h3><button class="bookx" type="button" data-bookclose aria-label="Close"><span aria-hidden="true">×</span></button></div>`;
+}
+
+// Polish 1 (P1-1): the Book drawer opens on screen wherever the reader is; focus moves
+// into it and Esc or × closes it. Designer audit: while it is open the sticky plan bar
+// is hidden (it would cover the drawer); the drawer then sits at the bottom of the screen.
 function wireBook() {
   const btn = document.getElementById('bookBtn');
   const drawer = document.getElementById('book');
   const panel = drawer.closest('.panel');
   const setOpen = (open, focus) => {
     S.bookOpen = open;
-    panel.style.setProperty('--pbar-h', `${document.querySelector('.pbar').offsetHeight}px`);
     drawer.classList.toggle('open', open);
+    panel.classList.toggle('bookon', open);
     btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Close' : 'Book →';
     if (!focus) return;
     if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
   };
   if (S.bookOpen) setOpen(true, false);
   btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
+  drawer.querySelector('[data-bookclose]').addEventListener('click', () => setOpen(false, true));
   drawer.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); } });
 }
 
@@ -3239,7 +3330,7 @@ function renderPlan(key) {
   const toggleText = (part) => {
     const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
     if (!from.length) return '';
-    return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Swap in another plan's ${part}`;
+    return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Use a different ${part}`;
   };
   const sOther = toggleText('stay');
   const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
@@ -3291,21 +3382,21 @@ function renderPlan(key) {
       ${backToPlansHtml()}
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
-        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, <span class="nowrap">${esc(fmtDateRange(b.dates.start, b.dates.end))}</span></h3>
         ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
-        <h3 class="bookh">Book in ${book.rows.length} steps</h3>
+        ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
         ${handoffHtml(handoffBlocks(plan, { ...c, places: DATA.places }))}
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
         <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
-        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">${S.bookOpen ? 'Close' : 'Book →'}</button>
+        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
   </div>`;
@@ -3392,6 +3483,7 @@ function route() {
   if (S.routeName === 'plans' && r.name !== 'plans') savePlace({ scroll: true, leaving: true });
   S.prevRouteName = S.routeName;
   S.routeName = r.name;
+  S.bookOpen = false; // Designer audit: a route change or reload never reopens the Book drawer
   // Share link: a trip that isn't the one on the page is read from the store first.
   if (r.runId && !(S.runId === r.runId && S.result)) { openTrip(r.runId, h, r.name); window.scrollTo(0, 0); return; }
   if (r.name === 'plans') {
@@ -3401,6 +3493,7 @@ function route() {
     const y = keptScroll();
     window.scrollTo(0, y);
     if (y) requestAnimationFrame(() => { if (onPlansRoute() && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
+    routeIn();
     if (h !== '#/' && h !== '') focusTitle();
     return;
   }
@@ -3413,7 +3506,21 @@ function route() {
   else if (r.name === 'about') renderAbout();
   else renderHome();
   window.scrollTo(0, 0);
+  routeIn();
   if (h !== '#/' && h !== '') focusTitle();
+}
+
+/**
+ * Designer audit: a route change fades in only the new main section, from opacity .6 and
+ * 8 px lower, over --dur-reveal (CSS .routein); none with reduced motion. Never from 0.
+ */
+function routeIn() {
+  const el = app().firstElementChild;
+  if (!el || reducedMotion()) return;
+  el.classList.remove('routein');
+  void el.offsetWidth; // restart the animation on a redraw of the same screen
+  el.classList.add('routein');
+  el.addEventListener('animationend', () => el.classList.remove('routein'), { once: true });
 }
 
 function initTheme() {
@@ -3445,5 +3552,6 @@ export function startApp(env) {
   watchPlansReading();
   watchPlace();
   wireShare();
+  wireShareMenu();
   route();
 }

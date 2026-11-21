@@ -29,8 +29,13 @@ export const PREF_SPEC = {
   area: { said: 'area_said', area: true },
   // Decision #65: open to paying for a better cabin (one extra flight search, #64). Not a threshold.
   upgrade_interest: { said: 'upgrade_said', bool: true },
+  // Kamal: "ask if user wants the price of the fare with seat selection". Not a threshold: it changes
+  // what the flight step tells them about seat fees (src/curation/mix.js seatLine / seatStepNote).
+  seats: { said: 'seats_said', choice: ['choose', 'any'] },
 };
 export const PREF_KEYS = Object.keys(PREF_SPEC);
+/** The seats pref in words, on its chip and in its menu. */
+export const SEATS_TEXT = { choose: 'Seat choice: included', any: 'Any seat' };
 
 function hours(min) {
   const h = Math.floor(min / 60);
@@ -198,6 +203,7 @@ export function prefChips(brief) {
   if (p.upgrade_interest) add('upgrade_interest', 'Also show a better cabin', p.upgrade_interest);
   if (p.min_review) add('min_review', `Reviews ${p.min_review.value.toFixed(1)} or more`, p.min_review);
   if (p.checked_bag) add('checked_bag', p.checked_bag.value === 'no' ? 'Carry-on only' : 'A checked bag each', p.checked_bag);
+  if (p.seats) add('seats', SEATS_TEXT[p.seats.value], p.seats);
   const hc = brief.toggles && brief.toggles.hotel_class;
   if (hc && hc.on && hc.said) chips.push({ id: 'pref:hotel_class', text: `Hotel class ${hc.min_stars}★ or more ${brief.reader === 'keywords' ? '(read by keywords)' : hc.mark === 'set' ? '(you set it)' : `(you said "${hc.said}")`}`, mark: hc.mark === 'set' ? 'set' : 'inferred', key: 'hotel_class' });
   return chips;
@@ -227,6 +233,7 @@ export function prefMenuItems(key, brief, config, places) {
   const s = PREF_SPEC[key];
   if (!s) return [];
   const anchor = brief.anchor && brief.anchor.value;
+  if (key === 'seats') return [{ label: SEATS_TEXT.choose, value: 'choose', current: cur === 'choose' }, { label: SEATS_TEXT.any, value: 'any', current: cur === 'any' }];
   if (key === 'upgrade_interest') return [{ label: 'Also show a better cabin', value: true, current: cur === true }, { label: 'Economy only', value: null, current: cur !== true }];
   if (s.bool) return [{ label: 'Flights at any hour', value: true, current: cur === true }, { label: 'Our usual flight hours', value: null, current: cur !== true }];
   if (s.choice) return [{ label: 'Carry-on only', value: 'no', current: cur === 'no' }, { label: 'A checked bag each', value: 'yes', current: cur === 'yes' }, { label: 'Our usual bags', value: null, current: cur === null }];

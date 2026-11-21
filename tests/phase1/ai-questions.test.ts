@@ -46,7 +46,7 @@ test('AQ4: questions is a plain list of {id (enum of the 10 types), ask}: no uni
   assert.equal(s.properties.questions.type, 'array');
   assert.deepEqual(s.properties.questions.items.required, ['id', 'ask']);
   assert.deepEqual(s.properties.questions.items.properties.id.enum, QUESTION_IDS);
-  assert.equal(QUESTION_IDS.length, 10);
+  assert.equal(QUESTION_IDS.length, 11); // + seats (Kamal: the fare with seat selection)
   assert.equal(s.properties.questions.items.properties.ask.type, 'string');
   const r = await read('seattle to lisbon mar 12-19, very walkable, leave after 10am', (x) => {
     x.walkable = 'read'; x.anchor = 'old town'; x.loop4.depart_after = '10:00'; x.loop4.depart_strength = 'read';

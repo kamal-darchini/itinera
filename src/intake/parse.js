@@ -886,6 +886,7 @@ const AI_ASK = {
   nights_split: 'How many nights in each city?', between: 'How will you get between the cities?',
   budget: 'Do you have a budget in mind?', walk: 'How far are you happy to walk from the hotel?',
   connections: 'How long a connection is fine?', cabin: 'Which cabin would you like?', hotel_class: 'What kind of hotel?',
+  seats: 'Do you want to choose your seats? It often costs extra on basic fares.',
 };
 /** The model's id → the code's question id for the same thing. */
 const CODE_ID = { children_ages: 'child_ages', nights_split: 'city_nights' };
@@ -937,6 +938,11 @@ export function aiQuestionOptions(id, brief) {
     return [opt('Any hotel class', ['toggle:hotel_class', { on: false, budget: false, strength: 'hard' }]),
       ...[3, 4, 5].map((n) => opt(`${n}★ or more`, ['toggle:hotel_class', { on: true, min_stars: n, budget: false, strength: 'hard' }])),
       opt('Budget stay · class not checked', ['toggle:hotel_class', { on: false, budget: true, strength: 'hard' }])];
+  }
+  if (id === 'seats') {
+    // Kamal: the fare with seat selection. Already read from their words or set on its chip → nothing to ask.
+    if (brief.prefs && brief.prefs.seats) return null;
+    return [opt('Yes, show fares with seat choice', ['pref:seats', 'choose']), opt('No, any seat is fine', ['pref:seats', 'any'])];
   }
   return null; // dates, nights_split, between: only through the code's own questions
 }

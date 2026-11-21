@@ -229,6 +229,10 @@ export function normalizeFlight(raw, brief, config, airports) {
     fare_total: fare === null ? MISSING : fare,
     // PM-10: the source priced each child at the adult fare (searched as adults).
     children_as_adults: raw.children_priced_as_adults === true,
+    // Kamal (seat choice): only what the source says. Ignav gives no fare brand or seat data, so this is
+    // 'unknown' today; a source that does would set 'included' or 'not_included' (and the brand's name).
+    seat_choice: ['included', 'not_included'].includes(raw.seat_choice) ? raw.seat_choice : 'unknown',
+    fare_brand: typeof raw.fare_brand === 'string' && raw.fare_brand.trim() ? raw.fare_brand.trim().slice(0, 40) : null,
     bags,
     total: fare === null ? MISSING : fare + bags.total,
   };

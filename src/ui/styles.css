@@ -1718,3 +1718,9 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
   .msplitstep{width:100%;justify-content:space-between}
   .msplita .btn{min-height:44px}
 }
+/* ---- Seat choice with the fare (Kamal) ----------------------------------------------------
+   One quiet line on a flight card: the fact the fare data gives ("Includes seat choice", or that
+   a Basic fare leaves it out), and the step's one note when no fare says anything about seats. */
+.mseat{display:block;margin:var(--s-1) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.mseat.inc{color:var(--ink)}
+.mseatnote{margin:var(--s-2) 0 0}

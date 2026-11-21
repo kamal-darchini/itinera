@@ -67,6 +67,27 @@ export function sameHotel(a, b) {
 }
 
 /**
+ * Kamal: "See all 331 hotels" from 200 hotels: each room rate was its own row. One row per hotel:
+ * its cheapest offer that passes every check, else its cheapest offer. `keep` (the selected offer)
+ * stands for its hotel when given.
+ */
+export function onePerHotel(stays, keep = null) {
+  const best = new Map();
+  const keyOf = (s) => (s.hotel_id && s.hotel_id !== 'missing' ? `${s.source}|${s.hotel_id}` : s.id);
+  const rankOf = (s) => [(s.failures || []).length ? 1 : 0, Number.isFinite(s.total) ? s.total : Infinity];
+  for (const s of stays) {
+    const k = keyOf(s);
+    const cur = best.get(k);
+    if (keep && s.id === keep.id) { best.set(k, s); continue; }
+    if (cur && keep && cur.id === keep.id) continue;
+    if (!cur) { best.set(k, s); continue; }
+    const [a1, a2] = rankOf(s); const [b1, b2] = rankOf(cur);
+    if (a1 < b1 || (a1 === b1 && a2 < b2)) best.set(k, s);
+  }
+  return [...best.values()];
+}
+
+/**
  * The Recommended weights for this trip: the defaults, moved by what the reading set.
  * opts.walkStressed: the traveler stressed walkability (the walk toggle or pref, or the layout's emphasis).
  */

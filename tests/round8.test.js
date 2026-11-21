@@ -107,3 +107,12 @@ test('round 9 live: a hotel reached by transit says transit in its reason too; a
   assert.doesNotMatch(far.reason, /min walk/);
   assert.match(css, /\.hcard \.pholder::after\{content:"No photo from the hotel"/);
 });
+
+test('Kamal: "See all" counts hotels, not room rates (one row per hotel: cheapest passing rate; the selected rate kept)', async () => {
+  const { onePerHotel } = await import('../src/curation/rank.js');
+  const r = (id, hotel_id, total, failures = []) => ({ id, hotel_id, source: 'liteapi', total, failures });
+  const stays = [r('a1', 'A', 300), r('a2', 'A', 250, ['S2']), r('a3', 'A', 280), r('b1', 'B', 100), r('c1', 'missing', 90), r('c2', 'missing', 95)];
+  assert.deepEqual(onePerHotel(stays).map((s) => s.id).sort(), ['a3', 'b1', 'c1', 'c2']);
+  assert.deepEqual(onePerHotel(stays, stays[0]).map((s) => s.id).sort(), ['a1', 'b1', 'c1', 'c2']);
+  assert.match(app, /const all = onePerHotel\(allOffers, /);
+});

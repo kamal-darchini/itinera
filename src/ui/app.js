@@ -39,7 +39,7 @@ import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
-import { flightPicks, hotelPicks, listView, sameHotel, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
+import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
@@ -2488,8 +2488,9 @@ function mixHtml() {
     return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${panel}`;
   };
   /** One city's hotel picks and list. all: every stay of the window (passing or not); extra: shown hotels with no price here. */
-  const hotelBlock = (all, extra, sel, name, hid, labels, mkCard) => {
-    all.forEach((s) => seeStay(st, s));
+  const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard) => {
+    allOffers.forEach((s) => seeStay(st, s));
+    const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
     const hp = hotelPicks(all, S.brief, ro);
     const picks = [...hp.picks];
     const selIn = sel && all.find((s) => sameHotel(s, sel));

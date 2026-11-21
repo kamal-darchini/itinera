@@ -13,6 +13,7 @@ import { MemoryStore } from '../../lib/store/memory.ts';
 import { criticScore, criticVsRating, honestyItems, pearson, spearman, CRITIC_WEIGHTS } from '../../src/curation/critic.js';
 import { data, NOW, liveSettings, budgetFor, fakeFetch, providerRoutes, lisbonBrief, never } from './helpers.ts';
 import { readSettings } from '../../lib/settings.ts';
+import { snapshotResult } from '../../lib/trip.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BOOKING = { ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/h/{hotelId}' };
@@ -37,7 +38,7 @@ test('(a) Same input, same score: two identical runs, and the engine result vs i
   assert.ok(a.run.critic_score! >= 0 && a.run.critic_score! <= 1);
   assert.deepEqual(a.run.critic, b.run.critic);
   const snap = await a.store.getResult(a.run.id);
-  const again = criticScore(JSON.parse(snap!.json), await lisbonBrief(), { intakeSource: 'claude' });
+  const again = criticScore(snapshotResult(snap!), await lisbonBrief(), { intakeSource: 'claude' });
   assert.deepEqual(again, a.run.critic, 'the share-link snapshot scores the same, so old runs can be scored offline');
   for (let i = 0; i < 3; i++) assert.deepEqual(criticScore(a.result, await lisbonBrief(), { intakeSource: 'claude' }), again);
 });

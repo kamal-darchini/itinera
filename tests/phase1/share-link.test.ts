@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runSearch } from '../../lib/orchestrator.ts';
-import { readTrip, saveSnapshot, MAX_SNAPSHOT_BYTES } from '../../lib/trip.ts';
+import { readTrip, saveSnapshot, snapshotResult, MAX_SNAPSHOT_BYTES } from '../../lib/trip.ts';
+import { randomBytes } from 'node:crypto';
 import { chooseSources } from '../../lib/providers/index.ts';
 import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
@@ -57,9 +58,22 @@ test('Share: missing, unfinished, failed and unkept runs answer with a reason, n
 
 test('Share: a result too big for one Firestore document is not kept, and the run still works', async () => {
   const store = new MemoryStore();
-  const big = { plans: [], pad: 'x'.repeat(MAX_SNAPSHOT_BYTES + 1) };
+  // Random text barely compresses, so it stays over the limit once gzipped.
+  const big = { plans: [], pad: randomBytes(MAX_SNAPSHOT_BYTES).toString('base64') };
   assert.equal(await saveSnapshot(store, ID, big, { checkedAt: NOW, sample: false }), false);
   assert.equal(await store.getResult(ID), null);
   assert.equal(await saveSnapshot(store, ID, { plans: [] }, { checkedAt: NOW, sample: false, relaxations: ['nonstop_off'] }), true);
   assert.deepEqual((await store.getResult(ID))!.relaxations, ['nonstop_off']);
+});
+
+test('Share: a 1 MB result of the 200-hotel kind (repetitive JSON) is kept gzipped and reads back the same (live bug, rev 00052+)', async () => {
+  const store = new MemoryStore();
+  const stays = Array.from({ length: 1800 }, (_, i) => ({ id: `liteapi:${i}`, name: `Hotel ${i % 200}`, total: 500 + i, review: { score10: 8.5, count: 1200 }, cancellation: { free: i % 2 === 0 }, description: 'A calm hotel near the river with views over the old town. '.repeat(10) }));
+  const result = { plans: [], stays };
+  assert.ok(JSON.stringify(result).length > 1_000_000);
+  assert.equal(await saveSnapshot(store, ID, result, { checkedAt: NOW, sample: false }), true);
+  const snap = (await store.getResult(ID))!;
+  assert.ok(snap.json.startsWith('gz:') && snap.json.length < MAX_SNAPSHOT_BYTES);
+  assert.deepEqual(snapshotResult(snap), result);
+  assert.deepEqual(snapshotResult({ ...snap, json: JSON.stringify({ old: true }) }), { old: true }, 'old plain-JSON snapshots still read');
 });

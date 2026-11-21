@@ -12,6 +12,7 @@
 // tapped relaxations, the sources (sample / live) and the deployed revision.
 // Never throws: a store error is a miss.
 
+import { snapshotResult } from './trip.ts';
 import { createHash } from 'node:crypto';
 import type { Store, BriefCacheEntry, ResultSnapshot } from './store/types.ts';
 
@@ -59,7 +60,7 @@ export async function lookup(store: Store, key: string, nowMs: number, ttlMs: nu
     if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs >= ttlMs) return null;
     const snapshot = await store.getResult(entry.run_id);
     if (!snapshot || snapshot.sample) return null;
-    return { entry, snapshot, result: JSON.parse(snapshot.json), ageMs };
+    return { entry, snapshot, result: snapshotResult(snapshot), ageMs };
   } catch (e: any) {
     console.warn(`result cache lookup failed: ${e?.message || e}`);
     return null;

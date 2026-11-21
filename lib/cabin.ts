@@ -19,6 +19,7 @@
 // would cost one Ignav call per leg (2–3) per tap, and the legs' stay windows
 // interlock; left for later.
 
+import { packJson, snapshotResult } from './trip.ts';
 import { configWithRelaxations, judgeCabinFlights } from '../src/curation/engine.js';
 import { cabinFlightList } from '../src/curation/mix.js';
 import { isMultiCity } from '../src/intake/parse.js';
@@ -60,7 +61,7 @@ export async function cabinFlights(body: any, deps: SearchDeps): Promise<CabinAn
   // The run's own result: its relaxations, its fastest journeys (F2) and its set-aside wishes.
   let snap: { json: string; relaxations: string[] } | null = null;
   let result: any = null;
-  try { snap = await deps.store.getResult(runId); result = snap ? JSON.parse(snap.json) : null; } catch { result = null; }
+  try { snap = await deps.store.getResult(runId); result = snap ? snapshotResult(snap) : null; } catch { result = null; }
   const relaxations = snap?.relaxations || [];
   const config = configWithRelaxations(deps.data.config, relaxations);
 
@@ -117,7 +118,7 @@ export async function cabinFlights(body: any, deps: SearchDeps): Promise<CabinAn
     // Kept for 3 h under its own id (not a run: #/trip/<id> can't open it).
     try {
       const snapId = crypto.randomUUID();
-      await deps.store.saveResult({ run_id: snapId, checked_at: answer.checked_at, sample: false, relaxations, json: JSON.stringify(answer) });
+      await deps.store.saveResult({ run_id: snapId, checked_at: answer.checked_at, sample: false, relaxations, json: packJson(JSON.stringify(answer)) });
       await remember(deps.store, key, snapId, checkedAt);
     } catch (e: any) {
       console.warn(`[run ${runId}] cabin ${cabin} not cached: ${e?.message || e}`);

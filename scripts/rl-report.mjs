@@ -13,6 +13,8 @@
 // one, or from an inline `result` in a file; that score is shown, not saved.
 // No paid call: no provider, no Anthropic.
 
+import { gunzipSync } from 'node:zlib';
+const unpack = (t) => JSON.parse(t.startsWith('gz:') ? gunzipSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t);
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { criticScore, criticVsRating, CRITIC_VERSION } from '../src/curation/critic.js';
@@ -51,7 +53,7 @@ async function fromStore(limit) {
   for (const r of runs) {
     if (typeof r.critic_score !== 'number' && r.status === 'done' && r.rating) {
       const snap = await store.getResult(r.cache_of || r.id).catch(() => null);
-      out.push(rescore(r, snap ? JSON.parse(snap.json) : null));
+      out.push(rescore(r, snap ? unpack(snap.json) : null));
     } else out.push(r);
   }
   return { runs: out, store: settings.store };

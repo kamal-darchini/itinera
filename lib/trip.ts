@@ -7,10 +7,23 @@
 // see the build notes: the run id would become a bearer secret, and this read
 // should stop returning the brief's raw text.
 
+import { gzipSync, gunzipSync } from 'node:zlib';
 import type { Store, ResultSnapshot } from './store/types.ts';
 
-/** Firestore caps a document at 1 MiB; leave room for the other fields. */
+/** Firestore caps a document at 1 MiB; leave room for the other fields. Checked on the stored (compressed) text. */
 export const MAX_SNAPSHOT_BYTES = 900_000;
+
+/**
+ * Results grew past 1 MiB with the 200-hotel pool (#72), so they are stored gzipped, as
+ * "gz:" + base64 (about 6× smaller). Old snapshots are plain JSON; both read back here.
+ */
+export function packJson(json: string): string {
+  return `gz:${gzipSync(Buffer.from(json, 'utf8')).toString('base64')}`;
+}
+export function snapshotResult(snap: { json: string }): any {
+  const t = snap.json;
+  return JSON.parse(t.startsWith('gz:') ? gunzipSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t);
+}
 
 /**
  * Keep the result of a finished run. Never throws: a run whose result can't be
@@ -18,7 +31,7 @@ export const MAX_SNAPSHOT_BYTES = 900_000;
  */
 export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[] }): Promise<boolean> {
   try {
-    const json = JSON.stringify(result);
+    const json = packJson(JSON.stringify(result));
     const bytes = Buffer.byteLength(json, 'utf8');
     if (bytes > MAX_SNAPSHOT_BYTES) {
       console.warn(`[run ${runId}] result not kept for the share link: ${bytes} bytes`);
@@ -48,7 +61,7 @@ export async function readTrip(store: Store, id: string): Promise<{ status: numb
   const snap = await store.getResult(id);
   if (!snap) return { status: 409, body: { reason: 'not_kept', status: run.status } };
   let result: unknown;
-  try { result = JSON.parse(snap.json); } catch { return { status: 409, body: { reason: 'not_kept', status: run.status } }; }
+  try { result = snapshotResult(snap); } catch { return { status: 409, body: { reason: 'not_kept', status: run.status } }; }
   return {
     status: 200,
     // Roadmap #7: the earlier answers, so the rating card opens as the traveler left it.

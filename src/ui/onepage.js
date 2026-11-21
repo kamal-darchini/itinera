@@ -230,7 +230,7 @@ export function arrangementDigest(arr, page) {
 
 // ---- The summary line (§4, AC-N7) ----------------------------------------------------------------
 
-const Q_WORDS = { origin: 'from', destination: 'to', dates: 'dates', travelers: 'who', city_nights: 'nights per city', between: 'between the cities' };
+const Q_WORDS = { origin: 'from', destination: 'to', dates: 'dates', travelers: 'who', city_nights: 'nights per city', between: 'between the cities', child_ages: "children's ages", ages: "children's ages" };
 
 /**
  * The read-only summary: the chips the brief gives (said / guessed), then one "to settle" item per
@@ -238,10 +238,12 @@ const Q_WORDS = { origin: 'from', destination: 'to', dates: 'dates', travelers: 
  */
 export function summaryItems(chips, questions = []) {
   const open = new Set((questions || []).map((q) => q.id));
-  const items = (chips || []).filter((c) => !c.static && !(c.id === 'route' && open.has('destination') && /To\?/.test(c.text)) && !(c.id === 'dates' && open.has('dates')))
+  // Polish #6: only what the traveler said, our guesses and the open items; a default never shows here.
+  const items = (chips || []).filter((c) => !c.static && c.mark !== 'default' && !(c.id === 'route' && open.has('destination') && /To\?/.test(c.text)) && !(c.id === 'dates' && open.has('dates')))
     .map((c) => ({ id: c.id, text: c.text, state: c.mark === 'inferred' ? 'guess' : 'set' }));
   for (const q of questions || []) {
-    const w = Q_WORDS[q.id] || (q.ai ? '' : q.id);
+    // Never a raw field id: the question's own words when we have no short name (polish #6).
+    const w = Q_WORDS[q.id] || (q.ai ? '' : String(q.text || '').replace(/[?.]\s*$/, '').toLowerCase());
     if (!w) continue;
     if (items.some((x) => x.id === `settle:${q.id}`)) continue;
     items.push({ id: `settle:${q.id}`, text: `${w}: ${OP_COPY.toSettle}`, state: 'open' });

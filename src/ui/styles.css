@@ -1995,3 +1995,55 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 .opprogw[hidden]{display:none}
 .opprogw .opprog{margin:0;padding:var(--s-2) 0}
 .opprogw + .opchatslot + .opsecs > .opsec:first-child{margin-top:var(--s-5)}
+/* ---- Polish round (north-star #5, docs/design/polish-findings.md; desktop first, phones unchanged) ---- */
+/* #6 the summary: one calm line (two at most on desktop); a label never breaks. */
+.opsi{white-space:nowrap}
+.opsumline{font-size:var(--fs-body);line-height:var(--lh-ui)}
+/* #3 one slim strip pinned at the top: the steps, and the summary in one short line beside them. */
+.opsum{position:static;border-bottom:0;padding:var(--s-2) 0 0}
+.opprogw{top:0}
+.opprogrow{display:flex;align-items:center;gap:var(--s-4);border-bottom:1px solid var(--mist)}
+.opprogw .opprog{flex:0 0 auto;border-bottom:0;padding:var(--s-1) 0}
+.opmini{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-meta);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+@media (max-width:1099px){.opmini{display:none}}
+/* #9 the current step's underline is straight (a square-bottomed tab, not a pill). */
+.oppb{border-radius:var(--r-s) var(--r-s) 0 0;padding:var(--s-1) var(--s-2)}
+.oppi.done button.oppb:hover{box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+/* #7 one left edge: the plan head flush with the column; sections without an inset edge (the focus rule is drawn outside). */
+.op .ph{padding:var(--s-6) 0 0}
+.op #sec-plans > h3{font-size:var(--fs-h2);font-weight:300;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:var(--s-4) 0 0}
+.opsec{border-left:0;padding-left:0;margin-left:0;position:relative}
+.opsec::before{content:"";position:absolute;left:calc(-1 * var(--s-3));top:0;bottom:0;width:2px;background:transparent;transition:background-color var(--dur-hover) var(--ease)}
+.opsec.ophl::before,.opsec.ophls::before{background:var(--terra)}
+/* #14 type on the scale. */
+.op .tccity{font-size:var(--fs-micro)}
+/* #10 composer frames: no hairline over an empty log; the hero card is the field; the docked field ring meets 3:1. */
+.askp.opcentered .asklog:empty + .opcompose .opform{border-top:0}
+.op[data-state="empty"] .askp.opcentered .askin{box-shadow:none}
+.askp.opdocked .askin{box-shadow:var(--ring-ash)}
+.askp.opdocked .askin:focus{box-shadow:var(--ring-ink)}
+/* #10 no layout jumps: the date panel holds its height as it mounts. */
+.opqw .datepanel{min-height:176px}
+/* #16 the footer's links are real targets. */
+.opfoot .footnav a,.opfoot .signout button{display:inline-block;padding:var(--s-1) 0}
+/* #5 the theme picker: Skip is a plain line under the cards. */
+.opthskip{margin:var(--s-3) 0 0;font-size:var(--fs-ui)}
+@media (min-width:68.75em){ /* 1100 px */
+  /* #8 chat text keeps a readable measure. */
+  .askp.opchat .askturn .askpart{max-width:60ch}
+  /* #3 the pick bar in one row, about 72 px. */
+  .opmix ~ .mixbar{flex-wrap:nowrap;padding:var(--s-3) var(--s-5);box-shadow:none}
+  .opmix ~ .mixbar .mixsel{flex-direction:row;flex-wrap:nowrap;gap:var(--s-2);overflow:hidden}
+  .opmix ~ .mixbar .mixtot{flex-direction:row;align-items:baseline;gap:var(--s-2);white-space:nowrap}
+  /* #2 the total and Book pinned to the bottom of the page column whenever a plan is shown. */
+  body.opbooked{--pbar-h:72px;--op-col-pad:max(var(--gutter),calc((100% - 664px) / 2))}
+  body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 664px) / 2))}
+  body.opbooked .op{padding-bottom:calc(var(--s-8) + var(--s-8))}
+  .opbook .pbar{position:fixed;left:0;right:0;bottom:0;z-index:6;min-height:72px;border-radius:0;padding:var(--s-3) var(--op-col-pad);box-shadow:none}
+  body.opdock .opbook .pbar{right:var(--ask-w)}
+  .opbook .pbar .t{display:flex;align-items:baseline;gap:var(--s-3);font-size:var(--fs-title)}
+  .opbook .pbar .t small{margin-top:0}
+  .opbook .pbar .chgd:empty{display:none}
+  .opbook .book.open{position:fixed;left:0;right:0;bottom:var(--pbar-h);z-index:6}
+  body.opdock .opbook .book.open{right:var(--ask-w)}
+}

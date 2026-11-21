@@ -76,7 +76,7 @@ export function askStateHtml(kind) {
 export function askLogHtml(state) {
   const turns = state.turns || [];
   // One page: the last turn may carry a component (a trip-check question, the theme picker), mounted by the page.
-  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}`)).join('');
+  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}`)).join('');
   const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
@@ -707,4 +707,14 @@ export function askWaiting(text) {
   ASK.pending = Boolean(text);
   ASK.waiting = text || '';
   askDraw();
+}
+
+/** One page: replace a line the page said (e.g. "Searching now") with its outcome, in place. False when it isn't the last line. */
+export function askReplaceNote(oldText, newText) {
+  const last = ASK.turns[ASK.turns.length - 1];
+  if (!ASK.started || !last || last.role !== 'itinera' || (last.parts || []).length !== 1 || last.parts[0].text !== oldText) return false;
+  last.parts = [{ text: String(newText), source: 'note' }];
+  askSaveNow();
+  askDraw();
+  return true;
 }

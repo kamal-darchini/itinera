@@ -725,3 +725,55 @@ test('Round 2 (B): the steps bar is its own sticky strip at the top of the page 
   assert.match(css, /\.opsum\{position:sticky;top:0;z-index:6/, 'the summary above it on wide screens');
   assert.match(css, /@media \(max-width:640px\)\{\.opsum\{position:static\}/, 'phones pin only the steps bar');
 });
+
+// ---- Polish round (north-star #5, docs/design/polish-findings.md; desktop) ------------------------
+
+test('Polish #6: the summary shows what was said, guesses and open items; never a default or a raw field id; a label never breaks', () => {
+  const items = summaryItems([{ id: 'route', text: 'Seattle → Lisbon', mark: 'read' }, { id: 'cabin', text: 'Economy', mark: 'default' }, { id: 'anchor', text: 'Near Chiado', mark: 'default' }], [{ id: 'child_ages', text: 'How old are the children?' }, { id: 'pets', text: 'Are you bringing a pet?' }]);
+  assert.deepEqual(items.map((x) => x.text), ['Seattle → Lisbon', "children's ages: to settle", 'are you bringing a pet: to settle']);
+  assert.match(css, /\.opsi\{white-space:nowrap\}/);
+});
+
+test('Polish #2, #3, #7, #9: the total bar is pinned on desktop; one slim pinned strip carries the steps and the summary; one left edge; a straight underline', () => {
+  const desk = css.slice(css.indexOf('/* ---- Polish round'));
+  assert.match(desk, /\.opbook \.pbar\{position:fixed;left:0;right:0;bottom:0;z-index:6;min-height:72px/);
+  assert.match(desk, /body\.opdock \.opbook \.pbar\{right:var\(--ask-w\)\}/, 'never under the chat column');
+  assert.match(desk, /\.opsum\{position:static/, 'the full summary scrolls away');
+  assert.match(desk, /\.opmini\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+  assert.match(desk, /\.op \.ph\{padding:var\(--s-6\) 0 0\}/);
+  assert.match(desk, /\.opsec\{border-left:0;padding-left:0;margin-left:0;position:relative\}/);
+  assert.match(desk, /\.oppb\{border-radius:var\(--r-s\) var\(--r-s\) 0 0/);
+  const { dom } = onResults();
+  try {
+    const mini = document.querySelector('#opProg .opmini');
+    assert.ok(mini && /Seattle → Lisbon/.test(mini.textContent), 'the summary rides in the steps strip');
+    assert.equal(document.getElementById('stop'), null);
+  } finally { dom.restore(); }
+});
+
+test('Polish #5: the theme picker has a clear Skip (Classic; change it later by asking)', async () => {
+  const be = backend(null, { prefs: null });
+  const { dom, prefsSaved } = start('#/', { theme: false, backend: be });
+  try {
+    await until(() => document.querySelector('[data-opthskip]'), 'Skip');
+    click(document.querySelector('[data-opthskip]'));
+    assert.equal(document.documentElement.dataset.opTheme, 'classic');
+    await until(() => prefsSaved.length === 1, 'kept');
+    assert.match(lastTurn(), /Classic for now\. Say "change theme" any time\./);
+    assert.equal(document.querySelector('.opthemes'), null, 'the picker is gone');
+  } finally { dom.restore(); }
+});
+
+test('Polish #8, #12, #16: the avatar once per run of replies; the search\'s outcome replaces its "Searching now" line; Stop is a real button', async () => {
+  const { dom, searches } = start('#/', { theme: 'coastal' });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'searching', 'searching');
+    assert.ok(document.getElementById('stop').classList.contains('btn'));
+    await until(() => state() === 'results', 'results');
+    assert.equal(searches.length, 1);
+    assert.equal(turns().filter((t) => /Searching now/.test(t)).length, 0, 'no stale "Searching now" above the outcome');
+    const ai = [...document.querySelectorAll('#askLog .askturn')];
+    for (let i = 1; i < ai.length; i++) if (ai[i].classList.contains('askai') && ai[i - 1].classList.contains('askai')) assert.equal(ai[i].querySelector('.opav'), null, 'no second avatar in a run');
+  } finally { dom.restore(); }
+});

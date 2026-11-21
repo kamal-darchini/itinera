@@ -56,7 +56,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../cu
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote } from './chat.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
@@ -4926,7 +4926,11 @@ function opSetState(st) {
 function opDrawSummary() {
   const box = opById('sec-summary');
   if (!box) return;
-  if (!S.brief) { box.hidden = true; return; }
+  if (!S.brief) {
+    box.hidden = !OP.reading;
+    if (OP.reading) opById('opSumLine').innerHTML = `<span class="opsi op-open">${esc(themeOf(OP.theme).loading)}</span>`;
+    return;
+  }
   box.hidden = false;
   const qs = S.result ? [] : opOpenQuestions(S.brief);
   opById('opSumLine').innerHTML = summaryHtml(summaryItems(briefChips(S.brief), qs));
@@ -5040,7 +5044,10 @@ function opPick(q, v, said) {
 function opThemeWidget(box) {
   if (!box) return;
   box.innerHTML = `<fieldset class="opthemes"><legend class="sr">Pick a look</legend>${OP_THEMES.map((t) => `<label class="opthc" data-optheme="${esc(t.id)}"><input type="radio" class="opthr" name="optheme" value="${esc(t.id)}"${t.id === OP.theme ? ' checked' : ''}><span class="opthe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthn">${esc(t.name)}</span><small class="opthf">${esc(t.feel)}</small></label>`).join('')}</fieldset>`;
+  box.insertAdjacentHTML('beforeend', '<p class="opthskip"><button type="button" class="ul" data-opthskip="1">Skip for now</button><small class="ash"> Classic, and you can change it any time by asking.</small></p>');
   box.querySelectorAll('.opthr').forEach((r) => r.addEventListener('change', () => opPickTheme(r.value)));
+  const skip = box.querySelector('[data-opthskip]');
+  if (skip) skip.addEventListener('click', () => opPickTheme('classic', true));
 }
 
 function opMountWidget(box, kind) {
@@ -5057,13 +5064,13 @@ function opApplyTheme(id) {
   document.documentElement.dataset.opTheme = t.id;
   askAvatar(t.emoji);
 }
-function opPickTheme(id) {
+function opPickTheme(id, skipped = false) {
   const t = themeOf(id);
   opApplyTheme(t.id);
   try { localStorage.setItem(OP_THEME_KEY, t.id); } catch { /* the tab keeps it */ }
   if (BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: t.id })).catch(() => {});
   askEndWidget('theme');
-  askSay(`${t.name} it is. Say "change theme" any time.`);
+  askSay(skipped ? 'Classic for now. Say "change theme" any time.' : `${t.name} it is. Say "change theme" any time.`);
 }
 /** The theme on the first visit: this browser's, else the user's (Firestore), else ask with the picker. */
 async function opLoadTheme() {
@@ -5195,6 +5202,11 @@ function opSearchStarted() {
   askSay(OP_COPY.searching);
 }
 
+/** Polish #12: the search's outcome takes the place of its "Searching now" line (no stale turn above it). */
+function opSayOutcome(text) {
+  if (!askReplaceNote(OP_COPY.searching, text)) askSay(text);
+}
+
 /** The search ended: results in place (the run's link replaces #/), or what stopped it, in words. */
 function opSearchEnded() {
   if (S.result) {
@@ -5202,12 +5214,12 @@ function opSearchEnded() {
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
     if (S.runId) opReplace(plansHash(S.runId));
     opRoute();
-    askSay(S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine());
+    opSayOutcome(S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine());
     return;
   }
   const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
   opDraw();
-  askSay(`${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
+  opSayOutcome(`${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
 }
 
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
@@ -5238,7 +5250,7 @@ function opDraw() {
   opDropPlanSections();
   if (st === 'searching') {
     const multi = isMultiCity(S.brief);
-    opStatus(`<p class="opline">${esc(searchTimeHint(BACKEND.sample, multi))} <button class="ul ash stop" type="button" id="stop">Stop</button></p><ol class="steps opsteps" id="progBody" aria-label="Search progress"></ol>`);
+    opStatus(`<p class="opline">${esc(searchTimeHint(BACKEND.sample, multi))} <button class="btn sm ghost stop" type="button" id="stop">Stop</button></p><ol class="steps opsteps" id="progBody" aria-label="Search progress"></ol>`);
     drawProgress();
     opById('stop').addEventListener('click', opStop);
     opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
@@ -5512,7 +5524,8 @@ function opShowProgress() {
   if (!bar) return;
   const on = Boolean(S.result && S.result.plans.length);
   bar.hidden = !on;
-  bar.innerHTML = on ? opProgressHtml() : '';
+  const mini = on && S.brief ? summaryItems(briefChips(S.brief), []).map((x) => x.text).join(' · ') : '';
+  bar.innerHTML = on ? `<div class="opprogrow">${opProgressHtml()}<p class="opmini" title="${esc(mini)}">${esc(mini)}</p></div>` : '';
   if (on) opWireProgress(bar);
   opPinOffset();
 }
@@ -5905,11 +5918,16 @@ function opOpenTrip(runId, hash) {
   clearTimers();
   opSetState('searching');
   opStatus('<p class="opline" role="status">Opening your trip…</p>');
+  // Polish #10: the summary line and the steps strip hold their places while the trip loads (no jump when it lands).
+  const sum = opById('sec-summary');
+  if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = '<span class="opsi op-open">Opening your trip…</span>'; }
+  const prog = opById('opProg');
+  if (prog) { prog.hidden = false; prog.innerHTML = '<div class="opprogrow" aria-hidden="true"><ol class="opprog"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>'; }
   opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
   return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
     if (token !== S.tripToken || location.hash !== hash) return;
-    if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
+    if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
     OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
     noteTrip();

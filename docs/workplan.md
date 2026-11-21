@@ -25,7 +25,7 @@ _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
     4. Load Home, a saved trip's Plans (Continue to hotel, Compare) and its Plan page on http://localhost:8081, and check there are no console errors.
     5. `--to-revisions <new>=100` and `--remove-tags canary`.
   - Also run the tests in a copy without docs/agents/dist, as the image build does.
-  - **Open with Kamal:** he asked for a side discussion before any new task (not had yet). Ask him what it was.
+  - **Session handover:** the side discussion was about this session's context filling up. Kamal starts a fresh session ("hi PL") from this block.
   - **Pending live checks:**
     - "Historic & unique" on a fresh search (the story field from Claude);
     - the re-check on the second repeat of a brief (1 Ignav call).

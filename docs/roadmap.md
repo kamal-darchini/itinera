@@ -148,7 +148,7 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 
 _Added 2026-11-21 by the PM (refill 21–28). Ranked by value ÷ cost; #57 and #64 respected. Build order: 22, 21, 23, 26, then 24, 27, 28, 25._
 
-**21 · Works by keyboard and VoiceOver (finishes #11).** Visible focus everywhere; each screen moves focus to its heading and announces itself. Checks: axe shows 0 serious issues; the whole flow works by keyboard; reduced motion, 200% zoom and 4.5:1 contrast. Size M · no calls.
+**21 · Works by keyboard; readable contrast (finishes #11; VoiceOver work dropped, #81).** Visible focus everywhere; each screen moves focus to its heading and announces itself. Checks: axe shows 0 serious issues; the whole flow works by keyboard; reduced motion, 200% zoom and 4.5:1 contrast. Size M · no calls.
 
 **22 · First run and empty states.** Three example trips fill the form in one tap, plus a "what we check" line. The empty Your trips list says "Your searches will appear here". Checks: an example still goes through Claude's reading; the examples hide once a trip is saved; nothing shifts at 375 px. Size S · no calls.
 

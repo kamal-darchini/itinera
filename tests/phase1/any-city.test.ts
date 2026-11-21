@@ -139,3 +139,16 @@ test('city guide accepts city keys with underscores (mexico_city, new_york, lear
   assert.notEqual((await cityGuide('run-1', 'mexico_city', deps)).body.reason, 'bad_city');
   assert.equal((await cityGuide('run-1', 'Mexico City', deps)).body.reason, 'bad_city');
 });
+
+test('a second copy of the module (page vs API route) sees a city learned after its first read', async () => {
+  const settings = liveSettings();
+  const store = new MemoryStore();
+  const { budget } = budgetFor(settings, store);
+  const page = fresh();
+  await loadLearned(store, page, 1_000); // the page read before anything was learned
+  await learnCities(['Istanbul'], { settings, budget, fetch: fakeFetch(routes('x', ISTANBUL)).fn as any, data: fresh(), store }); // the route learns it
+  await loadLearned(store, page, 5_000); // within 30 s: reused, no read
+  assert.equal(page.places.cities.istanbul, undefined);
+  await loadLearned(store, page, 40_000); // after 30 s: read again
+  assert.equal(page.places.cities.istanbul.airport, 'IST');
+});

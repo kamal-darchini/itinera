@@ -160,9 +160,14 @@ export function learnedIn(data: { places: any; airports: any }): Learned {
 }
 
 let loaded: Promise<void> | null = null;
-/** Read the kept cities once per server instance. Never throws. */
-export function loadLearned(store: Store, data: { places: any; airports: any }): Promise<void> {
-  if (!loaded) {
+let loadedAt = 0;
+/** How long a read of the kept cities is reused. Next.js gives the page and the API routes
+ *  separate copies of this module, so a city one copy learns reaches the other on its next read. */
+export const LEARNED_REFRESH_MS = 30_000;
+/** Read the kept cities (at most once per LEARNED_REFRESH_MS per module copy). Never throws. */
+export function loadLearned(store: Store, data: { places: any; airports: any }, now = Date.now()): Promise<void> {
+  if (!loaded || now - loadedAt > LEARNED_REFRESH_MS) {
+    loadedAt = now;
     loaded = (async () => {
       try {
         const snap = await store.getResult(LEARNED_DOC);
@@ -176,7 +181,7 @@ export function loadLearned(store: Store, data: { places: any; airports: any }):
   }
   return loaded;
 }
-export function resetLearnedForTests() { loaded = null; }
+export function resetLearnedForTests() { loaded = null; loadedAt = 0; }
 
 async function keep(store: Store, data: { places: any; airports: any }) {
   try {

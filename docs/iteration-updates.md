@@ -2,6 +2,9 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## One page, round 2 (2026-11-21, `next` rev 00154, no traffic)
+- The chat sits in the middle of the page until the search starts, with the trip-check questions as today's components (date ranges and calendar, nights split, between the cities + "Let's discuss it in chat"); answers stick (also after a reload); themes (5, per user); picks step by step with a sticky steps bar and going back by chat; the final plan is the whole classic Plan page; the chat stays live during the search. Spend ≈ $0.015.
+
 ## North-star #9, part 1: entry rules for any country (2026-11-21, on main, not deployed)
 - **Any destination:** Before you go now links an official visa and entry page for every country we plan for. The 5 hand-checked pages (Portugal, France, Japan, Mexico, the U.S.) stay as they are.
 - **How a new country gets its page:** when Claude learns a city in a new country, one more Haiku call names that country's government page (template: name, address, who runs it; never a rule). Code keeps it only if it is https and on that country's government domain (.gov.tr, .gov.uk, .gc.ca, .gouv.fr, .go.jp, .gob.mx, .gov for the U.S., europa.eu for EU/Schengen) or a short list of known official hosts tied to their country.

@@ -7,10 +7,10 @@ North star: a very easy flow, a clean and sleek UI, the fewest buttons and contr
 2. **The chat asks the questions.** "Three things to check" and its option lists become chat turns ("Which dates in late February?"). The traveler answers in words.
 3. **The AI arranges the page.** One tool, `show(...)`: the chat can focus, expand, hide, reorder or compare sections ("only nonstop", "put the two cheapest side by side", "show me the Porto hotel") and scroll to them. The page follows what the traveler asked.
 4. **Controls diet.** Designer audit: count every visible control per screen and remove what the chat can do. Keep Book, the chat box and a few essentials (target ≤ 3 visible controls per screen). Chips become a read-only summary.
-5. **Sleek visual pass.** Designer review against Apple HIG: motion (calm transitions as the page changes), type, spacing, dark mode, phone first.
+5. **Sleek visual pass — top priority after 1–4 (Kamal, 2026-11-22: "clean and sleek user flow, with every detail at the right place, right size and right color").** A Designer pixel audit of every state of the one-page flow at 375/768/1280/1520 px, light and dark, every theme; then fix rounds until it passes. Designer review against Apple HIG: motion (calm transitions as the page changes), type, spacing, dark mode, phone first.
 6. **Search progress in the chat.** While a search runs, the chat shows calm progress and the first results as they land. Fix the stream that dropped at about 50 s on long searches (keep-alive and resume). _Reliability part done on main 2026-11-21 (ping every 10 s, resume by run id; not deployed yet); chat progress still to do._
 7. **Chat remembered per trip.** Reopening a trip brings its conversation back (store, not only the tab).
-8. **Voice input on phones.** The browser's speech input in the chat box (free, no new service).
+8. ~~Voice input on phones~~ — dropped to very low (Kamal, 2026-11-22: phones already dictate into any text box).
 9. **Every trip question answered by chat.** Entry rules for any country (AI, labelled, with the official link), airport-to-hotel, weather, what to pack.
 10. **Chat evals, live.** Run the 32 evals against the real model once per release (about $0.05; needs Kamal's OK) and track the score.
 11. **Trains between cities** (backlog): the chat offers a train for the hop where it makes sense.

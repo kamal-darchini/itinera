@@ -15,7 +15,7 @@ const app = fs.readFileSync(path.join(ROOT, 'src/ui/app.js'), 'utf8');
 test('(a) styles.css: no off-scale value; every exception says why', () => {
   const { offenders, exceptions } = scanCss(css);
   assert.deepEqual(offenders.map((o) => `${o.line} ${o.selector} ${o.prop}:${o.value}`), []);
-  assert.ok(exceptions.length > 0 && exceptions.length <= 40, `exceptions: ${exceptions.length}`);
+  assert.ok(exceptions.length > 0 && exceptions.length <= 50, `exceptions: ${exceptions.length}`); // 50 since the map, itinerary bar and route lines (each still says why)
   for (const e of exceptions) assert.ok(e.reason.length >= 8, `line ${e.line}: "${e.reason}"`);
 });
 

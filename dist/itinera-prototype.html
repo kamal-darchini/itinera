@@ -1160,9 +1160,15 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tn .tlay small{width:auto;max-width:16em}
 @media (max-width:640px){.tn .tlay{border:0;margin:0;padding:0}.ts{padding-top:var(--s-2)}}
 /* Outbound and return: separate blocks, each with its own head. */
-.tld.tdir{padding-top:var(--s-4);border-top:1px solid var(--mist)}
-.tld.tdir + .tld.tdir{margin-top:var(--s-7)}
-.tdh{font-size:var(--fs-micro);font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--ash);margin:0 0 var(--s-1)}
+/* Kamal round 10: each direction is its own card, so out and back never run together. */
+.tld.tdir{padding:var(--s-4) var(--s-5) var(--s-5);border-radius:var(--r-m);background:var(--tint);box-shadow:inset 0 0 0 1px var(--mist)}
+.tld.tdir + .tld.tdir{margin-top:var(--s-4)}
+.tdh{display:flex;align-items:center;gap:var(--s-2);font-size:var(--fs-ui);font-weight:500;color:var(--ink);margin:0 0 var(--s-2)}
+.tdh::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--terra)}
+.tld.tdir + .tld.tdir .tdh::before{background:transparent;box-shadow:inset 0 0 0 2px var(--terra)}
+@media (max-width:640px){.tld.tdir{padding:var(--s-3) var(--s-4) var(--s-4)}}
+/* Kamal round 10: no rule between the flights and the price; space and its own label separate them. */
+.tl + .ffacts,.tl ~ .ffacts{border-top:0;margin-top:var(--s-5);padding-top:0}
 /* ===== Roadmap #15 and #16: the Book hand-off blocks and the day-by-day timeline. Tokens only. ===== */
 .hoffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-4);margin-top:var(--s-3)}
 .hoff{padding:var(--s-4);border-radius:var(--r-m);box-shadow:inset 0 0 0 1px var(--mist);background:var(--sheet-2);min-width:0}

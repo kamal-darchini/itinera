@@ -191,5 +191,16 @@ export function remoteBackend({ sample, data }) {
         return { ok: false, status: 0 };
       }
     },
+
+    /**
+     * Ask Itinera (docs/specs/ask-itinera.md): one message (POST /api/ask). The server runs one
+     * short Haiku tool-use loop under the $ caps and 40 messages a day; nothing searches from it.
+     * -> { ok: true, body } | { ok: false, status, body: { reason } }. Throws only when offline.
+     */
+    async ask(body) {
+      const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const out = await res.json().catch(() => ({}));
+      return res.ok ? { ok: true, body: out } : { ok: false, status: res.status, body: out };
+    },
   };
 }

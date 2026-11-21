@@ -64,6 +64,19 @@ export interface LiveCheck {
   enrich(brief: Brief, flights: RawFlight[], ctx: SourceContext): Promise<{ flights: RawFlight[]; matched: number; updatedPrices: number }>;
 }
 
+/**
+ * Decision #86: re-check one itinerary a past search offered, by the source's own id (Ignav
+ * booking-links). One capped call; throws BudgetRefused at the cap or with the kill switch.
+ * `flight`: the itinerary as a raw flight (`rechecked: true`), or null when the source gave no
+ * priced itinerary for this trip; `link`: the airline's own https booking link, when it gave one.
+ */
+export type RecheckResult = { flight: RawFlight | null; link: string | null; why: string };
+export interface FlightRecheck {
+  name: string;
+  /** `leg`: a 2-city leg (a one-way itinerary is expected); none: the trip's round trip. */
+  recheck(brief: Brief, id: string, ctx: SourceContext, leg?: FlightLeg): Promise<RecheckResult>;
+}
+
 /** A source that can't serve this request at all; `message` is shown to the traveler. */
 export class SourceUnsupported extends Error {}
 

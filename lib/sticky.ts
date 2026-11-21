@@ -21,7 +21,8 @@ export function picksKey(brief: any, sample: boolean): string {
   return createHash('sha256').update(`picks|${sample ? 'sample' : 'live'}|${briefSig(brief)}`).digest('hex');
 }
 
-export type PriorPicks = { record: PicksRecord; run_id: string; checked_at: string } | null;
+/** `links` (decision #86): an airline booking link per flight key, from a re-check by id that didn't bring the flight back. */
+export type PriorPicks = { record: PicksRecord; run_id: string; checked_at: string; links?: Record<string, string> } | null;
 
 /** The last search's picks for this brief: the compared run's own record first, else the brief's pointer. */
 export async function loadPicks(store: Store, brief: any, o: { sample: boolean; compareTo?: string | null; runId: string }): Promise<PriorPicks> {
@@ -44,7 +45,7 @@ export async function loadPicks(store: Store, brief: any, o: { sample: boolean; 
 export function stickOn(result: any, brief: any, config: any, prior: PriorPicks): any {
   if (!prior) return null;
   try {
-    const s = applySticky(result, brief, config, prior.record, { fromRun: prior.run_id, checkedAt: prior.checked_at });
+    const s = applySticky(result, brief, config, prior.record, { fromRun: prior.run_id, checkedAt: prior.checked_at, links: prior.links || {} });
     if (s) result.sticky = s;
     return s;
   } catch (e: any) {

@@ -1732,5 +1732,12 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .mseat.inc{color:var(--ink)}
 .mseatnote{margin:var(--s-2) 0 0}
 
+/* ---- Re-checked flights (decision #86) ------------------------------------------------------
+   A flight the last search offered that this one didn't list, brought back by a re-check of its
+   id: one quiet line on its card, like the seat line. A flight that didn't come back keeps its
+   line under the cards, with "Check on <airline> ↗" after it. */
+.mrechk{display:block;margin:var(--s-1) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.mgone .ext{margin-top:0}
+
 /* "Stays with a story" (Kamal): the AI's phrase on a hotel card in that category, quiet like the area note. */
 .hstory{font-size:var(--fs-micro);color:var(--ink)}

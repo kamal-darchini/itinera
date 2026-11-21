@@ -112,11 +112,15 @@ export function varietyHotels(goodStays, opts = {}) {
   return picked.map(({ nightly_from, ...h }) => ({ in_plans: [], ...h, nightly_from: Math.round(nightly_from * 100) / 100 }));
 }
 
-/** Up to `cap` flights that passed every check: lowest total first, then shortest journey, then id. */
+/**
+ * Up to `cap` flights that passed every check: lowest total first, then shortest journey, then id.
+ * Decision #86: a flight a re-check by id brought back keeps a place (the traveler saw it last time).
+ */
 export function flightChoices(flights, cap = FLIGHTS_PER_LEG) {
   const total = (f) => (Number.isFinite(f.total) ? f.total : Infinity);
   const journey = (f) => (Number.isFinite(f.journey_total_min) ? f.journey_total_min : (f.directions || []).reduce((n, d) => n + (d.journey_min || 0), 0));
-  return (flights || []).filter((f) => f && f.failures && f.failures.length === 0)
-    .sort((a, b) => total(a) - total(b) || journey(a) - journey(b) || String(a.id).localeCompare(String(b.id)))
-    .slice(0, cap);
+  const order = (a, b) => total(a) - total(b) || journey(a) - journey(b) || String(a.id).localeCompare(String(b.id));
+  const ok = (flights || []).filter((f) => f && f.failures && f.failures.length === 0).sort(order);
+  const back = ok.filter((f) => f.rechecked).slice(0, cap);
+  return [...back, ...ok.filter((f) => !f.rechecked).slice(0, cap - back.length)].sort(order);
 }

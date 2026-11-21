@@ -51,6 +51,7 @@ export async function readTrip(store: Store, id: string): Promise<{ status: numb
   try { result = JSON.parse(snap.json); } catch { return { status: 409, body: { reason: 'not_kept', status: run.status } }; }
   return {
     status: 200,
-    body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result },
+    // Roadmap #7: the earlier answers, so the rating card opens as the traveler left it.
+    body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result, rated: { value: run.rating ? run.rating.value : null, chosen: run.chosen_plan ?? null } },
   };
 }

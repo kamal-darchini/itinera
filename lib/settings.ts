@@ -50,6 +50,12 @@ export type Settings = {
    * Unset → rating is off. Never printed or logged.
    */
   adminToken: string | null;
+  /**
+   * Roadmap #7 (PL decision): the page may rate a run without the admin token.
+   * Only while the service is private behind Cloud Run sign-in; must be off
+   * before gate #2. Off unless exactly "true".
+   */
+  ratingOpen: boolean;
 };
 
 type Env = Record<string, string | undefined>;
@@ -109,6 +115,7 @@ export function readSettings(env: Env = process.env): Settings {
     aiLayout: env.ITINERA_AI_LAYOUT === 'true',
     multiCity: env.ITINERA_MULTI_CITY === 'true',
     adminToken: key(env, 'ITINERA_ADMIN_TOKEN'),
+    ratingOpen: env.ITINERA_RATING_OPEN === 'true',
   };
 }
 
@@ -125,6 +132,7 @@ export function publicStatus(s: Settings) {
     stays: live(s.keys.liteapi) ? 'LiteAPI' : 'sample data',
     store: s.store,
     unlinked_stays_test_mode: s.allowUnlinkedStays,
+    rating_open: s.ratingOpen, // roadmap #7: turn off before gate #2
     limits: s.limits,
   };
 }

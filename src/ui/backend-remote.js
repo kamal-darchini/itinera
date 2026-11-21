@@ -81,7 +81,7 @@ export function remoteBackend({ sample, data }) {
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
             if (opts.onLayout) readLayout(reader, decoder, buf, opts.onLayout);
-            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null };
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, ratingOpen: ev.rating_open === true };
           }
         }
         if (done) throw new Error('The search ended without a result.');
@@ -98,6 +98,21 @@ export function remoteBackend({ sample, data }) {
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.result) return { ok: false, reason: body.reason || (res.status >= 500 ? 'offline' : 'missing') };
       return { ok: true, run: { ...body, result: withStaysFor(body.result) } };
+    },
+
+    /**
+     * Roadmap #7: one answer from the rating card ({ rating } or { chosen_plan }).
+     * Same-origin POST; the server allows it only while ITINERA_RATING_OPEN is on.
+     * -> { ok: true, rating, chosen_plan } | { ok: false, status }. Never throws.
+     */
+    async rate(runId, answer) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/rating`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(answer) });
+        const body = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true, ...body } : { ok: false, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
     },
   };
 }

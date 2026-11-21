@@ -159,14 +159,24 @@ export function criticFields(result: any, brief: any, intake: IntakeRecord | nul
 }
 
 // ---- Rating, later (API only) ----------------------------------------------------
-/** A traveler's rating of a plan set: 1–5, optionally which plan they liked. Checked here, stored on the run. */
-export function checkRating(body: any, run: RunRecord): { value: number; plan_key: string | null } {
-  const value = body?.rating;
-  if (!Number.isInteger(value) || value < 1 || value > 5) throw new Error('rating must be a whole number from 1 to 5');
+/**
+ * A traveler's rating of a plan set: 1–5, and/or which plan they would book
+ * (roadmap #7: a plan key of this run, or 'none'). Either may come alone (the
+ * page sends each on its own tap); what isn't sent keeps its earlier value.
+ * `plan_key` is the older field (a plan key only); `chosen_plan` wins when both come.
+ */
+export function checkRating(body: any, run: RunRecord): { value: number | null; plan_key: string | null; chosen_plan: string | null | undefined } {
   const keys = Array.isArray(run.plans) ? (run.plans as any[]).map((p) => p.key) : [];
+  const hasValue = body?.rating !== undefined && body?.rating !== null;
+  const value = body?.rating;
+  if (hasValue && (!Number.isInteger(value) || value < 1 || value > 5)) throw new Error('rating must be a whole number from 1 to 5');
   const plan = body?.plan_key ?? null;
   if (plan !== null && !keys.includes(plan)) throw new Error('plan_key is not a plan of this run');
-  return { value, plan_key: plan };
+  const chosenRaw = body?.chosen_plan !== undefined ? body.chosen_plan : plan !== null ? plan : undefined;
+  if (chosenRaw !== undefined && chosenRaw !== null && chosenRaw !== 'none' && !keys.includes(chosenRaw)) throw new Error('chosen_plan is not a plan of this run (or "none")');
+  if (!hasValue && chosenRaw === undefined) throw new Error('rating must be a whole number from 1 to 5');
+  const keyOf = (c: any) => (c && c !== 'none' ? c : null);
+  return { value: hasValue ? value : null, plan_key: keyOf(chosenRaw) ?? plan, chosen_plan: chosenRaw };
 }
 
 /** Read the intake the page links to (an id from /api/trips), or null. Untrusted id: shape-checked. */
@@ -191,23 +201,35 @@ export function withRunCost(store: Store, meter: ReturnType<typeof meterBudget>,
 
 /**
  * POST /api/runs/:id/rating, as a plain function (the route only adapts it).
- * Private: needs `Authorization: Bearer <ITINERA_ADMIN_TOKEN>`; with no token
- * configured, rating is off. Sets the run's rating once more each call (the
- * last one wins) and never touches rl, cost or the plans.
+ * Allowed with `Authorization: Bearer <ITINERA_ADMIN_TOKEN>`, or (roadmap #7)
+ * from the page while `ITINERA_RATING_OPEN=true` (opts.open). In open mode a
+ * request a browser marks as cross-site (Sec-Fetch-Site) is refused. Sets the
+ * run's rating and chosen plan (the last answer wins); never touches rl, cost
+ * or the plans.
  */
-export async function rateRun(store: Store, adminToken: string | null, runId: string, auth: string | null, body: any, now: Date = new Date()): Promise<{ status: number; body: any }> {
-  if (!adminToken) return { status: 403, body: { message: 'Rating is off (no admin token set).' } };
+export async function rateRun(store: Store, adminToken: string | null, runId: string, auth: string | null, body: any, now: Date = new Date(),
+  opts: { open?: boolean; fetchSite?: string | null } = {}): Promise<{ status: number; body: any }> {
   const given = (auth || '').replace(/^Bearer\s+/i, '');
-  if (!sameSecret(given, adminToken)) return { status: 401, body: { message: 'Not allowed.' } };
+  const tokenOk = Boolean(adminToken && given && sameSecret(given, adminToken));
+  if (!tokenOk) {
+    if (!opts.open) {
+      if (!adminToken) return { status: 403, body: { message: 'Rating is off (no admin token set).' } };
+      return { status: 401, body: { message: 'Not allowed.' } };
+    }
+    if (opts.fetchSite && !['same-origin', 'none'].includes(opts.fetchSite)) return { status: 403, body: { message: 'Rate from the Itinera page.' } };
+  }
   if (!/^[0-9a-f-]{36}$/.test(runId)) return { status: 404, body: { message: 'No such run.' } };
   const run = await store.getRun(runId);
   if (!run) return { status: 404, body: { message: 'No such run.' } };
   if (run.status !== 'done') return { status: 409, body: { message: 'Only a finished run can be rated.' } };
   let r;
   try { r = checkRating(body, run); } catch (e: any) { return { status: 400, body: { message: e.message } }; }
-  const rating = { ...r, at: now.toISOString() };
-  await store.finishRun(runId, { rating });
-  return { status: 200, body: { run_id: runId, rating } };
+  const prev = run.rating || null;
+  const value = r.value ?? (prev ? prev.value : null);
+  const rating = value === null ? null : { value, plan_key: r.plan_key ?? (prev ? prev.plan_key : null), at: now.toISOString() };
+  const chosen_plan = r.chosen_plan !== undefined ? r.chosen_plan : (run.chosen_plan ?? null);
+  await store.finishRun(runId, { rating, chosen_plan });
+  return { status: 200, body: { run_id: runId, rating, chosen_plan } };
 }
 
 /** Constant-time comparison, so the token can't be guessed by timing. */
@@ -287,6 +309,8 @@ export function metricsFromRuns(runs: RunRecord[]) {
     // Value
     rating_avg: share(rated.reduce((t, r) => t + (r.rating as any).value, 0), rated.length),
     rated_runs: rated.length,
+    // Roadmap #7: "Which would you book?" over the finished runs that answered.
+    chosen_plan: done.reduce((m: Record<string, number>, r) => { const c = r.chosen_plan ?? (r.rating as any)?.plan_key ?? null; if (c) m[c] = (m[c] || 0) + 1; return m; }, {}),
     // Loop 2 / 4
     set_aside: aside,
     r8_rows: r8,

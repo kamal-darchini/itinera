@@ -141,23 +141,30 @@ export const spearman = (xs, ys) => (xs.length < 2 ? null : pearson(ranks(xs), r
  * Pairs (critic, rating) from run records: finished, live (sample runs are
  * counted apart), with both a critic score and a 1–5 rating.
  */
+/** Roadmap #7: "Which would you book?" (a plan key or 'none'); older runs only have rating.plan_key. */
+const chosenOf = (r) => (r.chosen_plan !== undefined && r.chosen_plan !== null ? r.chosen_plan : (r.rating && r.rating.plan_key) || null);
+
 export function criticVsRating(runs) {
   const done = runs.filter((r) => r && r.status === 'done');
   const scored = done.filter((r) => typeof r.critic_score === 'number');
   const rated = scored.filter((r) => r.rating && Number.isInteger(r.rating.value));
   const live = rated.filter((r) => !r.sample);
-  const pairs = live.map((r) => ({ id: r.id, created_at: r.created_at, critic: r.critic_score, rating: r.rating.value, parts: r.critic ? Object.fromEntries(Object.entries(r.critic.parts || {}).map(([k, v]) => [k, v.value])) : null }))
+  const pairs = live.map((r) => ({ id: r.id, created_at: r.created_at, critic: r.critic_score, rating: r.rating.value, chosen_plan: chosenOf(r), parts: r.critic ? Object.fromEntries(Object.entries(r.critic.parts || {}).map(([k, v]) => [k, v.value])) : null }))
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
   const byRating = {};
   for (let v = 1; v <= 5; v++) {
     const xs = pairs.filter((p) => p.rating === v).map((p) => p.critic);
     byRating[v] = { runs: xs.length, critic_avg: xs.length ? round3(xs.reduce((a, b) => a + b, 0) / xs.length) : null };
   }
+  // Which plan the traveler would book, over every finished live run that answered (rated or not).
+  const chosen = {};
+  for (const r of done.filter((x) => !x.sample && chosenOf(x))) chosen[chosenOf(r)] = (chosen[chosenOf(r)] || 0) + 1;
+  const sortedChosen = Object.fromEntries(Object.entries(chosen).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
   const c = pairs.map((p) => p.critic);
   const r = pairs.map((p) => p.rating);
   return {
     runs: runs.length, finished: done.length, scored: scored.length, rated: rated.length,
-    sample_rated: rated.length - live.length, pairs,
+    sample_rated: rated.length - live.length, pairs, chosen: sortedChosen,
     by_rating: byRating, pearson: pearson(c, r), spearman: spearman(c, r),
   };
 }

@@ -38,6 +38,7 @@ const MODULES = [
   'src/ui/dates.js',
   'src/ui/share.js',
   'src/ui/takeaway.js',
+  'src/ui/rating.js',
   'src/ui/app.js',
 ];
 

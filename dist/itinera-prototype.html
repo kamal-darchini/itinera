@@ -1680,6 +1680,30 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .cgload,.cgfail{margin:var(--s-1) 0 0}
 .cgfail .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;color:var(--ink);cursor:pointer}
 @media print{.cg:not([open]),.cgs:not(:has(.cg[open])),.cgfail,.cgload{display:none!important}.cg{box-shadow:none;border:1px solid var(--mist);break-inside:avoid}.cgsum::before{display:none}}
+/* ---- Roadmap #27: shift a night, keep the flights (2-city Plans) ----------------------------
+   One calm row: the heading, then a stepper (− value +, 44 px targets) and the dates under it.
+   A moved split shows what Update will look up, the Update button and "Keep". */
+.msplit{margin:0 0 var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring)}
+.msplitrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3) var(--s-5)}
+.msplith{margin:0;font-size:var(--fs-title);font-weight:500;letter-spacing:var(--track-title)}
+.msplitstep{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1);border-radius:var(--r-pill);background:var(--fill)}
+.msplitb{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--r-pill);background:var(--sheet);color:var(--ink);font:400 var(--fs-title)/1 var(--f);box-shadow:var(--shadow-1);cursor:pointer}
+.msplitb:hover:not([disabled]){color:var(--ink-hover)}
+.msplitb:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.msplitb[disabled]{opacity:.4;box-shadow:none;cursor:default}
+.msplitv{min-width:12ch;padding:0 var(--s-2);text-align:center;font-size:var(--fs-ui);color:var(--ink)}
+.msplitd{margin:var(--s-2) 0 0}
+.msplitw{margin:var(--s-2) 0 0}
+.msplitmark{display:inline-block;margin-right:var(--s-1);padding:0 var(--s-2);border-radius:var(--r-pill);box-shadow:var(--ring-ash);font-size:var(--fs-meta);color:var(--ink)}
+.msplitp{margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px solid var(--line-strong)}
+.msplita{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-2) 0 0}
+.msplita .btn[aria-busy="true"]{cursor:progress}
+.msplite{margin:var(--s-2) 0 0;color:var(--warn)}
+@media (max-width:640px){
+  .msplit{padding:var(--s-4)}
+  .msplitstep{width:100%;justify-content:space-between}
+  .msplita .btn{min-height:44px}
+}
 
 </style>
 </head>
@@ -6803,7 +6827,8 @@ function setAsideFor(brief, names, base, works) {
 /** One leg: normalize, check, and set aside soft flight toggles for this leg only. */
 function evaluateLeg(input, leg) {
   const { brief, config, airports, now } = input;
-  const flights = leg.raws.map((r) => normalizeFlight(r, brief, config, airports));
+  // Roadmap #27: a leg kept from an earlier result comes already normalized (its checks run again here).
+  const flights = leg.normalized ? leg.normalized.map((f) => ({ ...f, failures: [] })) : leg.raws.map((r) => normalizeFlight(r, brief, config, airports));
   const fastest = flights.length ? fastestPerDirection(flights) : [];
   const judge = (susp) => {
     for (const f of flights) f.failures = flightFailures(f, { config, brief, now, fastest, suspended: susp });
@@ -7089,7 +7114,9 @@ function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
  * input = { brief, config, airports, places, now, dates: {start, change, end},
  *           legs: [{ key, from, to, date, raws }],          (from multiLegs + the search)
  *           cityStays(city, window) → raw stays,            (searched by the orchestrator)
- *           maxWindows, skipRelaxations? }
+ *           maxWindows, skipRelaxations?,
+ *           windows? }                                       (roadmap #27: [city 1 windows, city 2 windows], fixed)
+ * A leg may carry `normalized` (flights from an earlier result) instead of `raws`.
  */
 function runMultiCuration(input) {
   input = { ...input, config: effectiveConfig(input.config, input.brief) }; // Loop 10 (R65)
@@ -7102,8 +7129,10 @@ function runMultiCuration(input) {
   const [c1, c2] = brief.cities.map((c) => c.value);
   // Decision #65: a leg with no passing flight takes its stay windows from the flights closest mode may show.
   const inbound = (l) => (l.good.length || input.skipRelaxations ? l.good : l.flights.filter((f) => closestFlightOk(f, config)));
-  const city1 = evaluateCity(input, c1, cityWindows(inbound(out), input.dates.change, maxW));
-  const city2 = evaluateCity(input, c2, between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
+  // Roadmap #27: a night shift names the windows it searched (input.windows), so the kept flights' days lead.
+  const fixed = Array.isArray(input.windows) ? input.windows : null;
+  const city1 = evaluateCity(input, c1, fixed ? fixed[0] : cityWindows(inbound(out), input.dates.change, maxW));
+  const city2 = evaluateCity(input, c2, fixed ? fixed[1] : between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
   const pick = lowestPrice(legs, [city1, city2], input.dates, mode);
 
   const name = (k) => places.cities[k].name;
@@ -10059,6 +10088,150 @@ function searchSample(brief, offers, airports, now) {
   };
 }
 
+// ---- src/curation/split.js -------------------------------------------------
+// ============================================================================
+// ROADMAP #27: SHIFT A NIGHT, KEEP THE FLIGHTS (2-city trips).
+//
+// The traveler moves one night between the two cities on the Plans page. The
+// trip's start and end stay, so the flights out and home stay; only the day
+// between the cities moves. What changes, and so what is searched again:
+//   - the hop flight on the new day (1 Ignav one-way call), only when the
+//     traveler flies between the cities (train/bus or "on my own": none);
+//   - each city's stay windows for the new dates (LiteAPI, no per-call fee).
+// Everything else comes from the result on screen: the flights out and home
+// as they were normalized (their checks run again, same rules), the rules
+// and relaxations of that search.
+//
+// Plain code, no calls here: the server (lib/split-shift.ts) and the
+// prototype's sample backend give the new offers. Shared by both, and by the
+// page for the split's words and the stepper's bounds.
+// ============================================================================
+
+
+/** The nights per city on a 2-city brief, [n1, n2], or null when they aren't known. */
+function currentSplit(brief) {
+  if (!isMultiCity(brief) || brief.cities.some((c) => !Number.isInteger(c.nights))) return null;
+  return brief.cities.map((c) => c.nights);
+}
+
+/** The split the trip was searched with (before any shift): kept on the shifted brief as base_nights. */
+function searchedSplit(brief) {
+  const now = currentSplit(brief);
+  if (!now) return null;
+  return brief.cities.map((c, i) => (Number.isInteger(c.base_nights) ? c.base_nights : now[i]));
+}
+
+/** A split is two whole numbers, each city ≥ 1 night, adding up to the trip's nights. */
+function validSplit(nights, total) {
+  return Array.isArray(nights) && nights.length === 2 && nights.every((n) => Number.isInteger(n) && n >= 1) && nights[0] + nights[1] === total;
+}
+
+/** One night from one city to the other: delta +1 adds a night to city 1, −1 to city 2. Null at a bound. */
+function stepSplit(nights, delta) {
+  if (!Array.isArray(nights) || nights.length !== 2) return null;
+  const next = [nights[0] + delta, nights[1] - delta];
+  return next.every((n) => n >= 1) ? next : null;
+}
+
+const sameSplit = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((n, i) => n === b[i]);
+
+/** "Lisbon 4 nights · Porto 3" (the second city's count reads as nights too). */
+function splitText(nights, names) {
+  return `${names[0]} ${nights[0]} night${nights[0] === 1 ? '' : 's'} · ${names[1]} ${nights[1]}`;
+}
+
+/** "4 · 3", for the quiet lines and button labels. */
+const splitShort = (nights) => `${nights[0]} · ${nights[1]}`;
+
+/**
+ * The brief with a new split, marked as the traveler's ('set'). Each city keeps the
+ * split the trip was searched with (base_nights, base_mark), so the page can show
+ * Claude's reading next to it and offer it back. Dates and everything else stay.
+ */
+function splitBrief(brief, nights) {
+  return {
+    ...brief,
+    cities: brief.cities.map((c, i) => ({
+      ...c,
+      nights: nights[i],
+      mark: 'set',
+      base_nights: Number.isInteger(c.base_nights) ? c.base_nights : c.nights,
+      base_mark: c.base_mark || c.mark,
+    })),
+  };
+}
+
+const splitLanding = (f) => localDate(f.directions[f.directions.length - 1].arr);
+const splitPasses = (f) => !(f.failures || []).length;
+const splitWindow = (checkIn, checkOut) => ({ check_in: checkIn, check_out: checkOut, nights: Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86400000), key: `${checkIn}>${checkOut}` });
+
+/**
+ * What a shift to `nights` needs: the new brief and dates, the hop leg to search (null for
+ * train/bus or "on my own"), and city 1's windows (the kept flight out's landing day first,
+ * then the most common among the flights out that pass). City 2's windows depend on the
+ * hop's flights: cityTwoWindows, once they are in.
+ */
+/** @param {any} baseBrief @param {any} baseResult @param {number[]} nights @param {{ maxWindows?: number, keepOut?: string | null }} [opts] */
+function shiftPlan(baseBrief, baseResult, nights, { maxWindows = 2, keepOut = null } = {}) {
+  const brief = splitBrief(baseBrief, nights);
+  const dates = multiCityDates(brief);
+  const legs = multiLegs(brief, dates);
+  const hop = legs.find((l) => l.key === 'between') || null;
+  const out = ((baseResult.legs || [])[0] || {}).flights || [];
+  const pool = out.filter(splitPasses).length ? out.filter(splitPasses) : out;
+  const kept = keepOut ? out.find((f) => f.id === keepOut) : null;
+  let w1 = cityWindows(pool, dates.change, maxWindows);
+  if (kept) {
+    const own = splitWindow(splitLanding(kept), dates.change);
+    if (own.nights >= 1) w1 = [own, ...w1.filter((w) => w.key !== own.key)].slice(0, maxWindows);
+  }
+  return { brief, dates, hop, windows1: w1 };
+}
+
+/** City 2's windows: from the hop flights' landing days (normalized), else the change day. */
+function cityTwoWindows(hopFlights, dates, maxWindows = 2) {
+  if (!hopFlights) return cityWindows([], dates.end, maxWindows, dates.change);
+  const pool = hopFlights.filter(splitPasses).length ? hopFlights.filter(splitPasses) : hopFlights;
+  return cityWindows(pool, dates.end, maxWindows);
+}
+
+/**
+ * The 2-city result for the new split: the kept legs out and home (normalized, from
+ * baseResult) and the new hop (raws), with the stays searched for `windows`.
+ * input = { brief, baseResult, config, airports, places, now, dates, hopRaws, cityStays, windows, maxWindows }
+ */
+function rebuildSplit(input) {
+  const { brief, baseResult, dates } = input;
+  const base = baseResult.legs || [];
+  const legs = multiLegs(brief, dates).map((l) => {
+    if (l.key === 'between') return { ...l, raws: input.hopRaws || [] };
+    const was = base.find((b) => b.key === l.key) || { flights: [] };
+    return { ...l, normalized: was.flights || [] };
+  });
+  return runMultiCuration({
+    brief, config: input.config, airports: input.airports, places: input.places, now: input.now, dates, legs,
+    cityStays: input.cityStays, maxWindows: input.maxWindows || 2, windows: input.windows,
+  });
+}
+
+/** Ids the traveler had chosen that the new result keeps. prev = { f: [flight ids], hotels: [{ id, hotel_id, source } | null] }. */
+function keptPick(prev, next) {
+  if (!prev || !next || !next.legs) return null;
+  const f = next.legs.map((l, i) => {
+    const want = l.key === 'out' ? prev.f[0] : l.key === 'home' ? prev.f[prev.f.length - 1] : null;
+    return want && (l.flights || []).some((x) => x.id === want) ? want : null;
+  });
+  const s = (next.cities || []).map((c, i) => {
+    const h = prev.hotels && prev.hotels[i];
+    if (!h) return null;
+    // The same offer id, else the same hotel by the source's id (never a "missing" one), passing every check.
+    const ok = (c.stays || []).filter(splitPasses);
+    const same = ok.find((x) => x.id === h.id) || (known(h.hotel_id) ? ok.find((x) => x.hotel_id === h.hotel_id && x.source === h.source) : null);
+    return same ? same.id : null;
+  });
+  return { f, s };
+}
+
 // ---- src/ui/backend-local.js -----------------------------------------------
 // Local backend (Phase 0 prototype): everything runs in the page on sample
 // data. No network, no cost. Same interface as backend-remote.js.
@@ -10151,6 +10324,34 @@ function localBackend(data, opts = {}) {
       if (!run) return { ok: false, reason: 'missing' };
       return { ok: true, run: { ...run, result: withStays(JSON.parse(run.json)) } };
     },
+
+    /**
+     * Roadmap #27: move a night between the two cities, on sample data (no call). The same steps
+     * as POST /api/split: the hop on the new day (when flying between), each city's stays for the
+     * new dates, the flights out and home kept from the run. Same answer shape as the remote backend.
+     */
+    async shiftSplit(runId, nights, keep) {
+      const was = runs.get(runId) || readKept(runId);
+      const base = was && was.shift_of ? runs.get(was.shift_of) || readKept(was.shift_of) : was;
+      if (!base || !isMultiCity(base.brief)) return { ok: false, reason: 'missing', message: '' };
+      if (!validSplit(nights, base.brief.dates.nights)) return { ok: false, reason: 'bad_split', message: '' };
+      const baseResult = JSON.parse(base.json);
+      if (sameSplit(nights, currentSplit(base.brief))) return { ok: true, run: { ...base, of_run: base.id, result: baseResult, calls: {}, same: true } };
+      const now = Date.now();
+      const plan = shiftPlan(base.brief, baseResult, nights, { maxWindows: 2, keepOut: keep && keep.f ? keep.f[0] : null });
+      const brief = plan.brief;
+      const hopRaws = plan.hop ? searchSampleOneWay(brief, plan.hop, data.offers, data.airports, now) : null;
+      const config = configWithRelaxations(data.config, base.relaxations || []);
+      const hopFlights = hopRaws ? hopRaws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean) : null;
+      const windows = [plan.windows1, cityTwoWindows(hopFlights, plan.dates, 2)];
+      const result = rebuildSplit({
+        brief, baseResult, config, airports: data.airports, places: data.places, now: Date.parse(base.checked_at) || now,
+        dates: plan.dates, hopRaws, windows, maxWindows: 2,
+        cityStays: (city, w) => sampleCityStays(cityBrief(brief, city, data.places), city, w, data.offers, now),
+      });
+      const id = keepRun(brief, { relaxations: base.relaxations }, result, now, { shift_of: base.id, split: nights });
+      return { ok: true, run: { ...runs.get(id), of_run: base.id, result, calls: {} } };
+    },
   };
 
   /**
@@ -10158,9 +10359,9 @@ function localBackend(data, opts = {}) {
    * (memory, plus sessionStorage when the browser allows it, so a reload works).
    * Stored as JSON, like the server's run_results, so the reopen path is the same.
    */
-  function keepRun(brief, opts, result, now) {
+  function keepRun(brief, opts, result, now, extra = {}) {
     const id = newRunId();
-    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)) };
+    const run = { id, status: 'done', checked_at: new Date(now).toISOString(), sample: true, relaxations: opts.relaxations || [], text: brief.text || '', brief, json: JSON.stringify(asJson(result)), ...extra };
     runs.set(id, run);
     try { sessionStorage.setItem(`itinera-run-${id}`, JSON.stringify(run)); } catch { /* storage off: memory only */ }
     return id;
@@ -10393,9 +10594,18 @@ const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?(?:\
 // Roadmap #18: the Plans link may carry the chosen pair, ids only (never names, dates or
 // prices): #/trip/<id>?f=<flightId>&s=<stayId>&c=<cabin>. Two cities: comma-joined ids.
 // An id the page doesn't know falls back to the suggestion with a calm note (app.js).
+// Roadmap #27: a 2-city link also carries the nights per city on screen, n=<n1>-<n2>.
 const PICK_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
 const PICK_CABINS = ['economy', 'premium_economy', 'business', 'first'];
 const PICK_MAX_PARTS = 4;
+const PICK_SPLIT_RE = /^([1-9]\d?)-([1-9]\d?)$/;
+
+/** Roadmap #27: "4-3" → [4, 3] (each city 1–99 nights), else null. */
+function parseSplit(v) {
+  const m = typeof v === 'string' ? PICK_SPLIT_RE.exec(v) : null;
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+const splitParam = (n) => (Array.isArray(n) && n.length === 2 && n.every((x) => Number.isInteger(x) && x >= 1 && x <= 99) ? `${n[0]}-${n[1]}` : '');
 
 function pickIds(v) {
   if (typeof v !== 'string' || !v) return null;
@@ -10415,9 +10625,10 @@ function parsePick(query) {
   const f = pickIds(q.get('f'));
   const s = pickIds(q.get('s'));
   const c = PICK_CABINS.includes(q.get('c')) ? q.get('c') : null;
-  if (!f && !s && !c) return null;
+  const n = parseSplit(q.get('n'));
+  if (!f && !s && !c && !n) return null;
   const one = (ids) => (!ids ? null : ids.length === 1 ? ids[0] : ids);
-  return { f: one(f), s: one(s), c };
+  return { f: one(f), s: one(s), c, ...(n ? { n } : {}) };
 }
 
 /** The query for a pick ('' when there's nothing to carry). Only well-formed ids go in. */
@@ -10434,10 +10645,12 @@ function pickQuery(pick) {
   if (f) parts.push(`f=${f}`);
   if (s) parts.push(`s=${s}`);
   if (PICK_CABINS.includes(pick.c)) parts.push(`c=${pick.c}`);
+  const n = splitParam(pick.n);
+  if (n) parts.push(`n=${n}`);
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** Two picks name the same pair and cabin. */
+/** Two picks name the same pair, cabin and split. */
 function samePick(a, b) {
   return pickQuery(a) === pickQuery(b);
 }
@@ -10565,7 +10778,7 @@ function tripUnavailable(reason) {
 // in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
-// dates, prices or anything the traveler typed.
+// dates, prices or anything the traveler typed. Roadmap #27: also a 2-city split chosen but not updated yet (pend).
 
 const PLACE_PREFIX = 'itinera-place-';
 const PLACE_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
@@ -10639,6 +10852,8 @@ function cleanPlace(raw) {
     p.views = views;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
+  // Roadmap #27: a 2-city split chosen on the stepper but not updated yet (nights per city).
+  if (Array.isArray(raw.pend) && raw.pend.length === 2 && raw.pend.every((n) => Number.isInteger(n) && n >= 1 && n <= 99)) p.pend = [...raw.pend];
   return p;
 }
 
@@ -11578,7 +11793,9 @@ function cityChips(b) {
   const dates = multiCityDates(b);
   return b.cities.map((c, i) => {
     const range = dates ? (i === 0 ? fmtDateRange(dates.start, dates.change) : fmtDateRange(dates.change, dates.end)) : '';
-    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}`, mark: c.nights ? c.mark : 'inferred' };
+    // Roadmap #27: a night moved on the Plans page reads "(you set it)"; the searched split stays on the stepper.
+    const own = c.mark === 'set' && Number.isInteger(c.base_nights) && c.base_nights !== c.nights ? ' (you set it)' : '';
+    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}${own}`, mark: c.nights ? c.mark : 'inferred' };
   });
 }
 
@@ -13436,7 +13653,7 @@ function mixState() {
   if (S.mix && S.mix.for === r) return S.mix;
   if (r.multi) {
     const m = mixTwoCity(r, multiCityDates(S.brief));
-    S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds] };
+    S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds], split: { pend: null, status: 'idle', msg: null } };
   } else {
     const m = mixOneCity(r, ctx(), cityName(S.brief.destination.value));
     // Decision #73: the cabin shown starts as the search's own (the brief's, else Economy).
@@ -13458,7 +13675,8 @@ const hasWindow = () => typeof window !== 'undefined' && typeof location !== 'un
 
 /** The pair (and cabin, when not the search's own) as a link carries it. */
 function pickOf(st) {
-  if (S.result.multi) return { f: st.f, s: st.s };
+  // Roadmap #27: a link to a trip with a night moved carries its split (n=5-2).
+  if (S.result.multi) return { f: st.f, s: st.s, n: S.brief.cities.some((c) => Number.isInteger(c.base_nights)) ? currentSplit(S.brief) : null };
   return { f: st.f, s: st.s, c: st.cabin !== baseCabin(S.brief) ? st.cabin : null };
 }
 
@@ -13504,6 +13722,8 @@ function applyView(st, p) {
     to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
     to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
   }
+  // Roadmap #27: a split chosen on the stepper and not updated yet.
+  if (st.split && p.pend) setPendingSplit(st, p.pend);
   // The map-first hotel step: each city's Grid or Map view.
   for (const [name, v] of Object.entries(p.views || {})) {
     if (!st.views) st.views = {};
@@ -13534,6 +13754,8 @@ function applyPick(st, pick) {
       if (s) st.s[i] = s.id; else note = 'unknown';
     });
     if ((pick.f && fl.length !== st.m.legs.length) || (pick.s && sl.length !== st.m.cities.length)) note = 'unknown';
+    // Roadmap #27: a link whose split isn't the one on screen shows it as pending (no call until Update).
+    if (pick.n) setPendingSplit(st, pick.n);
   } else {
     const base = baseCabin(S.brief);
     const want = pick.c || base;
@@ -13577,6 +13799,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
   const place = { step: st.step, views: st.views || {}, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
+  if (st.split && st.split.pend) place.pend = st.split.pend; // roadmap #27: a split chosen, not updated yet
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -14525,7 +14748,7 @@ function mixHtml() {
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
-  return `<div class="mix" id="mix">${note}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  return `<div class="mix" id="mix">${note}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**
@@ -14571,6 +14794,160 @@ function compareTestHtml(data, brief, result, setup, name) {
   return x ? comparePanelHtml(name, x.model, x.selId) : '';
 }
 
+// ---- Roadmap #27: shift a night, keep the flights ------------------------------------------
+// On a 2-city trip a stepper moves one night between the cities. A tick only changes the
+// split shown as pending (no call); "Update hotels and the hop flight" asks the backend
+// (POST /api/split: at most 1 Ignav call for the hop, none for train/bus or on my own, plus the
+// two cities' stay windows). The answer is a run of its own: its link carries the split, Back
+// returns to the run before it, and the flights out and home the traveler chose stay chosen.
+
+/** May the page move a night: a 2-city run with an id, and a backend that can (live prices on, or the prototype). */
+const canShiftSplit = () => Boolean(BACKEND && BACKEND.shiftSplit && S.runId && (!S.sample || BACKEND.runsInTab));
+
+/** Show `nights` as the pending split, when it is a valid other split of this trip; the split on screen clears it. */
+function setPendingSplit(st, nights) {
+  const now = currentSplit(S.brief);
+  if (!now || !validSplit(nights, now[0] + now[1])) return;
+  st.split.pend = sameSplit(nights, now) ? null : [...nights];
+  st.split.status = 'idle';
+  st.split.msg = null;
+}
+
+/** The split control above the steps: "Lisbon 4 nights · Porto 3", − / +, and Update once it moved. */
+function splitHtml(st) {
+  const b = S.brief;
+  const now = currentSplit(b);
+  const dates = multiCityDates(b);
+  if (!st.split || !now || !dates || now[0] + now[1] < 2 || !canShiftSplit()) return '';
+  const sp = st.split;
+  const shown = sp.pend || now;
+  const names = b.cities.map((c) => cityName(c.value));
+  const busy = sp.status === 'loading';
+  const less = stepSplit(shown, -1);
+  const more = stepSplit(shown, 1);
+  const fly = b.between && b.between[0] && b.between[0].mode === 'flight';
+  const searched = searchedSplit(b);
+  const shd = multiCityDates(splitBrief(b, shown));
+  const daysLine = `${names[0]} ${fmtDateRange(shd.start, shd.change)} · ${names[1]} ${fmtDateRange(shd.change, shd.end)}. Your flights out and home stay the same.`;
+  const toSearched = sp.pend && sameSplit(sp.pend, searched);
+  const goText = toSearched ? `Show the plans for ${splitShort(searched)}` : fly ? 'Update hotels and the hop flight' : 'Update hotels';
+  const what = toSearched ? 'These are the plans you searched, so nothing new is looked up.'
+    : `Updating looks up hotels in both cities for these nights${fly ? ` and the ${names[0]} → ${names[1]} flight on ${fmtShortDate(shd.change)}` : ''}.`;
+  const pend = sp.pend ? `<div class="msplitp" role="status">
+      <p class="small">The plans below are still for ${esc(splitShort(now))}. ${esc(what)}</p>
+      <p class="msplita"><button class="btn sm" type="button" data-splitgo${busy ? ' disabled aria-busy="true"' : ''}>${busy ? 'Updating…' : esc(goText)}</button>${busy ? '' : `<button class="ul" type="button" data-splitundo>Keep ${esc(splitShort(now))}</button>`}</p>
+      ${sp.msg ? `<p class="small msplite">${esc(sp.msg)}</p>` : ''}
+    </div>` : '';
+  // The searched split (Claude's reading, or the traveler's answer) stays in view, one tap away.
+  const by = b.cities[0].base_mark === 'read' ? 'Claude read' : 'You searched';
+  const own = !sameSplit(now, searched) && !sp.pend
+    ? `<p class="small ash msplitw"><span class="msplitmark">You set it</span> ${esc(`${by} ${names[0]} ${searched[0]} · ${names[1]} ${searched[1]}.`)} <button class="ul" type="button" data-splitback>Back to ${esc(splitShort(searched))}</button></p>` : '';
+  return `<section class="msplit" aria-labelledby="msplitH"${busy ? ' aria-busy="true"' : ''}>
+    <div class="msplitrow">
+      <h3 class="msplith" id="msplitH">Nights in each city</h3>
+      <div class="msplitstep" role="group" aria-labelledby="msplitH" data-splitgroup>
+        <button class="msplitb" type="button" data-split="-1" aria-label="${esc(`One night less in ${names[0]}, one more in ${names[1]}`)}"${!less || busy ? ' disabled' : ''}><span aria-hidden="true">−</span></button>
+        <output class="msplitv num">${esc(splitText(shown, names))}</output>
+        <button class="msplitb" type="button" data-split="1" aria-label="${esc(`One night more in ${names[0]}, one less in ${names[1]}`)}"${!more || busy ? ' disabled' : ''}><span aria-hidden="true">+</span></button>
+      </div>
+    </div>
+    <p class="small ash msplitd">${esc(daysLine)}</p>
+    ${own}${pend}
+  </section>`;
+}
+
+function wireSplit(box, st) {
+  const tick = (d) => {
+    if (!st.split || st.split.status === 'loading') return;
+    const next = stepSplit(st.split.pend || currentSplit(S.brief), d);
+    if (!next) return;
+    setPendingSplit(st, next);
+    // Focus stays on the button pressed; at a bound (now disabled) it moves to the other one.
+    redrawMix(`[data-split="${d}"]`);
+    const same = document.querySelector(`#mixWrap [data-split="${d}"]`);
+    const other = document.querySelector(`#mixWrap [data-split="${-d}"]`);
+    if (same && same.disabled && other) other.focus({ preventScroll: true });
+    announce(splitText(next, S.brief.cities.map((c) => cityName(c.value))));
+  };
+  box.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', () => tick(Number(b.dataset.split))));
+  // Keyboard: the arrow keys move a night while focus is on the stepper (the buttons also work with Enter and Space).
+  const g = box.querySelector('[data-splitgroup]');
+  if (g) g.addEventListener('keydown', (ev) => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    tick(d);
+  });
+  const go = box.querySelector('[data-splitgo]');
+  if (go) go.addEventListener('click', () => updateSplit(st));
+  const undo = box.querySelector('[data-splitundo]');
+  if (undo) undo.addEventListener('click', () => { setPendingSplit(st, currentSplit(S.brief)); redrawMix('[data-split="1"]'); announce(`Kept ${splitText(currentSplit(S.brief), S.brief.cities.map((c) => cityName(c.value)))}.`); });
+  const back = box.querySelector('[data-splitback]');
+  if (back) back.addEventListener('click', () => { setPendingSplit(st, searchedSplit(S.brief)); redrawMix('[data-splitgo]'); });
+}
+
+/** "Update": one backend call, then the new run on screen with the traveler's flights out and home kept. */
+async function updateSplit(st) {
+  const sp = st.split;
+  if (!sp || !sp.pend || sp.status === 'loading' || !canShiftSplit()) return;
+  const want = sp.pend;
+  const runId = S.runId;
+  const names = S.brief.cities.map((c) => cityName(c.value));
+  sp.status = 'loading';
+  sp.msg = null;
+  redrawMix('[data-splitgo]');
+  announce(`Updating the plans for ${splitText(want, names)}.`);
+  const res = await BACKEND.shiftSplit(runId, want, { f: [st.f[0], st.f[st.f.length - 1]] });
+  if (S.mix !== st || S.runId !== runId) return; // the page moved on
+  if (!res.ok) {
+    sp.status = 'error';
+    sp.msg = res.message || "Couldn't update the plans for these nights. Try again";
+    redrawMix('[data-splitgo]');
+    announce(sp.msg);
+    return;
+  }
+  // Back to this run shows it as it is (its place is kept without the pending split).
+  const prev = { f: [...st.f], hotels: st.s.map((id) => { const x = stayById(st, id); return x ? { id: x.id, hotel_id: x.hotel_id, source: x.source } : null; }) };
+  sp.pend = null;
+  sp.status = 'idle';
+  savePlace({ scroll: true });
+  const run = res.run;
+  S.brief = run.brief;
+  S.result = run.result;
+  S.runId = run.id;
+  S.checkedAt = run.checked_at;
+  S.sample = run.sample;
+  S.now = Date.now();
+  S.swaps = {};
+  S.nearby = null;
+  S.priceChange = null;
+  S.mix = null;
+  // A new history entry (no hashchange: the page is drawn here), so Back returns to the run before.
+  try { history.pushState(history.state, '', plansHash(run.id)); } catch { /* the address keeps the old link; the page is right */ }
+  const nst = mixState();
+  nst.step = st.step;
+  if (st.views) nst.views = { ...st.views };
+  const keep = keptPick(prev, S.result);
+  if (keep) {
+    keep.f.forEach((id, i) => { if (id) nst.f[i] = id; });
+    keep.s.forEach((id, i) => { if (id) nst.s[i] = id; });
+  }
+  noteTrip(); // roadmap #10: the shifted trip has its own row in Your trips
+  renderPlans();
+  const el = document.querySelector('#mixWrap [data-split="1"]:not([disabled]), #mixWrap [data-split="-1"]');
+  if (el) el.focus({ preventScroll: true });
+  const calls = run.calls || {};
+  announce(`Updated: ${splitText(currentSplit(S.brief), names)}. Your flights out and home are the same.${run.same ? '' : calls.ignav ? ' The flight between the cities and the hotels are new.' : ' The hotels are new.'}`);
+}
+
+/** Tests only: the 2-city mix with a backend that can move a night (no call is made by drawing). */
+function splitTestHtml(data, brief, result, setup, backend = { shiftSplit: async () => ({ ok: false }), runsInTab: true }) {
+  const was = { b: BACKEND, id: S.runId };
+  BACKEND = backend;
+  S.runId = 'run-split-test';
+  try { return mixTestHtml(data, brief, result, setup); } finally { BACKEND = was.b; S.runId = was.id; }
+}
+
 /** 2 cities: every flight a leg found (the cards' list first). */
 function legAll(l) {
   const all = [...l.flights, ...(l.all || [])];
@@ -14594,7 +14971,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -14729,6 +15106,7 @@ function wireMix() {
   box.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.slot)));
   animateBar(st, box);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
+  if (S.result.multi) wireSplit(box, st);
   wirePhotos(box);
 }
 

@@ -48,7 +48,14 @@ export function remoteBackend({ sample, data }) {
 
     async read(text, today) {
       const res = await postJson('/api/trips', { text, today });
-      return res.json(); // { brief, source, note }
+      const body = await res.json(); // { brief, source, note, learned? }
+      // Any city (Kamal, 2026-11-21): a city Claude just looked up joins this page's lists,
+      // so its chips, areas and plans read like a hand-entered one. Ours always win.
+      if (body && body.learned && data && data.places) {
+        for (const [k, c] of Object.entries(body.learned.cities || {})) if (!data.places.cities[k]) data.places.cities[k] = c;
+        for (const [code, a] of Object.entries(body.learned.airports || {})) if (data.airports && !data.airports[code]) data.airports[code] = a;
+      }
+      return body;
     },
 
     canSearch(brief) {

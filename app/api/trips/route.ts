@@ -16,8 +16,9 @@ export async function POST(req: Request) {
   if (!text) return jsonError(400, 'Describe your trip first.');
   if (text.length > 1000) return jsonError(400, 'Keep it under 1,000 characters.');
   const deps = await serverDeps();
-  const r = await readTrip(text, todayFrom(body.today), { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.data.places });
+  const r = await readTrip(text, todayFrom(body.today), { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.data.places, data: deps.data, store: deps.store });
   // L7-T2: keep who read the trip and what it cost; the page sends intake_id with the search.
   const intake_id = await recordIntake(deps.store, r);
-  return Response.json({ brief: r.brief, source: r.source, note: r.note, intake_id });
+  // Any city: the cities looked up for this reading, so the page can show and edit them.
+  return Response.json({ brief: r.brief, source: r.source, note: r.note, intake_id, ...(r.learned ? { learned: r.learned } : {}) });
 }

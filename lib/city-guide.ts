@@ -155,7 +155,7 @@ export async function cityGuide(runId: string, city: string, deps: GuideDeps): P
   const now = deps.now || Date.now;
   const s = deps.settings;
   if (typeof runId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(runId)) return refuse(400, 'bad_run');
-  if (typeof city !== 'string' || !/^[a-z0-9-]{1,40}$/.test(city)) return refuse(400, 'bad_city');
+  if (typeof city !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(city)) return refuse(400, 'bad_city');
   // Kill switch first: no read, no paid call.
   if (!s.searchEnabled || deps.sources?.sample) return refuse(503, 'kill_switch');
   if (!s.keys.anthropic) return refuse(503, 'no_source');

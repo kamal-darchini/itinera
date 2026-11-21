@@ -46,10 +46,10 @@ test('PM-4: a lower-case place we don\'t have, as the sole destination or the or
   const to = parseTrip('seattle to rome, mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([to.origin.value, to.destination.value, to.unsupported], ['seattle', null, null]);
   assert.deepEqual(to.questions.map((q) => q.id), ['destination']);
-  assert.deepEqual(to.notes, ["We don't have Rome in this prototype yet. Pick a destination below."]);
+  assert.deepEqual(to.notes, ["We couldn't find Rome on our map yet. Check the spelling, or name the nearest city with an airport."]);
   const from = parseTrip('from rome to lisbon, mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([from.origin.value, from.destination.value], [null, 'lisbon']);
-  assert.deepEqual(from.notes, ["We don't have Rome as a starting point in this prototype yet."]);
+  assert.deepEqual(from.notes, ["We couldn't find Rome as a starting point yet. Name the nearest city with an airport."]);
   // Picking one destination answers the note, as for capitalized names (PM-1).
   const picked = setBriefField(parseTrip('lisbon and rome from seattle, mar 12–16, 2 adults', places, TODAY), 'destination', 'lisbon', places);
   assert.deepEqual([picked.unsupported, picked.notes], [null, []]);

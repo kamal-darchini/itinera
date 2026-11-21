@@ -673,10 +673,10 @@ export function parseTrip(text, places, today, opts = {}) {
     const named = [cityNameOf(brief, places), ...unknownDests].filter(Boolean);
     brief.notes.push(`We read ${named.length} destinations: ${listWords(named)}.`);
   } else if (unknownDests.length) {
-    brief.notes.push(`We don't have ${listWords(unknownDests)} in this prototype yet. Pick a destination below.`);
+    brief.notes.push(`We couldn't find ${listWords(unknownDests)} on our map yet. Check the spelling, or name the nearest city with an airport.`);
   }
   if (unknownOrigins.length && !brief.origin.value) {
-    brief.notes.push(`We don't have ${listWords(unknownOrigins)} as a starting point in this prototype yet.`);
+    brief.notes.push(`We couldn't find ${listWords(unknownOrigins)} as a starting point yet. Name the nearest city with an airport.`);
   }
 
   // --- When --------------------------------------------------------------
@@ -1018,7 +1018,7 @@ export function setBriefField(brief, field, value, places) {
   const b = JSON.parse(JSON.stringify(brief));
   if (field === 'origin') {
     b.origin = { value, mark: 'set' };
-    b.notes = b.notes.filter((n) => !/as a starting point in this prototype yet/.test(n)); // answered
+    b.notes = b.notes.filter((n) => !/as a starting point yet\. Name the nearest/.test(n)); // answered
   } else if (field.startsWith('pref:')) {
     // Loop 10 (R66): a value picked on a pref chip is the traveler's (source 'set'); null = our usual.
     const key = field.slice(5);
@@ -1047,7 +1047,7 @@ export function setBriefField(brief, field, value, places) {
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
     // The traveler picked one destination, so the PM-1 notes are answered.
-    b.notes = b.notes.filter((n) => !/^We read \d+ destinations|in this prototype yet\. Pick a destination/.test(n));
+    b.notes = b.notes.filter((n) => !/^We read \d+ destinations|on our map yet\. Check the spelling/.test(n));
     const d = places.cities[value];
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   } else if (field === 'dates') {

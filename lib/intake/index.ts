@@ -17,11 +17,51 @@ import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
+import { learnCities, knownCity } from '../places-learned.ts';
+import type { Learned } from '../places-learned.ts';
+import type { Store } from '../store/types.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null; reason?: string };
+export type IntakeResult = { brief: any; source: 'claude' | 'keywords'; usd: number; ms: number; note: string | null; reason?: string; learned?: Learned };
+
+/**
+ * Any city (Kamal, 2026-11-21): the city names in the model's reading that we don't
+ * have yet: origin, destination, the multi-city list and other_places. Regions and
+ * countries are left to the model (its other_places), and the lookup refuses them.
+ */
+export function unknownCityNames(r: any, places: any): string[] {
+  const out: string[] = [];
+  const add = (v: unknown) => { if (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'none' && !knownCity(places, v)) out.push(v.trim()); };
+  if (!r || typeof r !== 'object') return out;
+  add(r.origin?.city); add(r.destination?.city);
+  if (r.multi_city && Array.isArray(r.multi_city.cities)) for (const c of r.multi_city.cities) add(c && c.city);
+  for (const p of Array.isArray(r.other_places) ? r.other_places : []) add(p && p.name);
+  return [...new Set(out)];
+}
+
+/** Put a looked-up city back where the model named it, and out of other_places. */
+export function placeLearned(r: any, keys: Record<string, string>): any {
+  const k = (v: unknown) => (typeof v === 'string' ? keys[v.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()] : undefined);
+  const x = structuredClone(r);
+  const others = Array.isArray(x.other_places) ? x.other_places : [];
+  for (const part of ['origin', 'destination']) {
+    if (!x[part]) continue;
+    const hit = k(x[part].city);
+    if (hit) { x[part].city = hit; continue; }
+    // The model put the city only in other_places (an older prompt or a cautious reading).
+    if (!x[part].city || x[part].city === 'none') {
+      const i = others.findIndex((p: any) => p && (p.role === part) && k(p.name));
+      if (i >= 0 && !(part === 'destination' && x.destination.ambiguous && x.destination.ambiguous !== 'none')) { x[part].city = k(others[i].name); others.splice(i, 1); }
+    }
+  }
+  if (x.multi_city && Array.isArray(x.multi_city.cities)) for (const c of x.multi_city.cities) { const hit = c && k(c.city); if (hit) c.city = hit; }
+  // A looked-up city that is now the origin, destination or a multi-city stop isn't an "other place".
+  const used = new Set([x.origin?.city, x.destination?.city, ...((x.multi_city?.cities || []).map((c: any) => c && c.city))]);
+  x.other_places = others.filter((p: any) => !(p && k(p.name) && used.has(k(p.name))));
+  return x;
+}
 
 /** What the traveler sees when the AI reader can't be used. Never an HTTP code (P0, 2026-11-20). */
 export const AI_UNAVAILABLE_NOTE = 'Read by keywords (our AI reader was unavailable).';
@@ -268,9 +308,9 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     const named = [dest ? dest.name : null, ...extraDest].filter(Boolean) as string[];
     b.notes.push(`We read ${named.length} destinations: ${list(named)}.`);
   } else if (extraDest.length) {
-    b.notes.push(`We don't have ${list(extraDest)} in this prototype yet. Pick a destination below.`);
+    b.notes.push(`We couldn't find ${list(extraDest)} on our map yet. Check the spelling, or name the nearest city with an airport.`);
   }
-  if (extraOrigin.length && !b.origin.value) b.notes.push(`We don't have ${list(extraOrigin)} as a starting point in this prototype yet.`);
+  if (extraOrigin.length && !b.origin.value) b.notes.push(`We couldn't find ${list(extraOrigin)} as a starting point yet. Name the nearest city with an airport.`);
 
   applyLoop4Reading(b, r);
   if (opts.multiCity) applyMultiCityReading(b, r, places);
@@ -402,7 +442,7 @@ export function applyLoop4Reading(b: any, r: any) {
   }
 }
 
-export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any }): Promise<IntakeResult> {
+export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null }): Promise<IntakeResult> {
   const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
   base.reader = 'keywords'; // Loop 10 (R67): replaced by 'claude' when the AI reading is used
@@ -415,12 +455,24 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     console.warn(`[intake] Claude not used: ${llm.reason}`);
     return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
   }
+  // Any city: look up the cities the reading names that we don't have yet (a few cents a
+  // thousand, once per city), then read the brief with them in the list.
+  let reading = fromWire(llm.reading);
+  let usd = llm.usd;
+  let learned: Learned | undefined;
+  const unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
+  if (unknown.length && deps.data) {
+    const l = await learnCities(unknown, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
+    usd += l.usd;
+    if (Object.keys(l.keys).length) reading = placeLearned(reading, l.keys);
+    if (Object.keys(l.added.cities).length) learned = l.added;
+  }
   try {
-    const brief = applyReading(base, fromWire(llm.reading), deps.places, today, opts);
+    const brief = applyReading(base, reading, deps.places, today, opts);
     brief.reader = 'claude';
-    return { brief, source: 'claude', usd: llm.usd, ms: llm.ms, note: null };
+    return { brief, source: 'claude', usd, ms: Date.now() - started, note: null, ...(learned ? { learned } : {}) };
   } catch (e: any) {
     console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
-    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}` };
+    return { brief: base, source: 'keywords', usd, ms: Date.now() - started, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}`, ...(learned ? { learned } : {}) };
   }
 }

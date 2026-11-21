@@ -85,13 +85,13 @@ test('PM-1: an unknown sole destination or origin is named and asked about, neve
   const to = parseTrip('Seattle to Rome, Mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([to.origin.value, to.destination.value], ['seattle', null]);
   assert.deepEqual(to.questions.map((q) => q.id), ['destination']);
-  assert.match(to.notes[0], /We don't have Rome in this prototype yet/);
+  assert.match(to.notes[0], /We couldn't find Rome on our map yet/);
   // Picking a destination answers the note.
   assert.deepEqual(setBriefField(to, 'destination', 'lisbon', places).notes, []);
 
   const from = parseTrip('From Rome to Lisbon, Mar 12–16, 2 adults', places, TODAY);
   assert.deepEqual([from.origin.value, from.destination.value], [null, 'lisbon']);
-  assert.match(from.notes[0], /We don't have Rome as a starting point/);
+  assert.match(from.notes[0], /We couldn't find Rome as a starting point/);
 });
 
 test('PM-1: months, neighborhoods, countries and known cities are not read as extra places', () => {

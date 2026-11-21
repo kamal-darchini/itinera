@@ -10,6 +10,7 @@ import { getStore } from './store/index.ts';
 import { Budget } from './cost.ts';
 import { chooseSources } from './providers/index.ts';
 import type { FetchLike } from './http.ts';
+import { loadLearned } from './places-learned.ts';
 
 export const DATA = { config, places, airports, offers } as any;
 
@@ -17,6 +18,7 @@ export async function serverDeps() {
   const settings = readSettings();
   const store = await getStore(settings);
   const budget = new Budget(settings, store);
+  await loadLearned(store, DATA); // any city (Kamal, 2026-11-21): the cities Claude looked up before
   return { settings, store, budget, sources: chooseSources(settings), fetch: globalThis.fetch as unknown as FetchLike, data: DATA };
 }
 

@@ -3,12 +3,13 @@
 
 import { readSettings } from '../lib/settings.ts';
 import { chooseSources } from '../lib/providers/index.ts';
-import { DATA } from '../lib/server.ts';
+import { DATA, serverDeps } from '../lib/server.ts';
 import ClientApp from './client-app';
 
 export const dynamic = 'force-dynamic';
 
-export default function Page() {
+export default async function Page() {
+  await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports };
   return (

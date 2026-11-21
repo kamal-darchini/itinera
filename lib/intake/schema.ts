@@ -52,7 +52,7 @@ const multiCitySchema = (_cities: string[]) => ({
   },
 });
 export const MULTI_CITY_RULES = [
-  '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city from the list below, in visiting order, the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list. A destination not in the list still goes in other_places.',
+  '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city in visiting order (a key from the list below, or the city\'s English name), the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list.',
   '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess.',
 ];
 
@@ -158,15 +158,15 @@ export function readingSchema(places: any) {
 }
 
 export function systemPrompt(places: any, today: string): string {
-  const cities = Object.entries(places.cities).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}${c.areas ? `; areas: ${Object.values(c.areas).map((a: any) => a.name).join(', ')}` : ''}`).join('\n');
+  const cities = Object.entries(places.cities).filter(([, c]: any) => !c.learned).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}${c.areas ? `; areas: ${Object.values(c.areas).map((a: any) => a.name).join(', ')}` : ''}`).join('\n');
   return [
     'You read a traveler\'s trip description into a structured brief for Itinera, a travel planner. Today is ' + today + '.',
     'Rules:',
     '- "Not said" is never null: use "none" for a choice, "" for text and -1 for a number (a child\'s age not given: -1).',
     '- Only report what the text says or clearly implies. Never invent dates, people, budgets or places.',
     '- mark "read" = stated in the text; "inferred" = a reasonable guess from the words (e.g. "with my wife" → 2 adults); "default" = not mentioned.',
-    '- origin.city / destination.city must be one of the city keys below, or null. A place the text names that is not in the list goes in other_places with its role, never silently dropped. Every destination beyond the first also goes in other_places (or destination plus other_places).',
-    '- Names may be typed in lower case ("lisbon and rome", "seattle to rome"): a place is still a place. Put every second or unknown place in other_places, in Title Case ("Rome").',
+    '- origin.city / destination.city: a city key below when the city is in the list; for any other real city or town, its usual English name in Title Case ("Istanbul", "Buenos Aires"); "none" when not said. A country, region or area that is not a city ("Italy", "the Alps", "Tuscany") is not a city: put it in other_places with its role. Every destination beyond the first also goes in other_places (or destination plus other_places). Never drop a place silently.',
+    '- Names may be typed in lower case ("lisbon and rome", "seattle to istanbul"): a place is still a place. Places in other_places are in Title Case ("Rome").',
     '- "Portland" alone is ambiguous: destination.ambiguous = "portland", city = null.',
     '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or else a rough window as real dates: window_start and window_end (YYYY-MM-DD) and window_quote (the phrase as typed, without "in" or "sometime in"). early = days 1–10, mid = 10–20, late = 20 to the month\'s end, a bare month = the whole month; two parts joined by or / to / through / and ("late February or early March") make one window from the first\'s start to the second\'s end; the year is the next one whose window ends after today. "" for each when not said. nights if given ("a week" = 7), else -1.',
     '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to walkable.',
@@ -180,7 +180,7 @@ export function systemPrompt(places: any, today: string): string {
     ...MULTI_CITY_RULES,
     ...PREFS_RULES,
     ...QUESTIONS_RULES,
-    'Cities you can use:',
+    'Cities we have (use the key; any other real city by its name):',
     cities,
   ].join('\n');
 }

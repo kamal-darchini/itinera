@@ -53,10 +53,12 @@ test('#15: 1 city: a flight block (airline, numbers, dates and times per directi
   assert.equal(f.note, HANDOFF_PRICE_NOTE);
   assert.equal(HANDOFF_PRICE_NOTE, 'Prices may differ there; check the total before paying.');
   assert.match(f.button.text, /^Open (a search )?on /);
-  assert.deepEqual(s.lines.map((l) => l.label), ['Hotel', 'Room', 'Check-in', 'Check-out', 'Nights', 'Cancellation']);
+  // Decision #78: the room's beds have their own line when the stay lists them (the sample stay does).
+  assert.deepEqual(s.lines.map((l) => l.label), ['Hotel', 'Room', 'Beds', 'Check-in', 'Check-out', 'Nights', 'Cancellation']);
   assert.equal(s.lines[0].text, plan.stay.name);
-  assert.equal(s.lines[4].text, `${plan.stay.nights} nights`);
-  assert.equal(s.lines[5].sub, `As ${plan.stay.source} lists it`);
+  assert.equal(s.lines[2].text, plan.stay.room.beds);
+  assert.equal(s.lines[5].text, `${plan.stay.nights} nights`);
+  assert.equal(s.lines[6].sub, `As ${plan.stay.source} lists it`);
   assert.doesNotMatch(allText([f, s]), BAD);
 });
 

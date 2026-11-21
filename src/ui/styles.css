@@ -957,6 +957,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pdfig .pimg{border-radius:var(--r-m)}
 .pdfig figcaption{margin-top:var(--s-2);color:var(--ash)}
 .pddesc{margin-top:var(--s-5);max-width:40em}
+/* Decision #78: the hotel's check-in/out times and beds, a quiet line or two under the photo */
+.pdinfo{margin-top:var(--s-4)}
+.pdinfo p{margin:var(--s-1) 0 0}
 .pdtext p{margin:var(--s-2) 0 0;font-size:var(--fs-ui);line-height:1.55}
 .pddesc .ul{margin-top:var(--s-3);font-size:var(--fs-ui)}
 @media (max-width:980px),(pointer:coarse){.shopen,.pdclose,.pddesc .ul{display:inline-flex;align-items:center;min-height:44px}}

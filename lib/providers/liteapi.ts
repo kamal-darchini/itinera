@@ -420,3 +420,67 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     return stays;
   },
 });
+
+// ---- Decision #78: one hotel's details (GET /data/hotel), on tap only -------------------
+//
+// GET /data/hotel?hotelId=… (header X-API-Key) answers { data: { checkinCheckoutTimes:
+// { checkin_start, checkin_end, checkout, … }, rooms: [{ roomName, bedTypes: [{ quantity,
+// bedType, bedSize }], bedRelation }], … } } (docs.nuitee.com/reference/get_data-hotel;
+// times as "03:00 PM"). We keep only what the page shows: the check-in and check-out
+// times as "HH:MM", and the bed types per room name. Called by lib/hotel-details.ts.
+
+export const liteapiHotelUrl = (hotelId: string) => `${BASE}/data/hotel?hotelId=${encodeURIComponent(hotelId)}&timeout=4`;
+
+/** "03:00 PM" / "15:00" / "15:00:00" → "15:00"; anything else → null (never guessed). */
+export function clock24(v: unknown): string | null {
+  const t = typeof v === 'string' ? v.trim() : '';
+  const m = /^(\d{1,2}):(\d\d)(?::\d\d)?\s*([AaPp][Mm])?$/.exec(t);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2]);
+  if (min > 59) return null;
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0);
+  } else if (h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/** One bed type in LiteAPI's words: "Double bed", "2 Single beds", "2 × Large bed (King size)". */
+function bedWords(b: any): string {
+  const type = typeof b?.bedType === 'string' ? b.bedType.trim() : '';
+  if (!type) return '';
+  const q = Number(b.quantity);
+  if (!(q > 1)) return type;
+  return /\bbed$/i.test(type) ? `${q} ${type}s` : `${q} × ${type}`;
+}
+
+/** A room's beds as one line: "Double bed", "Large bed (King size) or 2 Single beds"; '' when none listed. */
+export function roomBeds(room: any): string {
+  const parts = [...new Set((Array.isArray(room?.bedTypes) ? room.bedTypes : []).map(bedWords).filter(Boolean))];
+  if (!parts.length) return '';
+  return parts.join(String(room.bedRelation).toUpperCase() === 'OR' ? ' or ' : ' and ');
+}
+
+export type HotelDetails = { hotel_id: string; check_in?: string; check_out?: string; rooms?: { name: string; beds: string }[]; bed_types?: string[] };
+
+/** /data/hotel → the fields we show. A field LiteAPI doesn't give is left out (never "unknown"). */
+export function mapHotelDetails(hotelId: string, body: any): HotelDetails {
+  const d = body?.data || {};
+  const t = d.checkinCheckoutTimes || {};
+  const out: HotelDetails = { hotel_id: hotelId };
+  const checkIn = clock24(t.checkin_start) || clock24(t.checkin);
+  const checkOut = clock24(t.checkout);
+  if (checkIn) out.check_in = checkIn;
+  if (checkOut) out.check_out = checkOut;
+  const all: any[] = Array.isArray(d.rooms) ? d.rooms : [];
+  const rooms = all
+    .map((r) => ({ name: typeof r?.roomName === 'string' ? r.roomName.trim().slice(0, 120) : '', beds: roomBeds(r) }))
+    .filter((r) => r.name && r.beds)
+    .slice(0, 60);
+  if (rooms.length) out.rooms = rooms;
+  const types = [...new Set(all.flatMap((r) => (Array.isArray(r?.bedTypes) ? r.bedTypes : []))
+    .map((b: any) => (typeof b?.bedType === 'string' ? b.bedType.trim() : '')).filter(Boolean))] as string[];
+  if (types.length) out.bed_types = types.slice(0, 6);
+  return out;
+}

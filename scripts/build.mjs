@@ -30,6 +30,7 @@ const MODULES = [
   'src/curation/journey.js',
   'src/curation/present-multi.js',
   'src/curation/handoff.js',
+  'src/curation/hotel-details.js',
   'src/curation/tripcal.js',
   'src/curation/layout.js',
   'src/curation/engine.js',

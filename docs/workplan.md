@@ -3,6 +3,12 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (late) — live = rev 00100: password sign-in (#90), the URL is public behind it.** main `1be4ec7`+.
+  - https://itinera-1040045265193.us-west1.run.app → /login; every page and API needs a session (APIs 401 without one); /api/health stays open. Fails closed without the two secrets.
+  - Kamal's login is in `itinera-logins` v1. **Kamal to check:** sign in on a phone → Home → a saved trip.
+  - Add, change or remove a person: decision #90 (new secret version, then a new revision, since the secret is read at instance start).
+  - IAP: not used; its agent's invoker binding removed. Lock again = remove the allUsers binding.
+  - **Next (#89):** #29 → trains → rating card. Still open for #30: the test switches `ITINERA_ALLOW_UNLINKED_STAYS` and `ITINERA_RATING_OPEN` are on.
 - **2026-11-21 (night) — live = rev 00099: #23 follow-ups.** main `e001a8d`+ pushed.
   - Price-change lines: 2-city parts named, "suggested" vs "you chose", next step when a pick is gone, the line on the Plan page, one Your trips row per re-check. Seen live on the Lisbon re-check ("that flight is no longer offered · hotel unchanged / Choose another flight below.").
   - Watch: on that re-check the browser stream dropped at ~50 s through the local proxy; the server saved the run (opening it worked). The search route didn't change; check on the next live search.

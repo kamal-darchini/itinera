@@ -667,7 +667,6 @@ function renderHome() {
   const heard = document.getElementById('heard1');
   const btn = document.getElementById('planIt');
   const count = document.getElementById('count');
-  const starts = document.getElementById('starts');
   const hint = `<span class="small ash">${esc(HOME_COPY.emptyBox)}</span>`;
   const nothing = `<span class="small ash">${esc(HOME_COPY.nothingPicked)}</span>`;
   // Phase 0 parses locally, so chips can appear as the traveler types (design §4.1).
@@ -677,7 +676,6 @@ function renderHome() {
     count.hidden = v.length <= 900;
     count.textContent = `${v.length} of 1,000`;
     // Roadmap #22: once anything is typed, the examples step back (same size, quieter: no shift).
-    starts.classList.toggle('quiet', v.trim().length > 0);
     if (!v.trim()) { heard.innerHTML = hint; return; }
     const b = parseTrip(v, DATA.places, todayLocal());
     const html = chipsHtml(b, false, true);

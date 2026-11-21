@@ -36,3 +36,13 @@ test('R35: "Plan it" is disabled while the box is empty (only the sample shows),
   assert.match(submit, /if \(!t\.value\.trim\(\) \|\| btn\.dataset\.busy\) return;/);
   assert.match(submit, /S\.text = t\.value;/);
 });
+
+test('live outage rev 00087-00089: every element Home looks up by id exists in its own markup (or is null-checked)', () => {
+  const ids = [...home.matchAll(/document\.getElementById\('([^']+)'\)/g)].map((m) => m[1]);
+  const markup = home.slice(0, home.indexOf('`;') + 2);
+  for (const id of ids) {
+    const declared = new RegExp(`id="${id}"`).test(markup) || /^(announce|app)$/.test(id);
+    const guarded = new RegExp(`if \\(${id === 'starts' ? 'starts' : '__none__'}\\)`).test(home);
+    assert.ok(declared || guarded, `Home looks up #${id}, which its markup doesn't have`);
+  }
+});

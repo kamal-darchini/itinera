@@ -2035,7 +2035,7 @@ function flightCardHtml(card, name, checked, rec, n) {
   return `<label class="mcard fcard${checked ? ' sel' : ''}">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${recBadge(rec)}</span>
-    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)}</small></span>`).join('')}
+    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
   </label>`;

@@ -47,6 +47,13 @@ export function variedHotels(first, pool, max = MIX_HOTELS) {
   return mixUniq(order, max);
 }
 
+/** Kamal round 9: each connection with its wait, "JFK (2 h 10 m layover)" / "JFK (1 h 5 m), LHR (3 h)". */
+export function layoverText(layovers) {
+  const ok = layovers.filter((l) => l && l.airport);
+  if (ok.length === 1) return `${ok[0].airport}${Number.isFinite(ok[0].minutes) ? ` · ${fmtDuration(ok[0].minutes)} layover` : ''}`;
+  return ok.map((l) => `${l.airport}${Number.isFinite(l.minutes) ? ` (${fmtDuration(l.minutes)})` : ''}`).join(', ');
+}
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 export function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -56,7 +63,7 @@ export function flightCard(f, ctx) {
     day: fmtDay(localDate(d.dep)),
     arrDay: localDate(d.arr) !== localDate(d.dep) ? fmtDay(localDate(d.arr)) : '',
     route: `${d.from} → ${d.to}`,
-    stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers[0] ? ` via ${d.layovers[0].airport}` : ''}`,
+    stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers.length ? ` via ${layoverText(d.layovers)}` : ''}`,
     journey: fmtDuration(d.journey_min),
   }));
   const air = offerAirline(f);

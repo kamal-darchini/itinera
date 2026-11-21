@@ -87,3 +87,11 @@ test('badges come from in_plans: each card names the suggested plans it is in', 
 test('phones: hotel cards are compact (square photo beside the facts)', () => {
   assert.match(css, /\.hcard \.hsel\{display:grid;grid-template-columns:96px minmax\(0,1fr\)/);
 });
+
+test('round 9: flight cards show each layover with its wait, and the journey is marked total', async () => {
+  const { layoverText } = await import('../src/curation/mix.js');
+  assert.equal(layoverText([{ airport: 'JFK', minutes: 130 }]), 'JFK · 2 h 10 m layover');
+  assert.equal(layoverText([{ airport: 'JFK', minutes: 65 }, { airport: 'LHR', minutes: 180 }]), 'JFK (1 h 05 m), LHR (3 h 00 m)');
+  assert.equal(layoverText([{ airport: 'JFK' }]), 'JFK');
+  assert.match(app, /· \$\{esc\(d\.stops\)\} · \$\{esc\(d\.journey\)\} total<\/small>/);
+});

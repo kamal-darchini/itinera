@@ -890,6 +890,53 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tripstrip dd small{display:block;font-size:var(--fs-meta);color:var(--ash)}
 .tripstrip + .r13{margin-top:var(--s-4)}
 @media (max-width:640px){.tripstrip{grid-template-columns:1fr 1fr;row-gap:var(--s-4)}}
+/* Backlog "Next" (#82) · The trip bar: the whole trip end to end under the Plan title. Stays are sized by
+   their nights (--w, set per part); flights are a dashed line with a plane; a dot and a date at each point.
+   Phones (≤640 px) stack it: date · line · words, one row per part. */
+.tbar{margin-top:var(--s-6)}
+.tbol{list-style:none;margin:0;padding:0 var(--s-1);display:flex;align-items:stretch}
+.tbseg{--w:1;flex:var(--w) 1 0;min-width:0;position:relative}
+.tbseg.tb-fly,.tbseg.tb-ground{min-width:5.5rem}
+.tbseg.tb-stay{min-width:6rem}
+.tbseg.tb-fly:first-child,.tbseg.tb-fly:nth-last-child(2){min-width:7.5rem}
+.tbseg.tbend{flex:0 0 0;min-width:0}
+.tbb{display:flex;flex-direction:column;width:100%;height:100%;margin:0;padding:0;background:none;border:0;border-radius:var(--r-s);color:inherit;font:inherit;text-align:center}
+button.tbb{cursor:pointer;transition:background var(--dur-hover)}
+button.tbb:hover{background:var(--tint)}
+.tblab{display:flex;flex-direction:column;justify-content:flex-end;min-height:2.75rem;padding:var(--s-2) var(--s-3) 0;min-width:0}
+.tbt{font-size:var(--fs-ui);font-weight:500;color:var(--ink);line-height:var(--lh-snug);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-fly .tbt,.tb-ground .tbt{font-weight:400}
+.tbs{font-size:var(--fs-micro);color:var(--ash);line-height:var(--lh-snug);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbline{position:relative;display:block;height:20px;margin:var(--s-2) 0}
+.tbline::before{content:"";position:absolute;left:8px;right:8px;top:50%;border-top:1.5px dashed var(--ash)}
+.tb-stay .tbline::before{border-top:0;height:6px;margin-top:-3px /* scale: centres a 6px bar */;border-radius:var(--r-pill);background:var(--ink)}
+.tb-stay.tbtone1 .tbline::before{background:var(--ash)}
+.tbline::after{content:"";position:absolute;left:0;top:50%;width:9px;height:9px;box-sizing:border-box;border:2px solid var(--ink);border-radius:50% /* scale: a round point marker */;background:var(--sheet);transform:translate(-50%,-50%)}
+.tbplane{position:absolute;left:50%;top:50%;transform:translate(-50%,-52%);padding:0 var(--s-1);font-size:var(--fs-ui);line-height:1;color:var(--ink);background:var(--sheet);transition:background var(--dur-hover)}
+button.tbb:hover .tbplane{background:var(--tint)}
+.tbpt{display:flex;flex-direction:column;align-items:center;align-self:flex-start;transform:translateX(-50%);padding-bottom:var(--s-2);white-space:nowrap;line-height:var(--lh-snug)}
+.tbseg:first-child .tbpt{transform:none;align-items:flex-start}
+.tbend .tbpt{align-self:flex-end;transform:none;align-items:flex-end}
+.tbd{font-size:var(--fs-meta);color:var(--ink);font-variant-numeric:tabular-nums}
+.tbp{font-size:var(--fs-micro);color:var(--ash)}
+.tbar + .tripstrip{margin-top:var(--s-5)}
+@media (max-width:640px){
+  .tbar{margin-top:var(--s-5)}
+  .tbol{flex-direction:column;padding:0}
+  .tbseg,.tbseg.tb-fly,.tbseg.tb-ground,.tbseg.tb-stay,.tbseg.tb-fly:first-child,.tbseg.tb-fly:nth-last-child(2){flex:none;min-width:0}
+  .tbb{display:grid;grid-template-columns:5.5rem 20px minmax(0,1fr);grid-template-areas:"pt line lab";column-gap:var(--s-3);align-items:start;min-height:3.25rem;text-align:left}
+  .tbend .tbb{min-height:0}
+  .tbpt,.tbseg:first-child .tbpt,.tbend .tbpt{grid-area:pt;align-self:start;align-items:flex-start;transform:none;padding:0}
+  .tbline{grid-area:line;align-self:stretch;height:auto;margin:0}
+  .tbline::before{left:50%;right:auto;top:9px;bottom:-9px;margin-left:-.75px /* scale: centres a 1.5px line */;border-top:0;border-left:1.5px dashed var(--ash)}
+  .tb-stay .tbline::before{top:16px;bottom:-2px;width:6px;height:auto;margin:0 0 0 -3px /* scale: centres a 6px bar */;border-left:0}
+  .tbend .tbline::before{display:none}
+  .tbline::after{left:50%;top:9px}
+  .tbplane{top:calc(50% + 9px);transform:translate(-50%,-50%) rotate(90deg);padding:var(--s-1) 0}
+  .tblab{grid-area:lab;min-height:0;justify-content:flex-start;padding:0 0 var(--s-4)}
+  .tbt,.tbs{white-space:normal}
+}
+
 /* P4-6 · Phone edges line up with the header and the rail (16 px). */
 @media (max-width:640px){.stage{padding:var(--s-5) var(--s-4) var(--s-7)}}
 /* P4-7 · The desktop rail reads as a quiet summary list; phones keep the pill row. */
@@ -929,7 +976,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .book,.book.open,.book.multi.open{position:static;max-height:none!important;overflow:visible;display:block;box-shadow:none;border:0}
   .panel{box-shadow:none;border-radius:0}
   details.brk{display:block}
-  section,.sect,.tline,tr,.tripstrip{break-inside:avoid}
+  section,.sect,.tline,tr,.tripstrip,.tbar{break-inside:avoid}
   .panel a.ext{white-space:normal}
   .panel a.ext::after{content:" " attr(href);font-size:var(--fs-micro);color:dimgray;word-break:break-all}
 }
@@ -1367,7 +1414,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tcleg i.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
 @media print{.tdwrap{grid-template-columns:240px 1fr}}
 /* Roadmap #14: tabular numerals wherever prices, times and durations sit, so digits line up in columns. */
-.mprice,.mrp,.mrj,.mrd,.fvl,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
+.mprice,.mrp,.mrj,.mrd,.fvl,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tbd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
 /* Roadmap #20: a hotel's small facts (check-in, check-out, meals), one quiet line; a missing fact has no item. */
 .hfacts{display:block;font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .hfact{white-space:nowrap}
@@ -6093,6 +6140,101 @@ function dayLabel(cell, nightNo) {
   const d = tcDate(cell.date);
   const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()];
   return `${wd}, ${TC_MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}${parts.length ? `: ${parts.join('; ')}` : ''}`;
+}
+
+// ---- src/curation/trip-bar.js ----------------------------------------------
+// ============================================================================
+// TRIP BAR (backlog "Next", decision #82): the whole trip end to end in one calm
+// horizontal bar at the top of the Plan page.
+//
+//   home → flight → city → nights at the stay → (2 cities: the hop → city 2 → nights)
+//   → flight home, with a date under each point.
+//
+// Plain code from the plan's chosen flights and stays only (no call, no cost), so a
+// swapped flight or stay redraws it. Stays are sized by their nights; a flight or a
+// hop has one fixed weight (a default, not a rule about the trip).
+// ============================================================================
+
+
+/** A flight's or hop's share of the bar, against a stay's nights. */
+const TB_FLY_WEIGHT = 1.75;
+
+const tbCity = (code, airports) => (airports && airports[code] ? airports[code].city : code);
+const tbNights = (n) => `${n} night${n === 1 ? '' : 's'}`;
+const tbStops = (d) => (d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`);
+const tbPoint = (date, place = '') => ({ date, day: date ? fmtDay(date) : '', place });
+
+function tbFly(d, toName, target, word) {
+  const dep = localDate(d.dep);
+  const arr = localDate(d.arr);
+  return {
+    kind: 'fly', weight: TB_FLY_WEIGHT, target,
+    title: fmtDuration(d.journey_min), sub: tbStops(d),
+    start: tbPoint(dep),
+    sr: `${word} to ${toName}: leaves ${fmtDay(dep)}, arrives ${fmtDay(arr)}, ${fmtDuration(d.journey_min)}, ${tbStops(d)}`,
+    arr,
+  };
+}
+
+function tbStay(s, city, target, tone) {
+  return {
+    kind: 'stay', weight: Math.max(1, s.nights || 1), target, tone,
+    title: city, sub: `${tbNights(s.nights)} · ${s.name}`,
+    start: tbPoint(s.check_in_date),
+    sr: `${tbNights(s.nights)} in ${city} at ${s.name}, ${fmtDay(s.check_in_date)} to ${fmtDay(s.check_out_date)}`,
+    out: s.check_out_date,
+  };
+}
+
+/**
+ * The bar: { segs, end, label }. ctx = { brief, places, airports }.
+ * seg = { kind: 'fly'|'stay'|'ground', weight, target, title, sub, start: { date, day, place }, sr, tone? }.
+ * target names the Plan page part it scrolls to: 'flight' | 'stay' (1 city), 'leg:<key>' | 'stay:<i>' (2 cities).
+ * The first point and the end carry the home city's name; the stays name their cities.
+ */
+function tripBar(plan, ctx) {
+  const ap = ctx.airports;
+  const segs = [];
+  let homeName = '';
+  let end = null;
+  if (plan.stays) {
+    const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
+    const [out, hop, home] = legs;
+    const od = out.flight && out.flight.directions[0];
+    homeName = od ? tbCity(od.from, ap) : '';
+    if (od) segs.push(tbFly(od, cities[0].name, 'leg:out', 'Flight'));
+    plan.stays.forEach((s, i) => {
+      if (i === 1) {
+        const hd = hop.flight && hop.flight.directions[0];
+        if (hd) segs.push(tbFly(hd, cities[1].name, 'leg:between', 'Flight'));
+        else {
+          const how = mode === 'ground' ? 'Train or bus' : 'On your own';
+          segs.push({ kind: 'ground', weight: TB_FLY_WEIGHT, target: '', title: how, sub: 'not in this plan',
+            start: tbPoint(plan.stays[0].check_out_date), sr: `${how} to ${cities[1].name}, ${fmtDay(plan.stays[0].check_out_date)} (not in this plan)` });
+        }
+      }
+      segs.push(tbStay(s, cities[i].name, `stay:${i}`, Math.min(i, 1)));
+    });
+    const hm = home.flight && home.flight.directions[0];
+    if (hm) segs.push(tbFly(hm, homeName || tbCity(hm.to, ap), 'leg:home', 'Flight home'));
+    end = hm ? tbPoint(localDate(hm.arr), homeName || tbCity(hm.to, ap)) : tbPoint(plan.stays[plan.stays.length - 1].check_out_date);
+  } else {
+    const [od, back] = plan.flight.directions;
+    const s = plan.stay;
+    const city = ctx.places && ctx.brief && ctx.places.cities[ctx.brief.destination.value]
+      ? ctx.places.cities[ctx.brief.destination.value].name : tbCity(od.to, ap);
+    homeName = tbCity(od.from, ap);
+    segs.push(tbFly(od, city, 'flight', 'Flight'));
+    segs.push(tbStay(s, city, 'stay', 0));
+    if (back) segs.push(tbFly(back, homeName, 'flight', 'Flight home'));
+    end = back ? tbPoint(localDate(back.arr), homeName) : tbPoint(s.check_out_date);
+  }
+  if (segs.length) segs[0].start.place = homeName;
+  // A flight that lands on a later day than it left: the next point (the check-in) shows the landing.
+  segs.forEach((x, i) => { if (x.kind === 'fly' && segs[i + 1] && segs[i + 1].kind === 'stay' && x.arr > segs[i + 1].start.date) segs[i + 1].start = tbPoint(x.arr); });
+  const nights = segs.filter((x) => x.kind === 'stay').reduce((n, x) => n + x.weight, 0);
+  const label = `Your trip at a glance: ${segs[0] ? segs[0].start.day : ''} to ${end.day}, ${tbNights(nights)}`;
+  return { segs, end, label };
 }
 
 // ---- src/curation/layout.js ------------------------------------------------
@@ -15219,6 +15361,22 @@ function nearbyHtml(st) {
   return `<section class="mnears" aria-labelledby="mnH"><h4 class="mshh" id="mnH">Nearby dates</h4><ul class="mnearl">${rows}</ul></section>`;
 }
 
+/**
+ * Tests only: draw one screen the way the page does, through route() and its wiring, in the
+ * `document` the test installed (tests/fake-dom.js). state is merged into S (a result, brief,
+ * runId …), so a Plan link opens without a search. Returns #app's markup.
+ */
+function routeTestHtml(env, hash, state = {}) {
+  DATA = env.data;
+  BACKEND = env.backend;
+  S.config = DATA.config;
+  S.sample = BACKEND.sample;
+  Object.assign(S, { swaps: {}, bookOpen: false, routeName: null }, state);
+  location.hash = hash;
+  route();
+  return app().innerHTML;
+}
+
 /** Mix-and-match markup with nearby dates already in (tests: the "nearby" event's copy and wiring). */
 function mixTestHtmlNearby(data, brief, result, nearby, setup) {
   S.nearby = nearby;
@@ -16136,7 +16294,7 @@ function renderMultiPlan(key) {
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
   // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
-  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir">
+  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir" id="pLeg-${esc(g.key)}">
     <p class="tdh">${esc(legName)}</p>
     <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
@@ -16152,7 +16310,7 @@ function renderMultiPlan(key) {
   const stayBlock = (x, i) => {
     const y ={ ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
       to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
+    return `<div class="mstay" id="pStay-${i}"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
   };
   PHOTO_ROWS = new Map(stays.map((x) => [x.id, { ...x, maps: mapsFor(x, x.city) }]));
   app().innerHTML = `
@@ -16163,6 +16321,7 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${rangeTitleHtml(head.title, fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        ${tripSpanHtml(tripBar(plan, c), { 'leg:out': 'pLeg-out', 'leg:between': 'pLeg-between', 'leg:home': 'pLeg-home', 'stay:0': 'pStay-0', 'stay:1': 'pStay-1' })}
         ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
@@ -16203,10 +16362,43 @@ function renderMultiPlan(key) {
     </div>
   </div>`;
   wireBook();
+  wireTripSpan();
   wireBeforeGo(byg);
   wireCityGuides(); // roadmap #25
   wirePhotos();
   planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
+}
+
+/**
+ * Backlog "Next" (#82): the trip end to end in one calm bar under the Plan title: home → flight →
+ * each stay (sized by its nights) → the hop → flight home, a date under each point. From the chosen
+ * flights and stays only, so a swap redraws it. A part with a place on the page is a button that
+ * scrolls there; phones stack it as a short vertical line (CSS).
+ * ids: target → the element id it scrolls to ('' or missing: not interactive).
+ */
+function tripSpanHtml(bar, ids) {
+  const pt = (p, cls = '') => `<span class="tbpt${cls}"><span class="tbd num">${esc(p.day)}</span>${p.place ? `<span class="tbp">${esc(p.place)}</span>` : ''}</span>`;
+  const seg = (x) => {
+    const id = ids[x.target] || '';
+    const inner = `<span class="tblab"><span class="tbt${x.kind === 'fly' ? ' num' : ''}">${esc(x.title)}</span><span class="tbs">${esc(x.sub)}</span></span><span class="tbline" aria-hidden="true">${x.kind === 'stay' ? '' : '<span class="tbplane">✈</span>'}</span>${pt(x.start)}`;
+    return `<li class="tbseg tb-${x.kind}${x.kind === 'stay' ? ` tbtone${x.tone}` : ''}" style="--w:${x.weight}">${id
+      ? `<button class="tbb" type="button" data-tbgo="${esc(id)}" aria-label="${esc(x.sr)}">${inner}</button>`
+      : `<span class="tbb" aria-label="${esc(x.sr)}" role="group">${inner}</span>`}</li>`;
+  };
+  return `<div class="tbar" role="group" aria-label="${esc(bar.label)}"><ol class="tbol">${bar.segs.map(seg).join('')}<li class="tbseg tbend"><span class="tbb"><span class="tblab" aria-hidden="true"></span><span class="tbline" aria-hidden="true"></span>${pt(bar.end)}</span></li></ol></div>`;
+}
+
+/** A trip-bar part scrolls its section into view and moves focus to its heading (no scroll jump with reduced motion). */
+function wireTripSpan() {
+  app().querySelectorAll('[data-tbgo]').forEach((btn) => btn.addEventListener('click', () => {
+    const el = document.getElementById(btn.dataset.tbgo);
+    if (!el) return;
+    el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    const h = el.querySelector('h4, h5, .tdh');
+    const to = h || el;
+    if (!to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }));
 }
 
 /** Designer audit: the drawer's head: its title and a × Close at the top-right. */
@@ -16278,7 +16470,7 @@ function renderPlan(key) {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
     journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + cityGuidesHtml([b.destination.value]),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
-    flight_timeline: `<div class="sect">
+    flight_timeline: `<div class="sect" id="pFlight">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           ${timelineHtml(ft.timeline)}
@@ -16288,7 +16480,7 @@ function renderPlan(key) {
             <ul class="srows">${ft.others.map((o) => flightAltHtml(o, n)).join('')}</ul>
           </div>` : ''}
         </div>`,
-    stays: `<div class="sect">
+    stays: `<div class="sect" id="pStay">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           ${stayHeadHtml(st.current, cityName(b.destination.value))}
           ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
@@ -16311,6 +16503,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, <span class="nowrap">${esc(fmtDateRange(b.dates.start, b.dates.end))}</span></h3>
+        ${tripSpanHtml(tripBar(plan, { ...c, places: DATA.places }), { flight: 'pFlight', stay: 'pStay' })}
         ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
@@ -16349,6 +16542,7 @@ function renderPlan(key) {
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
   wireBook();
+  wireTripSpan();
   wireBeforeGo(byg);
   wireCityGuides(); // roadmap #25
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));

@@ -54,6 +54,7 @@ import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rati
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT, planTransfers, transferText, beforeYouGo, LATE_ARRIVAL_TEXT } from '../curation/handoff.js';
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
+import { tripBar } from '../curation/trip-bar.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -3319,6 +3320,22 @@ function nearbyHtml(st) {
   return `<section class="mnears" aria-labelledby="mnH"><h4 class="mshh" id="mnH">Nearby dates</h4><ul class="mnearl">${rows}</ul></section>`;
 }
 
+/**
+ * Tests only: draw one screen the way the page does, through route() and its wiring, in the
+ * `document` the test installed (tests/fake-dom.js). state is merged into S (a result, brief,
+ * runId …), so a Plan link opens without a search. Returns #app's markup.
+ */
+export function routeTestHtml(env, hash, state = {}) {
+  DATA = env.data;
+  BACKEND = env.backend;
+  S.config = DATA.config;
+  S.sample = BACKEND.sample;
+  Object.assign(S, { swaps: {}, bookOpen: false, routeName: null }, state);
+  location.hash = hash;
+  route();
+  return app().innerHTML;
+}
+
 /** Mix-and-match markup with nearby dates already in (tests: the "nearby" event's copy and wiring). */
 export function mixTestHtmlNearby(data, brief, result, nearby, setup) {
   S.nearby = nearby;
@@ -4236,7 +4253,7 @@ function renderMultiPlan(key) {
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
   // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
-  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir">
+  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir" id="pLeg-${esc(g.key)}">
     <p class="tdh">${esc(legName)}</p>
     <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
@@ -4252,7 +4269,7 @@ function renderMultiPlan(key) {
   const stayBlock = (x, i) => {
     const y ={ ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
       to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
+    return `<div class="mstay" id="pStay-${i}"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
   };
   PHOTO_ROWS = new Map(stays.map((x) => [x.id, { ...x, maps: mapsFor(x, x.city) }]));
   app().innerHTML = `
@@ -4263,6 +4280,7 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${rangeTitleHtml(head.title, fmtDateRange(b.dates.start, b.dates.end))}</h3>
+        ${tripSpanHtml(tripBar(plan, c), { 'leg:out': 'pLeg-out', 'leg:between': 'pLeg-between', 'leg:home': 'pLeg-home', 'stay:0': 'pStay-0', 'stay:1': 'pStay-1' })}
         ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
@@ -4303,10 +4321,43 @@ function renderMultiPlan(key) {
     </div>
   </div>`;
   wireBook();
+  wireTripSpan();
   wireBeforeGo(byg);
   wireCityGuides(); // roadmap #25
   wirePhotos();
   planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
+}
+
+/**
+ * Backlog "Next" (#82): the trip end to end in one calm bar under the Plan title: home → flight →
+ * each stay (sized by its nights) → the hop → flight home, a date under each point. From the chosen
+ * flights and stays only, so a swap redraws it. A part with a place on the page is a button that
+ * scrolls there; phones stack it as a short vertical line (CSS).
+ * ids: target → the element id it scrolls to ('' or missing: not interactive).
+ */
+function tripSpanHtml(bar, ids) {
+  const pt = (p, cls = '') => `<span class="tbpt${cls}"><span class="tbd num">${esc(p.day)}</span>${p.place ? `<span class="tbp">${esc(p.place)}</span>` : ''}</span>`;
+  const seg = (x) => {
+    const id = ids[x.target] || '';
+    const inner = `<span class="tblab"><span class="tbt${x.kind === 'fly' ? ' num' : ''}">${esc(x.title)}</span><span class="tbs">${esc(x.sub)}</span></span><span class="tbline" aria-hidden="true">${x.kind === 'stay' ? '' : '<span class="tbplane">✈</span>'}</span>${pt(x.start)}`;
+    return `<li class="tbseg tb-${x.kind}${x.kind === 'stay' ? ` tbtone${x.tone}` : ''}" style="--w:${x.weight}">${id
+      ? `<button class="tbb" type="button" data-tbgo="${esc(id)}" aria-label="${esc(x.sr)}">${inner}</button>`
+      : `<span class="tbb" aria-label="${esc(x.sr)}" role="group">${inner}</span>`}</li>`;
+  };
+  return `<div class="tbar" role="group" aria-label="${esc(bar.label)}"><ol class="tbol">${bar.segs.map(seg).join('')}<li class="tbseg tbend"><span class="tbb"><span class="tblab" aria-hidden="true"></span><span class="tbline" aria-hidden="true"></span>${pt(bar.end)}</span></li></ol></div>`;
+}
+
+/** A trip-bar part scrolls its section into view and moves focus to its heading (no scroll jump with reduced motion). */
+function wireTripSpan() {
+  app().querySelectorAll('[data-tbgo]').forEach((btn) => btn.addEventListener('click', () => {
+    const el = document.getElementById(btn.dataset.tbgo);
+    if (!el) return;
+    el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    const h = el.querySelector('h4, h5, .tdh');
+    const to = h || el;
+    if (!to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
+    to.focus({ preventScroll: true });
+  }));
 }
 
 /** Designer audit: the drawer's head: its title and a × Close at the top-right. */
@@ -4378,7 +4429,7 @@ function renderPlan(key) {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
     journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + cityGuidesHtml([b.destination.value]),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
-    flight_timeline: `<div class="sect">
+    flight_timeline: `<div class="sect" id="pFlight">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
           ${timelineHtml(ft.timeline)}
@@ -4388,7 +4439,7 @@ function renderPlan(key) {
             <ul class="srows">${ft.others.map((o) => flightAltHtml(o, n)).join('')}</ul>
           </div>` : ''}
         </div>`,
-    stays: `<div class="sect">
+    stays: `<div class="sect" id="pStay">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           ${stayHeadHtml(st.current, cityName(b.destination.value))}
           ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
@@ -4411,6 +4462,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, <span class="nowrap">${esc(fmtDateRange(b.dates.start, b.dates.end))}</span></h3>
+        ${tripSpanHtml(tripBar(plan, { ...c, places: DATA.places }), { flight: 'pFlight', stay: 'pStay' })}
         ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
@@ -4449,6 +4501,7 @@ function renderPlan(key) {
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
   wireBook();
+  wireTripSpan();
   wireBeforeGo(byg);
   wireCityGuides(); // roadmap #25
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));

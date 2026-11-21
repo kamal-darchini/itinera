@@ -528,7 +528,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fvstop{position:absolute;top:var(--s-3);left:50%;transform:translateX(-50%);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
 .fvstop .strong{color:var(--ink);font-weight:500}
 .fvplane{position:absolute;right:0;top:50%;transform:translateY(-52%);font-size:var(--fs-ui);line-height:1;color:var(--ink)}
-.fvday{display:block;margin-top:var(--s-2)}
+.fvdate{font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvc .fvdate{display:none}
 .fvc .fvstop{display:none}
 .fvc .fvt{font-size:var(--fs-ui)}
 .fvc .fvtrack{height:var(--s-4)}

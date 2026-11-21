@@ -96,6 +96,7 @@ export function flightCard(f, ctx) {
     arrPlus: dayPlus(localDate(d.dep), localDate(d.arr)),
     day: fmtDay(localDate(d.dep)),
     arrDay: localDate(d.arr) !== localDate(d.dep) ? fmtDay(localDate(d.arr)) : '',
+    arrDate: fmtDay(localDate(d.arr)), // Kamal round 11: each end shows its own date under its time
     route: `${d.from} → ${d.to}`,
     stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers.length ? ` via ${layoverText(d.layovers)}` : ''}`,
     journey: fmtDuration(d.journey_min),

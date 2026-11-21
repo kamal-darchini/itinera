@@ -2325,9 +2325,9 @@ function flightLineHtml(d, compact = false) {
     : `<span class="fvwait" style="flex-grow:${Math.max(p.pct, 3).toFixed(1)}"><span class="fvdot"></span>${compact ? '' : `<span class="fvstop"><span class="strong">${esc(p.code)}</span>${p.wait ? ` ${esc(p.wait)}` : ''}</span>`}</span>`)).join('');
   return `<span class="fvl${compact ? ' fvc' : ''}" role="img" aria-label="${esc(sr)}">
     ${d.label ? `<span class="fvlab ash">${esc(d.label)}</span>` : ''}
-    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span></span>
+    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span><span class="fvdate">${esc(d.day)}</span></span>
     <span class="fvmid"><span class="fvdur num">${esc(d.journey)}${stops.length ? '' : ' · nonstop'}</span><span class="fvtrack">${track}<span class="fvplane" aria-hidden="true">✈</span></span></span>
-    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span></span>
+    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span><span class="fvdate">${esc(d.arrDate)}</span></span>
   </span>`;
 }
 
@@ -2489,7 +2489,6 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span></span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
-    <small class="ash fvday">${card.dirs.map((d) => `${d.label ? `${esc(d.label)} ` : ''}${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''}`).join(' · ')}</small>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${inPlansHtml(rec)}

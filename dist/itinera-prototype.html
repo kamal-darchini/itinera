@@ -1735,6 +1735,9 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .mseat.inc{color:var(--ink)}
 .mseatnote{margin:var(--s-2) 0 0}
 
+/* "Stays with a story" (Kamal): the AI's phrase on a hotel card in that category, quiet like the area note. */
+.hstory{font-size:var(--fs-micro);color:var(--ink)}
+
 </style>
 </head>
 <body>
@@ -6093,7 +6096,7 @@ const LAYOUT_LIBRARY = {
   // Row ids of comparisonTable and multiComparisonTable ("flight" covers "flight:0", "flight:1"…).
   compare_rows: ['total', 'why', 'flight', 'between', 'bags', 'stay', 'class', 'reviews', 'cancel', 'warnings', 'prices'],
   plan_page: ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book'],
-  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel'],
+  emphasis: ['total', 'flight', 'stops', 'layover', 'bags', 'stay', 'walk', 'class', 'reviews', 'cancel', 'story'],
 };
 
 // Phase 1: `cards` waits for phase 2; `found_flights` only exists on the
@@ -6114,7 +6117,7 @@ const REQUIRED = {
   plan_page: ['breakdown', 'book'],
 };
 // Emphasis id → the compare row it highlights.
-const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight' };
+const EMPHASIS_ROW = { walk: 'stay', stops: 'flight', layover: 'flight', story: 'stay' };
 
 const WHY_MAX_CHARS = 140;
 
@@ -6188,6 +6191,8 @@ function summaryNumbers(summary) {
  * Returns { layout, dropped }; layout is null when the input is not an object.
  */
 const AREA_MAX_CHARS = 60;
+/** "Stays with a story": the AI's short phrase on what makes a hotel notable ("former royal palace"). */
+const STORY_MAX_CHARS = 50;
 
 function checkLayout(raw, summary) {
   const dropped = [];
@@ -6218,30 +6223,39 @@ function checkLayout(raw, summary) {
   }
   // Roadmap #9: area notes, only for hotels in the summary; any number, or a long line, is dropped.
   const names = new Set(((summary && summary.hotels) || []).map((h) => h.name));
+  // One item per hotel carries its area words, its transfer words (roadmap #24) and its story ("Stays with a
+  // story"); each part is checked on its own (no digits, a length cap), so one bad part never drops the others.
   const area = {};
+  const transfer = {};
+  const stories = {};
+  const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '') : '');
   for (const a of Array.isArray(raw.area_notes) ? raw.area_notes : []) {
     const name = a && a.hotel;
-    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '') : '';
-    if (!names.has(name) || !words || name in area) continue;
-    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`area:${String(name).slice(0, 30)}`); continue; }
-    area[name] = words.charAt(0).toUpperCase() + words.slice(1);
-  }
-  // Roadmap #24: how visitors usually reach each hotel from the airport; the same checks (no digits, ≤ 60 characters).
-  // The page writes "most visitors take …", so a repeated lead-in is trimmed; the distance is ours, never the AI's.
-  const transfer = {};
-  for (const a of Array.isArray(raw.transfer_notes) ? raw.transfer_notes : []) {
-    const name = a && a.hotel;
-    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').replace(/^most visitors (take|use)\s+/i, '') : '';
-    if (!names.has(name) || !words || name in transfer) continue;
-    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`transfer:${String(name).slice(0, 30)}`); continue; }
-    transfer[name] = words.replace(/^(The|A|An) /, (m) => m.toLowerCase()); // it follows "most visitors take"
+    if (!names.has(name)) continue;
+    const tag = String(name).slice(0, 30);
+    const words = clean(a.words);
+    if (words && !(name in area)) {
+      if (words.length > AREA_MAX_CHARS || /\d/.test(words)) dropped.push(`area:${tag}`);
+      else area[name] = words.charAt(0).toUpperCase() + words.slice(1);
+    }
+    // The page writes "most visitors take …", so a repeated lead-in is trimmed; the distance is ours, never the AI's.
+    const xfer = clean(a.transfer).replace(/^most visitors (take|use)\s+/i, '');
+    if (xfer && !(name in transfer)) {
+      if (xfer.length > AREA_MAX_CHARS || /\d/.test(xfer)) dropped.push(`transfer:${tag}`);
+      else transfer[name] = xfer.replace(/^(The|A|An) /, (m) => m.toLowerCase()); // it follows "most visitors take"
+    }
+    const story = clean(a.story);
+    if (story && !(name in stories)) {
+      if (story.length > STORY_MAX_CHARS || /\d/.test(story)) dropped.push(`story:${tag}`);
+      else stories[name] = story;
+    }
   }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer, stories },
     dropped,
   };
 }
@@ -7674,8 +7688,11 @@ function districtOf(s) {
   return a && a !== 'Address not listed' && a.length <= 32 && !/\d/.test(a) ? a : '';
 }
 
-/** One hotel as a card (its price filled per flight by hotelPrice). notes = the AI layout's area_notes by hotel name. */
-function hotelCard(s, anchor, place, notes = {}) {
+/**
+ * One hotel as a card (its price filled per flight by hotelPrice). notes = the AI layout's area_notes by
+ * hotel name; stories = its stories ("Stays with a story": "former royal palace"), by hotel name.
+ */
+function hotelCard(s, anchor, place, notes = {}, stories = {}) {
   const x = stayExtras(s);
   const cls = classCell(s);
   return {
@@ -7694,6 +7711,7 @@ function hotelCard(s, anchor, place, notes = {}) {
     facts: x.facts,
     district: districtOf(s),
     area_note: (notes && notes[s.name]) || '',
+    story: (stories && typeof stories[s.name] === 'string' && !/\d/.test(stories[s.name]) && stories[s.name]) || '',
     lat: Number.isFinite(s.lat) ? s.lat : null,
     lng: Number.isFinite(s.lng) ? s.lng : null,
     // The street address (roadmap #5) and the city, else the area and the city.
@@ -8269,6 +8287,7 @@ const SHELF_TOP_REVIEWS = 100;
  *   budget   a budget stay (1), or a trip budget figure / the layout's 'total' emphasis (0.5)
  *   family   children in the party (1), or separate beds, a crib or a kitchen asked (0.5)
  *   cancel   the layout's 'cancel' emphasis
+ *   story    the layout's 'story' emphasis (the model read history, culture or character in the traveler's words)
  * Examples (see tests): luxury + walkable → Closest, 5★, Top rated, Best value, Free cancellation;
  * a budget trip → Best value, Within your budget, Closest …; a family → Family rooms, Best value,
  * Free cancellation … With nothing said: Closest, Best value, Top rated, 5★, Free cancellation.
@@ -8282,6 +8301,9 @@ const SHELF_TABLE = [
   { key: 'freecancel', base: 1.8, w: { cancel: 3, family: 1.5, luxury: 0.5 }, sort: 'rec' },
   { key: 'family', base: 0, w: { family: 6 }, sort: 'rec' },
   { key: 'underbudget', base: 1, w: { budget: 4 }, sort: 'price' },
+  // Kamal: hotels with something interesting (a historic building, a former palace, inside a UNESCO-listed area).
+  // Members are the hotels the AI layout gave a story (opts.stories); with nothing said it sits just after Best value.
+  { key: 'story', base: 2.55, w: { story: 4, luxury: 1.5 }, sort: 'rec' },
 ];
 const SHELF_KEYS = SHELF_TABLE.map((r) => r.key);
 
@@ -8311,6 +8333,7 @@ function readingSignals(brief, { emphasis = [], walkStressed = false } = {}) {
     budget: hc.budget ? 1 : (b.budget && shFinite(b.budget.amount)) || em.has('total') ? 0.5 : 0,
     family: (b.travelers && (b.travelers.children || []).length) ? 1 : on(t.separate_beds) || items.some((x) => ['crib', 'kitchen'].includes(x)) ? 0.5 : 0,
     cancel: em.has('cancel') ? 1 : 0,
+    story: em.has('story') ? 1 : 0,
   };
 }
 
@@ -8346,6 +8369,7 @@ function shContext(pool, opts) {
     medRating: shMedian(priced.map(shRating).filter((r) => r !== null)),
     budgetLeft: shFinite(opts.budgetLeft) ? opts.budgetLeft : null,
     party: opts.party || 1,
+    stories: opts.stories && typeof opts.stories === 'object' ? opts.stories : {},
   };
 }
 
@@ -8360,6 +8384,7 @@ function shTestOf(key, cx) {
     freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
     family: (s) => shFamily(s, cx.party),
     underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,
+    story: (s) => typeof cx.stories[s.name] === 'string' && cx.stories[s.name] !== '',
   }[key] || (() => false);
 }
 
@@ -8394,6 +8419,7 @@ function shelfLabel(key, opts = {}) {
     freecancel: 'Free cancellation',
     family: 'Apartments and family rooms',
     underbudget: 'Within your budget',
+    story: 'Stays with a story',
   }[key] || key;
 }
 
@@ -8404,6 +8430,7 @@ function shSub(key, cx, opts) {
   if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
   if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
   if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
+  if (key === 'story') return 'Historic buildings, landmarks and UNESCO-listed areas, as the AI reads them';
   return '';
 }
 
@@ -8447,6 +8474,14 @@ function hotelShelves(pool, brief, opts = {}) {
     if (key !== 'closest' && key !== 'value' && key !== 'toprated' && members.length === ok.length) continue;
     const free = members.filter((s) => (uses.get(s.id) || 0) < SHELF_MAX_PER_HOTEL);
     let cards;
+    // "Stays with a story" is defined by a rare trait, not a slice of the pool: it shows when 3+ hotels have one,
+    // whichever other shelves they sit on (and it takes no place from them).
+    if (key === 'story') {
+      if (members.length < SHELF_MIN_CARDS) continue;
+      const row = SHELF_TABLE.find((r) => r.key === key);
+      out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
+      continue;
+    }
     if (!out.length) cards = free.slice(0, SHELF_MAX_CARDS);
     else {
       // After the first shelf, the Recommended row's hotels step aside; they come back only to reach the minimum.
@@ -12839,8 +12874,12 @@ function applyLateLayout(ev) {
     // Roadmap #24: the transfer notes come along too (the Plan page reads them when it next draws).
     const xfer = ev.result.layout && ev.result.layout.transfer_notes;
     if (xfer && Object.keys(xfer).length) S.result.layout = { ...(S.result.layout || {}), transfer_notes: xfer };
-    if (notes && Object.keys(notes).length) {
-      S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
+    // "Stays with a story": the category joins the chips row when its stories arrive (the row updates in place).
+    const stories = ev.result.layout && ev.result.layout.stories;
+    const hasStories = Boolean(stories && Object.keys(stories).length);
+    if (hasStories) S.result.layout = { ...(S.result.layout || {}), stories };
+    if ((notes && Object.keys(notes).length) || hasStories) {
+      if (notes && Object.keys(notes).length) S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
       if (onPlansRoute()) {
         // Roadmap #13: no jump: the card at the top of the screen stays put while lines are added; focus stays too.
         const a = readingAnchor();
@@ -13933,6 +13972,8 @@ function watchPlace() {
 /** The badge on a mix card: the suggested plans it belongs to ("Lowest price · More comfort"), from in_plans. */
 /** Roadmap #9: the AI layout's area notes (checked: no numbers), by hotel name. */
 const areaNotes = () => (S.result && S.result.layout && S.result.layout.area_notes) || {};
+/** "Stays with a story": the AI's phrase per hotel name (the category's members), from the same layout call. */
+const storyNotes = () => (S.result && S.result.layout && S.result.layout.stories) || {};
 
 /**
  * Decision #73: a map snapshot of where the hotel is, from OpenStreetMap tiles (no key, no paid call),
@@ -14163,6 +14204,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
       ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.story_on && card.story ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
@@ -14654,7 +14696,7 @@ function mixHtml() {
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
   const cardOf = (h, anchor, place, pt) => {
-    const card = hotelCard(h, anchor, place, areaNotes());
+    const card = hotelCard(h, anchor, place, areaNotes(), storyNotes());
     card.anchor_pt = pt;
     PHOTO_ROWS.set(card.id, card);
     return card;
@@ -14699,6 +14741,7 @@ function mixHtml() {
     const so = {
       ...ro, brief: S.brief, anchor: sh.anchor, multi: Boolean(sh.multi), score: hp.score, picks: hp.picks.map((p) => p.offer),
       budget, budgetLeft: budget !== null && Number.isFinite(sh.spent) ? budget - sh.spent : null,
+      stories: storyNotes(),
     };
     const shelves = hotelShelves(all, S.brief, so);
     const selIn = sel && all.find((s) => sameHotel(s, sel));
@@ -14720,7 +14763,9 @@ function mixHtml() {
     const members = cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
     const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
-    const cards = shown.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
+    // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
+    const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
+    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;

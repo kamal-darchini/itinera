@@ -1337,3 +1337,37 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mshelf .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
   .mshelf .hcard .hph .pimg{aspect-ratio:3 / 2;border-radius:0}
 }
+/* Roadmap #10: Your trips (#/trips). The list of trips kept in this browser, and two of them
+   side by side (the compare panel reuses #17's .mcmpp/.mcmpt, which stacks on phones). Tokens only. */
+.trips .tlist{list-style:none;margin:var(--s-5) 0 0;padding:0;border-top:1px solid var(--mist)}
+.trow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--s-2) var(--s-4);padding:var(--s-3) 0;border-bottom:1px solid var(--mist)}
+.tpick{display:inline-flex;align-items:center;gap:var(--s-2);min-height:44px;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.tpick input{width:18px;height:18px;margin:0;accent-color:var(--ink);cursor:pointer}
+.tpick input:disabled{cursor:default}
+.tpick input:disabled + span{opacity:.5}
+.tpick input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trow.on .tpick{color:var(--ink)}
+.tmain{min-width:0}
+.trips .ttl{display:inline-block;font-size:var(--fs-body);font-weight:500;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;padding:var(--s-1) 0}
+.trips .ttl:hover{text-decoration:underline;text-underline-offset:4px}
+.trips .ttl:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.trips .tmeta{margin:0;font-size:var(--fs-meta);color:var(--ash);font-variant-numeric:tabular-nums}
+.trm,.tclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.trm:hover,.tclr:hover{color:var(--ink)}
+.trm:focus-visible,.tclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.tfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4);margin-top:var(--s-2)}
+.trips .tfoot .tstat{margin:0}
+.tcmpp .mcmpt thead a{color:var(--ink);text-underline-offset:4px}
+.tcwait{margin-top:var(--s-5)}
+.tempty{margin-top:var(--s-5);padding:var(--s-6) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring)}
+.trips .tempty p{margin-top:0}
+.trips .tempty .acts{margin-top:var(--s-4)}
+@media (max-width:640px){
+  /* Phones: the checkbox and Remove sit on one line under the title; nothing scrolls sideways. */
+  .trow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main main" "pick rm";row-gap:0}
+  .trow .tmain{grid-area:main}
+  .trow .tpick{grid-area:pick}
+  .trow .trm{grid-area:rm}
+  .tempty{padding:var(--s-5) var(--s-4)}
+}
+@media (max-width:420px){.site nav{gap:var(--s-3)}}

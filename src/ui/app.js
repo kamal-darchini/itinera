@@ -45,6 +45,7 @@ import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
 import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
+import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, tripEntry, tripMeta, tripSummary, compareTrips, TRIPS_MAX, TRIPS_COMPARE } from './trips.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
@@ -1128,6 +1129,7 @@ function startSearch(o = {}) {
     if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
     S.plansTouched = false;
     S.searchState = 'idle';
+    noteTrip(); // roadmap #10: Your trips
     if (location.hash === '#/search') location.hash = plansHash(S.runId); else renderPlans();
   }).catch((e) => {
     if (token !== S.searchToken) return;
@@ -1654,6 +1656,7 @@ function openTrip(runId, hash, name) {
     if (token !== S.tripToken || location.hash !== hash) return;
     if (!res.ok) { renderTripUnavailable(res.reason); fadeIn(app().firstElementChild); return; }
     useStoredRun(res.run);
+    noteTrip(); // roadmap #10: a share link opened is kept in Your trips too
     route();
     fadeIn(app().querySelector('.stage, .panel')); // roadmap #13: the trip replaces its shapes calmly
   });
@@ -3333,6 +3336,180 @@ function renderPlan(key) {
   wirePhotos();
 }
 
+// ---- Roadmap #10: Your trips ---------------------------------------------------------------
+// The last 10 trips searched or opened in this browser (src/ui/trips.js), each reopening its
+// share link (no search). Tick two to compare them side by side: each is read from its stored
+// snapshot with the existing loadRun (GET /api/runs/<id>/trip; no provider call). Nothing leaves
+// the browser except those reads. The prototype keeps its runs in the tab, so its list does too.
+
+const TRIPS_UI = { sel: [], runs: new Map(), token: 0, confirmClear: false };
+const myTripsStore = () => tripsStore(Boolean(BACKEND && BACKEND.runsInTab));
+
+/** Keep the trip on screen in Your trips (a search finished, or a share link opened). Never throws. */
+function noteTrip() {
+  if (!S.runId || !S.result || !S.brief) return;
+  try {
+    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now() }));
+  } catch { /* the list is a convenience: the trip itself is unaffected */ }
+}
+
+/** Leaving Plans: keep the pair on screen with the trip's row, when it isn't the lowest-price plan. */
+function noteTripChoice() {
+  try {
+    if (!S.runId || !S.result || S.result.multi || !S.mix || S.mix.for !== S.result) return;
+    const lead = S.result.plans[0];
+    const same = lead && lead.flight && lead.stay && lead.flight.id === S.mix.f && lead.stay.id === S.mix.s;
+    const e = tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, chosen: same ? null : { f: S.mix.f, s: S.mix.s }, places: DATA.places });
+    updateTrip(myTripsStore(), S.runId, { chosen: e.chosen || null });
+  } catch { /* as above */ }
+}
+
+function tripRowHtml(t, now, sel) {
+  const on = sel.includes(t.run_id);
+  const full = !on && sel.length >= TRIPS_COMPARE;
+  const id = `tr_${t.run_id.slice(0, 8)}`;
+  return `<li class="trow${on ? ' on' : ''}">
+    <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare</span></label>
+    <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc(t.run_id)}">${esc(t.title)}</a>
+      <p class="tmeta num">${esc(tripMeta(t, now))}</p></div>
+    <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
+  </li>`;
+}
+
+function tripsStatusText(list, sel) {
+  if (list.length < TRIPS_COMPARE) return '';
+  return sel.length === 0 ? 'Tick two trips to compare them.' : sel.length === 1 ? 'Tick one more to compare.' : 'Comparing two trips below.';
+}
+
+/**
+ * Roadmap #10: the Your trips page (exported for tests). o = { list, sel, now, inTab, confirmClear }.
+ * No trips → the calm empty state with Plan a trip.
+ */
+export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false, confirmClear = false }) {
+  const where = inTab ? 'in this tab' : 'in this browser';
+  if (!list.length) {
+    return `<div class="static trips">
+      <h2 tabindex="-1">Your trips</h2>
+      <section class="tempty" aria-label="No trips yet">
+        <p>Trips you plan ${where} will appear here, so you can reopen or compare them.</p>
+        <p class="acts"><a class="btn" href="#/">Plan a trip →</a></p>
+      </section>
+    </div>`;
+  }
+  return `<div class="static trips">
+    <h2 tabindex="-1">Your trips</h2>
+    <p>The last ${TRIPS_MAX} trips you planned ${where}. They stay on this device; open one to see its plans again, no new search.</p>
+    <ul class="tlist" aria-label="Your trips">${list.map((t) => tripRowHtml(t, now, sel)).join('')}</ul>
+    <div class="tfoot"><p class="small ash tstat" id="tstat" tabindex="-1">${esc(tripsStatusText(list, sel))}</p>
+      <button class="ul tclr" type="button" data-tclear="1">${confirmClear ? `Clear all ${list.length}? Tap again` : 'Clear all'}</button></div>
+    <div id="tcmp"></div>
+  </div>`;
+}
+
+function renderTrips(focusSel) {
+  clearTimers();
+  const list = readTrips(myTripsStore());
+  TRIPS_UI.sel = TRIPS_UI.sel.filter((id) => list.some((t) => t.run_id === id));
+  app().innerHTML = tripsPageHtml({ list, sel: TRIPS_UI.sel, now: Date.now(), inTab: Boolean(BACKEND && BACKEND.runsInTab), confirmClear: TRIPS_UI.confirmClear });
+  if (list.length) {
+    wireTrips();
+    if (TRIPS_UI.sel.length === TRIPS_COMPARE) drawTripCompare();
+  }
+  if (focusSel) { const el = app().querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
+}
+
+function wireTrips() {
+  const box = app().querySelector('.trips');
+  if (!box) return;
+  box.addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-tpick]');
+    if (!cb) return;
+    const id = cb.dataset.tpick;
+    TRIPS_UI.sel = cb.checked ? [...TRIPS_UI.sel.filter((x) => x !== id), id].slice(-TRIPS_COMPARE) : TRIPS_UI.sel.filter((x) => x !== id);
+    TRIPS_UI.confirmClear = false;
+    renderTrips(`[data-tpick="${id}"]`);
+    if (TRIPS_UI.sel.length === TRIPS_COMPARE) announce('Comparing two trips. The comparison is below the list.');
+  });
+  box.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-trm]');
+    if (rm) {
+      const list = readTrips(myTripsStore());
+      const i = list.findIndex((t) => t.run_id === rm.dataset.trm);
+      removeTrip(myTripsStore(), rm.dataset.trm);
+      TRIPS_UI.sel = TRIPS_UI.sel.filter((x) => x !== rm.dataset.trm);
+      TRIPS_UI.confirmClear = false;
+      const next = readTrips(myTripsStore());
+      // Focus stays in the list: the next row's Remove (or the previous), else the title.
+      const to = next[Math.min(i, next.length - 1)];
+      renderTrips(to ? `[data-trm="${to.run_id}"]` : 'h2');
+      announce('Trip removed from this list.');
+      return;
+    }
+    if (e.target.closest('[data-tclear]')) {
+      if (!TRIPS_UI.confirmClear) { TRIPS_UI.confirmClear = true; renderTrips('[data-tclear]'); return; }
+      TRIPS_UI.confirmClear = false;
+      TRIPS_UI.sel = [];
+      clearTrips(myTripsStore());
+      renderTrips('h2');
+      announce('List cleared. Each trip still opens from its link.');
+      return;
+    }
+    if (e.target.closest('[data-tcmpclear]')) {
+      TRIPS_UI.sel = [];
+      renderTrips('#tstat');
+    }
+  });
+}
+
+/** Read one kept trip (memory first, for this page), with the backend's own reopen path. */
+function loadTripRun(id) {
+  if (TRIPS_UI.runs.has(id)) return Promise.resolve(TRIPS_UI.runs.get(id));
+  if (S.runId === id && S.result) return Promise.resolve({ ok: true, run: { id, checked_at: S.checkedAt, brief: S.brief, result: S.result } });
+  const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(id)) : Promise.resolve({ ok: false, reason: 'missing' });
+  return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+    if (res && res.ok) TRIPS_UI.runs.set(id, res);
+    return res || { ok: false, reason: 'missing' };
+  });
+}
+
+function drawTripCompare() {
+  const box = document.getElementById('tcmp');
+  if (!box) return;
+  const ids = TRIPS_UI.sel.slice(0, TRIPS_COMPARE);
+  const token = ++TRIPS_UI.token;
+  box.innerHTML = '<p class="small ash tcwait" role="status">Opening both trips…</p>';
+  Promise.all(ids.map(loadTripRun)).then((answers) => {
+    if (token !== TRIPS_UI.token || !document.getElementById('tcmp')) return;
+    const list = readTrips(myTripsStore());
+    const failed = answers.findIndex((a) => !a.ok);
+    if (failed >= 0) {
+      const names = ids.filter((id, i) => !answers[i].ok).map((id) => (list.find((t) => t.run_id === id) || { title: 'A trip' }).title).join(' and ');
+      const m = tripUnavailable(answers[failed].reason);
+      box.innerHTML = `<section class="mcmpp tcmpp" aria-labelledby="tcmpH"><div class="mcmphd"><h3 class="mcmph" id="tcmpH" tabindex="-1">${esc(m.title)}</h3><button class="ul mcmpclr" type="button" data-tcmpclear="1">Clear</button></div>
+        <p class="mcmpd">${esc(`${names}. ${m.message}`)}</p></section>`;
+      return;
+    }
+    const sums = answers.map((a, i) => tripSummary(a.run, (list.find((t) => t.run_id === ids[i]) || {}).chosen, DATA.places));
+    box.innerHTML = tripCompareHtml(compareTrips(sums[0], sums[1], Date.now()));
+    fadeIn(box.firstElementChild);
+  });
+}
+
+/** Roadmap #10: two trips side by side (exported for tests); model = compareTrips(). */
+export function tripCompareHtml(model) {
+  return `<section class="mcmpp tcmpp" aria-labelledby="tcmpH">
+    <div class="mcmphd"><h3 class="mcmph" id="tcmpH" tabindex="-1">Comparing two trips</h3><button class="ul mcmpclr" type="button" data-tcmpclear="1">Clear</button></div>
+    <p class="mcmpd num">${esc(model.diff)}.</p>
+    <table class="mcmpt" role="table">
+      <caption class="sr">Two trips side by side. Rows that differ are marked.</caption>
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader"><span class="sr">Fact</span></th>${model.cols.map((col) => `<th scope="col" role="columnheader"><a href="#/trip/${esc(col.run_id)}">${esc(col.name)}</a></th>`).join('')}</tr></thead>
+      <tbody role="rowgroup">${model.rows.map((r) => `<tr role="row"${r.differs ? ' class="dif"' : ''}><th scope="row" role="rowheader">${r.differs ? '<span class="dotnote" aria-hidden="true"></span>' : ''}${esc(r.label)}${r.differs ? '<span class="sr">, differs</span>' : ''}</th>${r.values.map((v, i) => `<td role="cell"><span class="mcmpk" aria-hidden="true">${esc(model.cols[i].name)}</span>${esc(v)}</td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>
+    <p class="small ash mcmpkey"><span class="dotnote" aria-hidden="true"></span>Marked rows differ. Every figure is from each trip's saved search; prices may have changed since.</p>
+  </section>`;
+}
+
 // ---- Static pages ----------------------------------------------------------------------
 
 function renderHow() {
@@ -3390,6 +3567,7 @@ function route() {
   const r = parseRoute(h);
   // Roadmap #18: leaving Plans keeps its place (the old page is still drawn, so this is its scroll).
   if (S.routeName === 'plans' && r.name !== 'plans') savePlace({ scroll: true, leaving: true });
+  if (S.routeName === 'plans' && r.name !== 'plans') noteTripChoice(); // roadmap #10: the pair goes with the trip's row
   S.prevRouteName = S.routeName;
   S.routeName = r.name;
   // Share link: a trip that isn't the one on the page is read from the store first.
@@ -3411,6 +3589,7 @@ function route() {
   else if (r.name === 'trip') renderTrip();
   else if (r.name === 'how') renderHow();
   else if (r.name === 'about') renderAbout();
+  else if (r.name === 'trips') renderTrips();
   else renderHome();
   window.scrollTo(0, 0);
   if (h !== '#/' && h !== '') focusTitle();

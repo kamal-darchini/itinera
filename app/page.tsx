@@ -20,7 +20,7 @@ export default function Page() {
       )}
       <header className="site">
         <a className="mark" href="#/" aria-label="Itinera, home"><svg className="markic" viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span className="markw">Itinera</span></a>
-        <nav aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a></nav>
+        <nav aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a></nav>
       </header>
       <main id="app" tabIndex={-1} />
       <footer className="foot">

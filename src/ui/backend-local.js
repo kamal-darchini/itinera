@@ -27,6 +27,8 @@ export function localBackend(data, opts = {}) {
   };
   return {
     sample: true,
+    // Roadmap #10: runs live in this tab (no store), so Your trips keeps its list next to them (sessionStorage).
+    runsInTab: true,
 
     async read(text, today) {
       return { brief: parseTrip(text, data.places, today, { multiCity }), note: '' };

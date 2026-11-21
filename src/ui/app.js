@@ -27,10 +27,10 @@ import {
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
   searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts,
 } from '../curation/present.js';
-import { isSoft, softWish } from '../curation/checks.js';
+import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
-import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween } from '../curation/time.js';
-import { missCaveat } from '../curation/options.js';
+import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween, fmtDuration, localDate } from '../curation/time.js';
+import { missCaveat, isNearMiss } from '../curation/options.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
@@ -39,6 +39,7 @@ import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
+import { flightPicks, hotelPicks, listView, sameHotel, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
@@ -2031,23 +2032,36 @@ function wireCabins(box, st) {
 }
 
 
-function flightCardHtml(card, name, checked, rec, n) {
+// ---- Decision #74 (Kamal round 9): three picks first, everything else one tap away ---------
+// The Plans page is 3 steps (1 Flight · 2 Hotel · 3 Review); one is open at a time, the others
+// fold to a summary row with Change. Each step shows up to 3 picks (labels and reasons from
+// rank.js, built from offer data only) and a "See all N" compact list with sort, filter chips,
+// Show 10 more and a bottom group for offers that miss a check or have no price. No new calls.
+
+/** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
+const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</span>` : '');
+
+function flightCardHtml(card, name, checked, rec, n, pick) {
   return `<label class="mcard fcard${checked ? ' sel' : ''}">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
+    ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${recBadge(rec)}</span>
+    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
   </label>`;
 }
 
-function hotelCardHtml(card, name, checked, rec, priced) {
+function hotelCardHtml(card, name, checked, rec, priced, pick) {
   const off = Boolean(priced.unpriced);
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
     <label class="hsel">
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="hph">${photoHtml(card, 'main')}</span>
+      ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${recBadge(rec)}</span>
+      ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
       ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
@@ -2060,71 +2074,241 @@ function hotelCardHtml(card, name, checked, rec, priced) {
   </div>`;
 }
 
+/** The state of one "See all" list, by its radio name ('mixf', 'mixh', 'mixf1' …). */
+function listState(st, name) {
+  if (!st.lists) st.lists = {};
+  if (!st.lists[name]) st.lists[name] = { open: false, sort: 'rec', filters: [], shown: LIST_STEP };
+  return st.lists[name];
+}
+
+/** Remember every stay drawn, so a hotel chosen from a list is found again in another window. */
+function seeStay(st, s) {
+  if (!st.seen) st.seen = new Map();
+  if (s && !st.seen.has(s.id)) st.seen.set(s.id, s);
+}
+function stayById(st, id) {
+  if (st.seen && st.seen.has(id)) return st.seen.get(id);
+  const r = S.result;
+  const all = r.multi ? st.m.cities.flatMap((c) => [...c.hotels, ...c.stays]) : [...st.m.hotels, ...(r.stays || [])];
+  return all.find((s) => s.id === id) || null;
+}
+
+/** Decision #74: every flight of the cabin shown (the search's, the upgrade search's, or one loaded on tap). */
+function cabinAll(st) {
+  const r = S.result;
+  const base = baseCabin(S.brief);
+  const uniq = (l) => l.filter((f, i, a) => f && a.findIndex((x) => x && x.id === f.id) === i);
+  if (st.cabin === base) return uniq([...r.plans.map((p) => p.flight).filter((f) => !f.cabin || f.cabin === base), ...st.m.flights.filter((f) => !f.cabin || f.cabin === base), ...(r.flights || [])]);
+  if (r.upgrade && r.upgrade.cabin === st.cabin && (r.upgrade_flights || []).length) return uniq([...r.plans.map((p) => p.flight).filter((f) => f.cabin === st.cabin), ...r.upgrade_flights]);
+  const e = cabinStore()[st.cabin];
+  return e && e.status === 'ready' && e.flights.length ? e.flights : st.m.flights;
+}
+
+/** The fits the Recommended score reads: the trip's walk limit and minimum rating (#57: from the reading). */
+function rankOpts() {
+  const cfg = (S.result && S.result.effective_config) || S.config;
+  const emph = (S.result && S.result.layout && S.result.layout.emphasis) || [];
+  return {
+    walkMax: walkLimit(S.brief, S.config),
+    minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
+    walkStressed: emph.includes('walk'),
+  };
+}
+
+/** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
+const flightChoosable = (f) => Number.isFinite(f.total) && (!(f.failures || []).length || isNearMiss(f, S.brief));
+
+function flightRowHtml(f, name, checked, rec, c, i) {
+  const card = flightCard(f, c);
+  const ok = flightChoosable(f);
+  return `<label class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}">
+    <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
+    <span class="mra"><span class="strong">${esc(card.airline)}</span>${recBadge(rec)}</span>
+    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.times)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
+    <span class="mrj num">${esc(fmtDuration(f.journey_total_min || f.directions.reduce((t, d) => t + d.journey_min, 0)))}<small>total</small></span>
+    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
+    ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}
+  </label>`;
+}
+
+function hotelRowHtml(s, name, checked, rec, priced, card, i) {
+  const off = Boolean(priced.unpriced);
+  const cav = (s.failures || []).map((id) => missCaveat(id, s, S.brief, S.config));
+  return `<div class="mrow hrow${checked ? ' sel' : ''}${off ? ' off' : ''}" data-i="${i}">
+    <label class="mrl">
+      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(s.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
+      <span class="mrth">${photoHtml(card, 'thumb')}</span>
+      <span class="mrh"><span class="strong">${esc(card.name)}</span>${recBadge(rec)}
+        <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''} · ${esc(card.walk)}${card.district ? ` · ${esc(card.district)}` : ''}</small>
+        <small>${esc(card.cancel)}</small>
+        ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}</span>
+      <span class="mrp num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
+    </label>
+    <button class="ul mrph" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button>
+  </div>`;
+}
+
+/**
+ * The "See all N" block for one radio name. kind 'flight' | 'hotel'. items: every offer; view: listView's
+ * result; rowHtml(o, i): one row. Closed: the button only.
+ */
+function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax) {
+  const ls = listState(st, name);
+  const noun = kind === 'flight' ? 'flight' : 'hotel';
+  const n = items.length;
+  const btn = `<button class="ul mallbtn" type="button" data-all="${esc(name)}" aria-expanded="${ls.open}" aria-controls="${esc(name)}_list">${ls.open ? `Hide the full list` : `See all ${n} ${noun}${n === 1 ? '' : 's'}`}</button>`;
+  if (!ls.open) return `<div class="mall">${btn}</div>`;
+  const sorts = kind === 'flight' ? FLIGHT_SORTS : HOTEL_SORTS;
+  const filters = kind === 'flight' ? FLIGHT_FILTERS : hotelFilters(walkMax);
+  let i = 0;
+  const rows = (l) => l.map((o) => rowHtml(o, i++)).join('');
+  const head = kind === 'flight' ? 'Also found (misses a check)' : 'Also found (misses a check or not priced for these dates)';
+  return `<div class="mall">${btn}
+    <div class="mlist" id="${esc(name)}_list">
+      <div class="mltools">
+        <label class="mlsort"><span class="small ash">Sort</span><select data-sort="${esc(name)}">${sorts.map(([k, l]) => `<option value="${k}"${ls.sort === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <div class="mchips" role="group" aria-label="Filters">${filters.map(([k, l]) => `<button class="mchip" type="button" data-filt="${esc(name)}:${k}" aria-pressed="${ls.filters.includes(k)}">${esc(l)}</button>`).join('')}</div>
+      </div>
+      <p class="small ash mlcount" aria-live="polite">${view.matching === n ? `${n} ${noun}${n === 1 ? '' : 's'}` : `${view.matching} of ${n} ${noun}s match`}${view.more ? `, showing ${view.matching - view.more}` : ''}</p>
+      ${view.matching ? '' : `<p class="small mlnone">No ${noun}s match these filters. <button class="ul" type="button" data-clearf="${esc(name)}">Clear filters</button></p>`}
+      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${rows(view.main)}
+        ${view.missed.length ? `<p class="mlgh">${esc(head)}</p>${rows(view.missed)}` : ''}</div>
+      ${view.more ? `<button class="ul mlmore" type="button" data-more="${esc(name)}">Show ${Math.min(LIST_STEP, view.more)} more</button>` : ''}
+    </div></div>`;
+}
+
+/** The step line at the top: 1 Flight · 2 Hotel · 3 Review, the open step marked for screen readers. */
+function stepsHtml(st, multi) {
+  const names = multi ? ['Flights', 'Hotels', 'Review'] : ['Flight', 'Hotel', 'Review'];
+  const cur = st.step === 'hotel' ? 1 : 0;
+  return `<ol class="msteps" aria-label="Steps">${names.map((x, i) => `<li${i === cur ? ' aria-current="step"' : ''}${i < cur ? ' class="done"' : ''}><span class="msn num">${i + 1}</span>${esc(x)}</li>`).join('')}</ol>`;
+}
+
+/** A folded step: one summary row, a button with aria-expanded, "Change". */
+function foldHtml(step, num, title, what, price) {
+  return `<section class="msec mstep folded" aria-label="${esc(`Step ${num}, ${title}`)}">
+    <button type="button" class="mfold" data-step="${step}" aria-expanded="false"><span class="msn num">${num}</span><span class="mfw"><span class="strong">${esc(title)}</span><span class="mfwhat">${esc(what)}</span></span>${price ? `<span class="mfp num">${esc(price)}</span>` : ''}<span class="ul mfch">Change</span></button>
+  </section>`;
+}
+
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
 function mixHtml() {
   const st = mixState();
   const r = S.result;
   const n = partyCount(S.brief);
   const c = ctx();
+  const ro = rankOpts();
+  if (!st.step) st.step = 'flight';
   PHOTO_ROWS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
+  const cardOf = (h, anchor, place, pt) => {
+    const card = hotelCard(h, anchor, place, areaNotes());
+    card.anchor_pt = pt;
+    PHOTO_ROWS.set(card.id, card);
+    return card;
+  };
+  /** One step's flight picks and list. all: every flight; selId; name; head id; labels(f). */
+  const flightBlock = (all, sel, name, hid, labels) => {
+    const fp = flightPicks(all, S.brief, ro);
+    const picks = [...fp.picks];
+    if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
+    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p)).join('');
+    const ls = listState(st, name);
+    const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
+    const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i));
+    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}`;
+  };
+  /** One city's hotel picks and list. all: every stay of the window (passing or not); extra: shown hotels with no price here. */
+  const hotelBlock = (all, extra, sel, name, hid, labels, mkCard) => {
+    all.forEach((s) => seeStay(st, s));
+    const hp = hotelPicks(all, S.brief, ro);
+    const picks = [...hp.picks];
+    const selIn = sel && all.find((s) => sameHotel(s, sel));
+    if (sel && !picks.some((p) => sameHotel(p.offer, sel))) picks.unshift({ offer: selIn || sel, labels: [], reason: '' });
+    const cards = picks.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p)).join('');
+    const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
+    const ls = listState(st, name);
+    const ok = (s) => all.includes(s) && Number.isFinite(s.total) && !(s.failures || []).length;
+    const view = listView(items, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
+    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i), ro.walkMax);
+    return { html: `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}`, cards: picks };
+  };
   let body = '';
   let pick = null;
   if (!r.multi) {
     const m = st.m;
     // Decision #73: the cards are the shown cabin's flights; hotels re-price for the chosen one's window.
-    const list = cabinList(st);
-    const flight = list.find((f) => f.id === st.f) || list[0];
+    const all = cabinAll(st);
+    const flight = all.find((f) => f.id === st.f) || all[0];
     const pool = m.staysFor(flight) || [];
     const w = flight.stay_window;
-    body += `<section class="msec" aria-labelledby="mfH"><h3 class="mixh" id="mfH">Choose your flight</h3>
-      ${cabinsHtml(st)}
-      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${list.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, inPlansLabels(m.suggestions, 'f', f.id), n)).join('')}</div></section>`;
-    const cards = m.hotels.map((h) => {
-      const card = hotelCard(h, m.anchor, m.place, areaNotes());
-      card.anchor_pt = anchorPoint(DATA.places, S.brief);
-      PHOTO_ROWS.set(card.id, card);
-      return { card, priced: hotelPrice(h, pool, c) };
-    });
-    body += `<section class="msec" aria-labelledby="mhH"><h3 class="mixh" id="mhH">Choose your hotel</h3>
-      <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
-      <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, inPlansLabels(m.suggestions, 's', x.card.id), x.priced)).join('')}</div></section>`;
-    const hp = cards.find((x) => x.card.id === st.s);
     const fc = flightCard(flight, c);
+    const flabels = (f) => inPlansLabels(m.suggestions, 'f', f.id);
+    if (st.step === 'flight') {
+      body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
+      ${cabinsHtml(st)}
+      ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
+    } else {
+      const d0 = flight.directions[0];
+      const dl = flight.directions[flight.directions.length - 1];
+      body += foldHtml('flight', 1, 'Flight', `${fc.airline} · ${fc.stops.toLowerCase()} · ${fmtDateRange(localDate(d0.dep), localDate(dl.dep))}`, fc.price);
+    }
+    const selStay = stayById(st, st.s);
+    const anchorPt = anchorPoint(DATA.places, S.brief);
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt));
+    const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
+    if (st.step === 'hotel') {
+      body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
+      <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
+      ${hb.html}</section>`;
+    } else {
+      body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
+    }
     const cab = flight.cabin || baseCabin(S.brief);
-    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null };
   } else {
     const m = st.m;
     const dates = multiCityDates(S.brief);
-    const flights = m.legs.map((l, i) => l.flights.find((f) => f.id === st.f[i]) || l.flights[0]);
-    m.legs.forEach((l, i) => {
-      const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
-      body += `<section class="msec" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}">${esc(head)}</h3>
-        <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH${i}">${l.flights.map((f) => flightCardHtml(flightCard(f, c), `mixf${i}`, f.id === flights[i].id, inPlansLabels(m.suggestions, 'f', f.id, i), n)).join('')}</div></section>`;
-    });
+    const flights = m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]);
+    if (st.step === 'flight') {
+      m.legs.forEach((l, i) => {
+        const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
+        body += `<section class="msec mstep" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}" tabindex="-1">${esc(head)}</h3>
+        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i))}</section>`;
+      });
+      body += '<p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotels</button></p>';
+    } else {
+      body += foldHtml('flight', 1, 'Flights', `${flights.length} flights · ${flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, fmtMoney(flights.reduce((t, f) => t + f.total, 0)));
+    }
     const stays = [];
     let total = flights.reduce((t, f) => t + f.total, 0);
+    const hotelRows = [];
     m.cities.forEach((city, i) => {
       const w = cityWindowFor(i, flights, dates, m.between);
       const nights = nightsBetween(w.check_in, w.check_out);
       const pool = cityPool(city, w);
+      const winAll = city.stays.filter((s) => s.check_in_date === w.check_in && s.check_out_date === w.check_out);
       const pc = DATA.places.cities[city.city] || {};
       const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
-      const cards = city.hotels.map((h) => {
-        const card = hotelCard(h, anchor, cityName(city.city), areaNotes());
-        card.anchor_pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
-        PHOTO_ROWS.set(card.id, card);
-        return { card, priced: hotelPrice(h, pool, c) };
-      });
-      body += `<section class="msec" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}">Choose your hotel in ${esc(cityName(city.city))}</h3>
+      const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
+      const sel = stayById(st, st.s[i]);
+      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt));
+      const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
+      hotelRows.push({ city, sel, pr });
+      if (st.step === 'hotel') {
+        body += `<section class="msec mstep" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}" tabindex="-1">Choose your hotel in ${esc(cityName(city.city))}</h3>
         <p class="small ash mwin">Priced for ${esc(windowText(w.check_in, w.check_out, nights))}, the dates your flights give.${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)}`}</p>
-        <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH${i}">${cards.map((x) => hotelCardHtml(x.card, `mixh${i}`, x.card.id === st.s[i], inPlansLabels(m.suggestions, 's', x.card.id, i), x.priced)).join('')}</div></section>`;
-      const hp = cards.find((x) => x.card.id === st.s[i]);
-      stays.push(hp && !hp.priced.unpriced ? hp : null);
-      total = hp && !hp.priced.unpriced && total !== null ? total + hp.priced.total : null;
+        ${hb.html}</section>`;
+      }
+      stays.push(sel && !pr.unpriced ? sel : null);
+      total = sel && !pr.unpriced && total !== null ? total + pr.total : null;
     });
-    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.card.name : '')), total };
+    if (st.step !== 'hotel') {
+      body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
+    }
+    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">
@@ -2132,7 +2316,29 @@ function mixHtml() {
     <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
-  return `<div class="mix" id="mix">${sugs}${body}</div>${bar}`;
+  return `<div class="mix" id="mix">${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+}
+
+/**
+ * Tests only (node, no DOM, no calls): the Plans mix as HTML for a result, after setup(st) opens a
+ * step or a list. Runs the same mixHtml the page runs, so a broken path fails a test, not a traveler.
+ */
+export function mixTestHtml(data, brief, result, setup) {
+  DATA = data;
+  S.config = data.config;
+  S.sample = true;
+  S.brief = brief;
+  S.result = result;
+  S.mix = null;
+  const st = mixState();
+  if (setup) setup(st);
+  return mixHtml();
+}
+
+/** 2 cities: every flight a leg found (the cards' list first). */
+function legAll(l) {
+  const all = [...l.flights, ...(l.all || [])];
+  return all.filter((f, i) => f && all.findIndex((x) => x && x.id === f.id) === i);
 }
 
 /** Re-draw the mix after a choice; focus stays on the control that changed. */
@@ -2145,15 +2351,65 @@ function redrawMix(focusSel) {
   if (el) el.focus({ preventScroll: true });
 }
 
+/** Open a step (Change, Continue, or a flight tapped): the other folds; its heading takes focus and scrolls into view. */
+function openStep(st, step) {
+  st.step = step;
+  redrawMix();
+  const box = document.getElementById('mixWrap');
+  const h = box && box.querySelector(`.mstep:not(.folded) .mixh`);
+  if (!h) return;
+  h.focus({ preventScroll: true });
+  const sec = h.closest('.mstep');
+  sec.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+}
+
 function wireMix() {
   const box = document.getElementById('mixWrap');
   if (!box) return;
   const st = mixState();
+  // A flight tapped with a pointer moves on to the hotel; arrow keys only move the choice (keyboard users: Continue).
+  box.querySelectorAll('.mflights, .frow').forEach((el) => el.addEventListener('pointerdown', () => { st.ptr = Date.now(); }));
   box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
-    const m = /^mix([fh])(\d?)$/.exec(inp.name);
+    const m = /^mix([fh])(\d?)(_all)?$/.exec(inp.name);
     const part = m[1] === 'f' ? 'f' : 's';
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
+    if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
+      st.ptr = 0;
+      const f = cabinAll(st).find((x) => x.id === inp.value);
+      openStep(st, 'hotel');
+      if (f) announce(`Flight ${fmtMoney(f.total)} chosen. Now choose your hotel.`);
+      return;
+    }
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
+  }));
+  box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
+    const ls = listState(st, b.dataset.all);
+    ls.open = !ls.open;
+    redrawMix(`[data-all="${CSS.escape(b.dataset.all)}"]`);
+  }));
+  box.querySelectorAll('[data-sort]').forEach((sel) => sel.addEventListener('change', () => {
+    const ls = listState(st, sel.dataset.sort);
+    ls.sort = sel.value;
+    ls.shown = LIST_STEP;
+    redrawMix(`[data-sort="${CSS.escape(sel.dataset.sort)}"]`);
+  }));
+  box.querySelectorAll('[data-filt]').forEach((b) => b.addEventListener('click', () => {
+    const [name, k] = b.dataset.filt.split(':');
+    const ls = listState(st, name);
+    ls.filters = ls.filters.includes(k) ? ls.filters.filter((x) => x !== k) : [...ls.filters, k];
+    ls.shown = LIST_STEP;
+    redrawMix(`[data-filt="${CSS.escape(b.dataset.filt)}"]`);
+  }));
+  box.querySelectorAll('[data-clearf]').forEach((b) => b.addEventListener('click', () => {
+    listState(st, b.dataset.clearf).filters = [];
+    redrawMix(`[data-all="${CSS.escape(b.dataset.clearf)}"]`);
+  }));
+  box.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => {
+    const ls = listState(st, b.dataset.more);
+    const from = ls.shown;
+    ls.shown += LIST_STEP;
+    redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
   box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
     const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
@@ -2170,7 +2426,7 @@ function wireMix() {
   }));
   const rv = document.getElementById('mixReview');
   if (rv) rv.addEventListener('click', reviewMix);
-  if (!S.result.multi) wireCabins(box, st);
+  if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
 }
 
@@ -2182,9 +2438,9 @@ function reviewMix() {
   const b = S.brief;
   const go = (key) => { location.hash = planHash(S.runId, key); };
   if (!r.multi) {
-    const f = cabinList(st).find((x) => x.id === st.f);
+    const f = cabinAll(st).find((x) => x.id === st.f);
     if (!f) return;
-    const pr = hotelPrice(st.m.hotels.find((h) => h.id === st.s), st.m.staysFor(f) || [], ctx());
+    const pr = hotelPrice(stayById(st, st.s) || { id: st.s }, st.m.staysFor(f) || [], ctx());
     if (!f || pr.unpriced) return;
     const s = pr.offer;
     const exact = plans.find((p) => p.flight.id === f.id && p.stay.id === s.id);
@@ -2198,8 +2454,9 @@ function reviewMix() {
     return;
   }
   const dates = multiCityDates(b);
-  const flights = st.m.legs.map((l, i) => l.flights.find((x) => x.id === st.f[i]));
-  const stays = st.m.cities.map((city, i) => hotelPrice(city.hotels.find((h) => h.id === st.s[i]), cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer);
+  const flights = st.m.legs.map((l, i) => legAll(l).find((x) => x.id === st.f[i]));
+  if (flights.some((x) => !x)) return;
+  const stays = st.m.cities.map((city, i) => hotelPrice(stayById(st, st.s[i]) || { id: st.s[i] }, cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer);
   if (stays.some((x) => !x)) return;
   const exact = plans.find((p) => p.flights.every((f, i) => f.id === flights[i].id) && p.stays.every((s, i) => s.id === stays[i].id));
   if (exact) { delete S.swaps[exact.key]; go(exact.key); return; }

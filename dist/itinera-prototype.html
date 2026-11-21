@@ -1068,6 +1068,88 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .cabseg .cab{padding:6px 4px;font-size:var(--fs-meta)}
 }
 @media print{.mix,.mixbar,.sugs{display:none!important}.cmpfold{display:block}}
+/* ===== Decision #74 (Kamal round 9): three picks, "See all" lists, one step at a time. Tokens only. ===== */
+.msteps{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-5);margin:var(--s-6) 0 0;padding:0;list-style:none;font-size:var(--fs-ui);color:var(--ash)}
+.msteps li{display:inline-flex;align-items:center;gap:var(--s-2)}
+.msteps li[aria-current="step"]{color:var(--ink);font-weight:500}
+.msn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:0 0 22px;border-radius:50%;background:var(--mist);color:var(--ink);font-size:var(--fs-micro);font-weight:500}
+.msteps li[aria-current="step"] .msn{background:var(--ink);color:var(--sheet)}
+.mstep{margin-top:var(--s-6)}
+.mstep:not(.folded){animation:mstepIn var(--dur-hover) var(--ease)}
+@keyframes mstepIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.mfold{display:flex;align-items:center;gap:var(--s-3);width:100%;min-height:52px;padding:var(--s-3) var(--s-4);border:0;border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);color:var(--ink);font:400 var(--fs-ui)/1.35 var(--f);text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.mfold:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.mfold:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mfw{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:0 var(--s-2)}
+.mfw .strong{font-weight:500}
+.mfwhat{color:var(--ash);overflow-wrap:anywhere}
+.mfp{flex:0 0 auto;font-weight:500}
+.mfch{flex:0 0 auto}
+.mnext{margin-top:var(--s-5)}
+.mnext .btn{min-height:44px}
+/* Pick labels and their one reason line (from offer data). */
+.plabs{display:flex;flex-wrap:wrap;align-items:baseline;padding-right:var(--s-6);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.hcard .plabs{padding-top:var(--s-1)}
+.mwhy{color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
+/* "See all N": compact rows on the sheet, hairline separators, numbers tabular and right-aligned. */
+.mall{margin-top:var(--s-3)}
+.mallbtn,.mlmore,.mlnone .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.mallbtn:focus-visible,.mlmore:focus-visible,.mchip:focus-visible,.mrph:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mlist{margin-top:var(--s-2)}
+.mltools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4)}
+.mlsort{display:inline-flex;align-items:center;gap:var(--s-2)}
+.mlsort select{appearance:none;-webkit-appearance:none;min-height:44px;padding:0 36px 0 var(--s-3);border:1px solid var(--line-strong);border-radius:var(--r-s);background-color:var(--sheet);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);background-image:linear-gradient(45deg,transparent 50%,var(--ash) 50%),linear-gradient(135deg,var(--ash) 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.mlsort select:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mchips{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.mchip{min-height:44px;padding:0 var(--s-4);border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
+.mchip[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
+.mlcount{margin-top:var(--s-3)}
+.mlnone{margin-top:var(--s-2)}
+.mrows{margin-top:var(--s-2);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);overflow:hidden}
+.mrow{position:relative;min-height:52px;border-top:1px solid var(--mist)}
+.mrows > .mrow:first-child,.mlgh + .mrow{border-top:0}
+.mrow.sel{box-shadow:inset 0 0 0 2px var(--ink);border-radius:var(--r-s)}
+.mrow .mradio{width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.mrow small{display:block;color:var(--ash);font-size:var(--fs-micro)}
+.mrow.off{opacity:.6}
+.mrcav{grid-column:2 / -1}
+.mlgh{margin:0;padding:var(--s-3) var(--s-4) var(--s-1);border-top:1px solid var(--mist);font-size:var(--fs-micro);font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--ash)}
+.mrp{text-align:right;font-variant-numeric:tabular-nums}
+.mrp .strong{font-weight:500}
+/* A flight row: radio · airline · out / back (stops, layover) · journey · price. */
+.frow{display:grid;grid-template-columns:20px minmax(7em,1fr) minmax(0,2.4fr) auto minmax(5.5em,auto);align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
+.frow.off{cursor:default}
+.mra{display:flex;flex-direction:column;min-width:0}
+.mra .rec{font-size:var(--fs-micro)}
+.mrd{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
+.mrdl small{overflow-wrap:anywhere}
+.mrj{text-align:right;white-space:nowrap}
+/* A hotel row: radio · 64 px photo · name, class, rating, walk, cancellation · price; Photos and details below. */
+.hrow{padding:var(--s-2) var(--s-4)}
+.mrl{display:grid;grid-template-columns:20px 64px minmax(0,1fr) auto;align-items:center;gap:var(--s-1) var(--s-3);font-size:var(--fs-ui);cursor:pointer}
+.hrow.off .mrl{cursor:default}
+.mrth{display:block;width:64px;height:64px}
+.mrth .pimg{display:block;width:64px;height:64px;aspect-ratio:1 / 1;object-fit:cover;border-radius:var(--r-s)}
+.mrh{min-width:0;display:flex;flex-direction:column}
+.mrh .strong{font-weight:500;overflow-wrap:anywhere}
+.mrh .rec{font-size:var(--fs-micro)}
+.mrph{display:inline-flex;align-items:center;min-height:44px;margin-left:calc(20px + 64px + 2 * var(--s-3));background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;cursor:pointer}
+@media (max-width:640px){
+  .msteps{gap:var(--s-1) var(--s-4)}
+  /* Phones: a flight row wraps to two lines (times / price). */
+  .frow{grid-template-columns:20px minmax(0,1fr) auto;padding:var(--s-3)}
+  .frow .mra{grid-column:2;grid-row:1}
+  .frow .mrp{grid-column:3;grid-row:1}
+  .frow .mrd{grid-column:2;grid-row:2}
+  .frow .mrj{grid-column:3;grid-row:2;align-self:start}
+  .frow .mradio{grid-row:1}
+  .hrow{padding:var(--s-2) var(--s-3)}
+  .mrl{grid-template-columns:20px 56px minmax(0,1fr) auto;gap:var(--s-1) var(--s-2)}
+  .mrth,.mrth .pimg{width:56px;height:56px}
+  .mrph{margin-left:calc(20px + 56px + 2 * var(--s-2))}
+  .mchip{padding:0 var(--s-3)}
+}
+@media print{.msteps,.mfold{display:none!important}}
 /* Flight line (decision #72): Arrive → Layover → Depart, top to bottom, in the connection node. */
 .tline{align-items:flex-start}
 .ts{padding-top:6px}
@@ -6119,6 +6201,7 @@ function mixTwoCity(result, dates) {
   const between = base.flights.length === 3;
   const legs = (result.legs || []).map((l, i) => ({
     key: l.key, from: l.from, to: l.to,
+    all: l.flights || [], // decision #74: every flight the leg found, for "See all"
     flights: mixUniq([...plans.map((p) => p.flights[i]), ...(Array.isArray(l.flight_choices) && l.flight_choices.length
       ? l.flight_choices.map((fc) => (l.flights || []).find((f) => f.id === fc.id) || fc)
       : [...(l.flights || [])].filter(mixPasses).sort(mixByTotal))], Math.max(MIX_FLIGHTS - 1, plans.length)),
@@ -6195,6 +6278,337 @@ function cabinButton(cabin, entry) {
 /** The plain failure line under the control. */
 function cabinErrorText(cabin) {
   return `Couldn't load ${CABIN_TEXT[cabin] || cabin} prices. Try again`;
+}
+
+// ---- src/curation/rank.js --------------------------------------------------
+// ============================================================================
+// PICKS AND LISTS (decision #74, Kamal round 9): "keep the fastest, the
+// cheapest, and the recommendation separate … show many options while making
+// the decision easy and not overwhelming."
+//
+//   rankWeights(brief, opts)            → the Recommended weights for this trip
+//   flightPicks(flights, brief, opts)   → up to 3 cards: Recommended / Cheapest / Fastest
+//                                          (fallbacks Nonstop, Best times), each with a reason
+//   hotelPicks(stays, brief, opts)      → up to 3 cards: Recommended / Best value / Top rated
+//                                          (or Closest when walkability was stressed)
+//   flightListView / hotelListView      → the "See all N" list: sort, filter chips, Show more,
+//                                          and a bottom group for offers missing a check or a price
+//
+// Plain code over offers already found: no call, no model. Every number in a
+// reason line comes from the offers themselves (a total, a difference of two
+// totals, a journey time, a rating, a walk time); the labels are built here,
+// never by the AI layout.
+//
+// #57 (no hard rules): the weights below are DEFAULTS only. The traveler's
+// reading (the Claude intake, brief.prefs and brief.toggles) moves them:
+// upgrade_interest or a luxury trip → time counts more; a budget trip → price
+// counts more; a family → stops count more; a stressed walk, class or rating
+// → that fit counts more. The weights only order the options; prices and the
+// checks stay facts.
+// ============================================================================
+
+
+/** Defaults the reading moves (see rankWeights). Per traveler for flights; hotels in shares of the pool's median price. */
+const RANK_DEFAULTS = {
+  flight: {
+    hour_usd: 25, // what one traveler's extra hour in transit is worth, in dollars
+    stop_usd: 40, // the cost of one more stop, per traveler
+  },
+  hotel: {
+    fit_share: 0.25, // one full match (or miss) moves a hotel by 25% of the median stay price
+    walk: 1, cls: 1, rating: 1, // relative weight of each fit
+    min_reviews_top: 100, // "Top rated" needs at least this many reviews, so one 10/10 doesn't win
+  },
+  // Display filters, not readings of the traveler's words.
+  red_eye_from: 21, red_eye_to: 5, // a departure from 9 pm to 5 am is a red-eye
+  good_times_from: 8, // "Best times": every leg departs at 8 am or later, none a red-eye
+  morning_to: 12, // "Morning departures": the outbound leaves before noon
+};
+
+const LIST_STEP = 10; // rows shown, then "Show 10 more"
+
+const finite = (n) => Number.isFinite(n);
+const priced = (o) => o && finite(o.total);
+const passes = (o) => (o.failures || []).length === 0;
+const partyOf = (brief) => (brief && brief.travelers ? (brief.travelers.adults || 0) + ((brief.travelers.children || []).length) : 1) || 1;
+const hourOf = (local) => Number(String(local).slice(11, 13));
+const stopsOf = (f) => (f.directions || []).reduce((t, d) => t + (d.stops || 0), 0);
+const journeyOf = (f) => (finite(f.journey_total_min) ? f.journey_total_min : (f.directions || []).reduce((t, d) => t + (d.journey_min || 0), 0));
+const rkRating = (s) => (s.review && finite(s.review.score10) ? s.review.score10 : null);
+const walkOf = (s) => (finite(s.walk_min) ? s.walk_min : finite(s.minutes_to_anchor) ? s.minutes_to_anchor : null);
+const rkStars = (s) => (finite(s.stars) ? s.stars : null);
+
+/** Same hotel across stay windows: the offer id, else the source's hotel id. */
+function sameHotel(a, b) {
+  if (!a || !b) return false;
+  if (a.id === b.id) return true;
+  const ka = a.hotel_id && a.hotel_id !== 'missing';
+  return Boolean(ka && a.hotel_id === b.hotel_id && a.source === b.source);
+}
+
+/**
+ * The Recommended weights for this trip: the defaults, moved by what the reading set.
+ * opts.walkStressed: the traveler stressed walkability (the walk toggle or pref, or the layout's emphasis).
+ */
+function rankWeights(brief, opts = {}) {
+  const b = brief || {};
+  const p = b.prefs || {};
+  const t = b.toggles || {};
+  const hc = t.hotel_class || {};
+  const cabin = b.cabin && b.cabin.value;
+  const luxury = (hc.on && hc.min_stars >= 5) || cabin === 'business' || cabin === 'first';
+  const budgetTrip = Boolean(hc.budget);
+  const family = Boolean(b.travelers && (b.travelers.children || []).length);
+  const f = { ...RANK_DEFAULTS.flight };
+  const h = { ...RANK_DEFAULTS.hotel };
+  if ((p.upgrade_interest && p.upgrade_interest.value === true) || luxury) f.hour_usd *= 2;
+  if (budgetTrip) f.hour_usd *= 0.5;
+  if (family) f.stop_usd *= 2;
+  const walkStressed = Boolean(opts.walkStressed || (t.walkable && t.walkable.on) || p.walk_max_min);
+  if (walkStressed) h.walk *= 1.5;
+  if (hc.on) h.cls *= 1.5;
+  if (p.min_review) h.rating *= 1.5;
+  if (budgetTrip) h.fit_share *= 0.5;
+  if (luxury) h.fit_share *= 1.5;
+  return { flight: f, hotel: h, walkStressed, party: partyOf(b) };
+}
+
+// ---- Flights -----------------------------------------------------------------------------
+
+/** Lower is better: the total, plus the time over the fastest, plus the stops, in dollars. */
+function flightScore(f, w, fastest) {
+  return f.total + w.flight.hour_usd * w.party * Math.max(0, journeyOf(f) - fastest) / 60 + w.flight.stop_usd * w.party * stopsOf(f);
+}
+
+const isRedEye = (d) => { const h = hourOf(d.dep); return h >= RANK_DEFAULTS.red_eye_from || h < RANK_DEFAULTS.red_eye_to; };
+const goodTimes = (f) => f.directions.every((d) => !isRedEye(d) && hourOf(d.dep) >= RANK_DEFAULTS.good_times_from);
+const rkStopsWord = (f) => (f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`);
+const moreThan = (a, b, what) => (a.total === b.total ? `the same price as the ${what}` : `${fmtMoney(Math.abs(a.total - b.total))} ${a.total > b.total ? 'more' : 'less'} than the ${what}`);
+const journeyWords = (f) => `${fmtDuration(journeyOf(f))}${f.directions.length > 1 ? ' out and back' : ''}`;
+
+/** The flights the picks choose from: priced and passing; when none pass, the near misses (closest: true). */
+function flightPool(flights, brief) {
+  const list = (flights || []).filter(priced);
+  const pass = list.filter(passes);
+  if (pass.length) return { pool: pass, closest: false };
+  return { pool: list.filter((f) => isNearMiss(f, brief)), closest: true };
+}
+
+/** "$118 more than the cheapest, 5 h 00 m faster, 1 stop": the two biggest differences from the cheapest, then the stops. */
+function recFlightReason(rec, cheap, w) {
+  const party = w.party;
+  const dt = journeyOf(cheap) - journeyOf(rec);
+  const ds = stopsOf(cheap) - stopsOf(rec);
+  // The price is the trade, so it always shows; then the bigger of the time and stops differences; then the stops.
+  const others = [
+    { k: 'time', v: Math.abs(dt) * w.flight.hour_usd * party / 60, text: dt ? `${fmtDuration(Math.abs(dt))} ${dt > 0 ? 'faster' : 'slower'}` : '' },
+    { k: 'stops', v: Math.abs(ds) * w.flight.stop_usd * party, text: ds ? `${Math.abs(ds)} ${ds > 0 ? 'fewer' : 'more'} stop${Math.abs(ds) === 1 ? '' : 's'}` : '' },
+  ].filter((d) => d.text && d.v > 0).sort((x, y) => y.v - x.v);
+  const parts = [moreThan(rec, cheap, 'cheapest')];
+  if (others[0]) parts.push(others[0].text);
+  parts.push(rkStopsWord(rec));
+  return parts.join(', ');
+}
+
+/**
+ * Up to 3 flight cards: { offer, labels, reason }. A flight holding two labels shows both, and
+ * the third slot goes to Nonstop (when one exists), else Best times. opts: { walkStressed } (unused here).
+ */
+function flightPicks(flights, brief, opts = {}) {
+  const w = opts.weights || rankWeights(brief, opts);
+  const { pool, closest } = flightPool(flights, brief);
+  if (!pool.length) return { picks: [], closest, weights: w };
+  const fastestJ = Math.min(...pool.map(journeyOf));
+  const sc = (f) => flightScore(f, w, fastestJ);
+  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total);
+  const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b))[0];
+  const fast = [...pool].sort((a, b) => journeyOf(a) - journeyOf(b) || a.total - b.total)[0];
+  const rec = byScore[0];
+  const cards = [];
+  const add = (f, label) => {
+    const c = cards.find((x) => x.offer.id === f.id);
+    if (c) c.labels.push(label); else cards.push({ offer: f, labels: [label] });
+  };
+  add(rec, 'Recommended');
+  add(cheap, 'Cheapest');
+  add(fast, 'Fastest');
+  if (cards.length < 3) {
+    const taken = (f) => cards.some((c) => c.offer.id === f.id);
+    const nonstop = byScore.find((f) => f.stops_max === 0 && !taken(f));
+    if (nonstop) add(nonstop, 'Nonstop');
+  }
+  if (cards.length < 3) {
+    const taken = (f) => cards.some((c) => c.offer.id === f.id);
+    const best = byScore.find((f) => goodTimes(f) && !taken(f));
+    if (best) add(best, 'Best times');
+  }
+  for (const c of cards) c.reason = flightReason(c, cheap, fast, w);
+  return { picks: cards, closest, weights: w, score: sc };
+}
+
+function flightReason(c, cheap, fast, w) {
+  const f = c.offer;
+  const L = c.labels;
+  if (L.includes('Recommended') && f.id !== cheap.id) return recFlightReason(f, cheap, w);
+  if (L.includes('Cheapest') && L.includes('Fastest')) return `Lowest total and the shortest journey: ${journeyWords(f)}, ${rkStopsWord(f)}`;
+  if (L.includes('Cheapest')) return `Lowest total, ${rkStopsWord(f)}, ${journeyWords(f)}`;
+  if (L.includes('Fastest')) return `Shortest journey: ${journeyWords(f)}, ${moreThan(f, cheap, 'cheapest')}`;
+  if (L.includes('Nonstop')) return `Nonstop${f.directions.length > 1 ? ' both ways' : ''}, ${moreThan(f, cheap, 'cheapest')}`;
+  const deps = f.directions.map((d, i) => `${fmtTime(d.dep)}${f.directions.length > 1 ? (i === 0 ? ' out' : ' back') : ''}`);
+  return `Departs ${deps.join(' and ')}, ${moreThan(f, cheap, 'cheapest')}`;
+}
+
+// ---- Hotels ------------------------------------------------------------------------------
+
+const clamp = (x) => Math.max(-1, Math.min(1, x));
+
+/**
+ * Lower is better: the price, less what the fits earn (each miss costs). opts: { walkMax, minReview, unit }.
+ * Fits: the class asked (when asked), the walk limit, the rating against the trip's minimum.
+ */
+function hotelScore(s, w, opts) {
+  const hc = (opts.brief && opts.brief.toggles && opts.brief.toggles.hotel_class) || {};
+  const h = w.hotel;
+  let fit = 0;
+  const st = rkStars(s);
+  if (hc.on) fit += st === null ? -h.cls / 2 : st >= hc.min_stars ? h.cls : -h.cls;
+  const wk = walkOf(s);
+  const lim = opts.walkMax || 15;
+  fit += wk === null ? -h.walk / 2 : clamp((lim - wk) / lim) * h.walk;
+  const r = rkRating(s);
+  const min = finite(opts.minReview) ? opts.minReview : 8;
+  fit += r === null ? -h.rating / 2 : clamp((r - min) / Math.max(0.5, 10 - min)) * h.rating;
+  return s.total - opts.unit * fit;
+}
+
+const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
+const ratingWords = (s) => (rkRating(s) === null ? 'no rating yet' : `${rkRating(s).toFixed(1)}/10`);
+const walkWords = (s) => (walkOf(s) === null ? 'walk not known' : `${walkOf(s)} min walk`);
+
+/**
+ * Up to 3 hotel cards: { offer, labels, reason }, from the stays priced for one window.
+ * opts: { walkMax, minReview, walkStressed }. The third is Top rated, or Closest when the walk was stressed.
+ */
+function hotelPicks(stays, brief, opts = {}) {
+  const w = opts.weights || rankWeights(brief, opts);
+  const pool = (stays || []).filter((s) => priced(s) && passes(s));
+  if (!pool.length) return { picks: [], weights: w };
+  const o = { ...opts, brief, unit: median(pool.map((s) => s.total)) * w.hotel.fit_share };
+  const sc = (s) => hotelScore(s, w, o);
+  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total);
+  const value = [...pool].sort((a, b) => a.total - b.total || (rkRating(b) || 0) - (rkRating(a) || 0))[0];
+  const rated = pool.filter((s) => rkRating(s) !== null && s.review.count >= w.hotel.min_reviews_top).sort((a, b) => rkRating(b) - rkRating(a) || a.total - b.total)[0];
+  const close = pool.filter((s) => walkOf(s) !== null).sort((a, b) => walkOf(a) - walkOf(b) || a.total - b.total)[0];
+  const cards = [];
+  const add = (s, label) => {
+    if (!s) return;
+    const c = cards.find((x) => x.offer.id === s.id);
+    if (c) c.labels.push(label); else cards.push({ offer: s, labels: [label] });
+  };
+  add(byScore[0], 'Recommended');
+  add(value, 'Best value');
+  const third = w.walkStressed ? [[close, 'Closest'], [rated, 'Top rated']] : [[rated, 'Top rated'], [close, 'Closest']];
+  add(third[0][0], third[0][1]);
+  // The other of Top rated / Closest: a second label when it is a card already, else the third card when there is room.
+  const other = third[1][0];
+  if (other && (cards.some((c) => c.offer.id === other.id) || cards.length < 3)) add(other, third[1][1]);
+  for (const c of cards) c.reason = hotelReason(c, value, w, o);
+  return { picks: cards, weights: w, score: sc };
+}
+
+function hotelReason(c, value, w, o) {
+  const s = c.offer;
+  const L = c.labels;
+  const price = moreThan(s, value, 'Best value').replace('the Best value', 'Best value');
+  if (L.includes('Recommended') && s.id !== value.id) {
+    const h = w.hotel;
+    const hc = (o.brief && o.brief.toggles && o.brief.toggles.hotel_class) || {};
+    const lim = o.walkMax || 15;
+    const min = finite(o.minReview) ? o.minReview : 8;
+    const diffs = [];
+    const r = rkRating(s); const rv = rkRating(value);
+    if (r !== null && (rv === null || r > rv)) diffs.push({ k: 0, v: h.rating * (r - (rv === null ? min : rv)) / Math.max(0.5, 10 - min), text: ratingWords(s) });
+    const wk = walkOf(s); const wv = walkOf(value);
+    if (wk !== null && (wv === null || wk < wv)) diffs.push({ k: 1, v: h.walk * ((wv === null ? lim * 2 : wv) - wk) / lim, text: walkWords(s) });
+    const st = rkStars(s); const sv = rkStars(value);
+    if (st !== null && (sv === null || st > sv)) diffs.push({ k: 2, v: h.cls * (hc.on ? 0.5 : 0.15) * (st - (sv || 0)), text: `${st}★` }); // class counts most when asked
+    const parts = diffs.sort((a, b) => b.v - a.v).slice(0, 2).sort((a, b) => a.k - b.k).map((d) => d.text);
+    if (!parts.length) parts.push(ratingWords(s), walkWords(s));
+    return [...parts, price].join(', ');
+  }
+  if (L.includes('Best value')) return `Lowest price that passes every check, ${ratingWords(s)}, ${walkWords(s)}`;
+  if (L.includes('Top rated')) return `${ratingWords(s)} from ${s.review.count.toLocaleString('en-US')} reviews, ${price}`;
+  return `${walkWords(s)}, the closest, ${price}`;
+}
+
+// ---- "See all N": sort, filter, show more, the bottom group --------------------------------
+
+const FLIGHT_SORTS = [['rec', 'Recommended'], ['price', 'Price'], ['duration', 'Duration'], ['depart', 'Departure time']];
+const FLIGHT_FILTERS = [['nonstop', 'Nonstop only'], ['max1', 'Max 1 stop'], ['morning', 'Morning departures'], ['noredeye', 'Hide red-eyes']];
+const HOTEL_SORTS = [['rec', 'Recommended'], ['price', 'Price'], ['rating', 'Rating'], ['walk', 'Walk']];
+/** The walk chip names the traveler's own limit: "Under 15 min walk". */
+const hotelFilters = (walkMax) => [['five', '5★ only'], ['four', '4★+'], ['freecancel', 'Free cancellation'], ['walk', `Under ${walkMax} min walk`]];
+
+const FLIGHT_TEST = {
+  nonstop: (f) => f.stops_max === 0,
+  max1: (f) => f.stops_max <= 1,
+  morning: (f) => { const h = hourOf(f.directions[0].dep); return h >= RANK_DEFAULTS.red_eye_to && h < RANK_DEFAULTS.morning_to; },
+  noredeye: (f) => !f.directions.some(isRedEye),
+};
+
+/** Flights matching every chip on. */
+function filterFlights(list, filters = []) {
+  return list.filter((f) => filters.every((k) => !FLIGHT_TEST[k] || FLIGHT_TEST[k](f)));
+}
+
+/** Flights in a sort order (price unknown last). score: the Recommended score (lower first). */
+function sortFlights(list, sort, score) {
+  const tp = (f) => (priced(f) ? f.total : Infinity);
+  const by = {
+    rec: (a, b) => (score && priced(a) && priced(b) ? score(a) - score(b) : tp(a) - tp(b)) || tp(a) - tp(b),
+    price: (a, b) => tp(a) - tp(b) || journeyOf(a) - journeyOf(b),
+    duration: (a, b) => journeyOf(a) - journeyOf(b) || tp(a) - tp(b),
+    depart: (a, b) => String(a.directions[0].dep).localeCompare(String(b.directions[0].dep)) || tp(a) - tp(b),
+  }[sort] || ((a, b) => tp(a) - tp(b));
+  return [...list].sort(by);
+}
+
+/** Hotels matching every chip on. walkMax: the traveler's walk limit. */
+function filterHotels(list, filters = [], walkMax = 15) {
+  const t = {
+    five: (s) => rkStars(s) === 5,
+    four: (s) => rkStars(s) !== null && rkStars(s) >= 4,
+    freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
+    walk: (s) => walkOf(s) !== null && walkOf(s) <= walkMax,
+  };
+  return list.filter((s) => filters.every((k) => !t[k] || t[k](s)));
+}
+
+/** Hotels in a sort order (unknowns last). */
+function sortHotels(list, sort, score) {
+  const tp = (s) => (priced(s) ? s.total : Infinity);
+  const by = {
+    rec: (a, b) => (score && priced(a) && priced(b) ? score(a) - score(b) : tp(a) - tp(b)) || tp(a) - tp(b),
+    price: (a, b) => tp(a) - tp(b),
+    rating: (a, b) => (rkRating(b) === null ? -1 : rkRating(b)) - (rkRating(a) === null ? -1 : rkRating(a)) || tp(a) - tp(b),
+    walk: (a, b) => (walkOf(a) === null ? Infinity : walkOf(a)) - (walkOf(b) === null ? Infinity : walkOf(b)) || tp(a) - tp(b),
+  }[sort] || ((a, b) => tp(a) - tp(b));
+  return [...list].sort(by);
+}
+
+/**
+ * The list one "See all" shows: { main, missed, count, matching }. main: priced and passing;
+ * missed: the rest (a check missed, or no price), always after main. Both filtered and sorted;
+ * `shown` counts across both. ok(o): is the offer in the main group (default: priced and passing).
+ */
+function listView(all, { sort = 'rec', filters = [], shown = LIST_STEP } = {}, kind = 'flight', { score, walkMax, ok } = {}) {
+  const good = ok || ((o) => priced(o) && passes(o));
+  const filt = kind === 'flight' ? (l) => filterFlights(l, filters) : (l) => filterHotels(l, filters, walkMax);
+  const srt = kind === 'flight' ? (l) => sortFlights(l, sort, score) : (l) => sortHotels(l, sort, score);
+  const main = srt(filt(all.filter(good)));
+  const missed = srt(filt(all.filter((o) => !good(o))));
+  const rows = [...main, ...missed].slice(0, shown);
+  return { main: rows.filter((o) => main.includes(o)), missed: rows.filter((o) => missed.includes(o)), count: all.length, matching: main.length + missed.length, more: Math.max(0, main.length + missed.length - shown) };
 }
 
 // ---- src/intake/parse.js ---------------------------------------------------
@@ -10282,23 +10696,36 @@ function wireCabins(box, st) {
 }
 
 
-function flightCardHtml(card, name, checked, rec, n) {
+// ---- Decision #74 (Kamal round 9): three picks first, everything else one tap away ---------
+// The Plans page is 3 steps (1 Flight · 2 Hotel · 3 Review); one is open at a time, the others
+// fold to a summary row with Change. Each step shows up to 3 picks (labels and reasons from
+// rank.js, built from offer data only) and a "See all N" compact list with sort, filter chips,
+// Show 10 more and a bottom group for offers that miss a check or have no price. No new calls.
+
+/** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
+const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</span>` : '');
+
+function flightCardHtml(card, name, checked, rec, n, pick) {
   return `<label class="mcard fcard${checked ? ' sel' : ''}">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
+    ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${recBadge(rec)}</span>
+    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
   </label>`;
 }
 
-function hotelCardHtml(card, name, checked, rec, priced) {
+function hotelCardHtml(card, name, checked, rec, priced, pick) {
   const off = Boolean(priced.unpriced);
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
     <label class="hsel">
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="hph">${photoHtml(card, 'main')}</span>
+      ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${recBadge(rec)}</span>
+      ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
       ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
@@ -10311,71 +10738,241 @@ function hotelCardHtml(card, name, checked, rec, priced) {
   </div>`;
 }
 
+/** The state of one "See all" list, by its radio name ('mixf', 'mixh', 'mixf1' …). */
+function listState(st, name) {
+  if (!st.lists) st.lists = {};
+  if (!st.lists[name]) st.lists[name] = { open: false, sort: 'rec', filters: [], shown: LIST_STEP };
+  return st.lists[name];
+}
+
+/** Remember every stay drawn, so a hotel chosen from a list is found again in another window. */
+function seeStay(st, s) {
+  if (!st.seen) st.seen = new Map();
+  if (s && !st.seen.has(s.id)) st.seen.set(s.id, s);
+}
+function stayById(st, id) {
+  if (st.seen && st.seen.has(id)) return st.seen.get(id);
+  const r = S.result;
+  const all = r.multi ? st.m.cities.flatMap((c) => [...c.hotels, ...c.stays]) : [...st.m.hotels, ...(r.stays || [])];
+  return all.find((s) => s.id === id) || null;
+}
+
+/** Decision #74: every flight of the cabin shown (the search's, the upgrade search's, or one loaded on tap). */
+function cabinAll(st) {
+  const r = S.result;
+  const base = baseCabin(S.brief);
+  const uniq = (l) => l.filter((f, i, a) => f && a.findIndex((x) => x && x.id === f.id) === i);
+  if (st.cabin === base) return uniq([...r.plans.map((p) => p.flight).filter((f) => !f.cabin || f.cabin === base), ...st.m.flights.filter((f) => !f.cabin || f.cabin === base), ...(r.flights || [])]);
+  if (r.upgrade && r.upgrade.cabin === st.cabin && (r.upgrade_flights || []).length) return uniq([...r.plans.map((p) => p.flight).filter((f) => f.cabin === st.cabin), ...r.upgrade_flights]);
+  const e = cabinStore()[st.cabin];
+  return e && e.status === 'ready' && e.flights.length ? e.flights : st.m.flights;
+}
+
+/** The fits the Recommended score reads: the trip's walk limit and minimum rating (#57: from the reading). */
+function rankOpts() {
+  const cfg = (S.result && S.result.effective_config) || S.config;
+  const emph = (S.result && S.result.layout && S.result.layout.emphasis) || [];
+  return {
+    walkMax: walkLimit(S.brief, S.config),
+    minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
+    walkStressed: emph.includes('walk'),
+  };
+}
+
+/** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
+const flightChoosable = (f) => Number.isFinite(f.total) && (!(f.failures || []).length || isNearMiss(f, S.brief));
+
+function flightRowHtml(f, name, checked, rec, c, i) {
+  const card = flightCard(f, c);
+  const ok = flightChoosable(f);
+  return `<label class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}">
+    <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
+    <span class="mra"><span class="strong">${esc(card.airline)}</span>${recBadge(rec)}</span>
+    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.times)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
+    <span class="mrj num">${esc(fmtDuration(f.journey_total_min || f.directions.reduce((t, d) => t + d.journey_min, 0)))}<small>total</small></span>
+    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
+    ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}
+  </label>`;
+}
+
+function hotelRowHtml(s, name, checked, rec, priced, card, i) {
+  const off = Boolean(priced.unpriced);
+  const cav = (s.failures || []).map((id) => missCaveat(id, s, S.brief, S.config));
+  return `<div class="mrow hrow${checked ? ' sel' : ''}${off ? ' off' : ''}" data-i="${i}">
+    <label class="mrl">
+      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(s.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
+      <span class="mrth">${photoHtml(card, 'thumb')}</span>
+      <span class="mrh"><span class="strong">${esc(card.name)}</span>${recBadge(rec)}
+        <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''} · ${esc(card.walk)}${card.district ? ` · ${esc(card.district)}` : ''}</small>
+        <small>${esc(card.cancel)}</small>
+        ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}</span>
+      <span class="mrp num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
+    </label>
+    <button class="ul mrph" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button>
+  </div>`;
+}
+
+/**
+ * The "See all N" block for one radio name. kind 'flight' | 'hotel'. items: every offer; view: listView's
+ * result; rowHtml(o, i): one row. Closed: the button only.
+ */
+function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax) {
+  const ls = listState(st, name);
+  const noun = kind === 'flight' ? 'flight' : 'hotel';
+  const n = items.length;
+  const btn = `<button class="ul mallbtn" type="button" data-all="${esc(name)}" aria-expanded="${ls.open}" aria-controls="${esc(name)}_list">${ls.open ? `Hide the full list` : `See all ${n} ${noun}${n === 1 ? '' : 's'}`}</button>`;
+  if (!ls.open) return `<div class="mall">${btn}</div>`;
+  const sorts = kind === 'flight' ? FLIGHT_SORTS : HOTEL_SORTS;
+  const filters = kind === 'flight' ? FLIGHT_FILTERS : hotelFilters(walkMax);
+  let i = 0;
+  const rows = (l) => l.map((o) => rowHtml(o, i++)).join('');
+  const head = kind === 'flight' ? 'Also found (misses a check)' : 'Also found (misses a check or not priced for these dates)';
+  return `<div class="mall">${btn}
+    <div class="mlist" id="${esc(name)}_list">
+      <div class="mltools">
+        <label class="mlsort"><span class="small ash">Sort</span><select data-sort="${esc(name)}">${sorts.map(([k, l]) => `<option value="${k}"${ls.sort === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <div class="mchips" role="group" aria-label="Filters">${filters.map(([k, l]) => `<button class="mchip" type="button" data-filt="${esc(name)}:${k}" aria-pressed="${ls.filters.includes(k)}">${esc(l)}</button>`).join('')}</div>
+      </div>
+      <p class="small ash mlcount" aria-live="polite">${view.matching === n ? `${n} ${noun}${n === 1 ? '' : 's'}` : `${view.matching} of ${n} ${noun}s match`}${view.more ? `, showing ${view.matching - view.more}` : ''}</p>
+      ${view.matching ? '' : `<p class="small mlnone">No ${noun}s match these filters. <button class="ul" type="button" data-clearf="${esc(name)}">Clear filters</button></p>`}
+      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${rows(view.main)}
+        ${view.missed.length ? `<p class="mlgh">${esc(head)}</p>${rows(view.missed)}` : ''}</div>
+      ${view.more ? `<button class="ul mlmore" type="button" data-more="${esc(name)}">Show ${Math.min(LIST_STEP, view.more)} more</button>` : ''}
+    </div></div>`;
+}
+
+/** The step line at the top: 1 Flight · 2 Hotel · 3 Review, the open step marked for screen readers. */
+function stepsHtml(st, multi) {
+  const names = multi ? ['Flights', 'Hotels', 'Review'] : ['Flight', 'Hotel', 'Review'];
+  const cur = st.step === 'hotel' ? 1 : 0;
+  return `<ol class="msteps" aria-label="Steps">${names.map((x, i) => `<li${i === cur ? ' aria-current="step"' : ''}${i < cur ? ' class="done"' : ''}><span class="msn num">${i + 1}</span>${esc(x)}</li>`).join('')}</ol>`;
+}
+
+/** A folded step: one summary row, a button with aria-expanded, "Change". */
+function foldHtml(step, num, title, what, price) {
+  return `<section class="msec mstep folded" aria-label="${esc(`Step ${num}, ${title}`)}">
+    <button type="button" class="mfold" data-step="${step}" aria-expanded="false"><span class="msn num">${num}</span><span class="mfw"><span class="strong">${esc(title)}</span><span class="mfwhat">${esc(what)}</span></span>${price ? `<span class="mfp num">${esc(price)}</span>` : ''}<span class="ul mfch">Change</span></button>
+  </section>`;
+}
+
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
 function mixHtml() {
   const st = mixState();
   const r = S.result;
   const n = partyCount(S.brief);
   const c = ctx();
+  const ro = rankOpts();
+  if (!st.step) st.step = 'flight';
   PHOTO_ROWS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
+  const cardOf = (h, anchor, place, pt) => {
+    const card = hotelCard(h, anchor, place, areaNotes());
+    card.anchor_pt = pt;
+    PHOTO_ROWS.set(card.id, card);
+    return card;
+  };
+  /** One step's flight picks and list. all: every flight; selId; name; head id; labels(f). */
+  const flightBlock = (all, sel, name, hid, labels) => {
+    const fp = flightPicks(all, S.brief, ro);
+    const picks = [...fp.picks];
+    if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
+    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p)).join('');
+    const ls = listState(st, name);
+    const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
+    const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i));
+    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}`;
+  };
+  /** One city's hotel picks and list. all: every stay of the window (passing or not); extra: shown hotels with no price here. */
+  const hotelBlock = (all, extra, sel, name, hid, labels, mkCard) => {
+    all.forEach((s) => seeStay(st, s));
+    const hp = hotelPicks(all, S.brief, ro);
+    const picks = [...hp.picks];
+    const selIn = sel && all.find((s) => sameHotel(s, sel));
+    if (sel && !picks.some((p) => sameHotel(p.offer, sel))) picks.unshift({ offer: selIn || sel, labels: [], reason: '' });
+    const cards = picks.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p)).join('');
+    const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
+    const ls = listState(st, name);
+    const ok = (s) => all.includes(s) && Number.isFinite(s.total) && !(s.failures || []).length;
+    const view = listView(items, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
+    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i), ro.walkMax);
+    return { html: `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}`, cards: picks };
+  };
   let body = '';
   let pick = null;
   if (!r.multi) {
     const m = st.m;
     // Decision #73: the cards are the shown cabin's flights; hotels re-price for the chosen one's window.
-    const list = cabinList(st);
-    const flight = list.find((f) => f.id === st.f) || list[0];
+    const all = cabinAll(st);
+    const flight = all.find((f) => f.id === st.f) || all[0];
     const pool = m.staysFor(flight) || [];
     const w = flight.stay_window;
-    body += `<section class="msec" aria-labelledby="mfH"><h3 class="mixh" id="mfH">Choose your flight</h3>
-      ${cabinsHtml(st)}
-      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${list.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, inPlansLabels(m.suggestions, 'f', f.id), n)).join('')}</div></section>`;
-    const cards = m.hotels.map((h) => {
-      const card = hotelCard(h, m.anchor, m.place, areaNotes());
-      card.anchor_pt = anchorPoint(DATA.places, S.brief);
-      PHOTO_ROWS.set(card.id, card);
-      return { card, priced: hotelPrice(h, pool, c) };
-    });
-    body += `<section class="msec" aria-labelledby="mhH"><h3 class="mixh" id="mhH">Choose your hotel</h3>
-      <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
-      <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, inPlansLabels(m.suggestions, 's', x.card.id), x.priced)).join('')}</div></section>`;
-    const hp = cards.find((x) => x.card.id === st.s);
     const fc = flightCard(flight, c);
+    const flabels = (f) => inPlansLabels(m.suggestions, 'f', f.id);
+    if (st.step === 'flight') {
+      body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
+      ${cabinsHtml(st)}
+      ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
+    } else {
+      const d0 = flight.directions[0];
+      const dl = flight.directions[flight.directions.length - 1];
+      body += foldHtml('flight', 1, 'Flight', `${fc.airline} · ${fc.stops.toLowerCase()} · ${fmtDateRange(localDate(d0.dep), localDate(dl.dep))}`, fc.price);
+    }
+    const selStay = stayById(st, st.s);
+    const anchorPt = anchorPoint(DATA.places, S.brief);
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt));
+    const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
+    if (st.step === 'hotel') {
+      body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
+      <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
+      ${hb.html}</section>`;
+    } else {
+      body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
+    }
     const cab = flight.cabin || baseCabin(S.brief);
-    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null };
   } else {
     const m = st.m;
     const dates = multiCityDates(S.brief);
-    const flights = m.legs.map((l, i) => l.flights.find((f) => f.id === st.f[i]) || l.flights[0]);
-    m.legs.forEach((l, i) => {
-      const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
-      body += `<section class="msec" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}">${esc(head)}</h3>
-        <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH${i}">${l.flights.map((f) => flightCardHtml(flightCard(f, c), `mixf${i}`, f.id === flights[i].id, inPlansLabels(m.suggestions, 'f', f.id, i), n)).join('')}</div></section>`;
-    });
+    const flights = m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]);
+    if (st.step === 'flight') {
+      m.legs.forEach((l, i) => {
+        const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
+        body += `<section class="msec mstep" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}" tabindex="-1">${esc(head)}</h3>
+        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i))}</section>`;
+      });
+      body += '<p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotels</button></p>';
+    } else {
+      body += foldHtml('flight', 1, 'Flights', `${flights.length} flights · ${flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, fmtMoney(flights.reduce((t, f) => t + f.total, 0)));
+    }
     const stays = [];
     let total = flights.reduce((t, f) => t + f.total, 0);
+    const hotelRows = [];
     m.cities.forEach((city, i) => {
       const w = cityWindowFor(i, flights, dates, m.between);
       const nights = nightsBetween(w.check_in, w.check_out);
       const pool = cityPool(city, w);
+      const winAll = city.stays.filter((s) => s.check_in_date === w.check_in && s.check_out_date === w.check_out);
       const pc = DATA.places.cities[city.city] || {};
       const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
-      const cards = city.hotels.map((h) => {
-        const card = hotelCard(h, anchor, cityName(city.city), areaNotes());
-        card.anchor_pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
-        PHOTO_ROWS.set(card.id, card);
-        return { card, priced: hotelPrice(h, pool, c) };
-      });
-      body += `<section class="msec" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}">Choose your hotel in ${esc(cityName(city.city))}</h3>
+      const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
+      const sel = stayById(st, st.s[i]);
+      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt));
+      const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
+      hotelRows.push({ city, sel, pr });
+      if (st.step === 'hotel') {
+        body += `<section class="msec mstep" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}" tabindex="-1">Choose your hotel in ${esc(cityName(city.city))}</h3>
         <p class="small ash mwin">Priced for ${esc(windowText(w.check_in, w.check_out, nights))}, the dates your flights give.${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)}`}</p>
-        <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH${i}">${cards.map((x) => hotelCardHtml(x.card, `mixh${i}`, x.card.id === st.s[i], inPlansLabels(m.suggestions, 's', x.card.id, i), x.priced)).join('')}</div></section>`;
-      const hp = cards.find((x) => x.card.id === st.s[i]);
-      stays.push(hp && !hp.priced.unpriced ? hp : null);
-      total = hp && !hp.priced.unpriced && total !== null ? total + hp.priced.total : null;
+        ${hb.html}</section>`;
+      }
+      stays.push(sel && !pr.unpriced ? sel : null);
+      total = sel && !pr.unpriced && total !== null ? total + pr.total : null;
     });
-    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.card.name : '')), total };
+    if (st.step !== 'hotel') {
+      body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
+    }
+    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">
@@ -10383,7 +10980,29 @@ function mixHtml() {
     <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
-  return `<div class="mix" id="mix">${sugs}${body}</div>${bar}`;
+  return `<div class="mix" id="mix">${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+}
+
+/**
+ * Tests only (node, no DOM, no calls): the Plans mix as HTML for a result, after setup(st) opens a
+ * step or a list. Runs the same mixHtml the page runs, so a broken path fails a test, not a traveler.
+ */
+function mixTestHtml(data, brief, result, setup) {
+  DATA = data;
+  S.config = data.config;
+  S.sample = true;
+  S.brief = brief;
+  S.result = result;
+  S.mix = null;
+  const st = mixState();
+  if (setup) setup(st);
+  return mixHtml();
+}
+
+/** 2 cities: every flight a leg found (the cards' list first). */
+function legAll(l) {
+  const all = [...l.flights, ...(l.all || [])];
+  return all.filter((f, i) => f && all.findIndex((x) => x && x.id === f.id) === i);
 }
 
 /** Re-draw the mix after a choice; focus stays on the control that changed. */
@@ -10396,15 +11015,65 @@ function redrawMix(focusSel) {
   if (el) el.focus({ preventScroll: true });
 }
 
+/** Open a step (Change, Continue, or a flight tapped): the other folds; its heading takes focus and scrolls into view. */
+function openStep(st, step) {
+  st.step = step;
+  redrawMix();
+  const box = document.getElementById('mixWrap');
+  const h = box && box.querySelector(`.mstep:not(.folded) .mixh`);
+  if (!h) return;
+  h.focus({ preventScroll: true });
+  const sec = h.closest('.mstep');
+  sec.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+}
+
 function wireMix() {
   const box = document.getElementById('mixWrap');
   if (!box) return;
   const st = mixState();
+  // A flight tapped with a pointer moves on to the hotel; arrow keys only move the choice (keyboard users: Continue).
+  box.querySelectorAll('.mflights, .frow').forEach((el) => el.addEventListener('pointerdown', () => { st.ptr = Date.now(); }));
   box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
-    const m = /^mix([fh])(\d?)$/.exec(inp.name);
+    const m = /^mix([fh])(\d?)(_all)?$/.exec(inp.name);
     const part = m[1] === 'f' ? 'f' : 's';
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
+    if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
+      st.ptr = 0;
+      const f = cabinAll(st).find((x) => x.id === inp.value);
+      openStep(st, 'hotel');
+      if (f) announce(`Flight ${fmtMoney(f.total)} chosen. Now choose your hotel.`);
+      return;
+    }
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
+  }));
+  box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
+    const ls = listState(st, b.dataset.all);
+    ls.open = !ls.open;
+    redrawMix(`[data-all="${CSS.escape(b.dataset.all)}"]`);
+  }));
+  box.querySelectorAll('[data-sort]').forEach((sel) => sel.addEventListener('change', () => {
+    const ls = listState(st, sel.dataset.sort);
+    ls.sort = sel.value;
+    ls.shown = LIST_STEP;
+    redrawMix(`[data-sort="${CSS.escape(sel.dataset.sort)}"]`);
+  }));
+  box.querySelectorAll('[data-filt]').forEach((b) => b.addEventListener('click', () => {
+    const [name, k] = b.dataset.filt.split(':');
+    const ls = listState(st, name);
+    ls.filters = ls.filters.includes(k) ? ls.filters.filter((x) => x !== k) : [...ls.filters, k];
+    ls.shown = LIST_STEP;
+    redrawMix(`[data-filt="${CSS.escape(b.dataset.filt)}"]`);
+  }));
+  box.querySelectorAll('[data-clearf]').forEach((b) => b.addEventListener('click', () => {
+    listState(st, b.dataset.clearf).filters = [];
+    redrawMix(`[data-all="${CSS.escape(b.dataset.clearf)}"]`);
+  }));
+  box.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => {
+    const ls = listState(st, b.dataset.more);
+    const from = ls.shown;
+    ls.shown += LIST_STEP;
+    redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
   box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
     const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
@@ -10421,7 +11090,7 @@ function wireMix() {
   }));
   const rv = document.getElementById('mixReview');
   if (rv) rv.addEventListener('click', reviewMix);
-  if (!S.result.multi) wireCabins(box, st);
+  if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
 }
 
@@ -10433,9 +11102,9 @@ function reviewMix() {
   const b = S.brief;
   const go = (key) => { location.hash = planHash(S.runId, key); };
   if (!r.multi) {
-    const f = cabinList(st).find((x) => x.id === st.f);
+    const f = cabinAll(st).find((x) => x.id === st.f);
     if (!f) return;
-    const pr = hotelPrice(st.m.hotels.find((h) => h.id === st.s), st.m.staysFor(f) || [], ctx());
+    const pr = hotelPrice(stayById(st, st.s) || { id: st.s }, st.m.staysFor(f) || [], ctx());
     if (!f || pr.unpriced) return;
     const s = pr.offer;
     const exact = plans.find((p) => p.flight.id === f.id && p.stay.id === s.id);
@@ -10449,8 +11118,9 @@ function reviewMix() {
     return;
   }
   const dates = multiCityDates(b);
-  const flights = st.m.legs.map((l, i) => l.flights.find((x) => x.id === st.f[i]));
-  const stays = st.m.cities.map((city, i) => hotelPrice(city.hotels.find((h) => h.id === st.s[i]), cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer);
+  const flights = st.m.legs.map((l, i) => legAll(l).find((x) => x.id === st.f[i]));
+  if (flights.some((x) => !x)) return;
+  const stays = st.m.cities.map((city, i) => hotelPrice(stayById(st, st.s[i]) || { id: st.s[i] }, cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer);
   if (stays.some((x) => !x)) return;
   const exact = plans.find((p) => p.flights.every((f, i) => f.id === flights[i].id) && p.stays.every((s, i) => s.id === stays[i].id));
   if (exact) { delete S.swaps[exact.key]; go(exact.key); return; }

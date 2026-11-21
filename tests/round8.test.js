@@ -80,7 +80,7 @@ test('#9 area line: the district only when it reads as a place (no street number
 
 test('badges come from in_plans: each card names the suggested plans it is in', () => {
   assert.match(app, /function inPlansLabels\(sugs, part, id, i\)/);
-  assert.match(app, /inPlansLabels\(m\.suggestions, 's', x\.card\.id\)/);
+  assert.match(app, /inPlansLabels\(m\.suggestions, 's', s\.id\)/);
   assert.doesNotMatch(app, /'<span class="rec">Recommended<\/span>'/);
 });
 

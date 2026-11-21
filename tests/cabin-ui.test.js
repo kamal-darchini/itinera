@@ -68,7 +68,7 @@ test('#73: the page: a radiogroup of 44 px buttons above the flight cards, loadi
   assert.match(app, /role="radio" data-cabin="\$\{esc\(c\)\}" aria-checked="\$\{on\}" tabindex="\$\{on \? 0 : -1\}"/);
   assert.match(app, /aria-busy="true"/);
   assert.match(app, /data-cabretry=/);
-  assert.match(app, /<h3 class="mixh" id="mfH">Choose your flight<\/h3>\n\s+\$\{cabinsHtml\(st\)\}/);
+  assert.match(app, /<h3 class="mixh" id="mfH" tabindex="-1">Choose your flight<\/h3>\n\s+\$\{cabinsHtml\(st\)\}/);
   assert.match(app, /a load is never started by an arrow/);
   assert.match(css, /\.cabseg \.cab\{flex:1 1 0;min-width:0;min-height:44px/);
   assert.match(remote, /fetch\('\/api\/cabin'/);

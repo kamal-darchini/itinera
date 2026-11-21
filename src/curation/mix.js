@@ -173,6 +173,7 @@ export function mixTwoCity(result, dates) {
   const between = base.flights.length === 3;
   const legs = (result.legs || []).map((l, i) => ({
     key: l.key, from: l.from, to: l.to,
+    all: l.flights || [], // decision #74: every flight the leg found, for "See all"
     flights: mixUniq([...plans.map((p) => p.flights[i]), ...(Array.isArray(l.flight_choices) && l.flight_choices.length
       ? l.flight_choices.map((fc) => (l.flights || []).find((f) => f.id === fc.id) || fc)
       : [...(l.flights || [])].filter(mixPasses).sort(mixByTotal))], Math.max(MIX_FLIGHTS - 1, plans.length)),

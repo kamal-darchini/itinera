@@ -529,6 +529,9 @@ export function flightTimeline(offer, ctx) {
     return {
       label: label(i),
       caption: `${label(i)} · ${cityText(d.from, airports)} → ${cityText(d.to, airports)} · ${fmtDuration(d.journey_min)}, ${stopsWord(d.stops)}`,
+      // Decision #72: outbound and return are separate blocks, each with its own head.
+      head: `${i === 0 ? 'Outbound' : 'Return'} · ${fmtDay(localDate(d.dep))}`,
+      sub: `${cityText(d.from, airports)} → ${cityText(d.to, airports)} · ${fmtDuration(d.journey_min)}, ${stopsWord(d.stops)}`,
       airline: directionAirline(d),
       rows,
       line: timelineLine(d, offer, ctx),
@@ -702,6 +705,7 @@ export function stayExtras(s) {
     type: known(s.type) ? s.type : '',
     photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample) },
     description: known(s.description) ? s.description : '',
+    address: known(s.address) ? s.address : '',
     dates: s.check_in_date ? {
       in: fmtDay(s.check_in_date), in_sub: known(s.check_in) ? `from ${fmtTime(s.check_in)}` : '',
       out: fmtDay(s.check_out_date), out_sub: known(s.check_out) ? `by ${fmtTime(s.check_out)}` : '',

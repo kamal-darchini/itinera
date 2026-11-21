@@ -1,0 +1,184 @@
+// ============================================================================
+// MIX AND MATCH (decision #72, Kamal round 7): "start by a few flight options,
+// then a few hotel options … maybe I want to mix a flight with a hotel."
+//
+//   mixOneCity(result, ctx)          → { flights, hotels, suggestions, pick }
+//   mixTwoCity(result, brief, dates) → { legs: [{ flights }], cities: [{ hotels }], suggestions, pick }
+//   hotelPrice(...)                  → the hotel priced for the chosen flight's dates, or why not
+//
+// Plain code from offers already found: no call, no model. The suggested plans
+// (Lowest price, More comfort …) come first, in their order (the AI layout's
+// choice when there is one); then offers that pass every check. A hotel's price
+// depends on the stay window, which the flight's landing day sets: a flight that
+// moves the window re-prices each hotel from the windows already fetched, and a
+// hotel with no price for those dates says so (it is never guessed).
+// ============================================================================
+
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate } from './time.js';
+import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
+import { missCaveat } from './options.js';
+
+export const MIX_FLIGHTS = 5; // per trip (1 city) or per leg (2 cities)
+export const MIX_HOTELS = 6; // per city
+
+/** Decision #72: a plain Google Maps search link for a hotel (no API, no key). */
+export function mapsUrl(name, place) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([name, place].filter(Boolean).join(', '))}`;
+}
+
+const mixPasses = (o) => (o.failures || []).length === 0;
+const mixByTotal = (a, b) => a.total - b.total;
+const mixScoreOf = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : -1);
+
+/** Push unique offers (by id) up to `max`. */
+function mixUniq(list, max) {
+  const out = [];
+  for (const o of list) if (o && !out.some((x) => x.id === o.id) && out.length < max) out.push(o);
+  return out;
+}
+
+/** A varied hotel list: the suggested stays first, then the cheapest, the best rated and the closest in turn. */
+export function variedHotels(first, pool, max = MIX_HOTELS) {
+  const rest = pool.filter(mixPasses);
+  const lists = [[...rest].sort(mixByTotal), [...rest].sort((a, b) => mixScoreOf(b) - mixScoreOf(a) || mixByTotal(a, b)), [...rest].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || mixByTotal(a, b))];
+  const order = [...first];
+  for (let i = 0; i < rest.length; i++) for (const l of lists) if (l[i]) order.push(l[i]);
+  return mixUniq(order, max);
+}
+
+/** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
+export function flightCard(f, ctx) {
+  const dirs = f.directions.map((d, i) => ({
+    label: f.directions.length > 1 ? (i === 0 ? 'Out' : 'Back') : '',
+    airline: directionAirline(d),
+    times: `${fmtTime(d.dep)} → ${fmtTime(d.arr)}`,
+    day: fmtDay(localDate(d.dep)),
+    arrDay: localDate(d.arr) !== localDate(d.dep) ? fmtDay(localDate(d.arr)) : '',
+    route: `${d.from} → ${d.to}`,
+    stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers[0] ? ` via ${d.layovers[0].airport}` : ''}`,
+    journey: fmtDuration(d.journey_min),
+  }));
+  const air = offerAirline(f);
+  return {
+    id: f.id,
+    airline: air.charAt(0).toUpperCase() + air.slice(1),
+    stops: f.stops_max === 0 ? 'Nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`,
+    dirs,
+    total: f.total,
+    price: fmtMoney(f.total),
+    badge: priceBadge(f, ctx),
+    caveats: [...new Set((f.failures || []).map((id) => missCaveat(id, f, ctx.brief, ctx.config)))],
+  };
+}
+
+/** One hotel as a card (its price filled per flight by hotelPrice). */
+export function hotelCard(s, anchor, place) {
+  const x = stayExtras(s);
+  const cls = classCell(s);
+  return {
+    id: s.id,
+    name: s.name,
+    type: x.type,
+    photo: x.photo,
+    description: x.description,
+    stars: cls.main,
+    stars_sub: cls.sub,
+    rating: s.review && Number.isFinite(s.review.score10) ? `${s.review.score10.toFixed(1)}/10` : 'No rating',
+    reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
+    walk: stayDistanceText(s, anchor).replace(/^about /, 'About '),
+    cancel: cancellationText(s),
+    // The street address (roadmap #5) and the city, else the area and the city.
+    maps: mapsUrl(s.name, [known(s.address) ? s.address : known(s.area) ? s.area : '', place].filter(Boolean).join(', ')),
+  };
+}
+
+/**
+ * The hotel priced for `pool` (the passing stays of one window), or
+ * { unpriced: reason }: 'not_searched' when that window has no stays at all,
+ * 'not_available' when the hotel isn't in it.
+ */
+export function hotelPrice(hotel, pool, ctx) {
+  if (!pool || !pool.length) return { unpriced: 'not_searched' };
+  const s = pool.find((o) => o.id === hotel.id) || pool.find((o) => known(o.hotel_id) && o.hotel_id === hotel.hotel_id && o.source === hotel.source);
+  if (!s || !mixPasses(s)) return { unpriced: 'not_available' };
+  return { offer: s, total: s.total, price: fmtMoney(s.total), nights: s.nights, badge: priceBadge(s, ctx), fees: s.fees_known ? '' : 'excl. possible local fees' };
+}
+
+export const UNPRICED_TEXT = {
+  not_searched: "We didn't search hotels for these dates.",
+  not_available: 'Not available for these dates.',
+};
+
+/** The server's Hotel list (#72 item 2) as offers of one window: by its offer id there, else the source's hotel id. */
+export function fromServerHotels(list, pool) {
+  return list.map((h) => {
+    const ids = Object.values(h.windows || {}).map((w) => w.offer_id);
+    return pool.find((s) => ids.includes(s.id)) || pool.find((s) => known(s.hotel_id) && s.hotel_id === h.hotel_id) || null;
+  }).filter(Boolean);
+}
+
+/** 1 city: the flight and hotel options, the suggested pairs and the preselected pair. */
+export function mixOneCity(result, ctx, place) {
+  const plans = result.plans;
+  const base = plans[0];
+  const staysFor = typeof ctx.staysFor === 'function' ? ctx.staysFor : () => [];
+  // The server's own picks when the run has them (result.flight_choices / result.hotels, #72 item 2); else built here.
+  const serverFlights = Array.isArray(result.flight_choices) && result.flight_choices.length
+    ? result.flight_choices.map((fc) => (result.flights || []).find((f) => f.id === fc.id) || fc) : null;
+  const flights = mixUniq([...plans.map((p) => p.flight), ...(serverFlights || [...(result.flights || [])].filter(mixPasses).sort(mixByTotal))], Math.max(MIX_FLIGHTS, plans.length));
+  const pool = staysFor(base.flight) || [];
+  const first = plans.map((p) => pool.find((s) => s.id === p.stay.id) || p.stay);
+  const serverHotels = Array.isArray(result.hotels) && result.hotels.length ? fromServerHotels(result.hotels, pool) : null;
+  const hotels = serverHotels ? mixUniq([...first, ...serverHotels], MIX_HOTELS) : variedHotels(first, pool);
+  return {
+    flights,
+    hotels,
+    staysFor,
+    suggestions: plans.map((p) => ({ key: p.key, label: p.label, flightId: p.flight.id, stayId: p.stay.id, total: p.total })),
+    pick: { flightId: base.flight.id, stayId: base.stay.id },
+    anchor: ctx.brief.anchor.value,
+    place,
+  };
+}
+
+/** The stay window a 2-city part needs: city 1 from the out leg's landing day; city 2 from the between leg's (or the change day). */
+export function cityWindowFor(i, flights, dates, between) {
+  const land = (f) => localDate(f.directions[f.directions.length - 1].arr);
+  if (i === 0) return { check_in: land(flights[0]), check_out: dates.change };
+  return { check_in: between ? land(flights[1]) : dates.change, check_out: dates.end };
+}
+
+/** 2 cities: flights per leg and hotels per city, from the parts already found. */
+export function mixTwoCity(result, dates) {
+  const plans = result.plans;
+  const base = plans[0];
+  const between = base.flights.length === 3;
+  const legs = (result.legs || []).map((l, i) => ({
+    key: l.key, from: l.from, to: l.to,
+    flights: mixUniq([...plans.map((p) => p.flights[i]), ...(Array.isArray(l.flight_choices) && l.flight_choices.length
+      ? l.flight_choices.map((fc) => (l.flights || []).find((f) => f.id === fc.id) || fc)
+      : [...(l.flights || [])].filter(mixPasses).sort(mixByTotal))], Math.max(MIX_FLIGHTS - 1, plans.length)),
+  }));
+  const cities = (result.cities || []).map((c, i) => {
+    const w = cityWindowFor(i, base.flights, dates, between);
+    const pool = (c.stays || []).filter((s) => s.check_in_date === w.check_in && s.check_out_date === w.check_out);
+    const first = plans.map((p) => p.stays[i]);
+    const server = Array.isArray(c.hotels) && c.hotels.length ? fromServerHotels(c.hotels, pool) : null;
+    return { city: c.city, stays: c.stays || [], hotels: server ? mixUniq([...first, ...server], MIX_HOTELS) : variedHotels(first, pool) };
+  });
+  return {
+    legs, cities, between,
+    suggestions: plans.map((p) => ({ key: p.key, label: p.label, flightIds: p.flights.map((f) => f.id), stayIds: p.stays.map((s) => s.id), total: p.total })),
+    pick: { flightIds: base.flights.map((f) => f.id), stayIds: base.stays.map((s) => s.id) },
+  };
+}
+
+/** 2 cities: the passing stays of a city for the window the chosen flights give. */
+export function cityPool(city, w) {
+  return city.stays.filter((s) => mixPasses(s) && s.check_in_date === w.check_in && s.check_out_date === w.check_out);
+}
+
+/** "Oct 2 – 8 · 6 nights" for the window a hotel is priced for. */
+export function windowText(checkIn, checkOut, nights) {
+  return `${fmtDateRange(checkIn, checkOut)} · ${nights} night${nights === 1 ? '' : 's'}`;
+}

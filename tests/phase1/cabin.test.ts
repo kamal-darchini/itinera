@@ -109,3 +109,18 @@ test('#73: bad input, unknown runs and 2-city trips are refused without a call',
   assert.equal(r.status, 409);
   assert.equal(f.calls.length, 0);
 });
+
+test('#73 live fix: a tap while the run is still finishing (AI layout) waits for it instead of saying "no such trip"', async () => {
+  const { deps } = await afterSearch();
+  const realGet = deps.store.getRun.bind(deps.store);
+  let reads = 0;
+  // The first two reads see the run still running, as live when the tap beat the layout.
+  (deps.store as any).getRun = async (id: string) => { const r = await realGet(id); reads++; return r && reads <= 2 ? { ...r, status: 'running' } : r; };
+  const r = await cabinFlights({ run_id: 'run-1', cabin: 'business' }, { ...deps, waitMs: 5000 });
+  assert.equal(r.status, 200);
+  assert.equal(reads, 3);
+  // A run that never finishes gives up after the wait.
+  (deps.store as any).getRun = async (id: string) => ({ ...(await realGet(id)), status: 'running' });
+  const gaveUp = await cabinFlights({ run_id: 'run-1', cabin: 'premium_economy' }, { ...deps, waitMs: 800 });
+  assert.equal(gaveUp.status, 404);
+});

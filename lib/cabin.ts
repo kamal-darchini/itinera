@@ -38,7 +38,10 @@ const inFlight = new Map<string, Promise<CabinAnswer>>();
 const refuse = (status: number, reason: string, message: string): CabinAnswer => ({ status, body: { reason, message } });
 
 /** POST /api/cabin as a plain function (the route only parses JSON). Never throws. */
-export async function cabinFlights(body: any, deps: SearchDeps): Promise<CabinAnswer> {
+/** How long a tap waits for a run that is still finishing (its AI layout takes up to 15 s). */
+export const CABIN_WAIT_MS = 20_000;
+
+export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: number }): Promise<CabinAnswer> {
   const now = deps.now || Date.now;
   const runId = typeof body?.run_id === 'string' ? body.run_id : '';
   const cabin = typeof body?.cabin === 'string' ? body.cabin : '';
@@ -54,6 +57,13 @@ export async function cabinFlights(body: any, deps: SearchDeps): Promise<CabinAn
 
   let run;
   try { run = await deps.store.getRun(runId); } catch { return refuse(502, 'store', failText); }
+  // Live (rev 00058): the plans show before the AI layout (≤ 15 s) and the run is marked done after it,
+  // so a quick tap found a 'running' run. Wait for it, up to CABIN_WAIT_MS, before giving up.
+  const waitUntil = Date.now() + (deps.waitMs ?? CABIN_WAIT_MS);
+  while (run && run.status === 'running' && Date.now() < waitUntil) {
+    await new Promise((r) => setTimeout(r, 750));
+    try { run = await deps.store.getRun(runId); } catch { return refuse(502, 'store', failText); }
+  }
   if (!run || run.status !== 'done' || !run.brief) return refuse(404, 'missing', 'No such trip.');
   const brief: any = run.brief;
   if (isMultiCity(brief)) return refuse(409, 'multi_city', 'Cabin choice is for one-city trips for now.');

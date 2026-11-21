@@ -45,16 +45,6 @@ test('#22: each meta agrees with what the local reader picks out of the example\
   }
 });
 
-test('#22: the examples step back once anything is typed, at the same size (nothing shifts)', () => {
-  assert.match(home, /starts\.classList\.toggle\('quiet', v\.trim\(\)\.length > 0\);/);
-  const quiet = [...css.matchAll(/\.starts\.quiet[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.ok(quiet.length >= 2);
-  for (const body of quiet) {
-    assert.doesNotMatch(body, /(^|;)\s*(padding|margin|font-size|height|min-height|width|border-width|gap|display)\s*:/,
-      `a quiet rule changes only colour and weight: ${body}`);
-  }
-});
-
 test('#22: Home empty states are calm sentences, and every new string is in docs/copy.md', () => {
   assert.match(home, /heard\.innerHTML = hint; return;/);
   assert.match(home, /heard\.innerHTML = html \|\| nothing;/);

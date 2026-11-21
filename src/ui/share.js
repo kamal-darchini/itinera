@@ -5,26 +5,82 @@
 // Reopening reads the stored run: no new search, no paid call.
 
 const RUN_ID = '[0-9a-f-]{36}';
-const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?$`);
+const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?(?:\\?([^#]*))?$`);
+
+// Roadmap #18: the Plans link may carry the chosen pair, ids only (never names, dates or
+// prices): #/trip/<id>?f=<flightId>&s=<stayId>&c=<cabin>. Two cities: comma-joined ids.
+// An id the page doesn't know falls back to the suggestion with a calm note (app.js).
+const PICK_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
+const PICK_CABINS = ['economy', 'premium_economy', 'business', 'first'];
+const PICK_MAX_PARTS = 4;
+
+function pickIds(v) {
+  if (typeof v !== 'string' || !v) return null;
+  const ids = v.split(',');
+  if (ids.length > PICK_MAX_PARTS || !ids.every((x) => PICK_ID_RE.test(x))) return null;
+  return ids;
+}
 
 /**
- * The screen a hash names. { name, runId, key }; name is one of
+ * The pick a Plans link carries, or null: { f, s, c }. Each id is a string (1 city) or an
+ * array (2 cities, written with commas). A malformed part is dropped on its own; never throws.
+ */
+export function parsePick(query) {
+  if (!query) return null;
+  let q;
+  try { q = new URLSearchParams(query); } catch { return null; }
+  const f = pickIds(q.get('f'));
+  const s = pickIds(q.get('s'));
+  const c = PICK_CABINS.includes(q.get('c')) ? q.get('c') : null;
+  if (!f && !s && !c) return null;
+  const one = (ids) => (!ids ? null : ids.length === 1 ? ids[0] : ids);
+  return { f: one(f), s: one(s), c };
+}
+
+/** The query for a pick ('' when there's nothing to carry). Only well-formed ids go in. */
+export function pickQuery(pick) {
+  if (!pick) return '';
+  const ids = (v) => {
+    const l = (Array.isArray(v) ? v : v ? [v] : []).map(String);
+    return l.length && l.length <= PICK_MAX_PARTS && l.every((x) => PICK_ID_RE.test(x)) ? l.join(',') : '';
+  };
+  // The id characters are all safe in a hash, so the link stays readable (no %-escapes).
+  const parts = [];
+  const f = ids(pick.f);
+  const s = ids(pick.s);
+  if (f) parts.push(`f=${f}`);
+  if (s) parts.push(`s=${s}`);
+  if (PICK_CABINS.includes(pick.c)) parts.push(`c=${pick.c}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+/** Two picks name the same pair and cabin. */
+export function samePick(a, b) {
+  return pickQuery(a) === pickQuery(b);
+}
+
+/**
+ * The screen a hash names. { name, runId, key } (+ pick); name is one of
  * home | trip | search | plans | plan | how | about | trip_missing.
  * '#/trip' (no id) stays "Check your trip"; a '#/trip/<not an id>' is a missing trip.
+ * Roadmap #18: a Plans link with a well-formed ?f=&s=&c= also gives { pick }.
  */
 export function parseRoute(hash) {
   const h = hash || '#/';
   const m = TRIP_RE.exec(h);
-  if (m) return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null };
+  if (m) {
+    const pick = m[2] ? null : parsePick(m[3]);
+    return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null, ...(pick ? { pick } : {}) };
+  }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
   const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about' };
   return { name: plain[h] || 'home', runId: null, key: null };
 }
 
-/** The Plans hash: the stable link when the run has an id, else the in-page route. */
-export function plansHash(runId) {
-  return runId ? `#/trip/${runId}` : '#/plans';
+/** The Plans hash: the stable link when the run has an id (with the pick, roadmap #18), else the in-page route. */
+export function plansHash(runId, pick) {
+  return runId ? `#/trip/${runId}${pickQuery(pick)}` : '#/plans';
 }
 
 export function planHash(runId, key) {

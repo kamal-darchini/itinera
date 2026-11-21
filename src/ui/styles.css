@@ -1184,3 +1184,37 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tdn small{display:block;font-size:var(--fs-micro);color:var(--ash);margin-top:2px}
 @media (max-width:640px){.tde li{grid-template-columns:minmax(0,1fr);gap:0}.tdt{font-size:var(--fs-micro)}.hol{grid-template-columns:minmax(0,1fr);gap:0}.hol dd{margin-bottom:var(--s-2)}}
 @media print{.tdsect{break-inside:avoid;margin-top:var(--s-5)}.tdays > li{padding-bottom:var(--s-2)}.tde li,.tdh5{font-size:var(--fs-meta)}.hoff{break-inside:avoid;box-shadow:none;border:1px solid var(--mist)}}
+/* Roadmap #13: calm loading. Quiet shapes in the real layout (the Searching skeleton's style),
+   then a fade in of at most 200 ms; the global reduced-motion rule turns both off. */
+.skbar,.skcard i,.skstrip i{display:block;height:10px;border-radius:var(--r-pill);background:var(--mist);animation:skel 1.6s var(--ease) infinite}
+.skbar + .skbar{margin-top:var(--s-3)}
+.skbar.skt{height:14px}
+.skbar.skw{height:14px}
+.skpage .rail .skbar:first-child{margin-bottom:var(--s-4)}
+.skline{margin-top:var(--s-4)}
+.skmix .sksteps{display:flex;gap:var(--s-5);margin-top:var(--s-6)}
+.skmix .sksteps .skbar{margin-top:0}
+.skmix .sksec{margin-top:var(--s-7)}
+.skcard{cursor:default;gap:var(--s-3);min-height:232px}
+.skcard i:nth-child(1){width:40%}
+.skcard i:nth-child(2){width:72%;height:14px}
+.skcard i:nth-child(3){width:88%}
+.skcard i:nth-child(4){width:64%}
+.skcard i:last-child{width:32%;height:14px;margin-top:auto}
+.skhotel{padding-top:0;min-height:360px}
+.skcard i.skph{width:auto;height:160px;margin:0 calc(-1 * var(--s-4));border-radius:0;opacity:.6}
+.skcards{pointer-events:none}
+.skh{color:var(--ash)}
+.skstrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s-5);margin-top:var(--s-5);padding:var(--s-4) 0;border-top:1px solid var(--mist);border-bottom:1px solid var(--mist)}
+.skstrip i{height:28px;border-radius:var(--r-m)}
+.sksect{margin-top:var(--s-7)}
+.sksect .skt{margin-bottom:var(--s-4)}
+@media (max-width:640px){.skstrip{grid-template-columns:repeat(2,minmax(0,1fr))}.skcard{min-height:200px}}
+.appear{transition:opacity 180ms var(--ease)}
+.appear.pre{opacity:.4;transition:none}
+.mnote{margin-bottom:var(--s-4)}
+/* Before the page's script has run (a slow share link), #app is never a blank sheet. */
+#app:empty{display:block;min-height:60vh;padding:48px}
+#app:empty::before{content:"";display:block;width:min(420px,70%);height:28px;border-radius:var(--r-pill);background:var(--mist);box-shadow:0 56px 0 -8px var(--mist),0 96px 0 -8px var(--mist)}
+@media (max-width:640px){#app:empty{padding:32px 16px}}
+@media (prefers-reduced-motion:reduce){.skbar,.skcard i,.skstrip i{animation:none}.appear,.appear.pre{transition:none;opacity:1}}

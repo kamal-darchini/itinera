@@ -1,0 +1,82 @@
+// Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
+// The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
+// list (open, sort, filters, rows shown), the cabin and the scroll position, in sessionStorage.
+// Storage can be off, full or throw (private mode, blocked site data): every read and write
+// here is wrapped, and the page works without it. Only ids and view state are kept: no names,
+// dates, prices or anything the traveler typed.
+
+const PLACE_PREFIX = 'itinera-place-';
+const PLACE_ID_RE = /^[A-Za-z0-9._:~+-]{1,120}$/;
+const PLACE_LIST_RE = /^mix[fh]\d?$/;
+const PLACE_KEY_RE = /^[a-z0-9]{1,24}$/;
+const PLACE_MAX_PARTS = 4;
+const PLACE_MAX_LISTS = 12;
+const PLACE_MAX_SHOWN = 500;
+const PLACE_MAX_Y = 200000;
+
+/** The tab's sessionStorage, or null when the browser refuses it (reading it can throw). */
+export function sessionStore() {
+  try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch { return null; }
+}
+
+const placeIdOk = (x) => typeof x === 'string' && PLACE_ID_RE.test(x);
+const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE_MAX_PARTS && v.every(placeIdOk) : placeIdOk(v));
+
+/**
+ * A stored place, checked field by field: anything of the wrong shape is dropped, so a
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, y } (each optional) | null.
+ */
+export function cleanPlace(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = {};
+  if (raw.step === 'flight' || raw.step === 'hotel') p.step = raw.step;
+  if (placeIdsOk(raw.f)) p.f = Array.isArray(raw.f) ? [...raw.f] : raw.f;
+  if (placeIdsOk(raw.s)) p.s = Array.isArray(raw.s) ? [...raw.s] : raw.s;
+  if (typeof raw.cabin === 'string' && PLACE_KEY_RE.test(raw.cabin.replace(/_/g, ''))) p.cabin = raw.cabin;
+  if (raw.lists && typeof raw.lists === 'object' && !Array.isArray(raw.lists)) {
+    const lists = {};
+    for (const [name, ls] of Object.entries(raw.lists).slice(0, PLACE_MAX_LISTS)) {
+      if (!PLACE_LIST_RE.test(name) || !ls || typeof ls !== 'object') continue;
+      lists[name] = {
+        open: ls.open === true,
+        sort: typeof ls.sort === 'string' && PLACE_KEY_RE.test(ls.sort) ? ls.sort : 'rec',
+        filters: Array.isArray(ls.filters) ? ls.filters.filter((k) => typeof k === 'string' && PLACE_KEY_RE.test(k)).slice(0, 8) : [],
+        shown: Number.isInteger(ls.shown) && ls.shown > 0 ? Math.min(ls.shown, PLACE_MAX_SHOWN) : 0,
+      };
+    }
+    p.lists = lists;
+  }
+  if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
+  return p;
+}
+
+/** The place kept for run `runId` in `storage`, or null (none, unreadable, or storage off). Never throws. */
+export function readPlace(storage, runId) {
+  if (!storage || !runId) return null;
+  try {
+    const raw = storage.getItem(PLACE_PREFIX + runId);
+    return raw ? cleanPlace(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep `place` for run `runId`. → true when stored; false when storage is off or full. Never throws. */
+export function writePlace(storage, runId, place) {
+  if (!storage || !runId) return false;
+  const clean = cleanPlace(place);
+  if (!clean) return false;
+  try {
+    storage.setItem(PLACE_PREFIX + runId, JSON.stringify(clean));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The one calm line when a kept or shared pick can't be shown as it was. kind: unknown | cabin | cabin_off (no cabin control). */
+export function placeNote(kind, cabinName, baseName = 'Economy') {
+  if (kind === 'cabin') return `${cabinName} prices aren't loaded in this tab, so this shows ${baseName}. Tap ${cabinName} to see its price.`;
+  if (kind === 'cabin_off') return `${cabinName} prices aren't available here, so this shows ${baseName}.`;
+  return "That pick isn't part of this trip's results, so this shows our suggestion.";
+}

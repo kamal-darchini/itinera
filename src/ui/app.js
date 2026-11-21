@@ -41,7 +41,8 @@ import { minimap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
 import { flightPicks, hotelPicks, listView, sameHotel, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
 import { configWithRelaxations } from '../curation/engine.js';
-import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
+import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
+import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
@@ -77,6 +78,7 @@ const S = {
   ratingOpen: false, // roadmap #7: the server allows rating from the page (ITINERA_RATING_OPEN)
   rate: null, // roadmap #7: the rating card's state for S.runId (src/ui/rating.js)
   cabins: { runId: null, map: {} }, // decision #73: cabins loaded on tap for S.runId (cabin → entry)
+  routeName: null, // roadmap #18: the screen drawn, so leaving Plans can keep its place
 };
 
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
@@ -1146,12 +1148,20 @@ function applyLateLayout(ev) {
     const notes = ev.result.layout && ev.result.layout.area_notes;
     if (notes && Object.keys(notes).length) {
       S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
-      if (onPlansRoute()) redrawMix();
+      if (onPlansRoute()) {
+        // Roadmap #13: no jump: the card at the top of the screen stays put while lines are added; focus stays too.
+        const a = readingAnchor();
+        const f = document.activeElement;
+        const sel = f && f.closest && f.closest('#mixWrap') ? mixFocusSelector(f) : null;
+        redrawMix(sel);
+        keepReadingAnchor(a);
+      }
     }
     return;
   }
   const swap = () => {
     const hadFocus = document.activeElement && document.activeElement.matches('.stage h2');
+    forgetPlace(); // roadmap #18: nothing was chosen yet, so the arranged page's own picks lead
     S.result = ev.result;
     renderPlans();
     if (hadFocus) { const h = app().querySelector('.stage h2'); if (h) h.focus({ preventScroll: true }); }
@@ -1441,13 +1451,13 @@ function bookStepHtml(step) {
 // A quiet "Copy link" on Plans and Plan; on a reopened trip, when its prices were
 // checked and a primary "Check prices again" (one new search, same brief).
 
-function copyLinkHtml(hash) {
-  return `<span class="copyrow"><button class="ul ash copylink" type="button" data-copy="${esc(hash)}">Copy link</button><span class="copied" role="status" aria-live="polite"></span></span>`;
+function copyLinkHtml(hash, withPick) {
+  return `<span class="copyrow"><button class="ul ash copylink" type="button" data-copy="${esc(hash)}"${withPick ? ' data-copy-pick' : ''}>Copy link</button><span class="copied" role="status" aria-live="polite"></span></span>`;
 }
 
 function tripBarHtml() {
   if (!S.runId) return '';
-  const copy = copyLinkHtml(plansHash(S.runId));
+  const copy = copyLinkHtml(plansHash(S.runId), true); // roadmap #18: the link opens on the pair chosen when it's copied
   if (!S.reopened) return `<p class="tripbar">${copy}</p>`;
   // Roadmap #4: 24 h or older → the "prices may have changed" bar, a status the screen reader hears.
   const old = staleHead(S.checkedAt, Date.now());
@@ -1480,7 +1490,8 @@ function wireShare() {
     const t = e.target instanceof Element ? e.target : null;
     const copy = t && t.closest('[data-copy]');
     if (copy) {
-      const ok = await copyText(shareUrl(location.href, copy.dataset.copy));
+      const withPick = copy.hasAttribute('data-copy-pick') && S.result && S.mix && S.mix.for === S.result && S.result.plans.length;
+      const ok = await copyText(shareUrl(location.href, withPick ? plansHash(S.runId, pickOf(S.mix)) : copy.dataset.copy));
       const out = copy.parentElement.querySelector('.copied');
       if (!out) return;
       out.textContent = copyFeedback(ok);
@@ -1581,16 +1592,58 @@ function useStoredRun(run) {
   S.bookOpen = false;
 }
 
-function openTrip(runId, hash) {
+/** Roadmap #13: one quiet placeholder card (a flight or a hotel), the size of the real one. */
+function skeletonCard(kind) {
+  return `<div class="mcard skcard sk${kind}" aria-hidden="true">${kind === 'hotel' ? '<i class="skph"></i>' : ''}${'<i></i>'.repeat(kind === 'hotel' ? 4 : 5)}</div>`;
+}
+
+/**
+ * Roadmap #13: while a share link reads its trip, the page is already its real layout in quiet
+ * shapes (the Searching skeleton's style): Plans as the rail, title and the step's three cards;
+ * Plan as its panel, trip strip and sections. Never a blank page, however slow the read.
+ */
+function tripOpenSkeleton(name) {
+  const bar = (w, cls = '') => `<i class="skbar${cls}" style="width:${w}"></i>`;
+  const wait = '<p class="srwait sr" role="status">Opening your trip…</p>';
+  if (name === 'plan') {
+    return `<div class="planview tripopen skpage" aria-busy="true">${wait}
+      <aside class="ghostrail" aria-hidden="true">${bar('60%')}${bar('85%')}</aside>
+      <div class="panel" aria-hidden="true">
+        <div class="ph">${bar('96px')}</div>
+        <div class="pbody">
+          <h3 tabindex="-1" class="skh">Opening your trip…</h3>
+          <div class="skstrip">${'<i></i>'.repeat(4)}</div>
+          <div class="sksect">${bar('80px', ' skt')}${bar('92%')}${bar('70%')}${bar('84%')}</div>
+          <div class="sksect">${bar('64px', ' skt')}${bar('88%')}${bar('62%')}</div>
+        </div>
+      </div>
+    </div>`;
+  }
+  return `<div class="studio tripopen skpage" aria-busy="true">${wait}
+    <aside class="rail" aria-hidden="true">${bar('40%')}${bar('92%', ' skw')}${bar('76%', ' skw')}</aside>
+    <div class="stage">
+      <h2 tabindex="-1">Opening your trip…</h2>
+      <p class="ash skline" aria-hidden="true">${bar('min(420px, 80%)')}</p>
+      <div class="skmix" aria-hidden="true">
+        <div class="sksteps">${bar('64px')}${bar('64px')}${bar('64px')}</div>
+        <div class="sksec">${bar('180px', ' skt')}</div>
+        <div class="mgrid mflights">${skeletonCard('flight').repeat(3)}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function openTrip(runId, hash, name) {
   const token = ++S.tripToken;
   clearTimers();
-  app().innerHTML = `<div class="static tripopen"><h2 tabindex="-1">Opening your trip…</h2>${plansSkeleton()}</div>`;
+  app().innerHTML = tripOpenSkeleton(name);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
   load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
     if (token !== S.tripToken || location.hash !== hash) return;
-    if (!res.ok) { renderTripUnavailable(res.reason); return; }
+    if (!res.ok) { renderTripUnavailable(res.reason); fadeIn(app().firstElementChild); return; }
     useStoredRun(res.run);
     route();
+    fadeIn(app().querySelector('.stage, .panel')); // roadmap #13: the trip replaces its shapes calmly
   });
 }
 
@@ -1683,6 +1736,10 @@ function renderPlans() {
   const top = order.filter((id) => id === 'lead' || id === 'notes');
   const rest = order.filter((id) => !top.includes(id)).map((id) => (id === 'compare_table'
     ? `<details class="cmpfold"><summary class="ul">Compare the suggested plans side by side</summary>${sections[id]}</details>` : sections[id]));
+  // Roadmap #18: a link with another pick than the one on screen (pasted in this tab) shows that pick.
+  const st = mixState();
+  const link = parseRoute(location.hash).pick;
+  if (link && !samePick(link, pickOf(st))) applyPick(st, link);
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n, S.result.plans.some((p) => p.closest)))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
@@ -1693,6 +1750,7 @@ function renderPlans() {
     ${rateCardSlot()}
   </div></div>`;
   wireMix();
+  savePlace(); // roadmap #18: the scroll is kept by route(), which restores it
   updateSwipeHint();
   const see = document.getElementById('seeChecks');
   if (see) see.addEventListener('click', () => {
@@ -1881,7 +1939,159 @@ function mixState() {
     // Decision #73: the cabin shown starts as the search's own (the brief's, else Economy).
     S.mix = { for: r, m, f: m.pick.flightId, s: m.pick.stayId, cabin: baseCabin(S.brief), pending: null, msg: null };
   }
+  restorePlace(S.mix); // roadmap #18: Back or refresh opens where the traveler was
   return S.mix;
+}
+
+// ---- Roadmap #18: keep my place ------------------------------------------------------------
+// The Plans page remembers, per run, the pair, the open step, each "See all" list, the cabin
+// and the scroll position: in memory for this tab (Back works with storage off) and in
+// sessionStorage when the browser allows it (refresh). The Plans link carries the pair, ids
+// only (src/ui/share.js). No calls: a kept cabin whose prices aren't in this tab stays on the
+// search's cabin with a note, and its button says "See price" until the traveler taps it.
+
+const PLACE_MEM = new WeakMap(); // result → its place, for this tab
+const hasWindow = () => typeof window !== 'undefined' && typeof location !== 'undefined';
+
+/** The pair (and cabin, when not the search's own) as a link carries it. */
+function pickOf(st) {
+  if (S.result.multi) return { f: st.f, s: st.s };
+  return { f: st.f, s: st.s, c: st.cabin !== baseCabin(S.brief) ? st.cabin : null };
+}
+
+/** The place kept for the result on screen: this tab's memory first, then sessionStorage. */
+function keptPlace() {
+  if (!S.result) return null;
+  const mem = PLACE_MEM.get(S.result);
+  if (mem) return mem;
+  const stored = S.runId ? readPlace(sessionStore(), S.runId) : null;
+  if (stored) PLACE_MEM.set(S.result, stored);
+  return stored;
+}
+
+/** A fresh mix opens at the kept place; a pick in the link wins over the kept pair. */
+function restorePlace(st) {
+  if (!hasWindow()) return;
+  const kept = keptPlace();
+  const link = parseRoute(location.hash).pick || null;
+  if (kept) applyView(st, kept);
+  if (link) applyPick(st, link);
+  else if (kept && (kept.f || kept.s)) applyPick(st, { f: kept.f, s: kept.s, c: kept.cabin });
+}
+
+/** The open step and each list's open state, sort, filters and rows shown; unknown keys are dropped. */
+function applyView(st, p) {
+  if (p.step === 'flight' || p.step === 'hotel') st.step = p.step;
+  const walkMax = rankOpts().walkMax;
+  for (const [name, ls] of Object.entries(p.lists || {})) {
+    const flight = name.startsWith('mixf');
+    const sorts = (flight ? FLIGHT_SORTS : HOTEL_SORTS).map(([k]) => k);
+    const filters = (flight ? FLIGHT_FILTERS : hotelFilters(walkMax)).map(([k]) => k);
+    const to = listState(st, name);
+    to.open = ls.open === true;
+    to.sort = sorts.includes(ls.sort) ? ls.sort : 'rec';
+    to.filters = (ls.filters || []).filter((k) => filters.includes(k));
+    to.shown = Math.max(LIST_STEP, Math.ceil((ls.shown || 0) / LIST_STEP) * LIST_STEP);
+  }
+}
+
+/**
+ * Show pick { f, s, c } when this trip has it. A part it doesn't know falls back to the
+ * suggestion, and a cabin not loaded in this tab to the search's cabin (no call is made);
+ * either way one calm line says so (st.note), until the traveler chooses something.
+ */
+function applyPick(st, pick) {
+  const r = S.result;
+  let note = null;
+  if (r.multi) {
+    const ids = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+    const fl = ids(pick.f);
+    const sl = ids(pick.s);
+    st.m.legs.forEach((l, i) => {
+      if (!fl[i]) return;
+      const f = legAll(l).find((x) => x.id === fl[i] && flightChoosable(x));
+      if (f) st.f[i] = f.id; else note = 'unknown';
+    });
+    st.m.cities.forEach((city, i) => {
+      if (!sl[i]) return;
+      const s = [...city.hotels, ...city.stays].find((x) => x.id === sl[i]); // in that city only
+      if (s) st.s[i] = s.id; else note = 'unknown';
+    });
+    if ((pick.f && fl.length !== st.m.legs.length) || (pick.s && sl.length !== st.m.cities.length)) note = 'unknown';
+  } else {
+    const base = baseCabin(S.brief);
+    const want = pick.c || base;
+    let cabinNote = null;
+    if (want === base) st.cabin = base;
+    else if (!cabinOptions(S.brief).includes(want)) { st.cabin = base; note = 'unknown'; } else {
+      const e = cabinEntry(st, want);
+      if (e && e.status === 'ready' && e.flights.length) st.cabin = want;
+      else { st.cabin = base; cabinNote = want; }
+    }
+    st.pending = null;
+    st.msg = null;
+    const all = cabinAll(st);
+    const f = typeof pick.f === 'string' && !cabinNote ? all.find((x) => x.id === pick.f && flightChoosable(x)) : null;
+    if (f) st.f = f.id;
+    else {
+      st.f = st.cabin === base ? st.m.pick.flightId : recommendedId(all);
+      if (pick.f && !cabinNote) note = 'unknown';
+    }
+    if (typeof pick.s === 'string') {
+      const flight = all.find((x) => x.id === st.f);
+      const s = stayById(st, pick.s) || ((flight && st.m.staysFor(flight)) || []).find((x) => x.id === pick.s);
+      if (s) { seeStay(st, s); st.s = s.id; } else note = 'unknown';
+    } else if (pick.s) note = 'unknown';
+    if (cabinNote && !note) note = { cabin: cabinNote };
+  }
+  // With no cabin control on screen (sample data), the note doesn't point at a button that isn't there.
+  st.note = !note ? null : note === 'unknown' ? placeNote('unknown')
+    : placeNote(showCabins(st) ? 'cabin' : 'cabin_off', CABIN_TEXT[note.cabin] || note.cabin, CABIN_TEXT[baseCabin(S.brief)]);
+}
+
+/**
+ * Keep the Plans page's place. scroll: also keep the scroll position (only while Plans is the
+ * page drawn: a scroll, a choice, leaving it, a reload). The link gets the pair too, unless a
+ * restore note is showing (then the link keeps what was shared until the traveler chooses).
+ */
+function savePlace({ scroll = false, leaving = false } = {}) {
+  if (!hasWindow() || !S.result || !S.mix || S.mix.for !== S.result || !S.result.plans.length) return;
+  if (!leaving && !onPlansRoute()) return;
+  const st = S.mix;
+  const before = PLACE_MEM.get(S.result);
+  const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
+  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, y };
+  PLACE_MEM.set(S.result, place);
+  if (S.runId) writePlace(sessionStore(), S.runId, place);
+  if (leaving || !S.runId || st.note) return;
+  const want = plansHash(S.runId, pickOf(st));
+  if (location.hash === want) return;
+  try { history.replaceState(history.state, '', want); } catch { /* the link keeps the pick it had */ }
+}
+
+/** Forget the kept place (a late AI layout re-arranged an untouched page: its own picks lead). */
+function forgetPlace() {
+  if (!S.result) return;
+  PLACE_MEM.delete(S.result);
+  if (S.runId) writePlace(sessionStore(), S.runId, {});
+}
+
+/** Where Plans was scrolled to, for Back and refresh (0 when nothing is kept). */
+function keptScroll() {
+  const p = S.result && PLACE_MEM.get(S.result);
+  return (p && p.y) || 0;
+}
+
+/** Scroll, choices and leaving keep the place; the browser's own scroll restore is off (route() sets it). */
+function watchPlace() {
+  try { history.scrollRestoration = 'manual'; } catch { /* older browsers: route() still scrolls */ }
+  let t = 0;
+  window.addEventListener('scroll', () => {
+    if (!onPlansRoute()) return;
+    clearTimeout(t);
+    t = setTimeout(() => savePlace({ scroll: true }), 150);
+  }, { passive: true });
+  window.addEventListener('pagehide', () => { if (onPlansRoute()) savePlace({ scroll: true }); });
 }
 
 /** The badge on a mix card: the suggested plans it belongs to ("Lowest price · More comfort"), from in_plans. */
@@ -1983,6 +2193,7 @@ function recommendedId(flights) {
 async function chooseCabin(st, cabin) {
   const e = cabinEntry(st, cabin);
   if (e && e.status === 'loading') return;
+  st.note = null; // roadmap #18: a tap on a cabin answers "tap Business to see its price"
   if (e && e.status === 'ready') {
     if (!e.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`); return; }
     st.cabin = cabin;
@@ -2009,11 +2220,13 @@ async function chooseCabin(st, cabin) {
   const sel = focusIn ? `[data-cabin="${CSS.escape(cabin)}"]` : null;
   if (st.pending !== cabin) { redrawMix(sel); return; } // the traveler chose another cabin meanwhile
   st.pending = null;
-  if (!res.ok) { st.msg = { kind: 'error', cabin }; redrawMix(sel); announce(cabinErrorText(cabin)); return; }
-  if (!res.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(sel); return; }
+  const appear = () => fadeIn(document.querySelector('#mixWrap .mflights')); // roadmap #13: the shapes give way calmly
+  if (!res.ok) { st.msg = { kind: 'error', cabin }; redrawMix(sel); appear(); announce(cabinErrorText(cabin)); return; }
+  if (!res.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(sel); appear(); return; }
   st.cabin = cabin;
   st.f = recommendedId(res.flights);
   redrawMix(sel);
+  appear();
   announce(`${CABIN_TEXT[cabin]} prices loaded. ${cabinButton(cabin, map[cabin]).sub}.`);
 }
 
@@ -2217,6 +2430,8 @@ function mixHtml() {
   };
   /** One step's flight picks and list. all: every flight; selId; name; head id; labels(f). */
   const flightBlock = (all, sel, name, hid, labels) => {
+    // Roadmap #13: while a cabin loads (#73), quiet card shapes stand where its picks will be.
+    if (name === 'mixf' && st.pending) return `<div class="mgrid mflights skcards" id="${hid}_wait" aria-busy="true" aria-label="${esc(`Loading ${(CABIN_TEXT[st.pending] || st.pending).toLowerCase()} prices`)}">${skeletonCard('flight').repeat(3)}</div>`;
     const fp = flightPicks(all, S.brief, ro);
     const picks = [...fp.picks];
     if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
@@ -2323,7 +2538,8 @@ function mixHtml() {
     <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
-  return `<div class="mix" id="mix">${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
+  return `<div class="mix" id="mix">${note}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**
@@ -2338,7 +2554,8 @@ export function mixTestHtml(data, brief, result, setup) {
   S.result = result;
   S.mix = null;
   const st = mixState();
-  if (setup) setup(st);
+  // Roadmap #18: setup may restore a kept place or a shared pick, as Back, refresh or a link would.
+  if (setup) setup(st, { applyPick: (p) => applyPick(st, p), applyView: (p) => applyView(st, p) });
   return mixHtml();
 }
 
@@ -2356,6 +2573,39 @@ function redrawMix(focusSel) {
   wireMix();
   const el = focusSel && box.querySelector(focusSel);
   if (el) el.focus({ preventScroll: true });
+  savePlace({ scroll: true }); // roadmap #18
+}
+
+/**
+ * Roadmap #13: an update in place (the late area notes) keeps what the traveler is reading
+ * still: the first card or row at the top of the screen stays where it was.
+ */
+function mixFocusSelector(el) {
+  if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'id'].find((x) => el.hasAttribute(x));
+  return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
+}
+function readingAnchor() {
+  const box = document.getElementById('mixWrap');
+  if (!box) return null;
+  const els = [...box.querySelectorAll('.mcard, .mrow, .mfold, .mixh')];
+  const i = els.findIndex((el) => el.getBoundingClientRect().bottom > 0);
+  return i < 0 ? null : { i, top: els[i].getBoundingClientRect().top };
+}
+function keepReadingAnchor(a) {
+  const box = a && document.getElementById('mixWrap');
+  const el = box && box.querySelectorAll('.mcard, .mrow, .mfold, .mixh')[a.i];
+  if (!el) return;
+  const d = el.getBoundingClientRect().top - a.top;
+  if (Math.abs(d) >= 1) window.scrollBy(0, d);
+}
+
+/** Roadmap #13: content that replaces placeholder shapes fades in (≤ 200 ms; none with reduced motion). */
+function fadeIn(el) {
+  if (!el || reducedMotion()) return;
+  el.classList.add('appear', 'pre');
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('pre')));
+  setTimeout(() => el.classList.remove('appear'), 260);
 }
 
 /** Open a step (Change, Continue, or a flight tapped): the other folds; its heading takes focus and scrolls into view. */
@@ -2379,6 +2629,7 @@ function wireMix() {
   box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
     const m = /^mix([fh])(\d?)(_all)?$/.exec(inp.name);
     const part = m[1] === 'f' ? 'f' : 's';
+    st.note = null; // the traveler chose: a restore note has done its job
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
     if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
       st.ptr = 0;
@@ -2420,6 +2671,7 @@ function wireMix() {
   }));
   box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
     const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
+    st.note = null;
     if (S.result.multi) { st.f = [...sg.flightIds]; st.s = [...sg.stayIds]; } else {
       // Decision #73: a suggested pair shows its flight's cabin (the Better cabin plan's, or the search's).
       const pf = (S.result.plans.find((p) => p.key === sg.key) || {}).flight;
@@ -2890,8 +3142,21 @@ function route() {
   document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };
   const r = parseRoute(h);
+  // Roadmap #18: leaving Plans keeps its place (the old page is still drawn, so this is its scroll).
+  if (S.routeName === 'plans' && r.name !== 'plans') savePlace({ scroll: true, leaving: true });
+  S.routeName = r.name;
   // Share link: a trip that isn't the one on the page is read from the store first.
-  if (r.runId && !(S.runId === r.runId && S.result)) { openTrip(r.runId, h); window.scrollTo(0, 0); return; }
+  if (r.runId && !(S.runId === r.runId && S.result)) { openTrip(r.runId, h, r.name); window.scrollTo(0, 0); return; }
+  if (r.name === 'plans') {
+    renderPlans();
+    // Roadmap #18: Back and refresh land where the traveler was (0 on a first visit). Again after
+    // a frame, once the photos' boxes have their size.
+    const y = keptScroll();
+    window.scrollTo(0, y);
+    if (y) requestAnimationFrame(() => { if (onPlansRoute() && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); });
+    if (h !== '#/' && h !== '') focusTitle();
+    return;
+  }
   if (r.name === 'plan') renderPlan(r.key);
   else if (r.name === 'plans') renderPlans();
   else if (r.name === 'trip_missing') renderTripUnavailable('missing');
@@ -2931,6 +3196,7 @@ export function startApp(env) {
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
   watchPlansReading();
+  watchPlace();
   wireShare();
   route();
 }

@@ -47,7 +47,7 @@ test('AC65: Fastest "Other flight, same stay" and Best located "Same flight, oth
   // Screen readers hear "Same as Lowest price" (Polish 5: "as Closest" when the first plan is Closest).
   assert.match(read('src/ui/app.js'), /if \(c\.same\) return `<td class="ash same">\$\{esc\(c\.main\)\}<span class="sr"> as \$\{esc\(baseLabel\)\}<\/span>/);
   assert.match(read('src/ui/app.js'), /function cmpCell\(row, c, baseLabel = 'Lowest price'\)/);
-  assert.equal(whyText(result.plans[1], ctx.brief, airports), '+$106: 4 h 15 m less travel, both ways combined');
+  assert.equal(whyText(result.plans[1], ctx.brief, airports), '+$106 for 4 h 15 m less travel, both ways combined; same stay'); // roadmap #2
 });
 
 test('AC66: T1-shaped (Lowest price and More comfort share the flight) → "Same flight, other stay"; Flight and Bags read "Same…"', () => {
@@ -138,7 +138,7 @@ test('AC69: "Prices checked" reads seen / checked live / may have changed / our 
   assert.equal(row(t, 'prices').label, 'Prices checked');
   assert.deepEqual(row(t, 'prices').cells[0], { main: 'Sample data', sub: 'As if: flight seen 3 h ago, stay seen 2 h ago' });
   const live = comparisonTable(result.plans, { ...ctx, sample: false });
-  assert.deepEqual(row(live, 'prices').cells[1], { main: 'Flight price: checked live 12 min ago', sub: 'Stay price: seen 2 h ago' });
+  assert.deepEqual(row(live, 'prices').cells[1], { main: 'Flight price: checked live 12 min ago · FareSite', sub: 'Stay price: seen 2 h ago · StaySite' }); // roadmap #4: + source
   assert.equal(comparisonKeyLine(result.plans, ctx),
     'Seen: a price saved from the site, not a quote; it may have changed. Checked live: we asked the site during this search. Confirm the final price on the site.');
   assert.equal(priceKeyLine(['cached']), 'Seen: a price saved from the site, not a quote; it may have changed. Confirm the final price on the site.');
@@ -303,7 +303,7 @@ test('Table fix: rows read cost → why → flight → stay → watch → prices
       else assert.doesNotMatch(text, /Flight price|Stay price/, r.id);
     }
   }
-  assert.equal(row(live, 'prices').cells[0].sub, 'Stay price: seen 2 h ago');
+  assert.equal(row(live, 'prices').cells[0].sub, 'Stay price: seen 2 h ago · StaySite');
   // "Same" cells only in the flight and stay rows (rows 3–8).
   const sameRows = live.rows.filter((r) => r.cells.some((c) => c.same)).map((r) => r.id);
   assert.deepEqual(sameRows, ['flight', 'bags', 'stay', 'class', 'reviews', 'cancel']);

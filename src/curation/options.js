@@ -231,9 +231,69 @@ export function chooseOptions(candidates, brief, shown, n, asked = []) {
 /** Lowest price + 2 alternatives, from the layout call's keys (decision #65). Returns the new plan list. */
 export function plansWithAlternatives(cheapest, candidates, brief, asked) {
   const plans = [cheapest, ...chooseOptions(candidates, brief, [cheapest], 2, asked)];
-  for (const p of plans) p.delta = p.total - cheapest.total;
+  for (const p of plans) {
+    p.delta = p.total - cheapest.total;
+    if (p !== cheapest) p.tradeoff = tradeOff(p, cheapest, brief); // roadmap #2
+  }
   return plans;
 }
+
+// ---- Roadmap #2: say the trade-off ----------------------------------------------------
+// One code-built line per alternative against Lowest price: "+$496 for a 5★ rated 9.8;
+// same flight". Every number comes from the two plans; only what differs is named.
+
+const sOf = (n) => (n === 1 ? '' : 's');
+const score10Of = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : null);
+
+/** What a flight changes against the base flight: cabin, stops, travel time; else "another flight". */
+export function flightTradeBits(f, b, cabin) {
+  const bits = [];
+  if (cabin) bits.push(CABIN_NAMES[cabin] || cabin);
+  if (f.stops_max !== b.stops_max) bits.push(f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${sOf(f.stops_max)}`);
+  const saved = b.journey_total_min - f.journey_total_min;
+  // R30: a round trip's saving is out plus back, and says so.
+  if (Math.abs(saved) >= 10) bits.push(`${fmtDuration(Math.abs(saved))} ${saved > 0 ? 'less' : 'more'} travel${f.directions.length > 1 ? ', both ways combined' : ''}`);
+  return bits.length ? bits : ['another flight'];
+}
+
+/** What a stay changes against the base stay: class and rating, minutes to the anchor, free cancellation; else "another stay". */
+export function stayTradeBits(s, b, anchor) {
+  const bits = [];
+  const starsDiff = (Number.isFinite(s.stars) ? s.stars : null) !== (Number.isFinite(b.stars) ? b.stars : null);
+  const sc = score10Of(s);
+  const scoreDiff = sc !== score10Of(b);
+  if (starsDiff || scoreDiff) {
+    const cls = starsDiff && Number.isFinite(s.stars) ? `${s.stars}★` : 'stay';
+    bits.push(`a ${cls}${scoreDiff && sc !== null ? ` rated ${sc.toFixed(1)}` : ''}`);
+  }
+  if (Number.isFinite(s.minutes_to_anchor) && Number.isFinite(b.minutes_to_anchor) && s.minutes_to_anchor !== b.minutes_to_anchor) {
+    const d = b.minutes_to_anchor - s.minutes_to_anchor;
+    bits.push(d > 0 ? `${d} min closer to ${anchor}` : `${-d} min farther from ${anchor}`);
+  }
+  if (Boolean(s.cancellation && s.cancellation.free) !== Boolean(b.cancellation && b.cancellation.free)) bits.push(s.cancellation.free ? 'free cancellation' : 'no free cancellation');
+  return bits.length ? bits : ['another stay'];
+}
+
+/** "+$496", "−$40", or "Same price"; then "for" (costs more) or "with" what changes. */
+export function tradeLine(delta, groups, same) {
+  const price = delta === 0 ? 'Same price' : `${delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))}`;
+  const what = groups.filter(Boolean).join(' · ');
+  return `${price}${what ? `${delta > 0 ? ' for ' : ' with '}${what}` : ''}${same ? `; same ${same}` : ''}`;
+}
+
+/** The trade-off of a 1-city alternative against Lowest price: { line, delta, same: 'flight' | 'stay' | null }. */
+export function tradeOff(plan, base, brief) {
+  const sameFlight = plan.flight.id === base.flight.id;
+  const sameStay = plan.stay.id === base.stay.id;
+  const delta = plan.total - base.total;
+  const groups = [
+    sameFlight ? '' : flightTradeBits(plan.flight, base.flight, plan.cabin).join(', '),
+    sameStay ? '' : stayTradeBits(plan.stay, base.stay, brief.anchor.value).join(', '),
+  ];
+  const same = sameFlight ? 'flight' : sameStay ? 'stay' : null;
+  return { line: tradeLine(delta, groups, same), delta, same };
+}
+
 
 /**
  * The better cabin to search, or null (decision #65, #64: 1 extra flight

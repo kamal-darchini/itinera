@@ -69,6 +69,27 @@ function cleanList(raw, name, dropped) {
   return out;
 }
 
+/**
+ * Roadmap #2 (c): may an AI why line stand beside the code-built trade-off?
+ * No when it says the price goes the other way, calls a changed part "same" (or a
+ * same part changed), or has a number the trade-off line doesn't. The code line wins.
+ */
+export function aiAgrees(line, t) {
+  if (!line || !t) return false;
+  const l = String(line).toLowerCase();
+  if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
+  if (t.delta < 0 && /\b(pricier|more expensive|costs? more|extra cost|higher (price|total))\b/.test(l)) return false;
+  if (t.delta === 0 && /\b(cheaper|pricier|more expensive|costs? (more|less)|saves?)\b/.test(l)) return false;
+  const sameFlight = t.same === 'flight' || t.same === 'flights';
+  const sameStay = t.same === 'stay' || t.same === 'stays';
+  if (!sameFlight && /\bsame flights?\b/.test(l)) return false;
+  if (!sameStay && /\bsame (stays?|hotels?)\b/.test(l)) return false;
+  if (sameFlight && /\b(another|different|other|faster|shorter|nonstop) flights?\b/.test(l)) return false;
+  if (sameStay && /\b(another|different|other|better|closer|nicer) (stays?|hotels?)\b/.test(l)) return false;
+  const ok = new Set(numbersIn(t.line));
+  return numbersIn(line).every((n) => ok.has(n));
+}
+
 /** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
 export function numbersIn(text) {
   return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
@@ -147,7 +168,13 @@ export function layoutRows(rows, layout, planKeys = []) {
   const dress = (row) => {
     let out = emph.has(baseId(row.id)) ? { ...row, emph: true } : row;
     if (row.id === 'why' && planKeys.some((k) => why[k])) {
-      out = { ...out, cells: row.cells.map((c, i) => (why[planKeys[i]] ? { ...c, main: why[planKeys[i]] } : c)) };
+      // Roadmap #2 (c): an alternative keeps its code-built trade-off; the AI line joins it only when it agrees.
+      out = { ...out, cells: row.cells.map((c, i) => {
+        const w = why[planKeys[i]];
+        if (!w) return c;
+        if (c.tradeoff) return aiAgrees(w, c.tradeoff) ? { ...c, sub: w } : c;
+        return { ...c, main: w };
+      }) };
     }
     return out;
   };

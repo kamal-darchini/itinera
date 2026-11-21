@@ -949,3 +949,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pddesc .ul{margin-top:var(--s-3);font-size:var(--fs-ui)}
 @media (max-width:980px),(pointer:coarse){.shopen,.pdclose,.pddesc .ul{display:inline-flex;align-items:center;min-height:44px}}
 @media print{.sphoto,.shopen,.sthumb,.pdlg{display:none!important}.shead{grid-template-columns:1fr}}
+
+/* ===== Roadmap #4: source and age on every price row; the stale bar. Tokens only. ===== */
+.srow .pbadge{color:var(--ash)}
+.tripbar.stale.old{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.tripbar.stale.old .strong{font-weight:500;color:var(--ink)}
+.pstale.tripbar{margin-top:var(--s-4)}

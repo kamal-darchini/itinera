@@ -777,3 +777,81 @@ test('Polish #8, #12, #16: the avatar once per run of replies; the search\'s out
     for (let i = 1; i < ai.length; i++) if (ai[i].classList.contains('askai') && ai[i - 1].classList.contains('askai')) assert.equal(ai[i].querySelector('.opav'), null, 'no second avatar in a run');
   } finally { dom.restore(); }
 });
+
+// ---- Kamal, round 3 (desktop) ---------------------------------------------------------------------
+
+test('Round 3 (1): on the hotel step, Compare, See all, a category and Details never move the page (no scroll call, scrollY kept)', () => {
+  const { dom } = onResults();
+  try {
+    click(document.querySelector('#mixWrap [data-step="hotel"]'));
+    const calls = [];
+    window.scrollY = 500;
+    window.scrollTo = (...a) => { calls.push(['scrollTo', ...a]); };
+    window.scrollBy = (...a) => { calls.push(['scrollBy', ...a]); };
+    const proto = Object.getPrototypeOf(document.createElement('div'));
+    const sv = proto.scrollIntoView;
+    proto.scrollIntoView = function () { calls.push(['scrollIntoView', this.className]); };
+    try {
+      const tries = [['compare', '#mixWrap [data-cmp]'], ['see all', '#mixWrap [data-all]'], ['category', '#mixWrap [data-cat]:not([aria-selected="true"])'], ['details', '#mixWrap [data-photo]']];
+      let ran = 0;
+      for (const [what, sel] of tries) {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        ran += 1;
+        el.click();
+        assert.deepEqual(calls, [], `${what}: no scroll`);
+        assert.equal(window.scrollY, 500, what);
+        const esc = new Event('keydown', { bubbles: true }); esc.key = 'Escape';
+        document.dispatchEvent(esc);
+      }
+      assert.ok(ran >= 3, `controls found: ${ran}`);
+    } finally { proto.scrollIntoView = sv; }
+  } finally { dom.restore(); }
+});
+
+test('Round 3 (2): a finished step is one calm row (a button with aria-expanded); a click opens it again and only the current step is open', () => {
+  const { dom } = onResults(`#/trip/${RUN}`, { two: true });
+  try {
+    assert.equal(document.querySelector('.opfold'), null, 'nothing finished yet');
+    click(document.querySelector('#mixWrap [data-step="hotel0"]'));
+    click(document.querySelector('#mixWrap [data-step="hotel1"]'));
+    const rows = [...document.querySelectorAll('.opfold')];
+    assert.deepEqual(rows.map((r) => r.dataset.opfold), ['flights', 'hotel:lisbon']);
+    for (const r of rows) assert.equal(r.getAttribute('aria-expanded'), 'false');
+    assert.match(rows[0].textContent, /Flights.*\$[\d,]+.*Change/);
+    assert.match(rows[1].textContent, /Lisbon.*night.*\$[\d,]+/);
+    assert.ok(document.querySelector('#mixWrap #mhH1') && !document.querySelector('#mixWrap #mhH0') && !document.querySelector('#mixWrap #mfH0'), 'only Porto is open');
+    click(rows[0]);
+    assert.equal(nowStep(), 'Flights');
+    assert.equal(document.querySelector('.opfold'), null, 'the later rows close with it (they come back as the steps are done)');
+    assert.ok(document.querySelector('#mixWrap #mfH0'));
+  } finally { dom.restore(); }
+});
+
+test('Round 3 (3): every card has a full-width "Choose …" button; it picks that option and moves on (flight → hotel → plan)', () => {
+  const { dom, S } = onResults();
+  try {
+    const fbtn = [...document.querySelectorAll('#mixWrap .fcard .opchoose')];
+    assert.ok(fbtn.length >= 2 && fbtn.every((b) => /^(Choose|Chosen: )/.test(b.textContent)));
+    const other = fbtn.find((b) => !b.hasAttribute('aria-pressed'));
+    const id = other.dataset.opchoose.split('|').slice(1).join('|');
+    click(other);
+    assert.equal(S.mix.f, id, 'that flight is the pick');
+    assert.equal(nowStep(), 'Lisbon hotel', 'and the hotel step opens');
+    const hbtn = [...document.querySelectorAll('#mixWrap .hcard .opchoose')];
+    assert.ok(hbtn.length >= 1 && hbtn.every((b) => /^(Choose|Chosen: ) ?\S/.test(b.textContent)));
+    const h = hbtn.find((b) => !b.hasAttribute('aria-pressed')) || hbtn[0];
+    assert.match(h.textContent, /^Choose [A-Z]|^Chosen: /);
+    click(h);
+    assert.equal(state(), 'plan', 'the last pick opens the plan');
+  } finally { dom.restore(); }
+  assert.match(css, /\.opchoose\{display:flex;justify-content:center;width:100%/);
+});
+
+test('Round 3 (4): beside the docked chat the page uses the width, one left edge with the logo (desktop rules)', () => {
+  const r3 = css.slice(css.indexOf('/* ---- Kamal, round 3'));
+  assert.match(r3, /body\.opdock \.op\{max-width:none\}/);
+  assert.match(r3, /body\.opdock \.opsite\{max-width:none;padding:var\(--s-6\) var\(--gutter\)\}/, 'the logo on the same gutter as the column');
+  assert.match(css, /\.op\{max-width:760px;margin:0 auto;padding:var\(--s-6\) var\(--gutter\)/, 'the same gutter on the column');
+  assert.match(css, /@container \(min-width:62rem\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/, 'hotels 3–4 a row once wide');
+});

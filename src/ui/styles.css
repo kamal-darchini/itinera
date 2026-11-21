@@ -2053,3 +2053,20 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opsumline{min-height:3em}
 }
 .op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */
+/* ---- Kamal, round 3 (desktop; phones unchanged) ---- */
+/* (2) finished steps as one calm row each; the row opens its step again. */
+.opfolds{display:flex;flex-direction:column;gap:var(--s-2);margin:0 0 var(--s-4)}
+.opfold{display:flex;align-items:baseline;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font-size:var(--fs-ui);color:var(--ink)}
+.opfold:hover{box-shadow:var(--ring-strong)}
+.opfoldn{flex:0 0 auto;font-weight:500}
+.opfoldt{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opfoldc{flex:0 0 auto;color:var(--ink)}
+/* (3) the clear way to pick: a full-width button across the card. */
+.opchoose{display:flex;justify-content:center;width:100%;margin-top:var(--s-3);min-height:44px}
+.mcard .opchoose{margin-bottom:0}
+@media (min-width:68.75em){ /* 1100 px */
+  /* (4) beside the docked chat the page uses the width: one left edge with the logo, the same margin up to the chat. */
+  body.opdock .op{max-width:none}
+  body.opdock .opsite{max-width:none;padding:var(--s-6) var(--gutter)}
+  body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 1280px) / 2 + var(--gutter)))}
+}

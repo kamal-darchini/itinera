@@ -2574,7 +2574,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     ${card.seat ? `<small class="mseat${card.seat.kind === 'included' ? ' inc' : ''}">${esc(card.seat.text)}</small>` : ''}
     ${card.recheck ? `<small class="mrechk">${esc(card.recheck)}</small>` : ''}
     ${inPlansHtml(rec)}
-  </label>${cmp ? `<p class="hlinks flinks">${cmp}</p>` : ''}</div>`;
+  </label>${cmp ? `<p class="hlinks flinks">${cmp}</p>` : ''}${ONE ? opChooseHtml(name, card.id, `${card.airline} ${card.dirs[0] ? card.dirs[0].dep : ''}`.trim(), checked) : ''}</div>`;
 }
 
 /**
@@ -2612,6 +2612,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
     </label>
     ${mapSnapHtml(card, 'card')}
     <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash" aria-hidden="true">·</span>${cmp}` : ''}</p>
+    ${ONE && !off ? opChooseHtml(name, card.id, card.name, checked) : ''}
   </div>`;
 }
 
@@ -3556,10 +3557,14 @@ function legAll(l) {
 function redrawMix(focusSel) {
   const box = document.getElementById('mixWrap');
   if (!box) return;
+  // One page (Kamal, round 3): nothing the traveler clicks moves the page. The box keeps its height while
+  // the new cards (and their photos) lay out, and the control clicked stays where it was on screen.
+  const keep = ONE ? opKeepPlace(box, focusSel) : null;
   box.innerHTML = mixHtml();
   wireMix();
   const el = focusSel && box.querySelector(focusSel);
   if (el) el.focus({ preventScroll: true });
+  if (keep) keep();
   savePlace({ scroll: true }); // roadmap #18
 }
 
@@ -5518,9 +5523,105 @@ function opGoToStep(step) {
 function opDrawSteps() {
   const r = S.result;
   if (!r.plans.length) { opPlansSection(opPlansTableHtml(null)); return; }
-  opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2><div id="mixWrap">${mixHtml()}</div>`);
+  const el = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2>${opFoldsHtml()}<div id="mixWrap">${mixHtml()}</div>`);
   wireMix();
+  el.querySelectorAll('[data-opfold]').forEach((b) => b.addEventListener('click', () => opGoToStep(b.dataset.opfold)));
   opShowProgress();
+}
+
+/**
+ * Kamal, round 3 (1): a redraw of the step never moves the page. Before: the box's height and the
+ * clicked control's place on screen; after: the box holds that height for a moment (photos lay out)
+ * and the page scrolls by the control's drift, if any. Returns the "after" step.
+ */
+function opKeepPlace(box, focusSel) {
+  const y = window.scrollY || 0;
+  const h = box.offsetHeight || 0;
+  const was = focusSel ? box.querySelector(focusSel) : null;
+  const top = was && was.getBoundingClientRect ? was.getBoundingClientRect().top : null;
+  if (h) box.style.minHeight = `${h}px`;
+  return () => {
+    if ((window.scrollY || 0) !== y) window.scrollTo(0, y);
+    const now = focusSel ? box.querySelector(focusSel) : null;
+    if (now && top !== null) { const d = now.getBoundingClientRect().top - top; if (Math.abs(d) >= 1) window.scrollBy(0, d); }
+    clearTimeout(box.opHold);
+    box.opHold = setTimeout(() => { box.style.minHeight = ''; }, 1500);
+  };
+}
+
+/**
+ * Kamal, round 3 (2): each finished step as one calm row above the open one ("Flights · TAP · Sat Feb 20
+ * SEA 1:05 pm → LIS · nonstop out, 1 stop back · $1,840"; "Lisbon · Memmo Alfama · 3 nights · $1,120").
+ * A row is a button (aria-expanded): it opens that step again; only the current step is open.
+ */
+function opFoldsHtml() {
+  const steps = opSteps();
+  const at = steps.findIndex((x) => x.id === opStepNow());
+  const rows = steps.slice(0, Math.max(0, at)).map((x) => {
+    const t = opFoldText(x);
+    return `<button type="button" class="opfold" data-opfold="${esc(x.id)}" aria-expanded="false" aria-label="${esc(`${x.name}: ${t}. Change`)}"><span class="opfoldn">${esc(x.id === 'flights' ? 'Flights' : x.name.replace(/ hotel$/, ''))}</span><span class="opfoldt">${esc(t)}</span><span class="opfoldc ul">Change</span></button>`;
+  });
+  return rows.length ? `<div class="opfolds">${rows.join('')}</div>` : '';
+}
+
+function opFoldText(step) {
+  const st = mixState();
+  const c = ctx();
+  try {
+    if (step.id === 'flights') {
+      const fl = S.result.multi ? st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean) : [cabinAll(st).find((x) => x.id === st.f)].filter(Boolean);
+      if (!fl.length) return '';
+      const cards = fl.map((f) => flightCard(f, c));
+      const d0 = cards[0].dirs[0];
+      const stops = S.result.multi ? `${fl.length} flights` : cards[0].dirs.map((d, i) => `${d.stops.replace(/ via .*/, '')} ${i === 0 ? 'out' : 'back'}`).join(', ');
+      const airlines = [...new Set(cards.map((x) => x.airline))].join(', ');
+      return [airlines, `${d0.day} ${d0.from} ${d0.dep} → ${d0.to}`, stops, fmtMoney(fl.reduce((t, f) => t + f.total, 0))].join(' · ');
+    }
+    if (step.id.startsWith('hotel:')) {
+      const i = step.city || 0;
+      const sel = stayById(st, S.result.multi ? st.s[i] : st.s);
+      if (!sel) return 'Choose a hotel';
+      let pr;
+      if (S.result.multi) {
+        const flights = st.m.legs.map((l, k) => legAll(l).find((f) => f.id === st.f[k]) || l.flights[0]);
+        pr = hotelPrice(sel, cityPool(st.m.cities[i], cityWindowFor(i, flights, multiCityDates(S.brief), st.m.between)), c);
+      } else {
+        const f = cabinAll(st).find((x) => x.id === st.f);
+        pr = hotelPrice(sel, (f && st.m.staysFor(f)) || [], c);
+      }
+      return [sel.name, pr && !pr.unpriced ? `${pr.nights} night${pr.nights === 1 ? '' : 's'}` : '', pr && !pr.unpriced ? pr.price : ''].filter(Boolean).join(' · ');
+    }
+  } catch { return ''; }
+  return '';
+}
+
+/**
+ * Kamal, round 3 (3): the clear way to pick: a full-width "Choose …" button on every card. It picks
+ * that option (the card's own radio, so everything else follows as before) and moves to the next step
+ * (on a 2-city flight step, where each leg is picked, the Continue button moves on).
+ */
+function opChooseHtml(name, id, label, chosen) {
+  return `<button type="button" class="btn opchoose${chosen ? ' ghost' : ''}" data-opchoose="${esc(`${name}|${id}`)}"${chosen ? ' aria-pressed="true"' : ''}>${esc(chosen ? `Chosen: ${label}` : `Choose ${label}`)}</button>`;
+}
+function opOnChoose(e) {
+  const b = e.target && e.target.closest ? e.target.closest('[data-opchoose]') : null;
+  if (!b) return;
+  const [name, ...rest] = b.dataset.opchoose.split('|');
+  const id = rest.join('|');
+  const box = document.getElementById('mixWrap');
+  const radio = box && [...box.querySelectorAll('.mradio')].find((x) => x.getAttribute('name') === name && x.value === id);
+  const st = S.mix;
+  const at = opStepNow();
+  if (radio && !radio.checked) {
+    if (st) st.ptr = 0; // the button decides where to go next, not the flight card's own shortcut
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (/^mixf\d$/.test(name)) return; // a 2-city leg: the Continue button moves on
+  if (opStepNow() !== at) return;
+  const steps = opSteps();
+  const next = steps[steps.findIndex((x) => x.id === at) + 1];
+  if (next) opGoToStep(next.id);
 }
 
 /**
@@ -6067,6 +6168,7 @@ function startOnePage() {
   window.addEventListener('resize', updateSwipeHint);
   window.addEventListener('resize', opPinOffset);
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
+  document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   wireShareMenu();
   opShell();
   // A reload before the first search: the draft trip (its answers included) comes back from the tab.

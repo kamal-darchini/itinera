@@ -310,6 +310,19 @@ function audit(o) {
   const leftOf = (el) => { const r = el.getBoundingClientRect(); const s = cs(el); return Math.round(r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth)); };
   const blocks = [...document.querySelectorAll('#op > *, #opSecs > *, #opSecs > * > h2, #opSecs > * > h3, .site')].filter(visible);
   out.align = { page: [...new Set(blocks.map(leftOf))].sort((a, b) => a - b), chat: [...new Set([...document.querySelectorAll('.asklog > *, #askIn')].filter(visible).map(leftOf))].sort((a, b) => a - b) };
+  // 11b · One left edge (Kamal, round 3): the "Itinera" logo's left vs the main column's content left (|dx| <= 1),
+  // and the room left between the column's right edge and the docked chat (or the window), in px.
+  const logo = document.querySelector('.site .mark');
+  const col = ['#sec-summary', '#opProg', '#opSecs', '#opChatSlot'].map((s) => document.querySelector(s)).find((el) => el && visible(el));
+  if (logo && col) {
+    const lr = logo.getBoundingClientRect();
+    const op = document.getElementById('op');
+    const opr = op ? op.getBoundingClientRect() : null;
+    const chat = document.querySelector('#askPanel.opdocked');
+    const right = chat && visible(chat) ? chat.getBoundingClientRect().left : document.documentElement.clientWidth;
+    const colRight = opr ? Math.round(opr.right - parseFloat(cs(op).paddingRight)) : null;
+    out.edge = { logo: Math.round(lr.left), col: leftOf(col), dx: Math.round(lr.left) - leftOf(col), rightGap: colRight === null ? null : Math.round(right - colRight) };
+  }
 
   // 12 · Layout shift since the last shot (PerformanceObserver set up by the init script).
   out.cls = Math.round((window.__cls || 0) * 1000) / 1000; window.__cls = 0;
@@ -541,8 +554,8 @@ try {
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify({ base: BASE, trip: TRIP, at: new Date().toISOString(), health: { intake: h.intake, flights: h.flights, stays: h.stays }, shots: report }, null, 1));
 const n = (x) => (Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : 0);
 const rows = report.filter((r) => !r.id.startsWith('_'));
-const cols = ['hscroll', 'contrast', 'boundary', 'targets', 'covered', 'fontOff', 'weightOff', 'spacingOff', 'radiusOff', 'shadowOff', 'motionOff', 'iconOff', 'longLines', 'truncated', 'prices', 'emoji', 'cls'];
-const val = (r, c) => (c === 'hscroll' ? (r.hscroll && r.hscroll.over ? 1 : 0) : c === 'contrast' ? r.contrastCount || 0 : c === 'targets' ? n(r.targets && r.targets.small) : c === 'covered' ? n(r.coveredAt && r.coveredAt.bottom && r.coveredAt.bottom.filter((x) => x.bottomBar)) : c === 'cls' ? r.cls || 0 : n(r[c]));
+const cols = ['hscroll', 'contrast', 'boundary', 'targets', 'covered', 'fontOff', 'weightOff', 'spacingOff', 'radiusOff', 'shadowOff', 'motionOff', 'iconOff', 'longLines', 'truncated', 'prices', 'emoji', 'cls', 'edgeDx', 'rightGap'];
+const val = (r, c) => (c === 'hscroll' ? (r.hscroll && r.hscroll.over ? 1 : 0) : c === 'contrast' ? r.contrastCount || 0 : c === 'targets' ? n(r.targets && r.targets.small) : c === 'covered' ? n(r.coveredAt && r.coveredAt.bottom && r.coveredAt.bottom.filter((x) => x.bottomBar)) : c === 'cls' ? r.cls || 0 : c === 'edgeDx' ? (r.edge ? r.edge.dx : '-') : c === 'rightGap' ? (r.edge ? r.edge.rightGap : '-') : n(r[c]));
 console.log(`\n${shotCount} shots in ${Math.round((Date.now() - t0) / 1000)} s → ${OUT}`);
 console.log(['shot', ...cols].join('\t'));
 for (const r of rows) console.log([`${r.id}@${r.w}/${r.scheme}/${r.theme}`, ...cols.map((c) => val(r, c))].join('\t'));

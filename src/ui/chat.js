@@ -56,12 +56,14 @@ const askEsc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&
 // ---- Pure: the markup (tests draw these without a page) --------------------------------------
 
 /** One reply: its parts, each with its source line, under "AI answer". Plain text only. */
-export function askReplyHtml(t) {
+export function askReplyHtml(t, avatar = '') {
   // One page: a line the page itself says (a trip-check question, "Searching now", a link) has no source line.
   const isNote = (p) => p.source === 'note';
   const parts = (t.parts || []).map((p) => (isNote(p) ? `<p class="askpart asknote1">${askEsc(p.text)}</p>` : `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`)).join('');
-  if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage">${parts}</div>`;
-  return `<div class="askturn askai"><p class="asklbl">${askEsc(ASK_COPY.label)}</p>${parts}</div>`;
+  // One page: the theme's avatar beside the AI's turns (decorative).
+  const av = avatar ? `<span class="opav" aria-hidden="true">${askEsc(avatar)}</span>` : '';
+  if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage">${av}${parts}</div>`;
+  return `<div class="askturn askai">${av}<p class="asklbl">${askEsc(ASK_COPY.label)}</p>${parts}</div>`;
 }
 
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
@@ -73,7 +75,8 @@ export function askStateHtml(kind) {
 /** The conversation: the traveler's words right, the replies left, then the waiting line or a state. */
 export function askLogHtml(state) {
   const turns = state.turns || [];
-  const rows = turns.map((t) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : askReplyHtml(t))).join('');
+  // One page: the last turn may carry a component (a trip-check question, the theme picker), mounted by the page.
+  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}`)).join('');
   const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
@@ -105,6 +108,8 @@ export function askRequest(c, turns, message, changes, today, page) {
     ...(withBrief && c.brief ? { brief: c.brief } : {}),
     picked: c.picked || {},
     ...(page ? { page } : {}),
+    // One page: the trip check as it stands (open questions, answered fields), so nothing answered is asked again.
+    ...(c.tripCheck ? { trip_check: c.tripCheck } : {}),
     changes: (changes || []).slice(-6).map((x) => ({ when: x.when, what: x.what, kind: x.kind, run_id: x.run_id || '', from_run: x.from_run || '' })),
     turns: turns.slice(-ASK_SEND).map((t) => ({ role: t.role, text: askTurnText(t).slice(0, 600) })),
     // Only the previous reply's proposal can be run (the server checks it).
@@ -206,7 +211,7 @@ export function askBarOffset(doc = document, vh = window.innerHeight || 0) {
 
 // ---- The live panel ----------------------------------------------------------------------------
 
-const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false };
+const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '' };
 const askStore = () => { try { return window.sessionStorage; } catch { return null; } };
 const askById = (id) => document.getElementById(id);
 const askDocked = () => (window.innerWidth || 0) >= ASK_DOCK_MIN;
@@ -221,7 +226,7 @@ function askSave(store, key, turns) {
 
 /** Tests only: forget the panel, so the next startAsk() draws it into a fresh page. Returns the state. */
 export function askReset() {
-  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false });
+  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '' });
   return ASK;
 }
 
@@ -359,7 +364,14 @@ function askScrollEnd() {
 /** Redraw the conversation only (the input keeps what is typed). */
 function askDraw() {
   const log = askById('askLog');
-  if (ASK.one) { if (log) log.innerHTML = askLogHtml({ ...ASK, noIntro: true }); askStripDraw(); askScrollEnd(); askPlaceOne(); return; }
+  if (ASK.one) {
+    if (log) {
+      log.innerHTML = askLogHtml({ ...ASK, noIntro: true });
+      const w = log.querySelector('[data-opqw]');
+      if (w && ASK.hooks.mountWidget) ASK.hooks.mountWidget(w, w.getAttribute('data-opqw'));
+    }
+    askStripDraw(); askScrollEnd(); askPlaceOne(); return;
+  }
   if (log && ASK.live) log.innerHTML = askLogHtml(ASK);
   askScrollEnd();
 }
@@ -399,6 +411,8 @@ function askApply(actions, c) {
     // The one page (ITINERA_ONE_PAGE): an arrangement of the view (its undo is a function), and "share this".
     else if (a.type === 'show' && a.steps && ASK.hooks.show) keep('view', ASK.hooks.show(a.steps));
     else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(); if (t) notes.push(t); }
+    else if (a.type === 'theme' && ASK.hooks.theme) ASK.hooks.theme();
+    else if (a.type === 'step' && a.step && ASK.hooks.goToStep) keep('view', ASK.hooks.goToStep(a.step));
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what); }
     else if (a.type === 'undo') {
       const last = list.pop();
@@ -456,7 +470,7 @@ async function askSend() {
     const notes = askApply(b.actions, c);
     if (ASK.one) {
       if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => ({ text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
-      ASK.hooks.afterReply();
+      ASK.hooks.afterReply(b.actions || [], message);
     }
     return;
   }
@@ -500,11 +514,35 @@ export const OP_CHAT = {
 };
 
 /** A line the page itself says in the conversation (a trip-check question, "Searching now", the opener). */
-export function askSay(text) {
+export function askSay(text, o = {}) {
   if (!ASK.started || !text) return;
-  ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null });
+  const last = ASK.turns[ASK.turns.length - 1];
+  // The same line again (a reload of a draft): no second copy.
+  if (last && last.role === 'itinera' && (last.parts || []).length === 1 && last.parts[0].text === String(text)) {
+    if (o.widget) last.widget = o.widget;
+  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(o.widget ? { widget: o.widget } : {}) });
   askSaveNow();
   askDraw();
+}
+
+/** One page: a pick in a component, said as the traveler's words in the conversation. */
+export function askEcho(text) {
+  if (!ASK.started || !text) return;
+  ASK.turns.push({ role: 'traveler', text: String(text) });
+  askSaveNow();
+  askDraw();
+}
+
+/** One page: an answered or closed component is gone from its turn (the words stay). */
+export function askEndWidget(kind) {
+  for (const t of ASK.turns) if (t.widget === kind) delete t.widget;
+  askSaveNow();
+}
+
+/** One page: the theme's avatar beside the AI's turns. */
+export function askAvatar(emoji) {
+  ASK.avatar = emoji || '';
+  if (ASK.started) askDraw();
 }
 
 /** The composer's markup: the box and its Send (one control, §2). */
@@ -594,33 +632,41 @@ export function askPlaceOne() {
   const dock = opDockMin();
   const st = ASK.hooks.state();
   const hero = st === 'empty' && !ASK.turns.length;
-  const slot = document.getElementById('opHeroSlot');
+  // Kamal, round 2: before the first search the conversation sits in the middle of the page (roomy);
+  // it docks to the side (desktop) or the bottom (phone) once the search starts.
+  const slot = document.getElementById('opChatSlot');
+  const center = Boolean(slot) && ['empty', 'reading', 'asking'].includes(st);
   const body = document.body;
-  body.classList.toggle('opdock', dock && !hero && st !== 'page');
-  body.classList.toggle('opphone', !dock);
-  panel.classList.toggle('opdocked', dock && !hero);
-  panel.classList.toggle('opbar', !dock);
-  // Moving the composer (hero → chat column) keeps the traveler's focus in it.
-  const had = compose.contains(document.activeElement);
-  if (dock && hero && slot) { if (compose.parentNode !== slot) slot.appendChild(compose); panel.hidden = true; }
-  else { if (compose.parentNode !== panel) panel.appendChild(compose); panel.hidden = dock && st === 'page' && !ASK.turns.length; }
-  if (had && !compose.contains(document.activeElement)) { const b = askById('askIn'); if (b) b.focus({ preventScroll: true }); }
+  body.classList.toggle('opdock', dock && !center && st !== 'page');
+  body.classList.toggle('opphone', !dock && !center);
+  body.classList.toggle('opcenter', center);
+  panel.classList.toggle('opcentered', center);
+  panel.classList.toggle('opdocked', dock && !center);
+  panel.classList.toggle('opbar', !dock && !center);
+  // Moving the conversation keeps the traveler's focus in the composer.
+  const had = panel.contains(document.activeElement);
+  if (center) { if (panel.parentNode !== slot) slot.appendChild(panel); }
+  else if (panel.parentNode !== document.body) document.body.appendChild(panel);
+  if (compose.parentNode !== panel) panel.appendChild(compose);
+  panel.hidden = !center && dock && st === 'page' && !ASK.turns.length;
+  if (had && !panel.contains(document.activeElement)) { const b = askById('askIn'); if (b) b.focus({ preventScroll: true }); }
   if (dock && ASK.sheet) { ASK.sheet = false; panel.classList.remove('opsheet'); }
   // The box's own words: the hero asks for the trip; after that, any words.
   const box = askById('askIn');
   if (box) {
     const ph = hero ? OP_CHAT.heroPlaceholder : OP_CHAT.placeholder;
     if (box.getAttribute('placeholder') !== ph) box.setAttribute('placeholder', ph);
-    box.rows = hero && dock ? 3 : Math.min(Number(box.rows) || 1, 4);
-    if (!(hero && dock) && !box.value) box.rows = 1;
+    box.rows = hero ? 3 : Math.min(Number(box.rows) || 1, 4);
+    if (!hero && !box.value) box.rows = 1;
     box.setAttribute('maxlength', st === 'empty' ? '1000' : '600');
   }
+  if (center && ASK.sheet) { ASK.sheet = false; panel.classList.remove('opsheet'); }
   if (!dock && ASK.sheet) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); }
   else { panel.setAttribute('role', 'complementary'); panel.removeAttribute('aria-modal'); }
   const vv = window.visualViewport;
   const kb = vv ? Math.max(0, (window.innerHeight || 0) - vv.height - (vv.offsetTop || 0)) : 0;
   document.documentElement.style.setProperty('--ask-kb', `${Math.round(kb)}px`);
-  const r = !dock && compose.getBoundingClientRect ? compose.getBoundingClientRect() : null;
+  const r = !dock && !center && compose.getBoundingClientRect ? compose.getBoundingClientRect() : null;
   document.documentElement.style.setProperty('--op-dock', `${r && r.height ? Math.round(r.height) : 0}px`);
 }
 

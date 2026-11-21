@@ -32,7 +32,7 @@ import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE } from './schema.ts';
-import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { askSnapshot, cleanTripCheck, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, } from './guard.ts';
 
@@ -160,7 +160,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const changes = cleanChanges(input.changes);
   const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
   const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck: cleanTripCheck(input.trip_check) } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),

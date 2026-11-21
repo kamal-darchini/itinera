@@ -76,11 +76,11 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   assert.doesNotMatch(askSystemPrompt(), /show|page_sections|share_link/);
   assert.doesNotMatch(JSON.stringify(askReplySchema()), /share/);
   const on = askTools({ onePage: true });
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link']);
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to_step', 'pick_theme']);
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; show is checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to_step', 'pick_theme'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; show is checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -88,7 +88,7 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   assert.ok(estTokens(show) <= 400, `${estTokens(show)} tokens`);
   assert.doesNotMatch(JSON.stringify(askTools({ onePage: true })), /anyOf|oneOf|"type":\[/);
   const extra = estTokens({ t: askTools({ onePage: true }), s: askSystemPrompt({ onePage: true }) }) - estTokens({ t: askTools(), s: askSystemPrompt() });
-  assert.ok(extra <= 900, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  assert.ok(extra <= 1200, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {
@@ -103,7 +103,7 @@ test('the page digest keeps the arrangement only when sent (flag off: the same d
 test('AC-N9/N10: show is checked against the page: a good one is an action; unknown ids, fixed sections, mixed kinds, > 3 steps are is_error and change nothing', async () => {
   const good = await ask({ screen: 'plan', message: 'put the hotel first', page: PLAN_PAGE, script: [{ tools: [{ name: 'show', input: { steps: [{ do: 'reorder', order: ['stay', 'plans'] }] } }] }, { reply: 'Moved the stay up.', said: 'show' }] });
   assert.equal(good.r.status, 200);
-  assert.deepEqual(good.r.body.actions, [{ type: 'show', what: 'Moved Stay, The plans up', steps: [stepOf({ do: 'reorder', order: ['stay', 'plans'] })] }]);
+  assert.deepEqual(good.r.body.actions, [{ type: 'show', what: 'Moved Stay, Your picks up', steps: [stepOf({ do: 'reorder', order: ['stay', 'plans'] })] }]);
   assert.match(JSON.stringify(good.m.reqs[1].messages.at(-1).content), /page_sections/);
   for (const steps of [[{ do: 'hide', section: 'rome-guide' }], [{ do: 'hide', section: 'summary' }], [{ do: 'compare', items: ['flight:lis-ua', 'hotel:lis-miradouro'] }], [{ do: 'hide', section: 'costs' }, { do: 'hide', section: 'stay' }, { do: 'hide', section: 'journey' }, { do: 'hide', section: 'flight' }], [{ do: 'focus', items: ['hotel:lis-nope'] }]]) {
     const bad = await ask({ screen: 'plan', message: 'arrange it', page: PLAN_PAGE, script: [{ tools: [{ name: 'show', input: { steps } }] }, { reply: 'That is not on this page.' }] });
@@ -179,3 +179,49 @@ for (const e of EVALS) {
   });
 }
 test('AC-N15: at least 18 evals, one per §3 row with a chat path', () => assert.ok(EVALS.length >= 18));
+
+// ---- Kamal, round 2 ------------------------------------------------------------------------------------
+
+test('Round 2: go_to_step is free and checked (flights, a city of this trip, plan); pick_theme opens the picker', async () => {
+  const back = await ask({ screen: 'plans', message: 'actually show me other flights', page: RESULTS_PAGE, picked: { open_step: 'hotel_lisbon' }, script: [{ tools: [{ name: 'go_to_step', input: { step: 'flights' } }] }, { reply: 'Here are the flights again.', said: 'step' }] });
+  assert.deepEqual(back.r.body.actions, [{ type: 'step', what: 'Back to the flights', step: 'flights' }]);
+  assert.match(back.m.reqs[0].messages[0].content[0].text, /"open_step":"hotel_lisbon"/, 'the model sees the step');
+  const bad = await ask({ screen: 'plans', message: 'the Rome hotel', page: RESULTS_PAGE, script: [{ tools: [{ name: 'go_to_step', input: { step: 'hotel_rome' } }] }, { reply: 'There is no Rome step.' }] });
+  assert.deepEqual(bad.r.body.actions, []);
+  const theme = await ask({ screen: 'plans', message: 'change theme', page: RESULTS_PAGE, script: [{ tools: [{ name: 'pick_theme', input: {} }] }, { reply: 'Pick a look below.', said: 'theme' }] });
+  assert.deepEqual(theme.r.body.actions, [{ type: 'theme', what: 'Opened the theme picker' }]);
+  assert.equal(await back.store.getCounter(`searches_${DAY}`), 1, 'only the stored run\'s own search');
+});
+
+test('Round 2: the trip check goes to the model: answered fields are marked answered, so it never asks them again', async () => {
+  const settings = liveSettings({});
+  const run = await storedRun();
+  const { budget } = budgetFor(settings, run.store);
+  const m = model([{ reply: 'Noted.' }]);
+  await askItinera({ screen: 'trip', message: 'two of us', brief: run.brief, trip_check: { open: [{ id: 'travelers', text: 'Who is going?' }], answered: ['dates', 'origin', '<x>'] }, today: '2026-11-16' },
+    { settings, budget, store: run.store, fetch: m.fn as any, sources: { sample: false }, data, env: ON, now: () => NOW });
+  const snap = JSON.parse(m.reqs[0].messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
+  assert.deepEqual(snap.trip_check, { open: [{ id: 'travelers', text: 'Who is going?' }], answered: ['dates', 'origin'] });
+  assert.match(m.reqs[0].system[0].text, /never ask an answered field again/);
+  const off = model([{ reply: 'Noted.' }]);
+  await askItinera({ screen: 'trip', message: 'two of us', brief: run.brief, trip_check: { open: [], answered: ['dates'] }, today: '2026-11-16' },
+    { settings, budget, store: run.store, fetch: off.fn as any, sources: { sample: false }, data, env: {}, now: () => NOW });
+  assert.equal(JSON.parse(off.reqs[0].messages[0].content[0].text.replace(/^[^\n]*\n/, '')).trip_check, undefined, 'flag off: no trip_check');
+});
+
+test('Round 2: the theme is kept per user (the session\'s username; "local" with sign-in off); only known themes', async () => {
+  const { prefsUser, readPrefs, writePrefs, cleanPrefs } = await import('../../lib/prefs.ts');
+  const { signSession } = await import('../../lib/auth.ts');
+  assert.equal(prefsUser(null, { ITINERA_AUTH: 'off' }), 'local');
+  const key = 'k'.repeat(40);
+  const env = { ITINERA_LOGINS: 'kamal:scrypt$16384$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', ITINERA_SESSION_KEY: key };
+  const cookie = `itinera_session=${signSession('kamal', key)}`;
+  const u = prefsUser(cookie, env);
+  assert.ok(u === 'kamal' || u === null, String(u)); // 'kamal' when the logins parse; never another user
+  assert.equal(prefsUser('itinera_session=forged', env), null);
+  assert.equal(cleanPrefs({ theme: 'neon' }), null);
+  const store = new MemoryStore();
+  await writePrefs(store, 'kamal', { theme: 'desert' });
+  assert.deepEqual(await readPrefs(store, 'kamal'), { theme: 'desert' });
+  assert.equal(await readPrefs(store, 'ana'), null);
+});

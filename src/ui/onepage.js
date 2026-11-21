@@ -34,14 +34,14 @@ export const OP_COPY = {
 
 export const OP_FIXED = ['summary', 'status'];
 /** The built-in sections, in their default order. `flight` / `stay` have one member per leg / city on a 2-city trip. */
-export const OP_BUILT_IN = ['plans', 'journey', 'flight', 'stay', 'costs', 'before-you-go'];
+export const OP_BUILT_IN = ['plans', 'journey', 'guides', 'flight', 'stay', 'costs', 'before-you-go'];
 /** Built on first expand, from what the search already found (no call), and gone again on collapse. */
 export const OP_ON_DEMAND = ['flights-all', 'hotels-all', 'compare', 'nearby-dates', 'checks', 'guide'];
 export const OP_DO = ['focus', 'scroll_to', 'expand', 'collapse', 'hide', 'unhide', 'reorder', 'compare', 'reset'];
 export const OP_MAX_STEPS = 3;
 
 const NAMES = {
-  summary: 'the trip summary', status: 'the status line', plans: 'The plans', journey: 'Day by day', flight: 'Flight', stay: 'Stay',
+  summary: 'the trip summary', status: 'the status line', plans: 'Your picks', journey: 'Day by day', guides: 'City guide', flight: 'Flight', stay: 'Stay',
   costs: 'Price breakdown', 'before-you-go': 'Before you go', 'flights-all': 'All flights', 'hotels-all': 'All hotels',
   compare: 'Compare', 'nearby-dates': 'Nearby dates', checks: 'What we checked', guide: 'City guide', book: 'Book',
 };
@@ -309,3 +309,16 @@ export function countControls(root) {
   }
   return { count: list.length, list };
 }
+
+// ---- Themes (Kamal, round 2) ----------------------------------------------------------------------
+// A small token set each in styles.css ([data-op-theme]: an accent for decoration only, a very light
+// tint behind the conversation), an avatar beside the AI's turns and a matching loading line. Text
+// stays ink and ash, so contrast (#81) holds in every theme, light and dark.
+export const OP_THEMES = [
+  { id: 'classic', name: 'Classic', emoji: '🧭', feel: 'Quiet ink and paper.', loading: 'Reading your trip…' },
+  { id: 'coastal', name: 'Coastal', emoji: '🌊', feel: 'Sea air and soft blues.', loading: 'Reading the tides of your trip…' },
+  { id: 'alpine', name: 'Alpine', emoji: '⛰️', feel: 'Crisp light, pine green.', loading: 'Charting the trail…' },
+  { id: 'desert', name: 'Desert', emoji: '🌵', feel: 'Warm sand, slow afternoons.', loading: 'Following the dunes…' },
+  { id: 'city', name: 'City lights', emoji: '🌃', feel: 'Late evenings, a touch of violet.', loading: 'Checking the city lights…' },
+];
+export const themeOf = (id) => OP_THEMES.find((t) => t.id === id) || OP_THEMES[0];

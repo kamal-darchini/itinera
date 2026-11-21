@@ -19,7 +19,7 @@ export const ASK_CITE_KINDS = ['flight', 'hotel', 'plan', 'city'] as const;
 // What a reply says was changed (the guardrail checks it against the tools that ran: lib/ask/loop.ts).
 export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'search'] as const;
 /** ITINERA_ONE_PAGE: a reply may also say it arranged the page (show) or shared the link. */
-export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share'] as const;
+export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'theme', 'step'] as const;
 
 const obj = (properties: Record<string, any>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 const str = (description: string) => ({ type: 'string', description });
@@ -155,6 +155,16 @@ function onePageTools() {
       description: 'The traveler asked to share this trip: the page copies its link (or shows it to copy). Free.',
       input_schema: obj({}),
     },
+    {
+      name: 'go_to_step',
+      description: 'After the search the traveler picks step by step: flights, then each city\'s hotel, then the plan (picked.open_step is where they are). Go to a step ("actually show me other flights" → flights). Picks are kept; a later one that no longer fits is shown as open again. Free, no search.',
+      input_schema: obj({ step: str('flights, hotel_<city key> (a city of this trip, e.g. hotel_porto), or plan.') }),
+    },
+    {
+      name: 'pick_theme',
+      description: 'The traveler wants to change the look ("change theme"): the page shows its theme picker in the chat. Free.',
+      input_schema: obj({}),
+    },
   ];
 }
 
@@ -172,7 +182,7 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       type: 'array', description: 'Up to 3 items the answer is about.',
       items: obj({ kind: { type: 'string', enum: [...ASK_CITE_KINDS] }, id: str('The item\'s id (a plan key for kind plan, a city key for kind city).') }),
     },
-    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the link;' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
+    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the link; theme = opened the theme picker; step = went to another step of the picks;' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
   });
 }
 
@@ -193,8 +203,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
   if (o.onePage === true) {
     lines.splice(lines.length - 2, 0,
       '7. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
-      '8. Before the first search (screen trip) the traveler is answering the trip check: read their words and settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts by itself once nothing is left to settle.',
-      '9. "Share this" is share_link. Choosing a plan by words ("the middle one") is choose_option with kind plan.');
+      '8. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, and the fields already answered; never ask an answered field again): read their words and settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts by itself once nothing is left to settle.',
+      '9. "Change theme" is pick_theme. "Share this" is share_link. Choosing a plan by words ("the middle one") is choose_option with kind plan.');
   }
   return lines.join('\n');
 }

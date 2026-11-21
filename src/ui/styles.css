@@ -67,12 +67,16 @@
   --dur-drawer:480ms;  /* Book drawer (was .5s) */
   --ease:cubic-bezier(.2,.7,.2,1);     /* standard (unchanged) */
   --ease-out:cubic-bezier(.16,1,.3,1); /* drawers and popovers entering */
+
+  /* One page themes (Kamal, round 2): decoration only (rings, a faint chat tint); text stays ink and ash. */
+  --th-coastal:#3F7F9E; --th-alpine:#4E7A5A; --th-desert:#B07A45; --th-city:#6B5B9A;
 }
 [data-theme="dark"]{
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
   --ink:#EEEDE8; --ink-hover:#FFFFFF; --ash:#9A9993;
   --mist:#2A2A28; --line-strong:#3D3C39; --tint:#1E1E1C; --terra:#E08A62;
   --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
+  --th-coastal:#7FB6D1; --th-alpine:#8FBF9A; --th-desert:#D9A774; --th-city:#A797D6;
   --shadow-1:0 0 0 1px var(--mist);
   --shadow-2:0 0 0 1px var(--mist);
   --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
@@ -1939,3 +1943,49 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 .opstrip{display:none}
 .askp.opbar .opstrip:not([hidden]){display:-webkit-box}
 .askp.opbar.opsheet .opstrip:not([hidden]){display:none}
+
+/* ---- One page, round 2 (Kamal): the conversation centred before the first search, the trip-check
+   questions as the existing components inside it, and themes. ---- */
+.opchatslot:empty{display:none}
+.askp.opchat.opcentered{position:relative;z-index:auto;display:flex;flex-direction:column;margin-top:var(--s-5);background:var(--sheet);border-radius:var(--r-l);box-shadow:var(--shadow-2);overflow:visible}
+.askp.opcentered .ophd{display:none}
+.askp.opcentered .asklog{flex:none;max-height:none;overflow:visible;padding:var(--s-5) var(--s-5) var(--s-2)}
+.askp.opcentered .asklog:empty{display:none}
+.askp.opcentered .opform{border-top:1px solid var(--mist);padding:var(--s-4)}
+.askp.opcentered .opstrip{display:none}
+.op[data-state="empty"] .askp.opcentered .asklog:not(:empty){border-bottom:0}
+.opqw{margin:0 0 var(--s-2)}
+.opqw .q.opq{margin-top:0;padding-top:0;border-top:0}
+.opqw .seg{margin-top:var(--s-2)}
+.opqw .datepanel.dp-inline{max-width:100%}
+/* Themes: tokens only; an accent for decoration and a faint tint behind the conversation. */
+:root{--op-accent:var(--line-strong);--op-tint:transparent}
+[data-op-theme="coastal"]{--op-accent:var(--th-coastal);--op-tint:color-mix(in srgb,var(--th-coastal) 5%,transparent)}
+[data-op-theme="alpine"]{--op-accent:var(--th-alpine);--op-tint:color-mix(in srgb,var(--th-alpine) 5%,transparent)}
+[data-op-theme="desert"]{--op-accent:var(--th-desert);--op-tint:color-mix(in srgb,var(--th-desert) 6%,transparent)}
+[data-op-theme="city"]{--op-accent:var(--th-city);--op-tint:color-mix(in srgb,var(--th-city) 5%,transparent)}
+.askp.opchat{background-image:linear-gradient(var(--op-tint),var(--op-tint))}
+.ophero h1 span{text-decoration:underline;text-decoration-color:var(--op-accent);text-decoration-thickness:2px;text-underline-offset:10px}
+.opav{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-bottom:var(--s-1);border-radius:var(--r-pill);border:1px solid var(--op-accent);font-size:var(--fs-meta)}
+.opthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--s-3);border:0;margin:var(--s-2) 0 0;padding:0}
+.opthc{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet);cursor:pointer;min-height:44px;transition:box-shadow var(--dur-hover) var(--ease)}
+.opthc:hover{box-shadow:var(--ring-strong)}
+.opthc:has(.opthr:checked){box-shadow:var(--ring-sel-in)}
+.opthc:has(.opthr:focus-visible){outline:2px solid var(--terra);outline-offset:2px}
+.opthr{position:absolute;clip-path:inset(50%);width:1px;height:1px}
+.opthe{font-size:var(--fs-title)}
+.opthn{font-weight:500;font-size:var(--fs-ui);color:var(--ink)}
+.opthf{font-size:var(--fs-meta);color:var(--ash)}
+.op[data-state="empty"] .askp.opcentered .askin{min-height:6.5em}
+/* The picks, step by step (round 2): a slim progress bar; finished steps show their pick and reopen on a tap. */
+.opprog{list-style:none;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-5);padding:0 0 var(--s-3);border-bottom:1px solid var(--mist);font-size:var(--fs-meta)}
+.oppi{display:flex;min-width:0}
+.oppb{display:inline-flex;align-items:baseline;gap:var(--s-2);min-height:32px;padding:var(--s-1) var(--s-3);border-radius:var(--r-pill);color:var(--ash);text-align:left;border-bottom:2px solid transparent}
+.oppi.done .oppb{color:var(--ink)}
+.oppi.done button.oppb:hover{box-shadow:var(--ring-strong)}
+.oppi.now .oppb{color:var(--ink);font-weight:500;border-bottom-color:var(--op-accent)}
+.opps{color:var(--ash)}
+.oppk{color:var(--ash);font-weight:400;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opmix .msteps{display:none}
+@media (max-width:640px){.oppk{display:none}.opprog{gap:var(--s-1)}}
+@media (max-width:980px),(pointer:coarse){.oppb{min-height:44px}}

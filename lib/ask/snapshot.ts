@@ -108,6 +108,20 @@ export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: b
 export type Page = { sections: PageSection[]; in_view: { section: string; ids: string[] } | null; arrangement?: Arrangement };
 
 const SEC_RE = /^[a-z][a-z0-9_-]{0,40}$/;
+
+/**
+ * One page: the trip check before the first search, from the tab: the questions still open (code ids
+ * and their words) and the fields the traveler already answered. The model must not ask an answered
+ * field again (Kamal: his dates were asked three times). Plain short values only.
+ */
+export type TripCheck = { open: { id: string; text: string }[]; answered: string[] };
+export function cleanTripCheck(t: any): TripCheck | null {
+  if (!t || typeof t !== 'object') return null;
+  const id = (v: any) => (typeof v === 'string' && /^[a-z_][a-z0-9_:]{0,40}$/.test(v) ? v : '');
+  const open = (Array.isArray(t.open) ? t.open : []).slice(0, 3).map((q: any) => ({ id: id(q && q.id), text: typeof q?.text === 'string' ? q.text.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '' })).filter((q: any) => q.id);
+  const answered = [...new Set((Array.isArray(t.answered) ? t.answered : []).map(id).filter(Boolean))].slice(0, 10) as string[];
+  return open.length || answered.length ? { open, answered } : null;
+}
 /** The arrangement from the browser, checked: section ids only, flags as booleans. */
 export function cleanArrangement(a: any): Arrangement | null {
   if (!a || typeof a !== 'object' || !Array.isArray(a.sections)) return null;
@@ -226,7 +240,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number }) {
+export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -261,6 +275,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       subject: o.subject,
       changes_this_trip: o.changes,
       pending_proposal: o.pendingProposal || null,
+      trip_check: o.tripCheck || null,
       recent_turns: turns,
     });
   };

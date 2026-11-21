@@ -127,6 +127,15 @@ export function remoteBackend({ sample, data }) {
       return { ok: true, run: { ...body, result: withStaysFor(body.result) } };
     },
 
+    /** The signed-in traveler's settings (GET /api/prefs): { theme } or null. Never throws. */
+    async prefs() {
+      try { const res = await fetch('/api/prefs', { cache: 'no-store' }); return res.ok ? await res.json() : null; } catch { return null; }
+    },
+    /** Keep the traveler's settings (POST /api/prefs). Never throws. */
+    async savePrefs(p) {
+      try { await fetch('/api/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }); } catch { /* the tab keeps it */ }
+    },
+
     /**
      * Decision #73: the run's flights in another cabin (POST /api/cabin), asked for only
      * when the traveler taps that cabin. At most 1 Ignav call, none on a 3 h cache hit.

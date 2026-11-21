@@ -40,7 +40,9 @@ export type AskAction =
   | { type: 'undo'; what: string }
   // The one page (ITINERA_ONE_PAGE): an arrangement of the view (checked against the page), and "share this".
   | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
-  | { type: 'share'; what: string };
+  | { type: 'share'; what: string }
+  | { type: 'theme'; what: string }
+  | { type: 'step'; what: string; step: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). */
 export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean };
 
@@ -70,7 +72,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_flight: 'Checking the flight…', get_hotel: "Checking the hotel's listing…", city_guide: 'Reading the city guide…',
   explain_plan: 'Reading how we picked…', compare: 'Comparing them…', filter_current_results: 'Looking through what we found…',
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
-  show: 'Arranging the page…', share_link: 'Getting the link…',
+  show: 'Arranging the page…', share_link: 'Getting the link…', pick_theme: 'Opening the themes…', go_to_step: 'Opening that step…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -540,6 +542,19 @@ function showTool(c: ToolCtx, input: any): ToolOut {
   return { label, content: { applied: true, page_sections: arrangementDigest(r.arr, { available: a.on_demand.filter((x) => !r.arr.order.includes(x)), canBook: a.book === true }).sections, note: 'Shown on the page now (free, view only, undone by "undo"). Say the change in one sentence.' } };
 }
 
+/** Round 2: go to a step of the picks (flights, a city's hotel, the plan). Free; the page keeps the picks that still fit. */
+function stepTool(c: ToolCtx, input: any): ToolOut {
+  const label = TOOL_LABELS.go_to_step;
+  if (!c.result || !(c.result.plans || []).length) return err('The steps open once there are results with plans.', label);
+  const cities: string[] = Array.isArray(c.brief?.cities) && c.brief.cities.length > 1 ? c.brief.cities.map((x: any) => x.value) : [c.brief?.destination?.value].filter(Boolean);
+  const step = String(input.step || '').trim().toLowerCase().replace(':', '_');
+  const ok = step === 'flights' || step === 'plan' || cities.some((k) => step === `hotel_${k}`);
+  if (!ok) return err(`There is no step "${input.step}". The steps are flights, ${cities.map((k) => `hotel_${k}`).join(', ')} and plan.`, label);
+  const name = step === 'flights' ? 'the flights' : step === 'plan' ? 'your plan' : `the ${c.data.places?.cities?.[step.slice(6)]?.name || step.slice(6)} hotel`;
+  c.actions.push({ type: 'step', what: `Back to ${name}`, step });
+  return { label, content: { opened: step, note: `The page now shows ${name}; the other picks are kept where they still fit. Say so in one sentence.` } };
+}
+
 function shareTool(c: ToolCtx): ToolOut {
   const label = TOOL_LABELS.share_link;
   if (!c.runId) return err('A trip can be shared once it has been searched.', label);
@@ -564,6 +579,8 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'propose_brief_change') out = await proposeChange(c, inp);
     else if (name === 'show') out = showTool(c, inp);
     else if (name === 'share_link') out = shareTool(c);
+    else if (name === 'go_to_step') out = stepTool(c, inp);
+    else if (name === 'pick_theme') { c.actions.push({ type: 'theme', what: 'Opened the theme picker' }); out = { label: TOOL_LABELS.pick_theme, content: { shown: true, note: 'The picker is in the chat now. Say so in one short sentence.' } }; }
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

@@ -1593,3 +1593,57 @@ p.mchk{margin-top:var(--s-3)}
   .hmbox-phone{display:none}
 }
 @media (prefers-reduced-motion:reduce){.hmg,.hmrl{transition:none}}
+/* ===== Roadmap #26 + the living itinerary bar: a two-slot capsule (flight, stay), a rolling total, and phone ergonomics. Tokens only. ===== */
+/* The capsule: two slots on the chip fill; a chosen slot is a raised pill, an empty one reads "Choose a …". */
+.ibcap{flex:1 1 300px;min-width:0;max-width:560px;display:flex;flex-direction:row;gap:var(--s-1);margin:0;padding:var(--s-1);border-radius:var(--r-pill);background:var(--fill)}
+.ibslot{flex:1 1 0;min-width:0;min-height:44px;display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-1) var(--s-4) var(--s-1) var(--s-1);border:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:var(--shadow-1);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
+.ibslot:hover{box-shadow:var(--ring-strong)}
+.ibslot:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ibslot.ibempty{background:transparent;box-shadow:none;color:var(--ash)}
+.ibslot.ibempty:hover{background:var(--sheet);box-shadow:var(--ring)}
+.ibic,.ibth{flex:none;width:36px;height:36px;border-radius:var(--r-pill);overflow:hidden}
+.ibic{display:grid;place-items:center;background:var(--fill);color:var(--ink)}
+.ibempty .ibic{background:var(--sheet);color:var(--ash);box-shadow:var(--ring)}
+.ibth .pimg{width:100%;height:100%;aspect-ratio:1 / 1}
+.ibw{display:flex;flex-direction:column;min-width:0;line-height:var(--lh-snug)}
+.ibm,.ibs{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ibm{font-size:var(--fs-ui);font-weight:500}
+.ibempty .ibm{font-weight:400}
+.ibs{font-size:var(--fs-micro);color:var(--ash)}
+.ibs .tplus{vertical-align:baseline;line-height:inherit} /* inline in a one-line slot: a raised +1 would be clipped */
+/* A slot that is chosen fills in with a soft spring (200 ms, the drawer curve); the total rolls in tabular figures. */
+@keyframes ibfill{0%{opacity:.35;transform:scale(.94)}60%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
+.ibslot.ibfill{animation:ibfill var(--dur-hover) var(--ease-out)}
+.ibtot{font-variant-numeric:tabular-nums}
+.mixbar{justify-content:space-between}
+@media (prefers-reduced-motion:reduce){.ibslot{transition:none}.ibslot.ibfill{animation:none}}
+/* Nothing focused ever sits behind the bar (its height comes from the page, --ibar-h). */
+html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
+/* A chosen flight gives its icon's room to the times, so "7:05 am → 8:15 am +1" fits (375 px phones, the narrow desktop column). */
+.ibslot[data-slot="flight"]:not(.ibempty){padding-left:var(--s-4)}
+.ibslot[data-slot="flight"]:not(.ibempty) .ibic{display:none}
+/* The Plan page's Book drawer sits on the bar, which clears the home indicator. */
+.book{bottom:calc(var(--pbar-h,88px) + env(safe-area-inset-bottom,0px))}
+@media (max-width:640px){
+  /* Phones: the bar is fixed in thumb reach, above the home indicator: the tray, the capsule, then total and Review. */
+  .mixbar{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s-2) var(--s-3);margin:0;padding:var(--s-2) var(--s-4) calc(var(--s-2) + env(safe-area-inset-bottom,0px)) /* scale: the bar's padding plus the phone's home-indicator inset */}
+  .mixbar .mcmptrays,.mixbar .ibcap{grid-column:1 / -1}
+  .ibcap{max-width:none}
+  .ibslot{padding-right:var(--s-3)}
+  .ibic,.ibth{width:32px;height:32px}
+  .mixtot{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2)}
+  .mixtot .strong{font-size:var(--fs-title);font-weight:500}
+  .mixbar .btn{min-height:44px;padding:0 var(--s-5)}
+  /* The page keeps the bar's height free at its end, so the last card and the footer are never hidden. */
+  .page:has(.mixbar){padding-bottom:var(--ibar-h,160px)}
+  .pbar{padding-bottom:calc(var(--s-4) + env(safe-area-inset-bottom,0px)) /* scale: the bar's padding plus the phone's home-indicator inset */}
+  .pbar .btn{min-height:44px}
+  /* 44 px targets: suggested pairs, text buttons and disclosure summaries. */
+  .sug{min-height:44px}
+  button.ul,summary.ul,.brk summary,.morebtn{display:inline-flex;align-items:center;min-height:44px}
+  /* Only the hotel category chips scroll sideways: the trip chips wrap. */
+  .rail .heard{flex-wrap:wrap;overflow-x:visible;margin:var(--s-2) 0 0;padding:0;-webkit-mask-image:none;mask-image:none}
+  .rail .chip{max-width:100%;white-space:normal}
+  /* 16 px fields: iOS doesn't zoom the page when the keyboard opens. */
+  .page input:not([type="checkbox"]):not([type="radio"]),.page select{font-size:var(--fs-body)}
+}

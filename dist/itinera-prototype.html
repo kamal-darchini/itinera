@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Itinera — Phase 0 prototype (sample data)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1517,57 +1517,60 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Audit 7: one "Checked 2 h ago" per section. */
 .mchk{cursor:help}
 p.mchk{margin-top:var(--s-3)}
-/* Map-first hotel step (Designer option inside decisions #73, #80): a Grid · Map toggle above the hotels;
-   the map view is a compact list beside one calm grey OpenStreetMap map when the step is 640 px or wider
-   (the Plans step is 580 px at a 1024 px window, too narrow for two columns), and the map (260 px tall)
-   above the list below that. Price pins: ink, the chosen one terra. */
-.hmseg{margin:var(--s-3) 0 0}
-.hmseg button{min-height:36px}
-.hmcq{container-type:inline-size}
-.hmv{display:flex;flex-direction:column;gap:var(--s-4);margin-top:var(--s-4)}
-.hmap{order:-1;min-width:0}
-.hmbox{position:relative;display:block;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
-.hmbox-desk{display:none}
-.hmbox-phone{height:260px}
-.hmin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
-.hmg{position:absolute;z-index:1;transform:translate(-50%,-50%);transition:transform var(--dur-hover) var(--ease)}
-.hmg.on{z-index:3}
-.hmg.lift,.hmg.open,.hmg:focus-within{z-index:4}
-.hmg.lift{transform:translate(-50%,calc(-50% - var(--s-1)))}
-.hmpin{display:inline-flex;align-items:center;height:24px;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:var(--ink);color:var(--sheet);font:600 var(--fs-micro)/1 var(--f);white-space:nowrap;cursor:pointer;box-shadow:0 0 0 2px var(--sheet),var(--shadow-1) /* scale: map pin halo, sized to the tile */}
-.hmpin.on{background:var(--terra);color:var(--sheet)}
-.hmg.lift .hmpin{box-shadow:0 0 0 2px var(--sheet),var(--shadow-3) /* scale: map pin halo, lifted */}
-.hmpin:focus-visible,.hmgi:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
-.hmdot{position:absolute;width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink);transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--sheet) /* scale: map pin halo, sized to the tile */}
-.hmgl{position:absolute;left:50%;top:calc(100% + var(--s-2));transform:translateX(-50%);display:flex;flex-direction:column;min-width:220px;padding:var(--s-1);border-radius:var(--r-s);background:var(--sheet-2);box-shadow:var(--shadow-3)}
-.hmgl[hidden]{display:none}
-.hmgi{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:44px;padding:0 var(--s-3);border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:400 var(--fs-ui)/1.3 var(--f);text-align:left;cursor:pointer}
-.hmgi:hover{background:var(--tint)}
-.hmgi.on .num{color:var(--terra);font-weight:500}
-.hmgn{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hmfoot{margin-top:var(--s-2)}
-.hmlist{display:flex;flex-direction:column;overflow:hidden;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring)}
-.hmrow{border-top:1px solid var(--mist)}
-.hmrow:first-child{border-top:0}
-.hmrl{display:grid;grid-template-columns:56px minmax(0,1fr) auto auto;align-items:center;gap:var(--s-2) var(--s-3);min-height:96px;padding:var(--s-3) var(--s-4);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
-.hmrow:hover .hmrl{background:var(--tint)}
-.hmrow.sel .hmrl{box-shadow:var(--ring-sel-in)}
-.hmrow.off .hmrl{cursor:default;color:var(--ash)}
-.hmth,.hmth .pimg{display:block;width:56px;height:56px}
-.hmth .pimg{aspect-ratio:1 / 1;object-fit:cover;border-radius:var(--r-s)}
-.hmtx{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
-.hmname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.3}
-.hmtx small{font-size:var(--fs-meta);line-height:1.35}
-.hmpr{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
-.hmpr small{font-size:var(--fs-micro);color:var(--ash)}
-@container (min-width:640px){
-  .hmv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
-  .hmap{order:0}
-  .hmlist{max-height:520px;overflow-y:auto;overscroll-behavior:contain}
-  .hmbox-desk{display:block;height:520px}
-  .hmbox-phone{display:none}
+/* ===== Roadmap #26 + the living itinerary bar: a two-slot capsule (flight, stay), a rolling total, and phone ergonomics. Tokens only. ===== */
+/* The capsule: two slots on the chip fill; a chosen slot is a raised pill, an empty one reads "Choose a …". */
+.ibcap{flex:1 1 300px;min-width:0;max-width:560px;display:flex;flex-direction:row;gap:var(--s-1);margin:0;padding:var(--s-1);border-radius:var(--r-pill);background:var(--fill)}
+.ibslot{flex:1 1 0;min-width:0;min-height:44px;display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-1) var(--s-4) var(--s-1) var(--s-1);border:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:var(--shadow-1);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
+.ibslot:hover{box-shadow:var(--ring-strong)}
+.ibslot:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ibslot.ibempty{background:transparent;box-shadow:none;color:var(--ash)}
+.ibslot.ibempty:hover{background:var(--sheet);box-shadow:var(--ring)}
+.ibic,.ibth{flex:none;width:36px;height:36px;border-radius:var(--r-pill);overflow:hidden}
+.ibic{display:grid;place-items:center;background:var(--fill);color:var(--ink)}
+.ibempty .ibic{background:var(--sheet);color:var(--ash);box-shadow:var(--ring)}
+.ibth .pimg{width:100%;height:100%;aspect-ratio:1 / 1}
+.ibw{display:flex;flex-direction:column;min-width:0;line-height:var(--lh-snug)}
+.ibm,.ibs{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ibm{font-size:var(--fs-ui);font-weight:500}
+.ibempty .ibm{font-weight:400}
+.ibs{font-size:var(--fs-micro);color:var(--ash)}
+.ibs .tplus{vertical-align:baseline;line-height:inherit} /* inline in a one-line slot: a raised +1 would be clipped */
+/* A slot that is chosen fills in with a soft spring (200 ms, the drawer curve); the total rolls in tabular figures. */
+@keyframes ibfill{0%{opacity:.35;transform:scale(.94)}60%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
+.ibslot.ibfill{animation:ibfill var(--dur-hover) var(--ease-out)}
+.ibtot{font-variant-numeric:tabular-nums}
+.mixbar{justify-content:space-between}
+@media (prefers-reduced-motion:reduce){.ibslot{transition:none}.ibslot.ibfill{animation:none}}
+/* Nothing focused ever sits behind the bar (its height comes from the page, --ibar-h). */
+html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
+/* A chosen flight gives its icon's room to the times, so "7:05 am → 8:15 am +1" fits (375 px phones, the narrow desktop column). */
+.ibslot[data-slot="flight"]:not(.ibempty){padding-left:var(--s-4)}
+.ibslot[data-slot="flight"]:not(.ibempty) .ibic{display:none}
+/* The Plan page's Book drawer sits on the bar, which clears the home indicator. */
+.book{bottom:calc(var(--pbar-h,88px) + env(safe-area-inset-bottom,0px))}
+@media (max-width:640px){
+  /* Phones: the bar is fixed in thumb reach, above the home indicator: the tray, the capsule, then total and Review. */
+  .mixbar{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s-2) var(--s-3);margin:0;padding:var(--s-2) var(--s-4) calc(var(--s-2) + env(safe-area-inset-bottom,0px)) /* scale: the bar's padding plus the phone's home-indicator inset */}
+  .mixbar .mcmptrays,.mixbar .ibcap{grid-column:1 / -1}
+  .ibcap{max-width:none}
+  .ibslot{padding-right:var(--s-3)}
+  .ibic,.ibth{width:32px;height:32px}
+  .mixtot{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2)}
+  .mixtot .strong{font-size:var(--fs-title);font-weight:500}
+  .mixbar .btn{min-height:44px;padding:0 var(--s-5)}
+  /* The page keeps the bar's height free at its end, so the last card and the footer are never hidden. */
+  .page:has(.mixbar){padding-bottom:var(--ibar-h,160px)}
+  .pbar{padding-bottom:calc(var(--s-4) + env(safe-area-inset-bottom,0px)) /* scale: the bar's padding plus the phone's home-indicator inset */}
+  .pbar .btn{min-height:44px}
+  /* 44 px targets: suggested pairs, text buttons and disclosure summaries. */
+  .sug{min-height:44px}
+  button.ul,summary.ul,.brk summary,.morebtn{display:inline-flex;align-items:center;min-height:44px}
+  /* Only the hotel category chips scroll sideways: the trip chips wrap. */
+  .rail .heard{flex-wrap:wrap;overflow-x:visible;margin:var(--s-2) 0 0;padding:0;-webkit-mask-image:none;mask-image:none}
+  .rail .chip{max-width:100%;white-space:normal}
+  /* 16 px fields: iOS doesn't zoom the page when the keyboard opens. */
+  .page input:not([type="checkbox"]):not([type="radio"]),.page select{font-size:var(--fs-body)}
 }
-@media (prefers-reduced-motion:reduce){.hmg,.hmrl{transition:none}}
 
 </style>
 </head>
@@ -7023,156 +7026,6 @@ function minimap(hotel, anchor, w = MAP_W, h = MAP_H) {
   return { zoom, tiles, pin: at(hp), anchor: ap ? { ...at(ap), name: anchor.name || '' } : null };
 }
 
-// ============================================================================
-// MAP-FIRST HOTEL STEP (Designer option, decisions #73, #80): one calm grey map
-// of the chosen category's hotels, with a price pin each and the walk anchor's
-// dot. Same tiles, projection and credit as the snapshot above; no key, no call.
-//
-// Two boxes are drawn from the same hotels: 'desk' (520 px tall, beside the list
-// when the step is wide) and 'phone' (260 px tall, above it). Each renders a wider mosaic (w × h) than
-// the part every pin must fit in (fitW × fitH, centred), so a wider screen just
-// shows more streets around the same pins.
-// ============================================================================
-
-const HOTEL_MAP = {
-  desk: { w: 640, h: 520, fitW: 320, fitH: 480 },
-  phone: { w: 1024, h: 260, fitW: 300, fitH: 260 },
-};
-const PIN_H = 24;
-const PIN_GAP = 4;
-const ZOOM_MAX = 17;
-const ZOOM_MIN = 10;
-
-/** A price pin's width in px for its label (12 px semibold digits, 9 px padding each side). */
-const pinWidth = (label) => Math.round(String(label).length * 7 + 18);
-
-/**
- * The closest zoom (17 down to 10) at which every point fits in fitW × fitH, leaving room
- * for a pin's half width and height at each edge. 10 when even that is too close.
- */
-function fitZoom(points, fitW, fitH, padX = 48, padY = PIN_H) {
-  const pts = points.filter(ok);
-  for (let z = ZOOM_MAX; z >= ZOOM_MIN; z--) {
-    const px = pts.map((p) => worldPx(p.lat, p.lng, z));
-    const xs = px.map((p) => p.x);
-    const ys = px.map((p) => p.y);
-    if (Math.max(...xs) - Math.min(...xs) <= fitW - 2 * padX && Math.max(...ys) - Math.min(...ys) <= fitH - 2 * padY) return z;
-  }
-  return ZOOM_MIN;
-}
-
-const collide = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + PIN_GAP && Math.abs(a.y - b.y) < PIN_H + PIN_GAP;
-
-function groupLabel(members) {
-  const priced = members.filter((m) => Number.isFinite(m.total));
-  if (!priced.length) return `${members.length} hotels`;
-  const low = priced.reduce((a, b) => (b.total < a.total ? b : a));
-  return `${members.length} hotels · from ${low.label}`;
-}
-
-function asItem(members, x, y, at = null) {
-  const label = members.length === 1 ? members[0].label : groupLabel(members);
-  return { members, x, y, at, label, w: pinWidth(label) };
-}
-
-/**
- * Pins that never overlap illegibly. pins: [{ id, x, y, label, total }] in box px; selId: the chosen
- * hotel (placed first, so it moves least); bounds: { x0, y0, x1, y1 } a moved pin must stay in.
- * A pin that collides moves one pin-height up or down, or one width aside (a small dot keeps its true
- * spot, item.at); when no move is free, it joins the pin it hit as "2 hotels · from $480", and groups
- * that then touch merge too. keep: boxes a pin moves off when it can (the anchor's dot and name),
- * never merged. → [{ members, x, y, at, label, w }] (members in the order given).
- */
-function pinLayout(pins, selId = null, bounds = null, keep = []) {
-  const order = [...pins.filter((p) => p.id === selId), ...pins.filter((p) => p.id !== selId)];
-  const inside = (it) => !bounds || (it.x - it.w / 2 >= bounds.x0 && it.x + it.w / 2 <= bounds.x1 && it.y - PIN_H / 2 >= bounds.y0 && it.y + PIN_H / 2 <= bounds.y1);
-  const items = [];
-  for (const p of order) {
-    const it = asItem([p], p.x, p.y);
-    const hit = items.find((o) => collide(o, it));
-    const onKeep = keep.find((o) => collide(o, it));
-    if (!hit && !onKeep) { items.push(it); continue; }
-    // Spots just clear of what it hit (above, below, either side, the corners), nearest first.
-    const step = PIN_H + PIN_GAP;
-    const moves = [];
-    for (const o of [hit, onKeep].filter(Boolean)) {
-      const side = (o.w + it.w) / 2 + PIN_GAP;
-      for (const [x, y] of [[p.x, o.y - step], [p.x, o.y + step], [o.x + side, p.y], [o.x - side, p.y], [o.x + side, o.y - step], [o.x - side, o.y - step], [o.x + side, o.y + step], [o.x - side, o.y + step]]) {
-        moves.push(asItem([p], Math.round(x), Math.round(y), { x: p.x, y: p.y }));
-      }
-    }
-    moves.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
-    const free = (m) => inside(m) && !items.some((o) => collide(o, m)) && !keep.some((o) => collide(o, m));
-    // One pin moves aside per spot: when another already moved off this spot, a third merges instead of a stack.
-    const crowded = items.some((o) => o.at && Math.abs(o.at.x - p.x) < it.w && Math.abs(o.at.y - p.y) < PIN_H);
-    const moved = crowded ? null : moves.find(free) || (hit ? moves.find((m) => inside(m) && !items.some((o) => collide(o, m))) : null);
-    if (moved) { items.push(moved); continue; }
-    if (!hit) { items.push(it); continue; } // only the anchor in the way, and nowhere to go: the pin wins
-    const at = items.indexOf(hit);
-    items[at] = asItem([...hit.members, p], hit.x, hit.y, hit.at);
-  }
-  // A group grows wider as it gains a member: merge any that now touch, until none do.
-  for (let again = true; again;) {
-    again = false;
-    for (let i = 0; i < items.length && !again; i++) {
-      for (let j = i + 1; j < items.length; j++) {
-        if (!collide(items[i], items[j])) continue;
-        items[i] = asItem([...items[i].members, ...items[j].members], items[i].x, items[i].y, items[i].at);
-        items.splice(j, 1);
-        again = true;
-        break;
-      }
-    }
-  }
-  // Members read in the order they were given (the list's order).
-  const rank = new Map(pins.map((p, i) => [p.id, i]));
-  for (const it of items) it.members.sort((a, b) => rank.get(a.id) - rank.get(b.id));
-  return items;
-}
-
-/** The anchor's dot and its name to the right of it (as .manc and .manl draw them), as a box pins keep off. */
-function anchorBox(a) {
-  const w = Math.round(String(a.name || '').length * 6.5 + 28);
-  return { x: a.x - 6 + w / 2, y: a.y, w };
-}
-
-/**
- * The hotel map for one box size ('desk' | 'phone'). hotels: [{ id, lat, lng, label, total }] (label: "$542");
- * anchor: { name, lat, lng } | null. → { zoom, w, h, tiles, items, anchor } in box px, or null when no hotel
- * has coordinates. The anchor is left out when keeping it would push the zoom below 13 (too far to read).
- */
-function hotelMap(hotels, anchor, size = 'desk', selId = null) {
-  const box = HOTEL_MAP[size] || HOTEL_MAP.desk;
-  const pts = (hotels || []).filter(ok);
-  if (!pts.length) return null;
-  let zoom = fitZoom(pts, box.fitW, box.fitH);
-  let withAnchor = false;
-  if (ok(anchor)) {
-    const z = fitZoom([...pts, anchor], box.fitW, box.fitH);
-    if (z >= Math.min(13, zoom)) { zoom = z; withAnchor = true; }
-  }
-  const px = [...pts, ...(withAnchor ? [anchor] : [])].map((p) => worldPx(p.lat, p.lng, zoom));
-  const cx = (Math.min(...px.map((p) => p.x)) + Math.max(...px.map((p) => p.x))) / 2;
-  const cy = (Math.min(...px.map((p) => p.y)) + Math.max(...px.map((p) => p.y))) / 2;
-  const { w, h } = box;
-  const x0 = cx - w / 2;
-  const y0 = cy - h / 2;
-  const max = 2 ** zoom;
-  const tiles = [];
-  for (let ty = Math.floor(y0 / TILE); ty <= Math.floor((y0 + h) / TILE); ty++) {
-    if (ty < 0 || ty >= max) continue;
-    for (let tx = Math.floor(x0 / TILE); tx <= Math.floor((x0 + w) / TILE); tx++) {
-      const wx = ((tx % max) + max) % max;
-      tiles.push({ url: `${TILE_URL}/${zoom}/${wx}/${ty}.png`, left: Math.round(tx * TILE - x0), top: Math.round(ty * TILE - y0) });
-    }
-  }
-  const at = (p) => { const q = worldPx(p.lat, p.lng, zoom); return { x: Math.round(q.x - x0), y: Math.round(q.y - y0) }; };
-  const pins = pts.map((p) => ({ id: p.id, label: p.label, total: p.total, ...at(p) }));
-  const bounds = { x0: (w - box.fitW) / 2, y0: (h - box.fitH) / 2, x1: (w + box.fitW) / 2, y1: (h + box.fitH) / 2 };
-  const a = withAnchor ? { ...at(anchor), name: anchor.name || '' } : null;
-  return { zoom, w, h, tiles, items: pinLayout(pins, selId, bounds, a ? [anchorBox(a)] : []), anchor: a };
-}
-
 // ---- src/curation/mix.js ---------------------------------------------------
 // ============================================================================
 // MIX AND MATCH (decision #72, Kamal round 7): "start by a few flight options,
@@ -10050,8 +9903,7 @@ function tripUnavailable(reason) {
 // Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
 // The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
 // list (open, sort, filters, rows shown), the picks being compared (#17), the cabin, the
-// scroll position, each city's hotel category and rows shown (#80) and its Grid or Map view,
-// in sessionStorage.
+// scroll position and each city's hotel category and rows shown (#80), in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
 // dates, prices or anything the traveler typed.
@@ -10078,7 +9930,7 @@ const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE
 
 /**
  * A stored place, checked field by field: anything of the wrong shape is dropped, so a
- * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, cats, views, y } (each optional) | null.
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, cats, y } (each optional) | null.
  */
 function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -10118,14 +9970,6 @@ function cleanPlace(raw) {
       cats[name] = { key: c.key, shown: Number.isInteger(c.shown) && c.shown > 0 ? Math.min(c.shown, PLACE_MAX_SHOWN) : 0 };
     }
     p.cats = cats;
-  }
-  // The map-first hotel step (Designer option): each city's hotel view, 'grid' (the default) or 'map'.
-  if (raw.views && typeof raw.views === 'object' && !Array.isArray(raw.views)) {
-    const views = {};
-    for (const [name, v] of Object.entries(raw.views).slice(0, PLACE_MAX_PARTS)) {
-      if (PLACE_CAT_RE.test(name) && (v === 'map' || v === 'grid')) views[name] = v;
-    }
-    p.views = views;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
   return p;
@@ -12954,11 +12798,6 @@ function applyView(st, p) {
     to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
     to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
   }
-  // The map-first hotel step: each city's Grid or Map view.
-  for (const [name, v] of Object.entries(p.views || {})) {
-    if (!st.views) st.views = {};
-    st.views[name] = v === 'map' ? 'map' : 'grid';
-  }
 }
 
 /**
@@ -13026,7 +12865,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const st = S.mix;
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
-  const place = { step: st.step, views: st.views || {}, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
+  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -13522,91 +13361,6 @@ function categoryChipsHtml(name, cats, on) {
   }).join('')}</div>`;
 }
 
-// ---- Map-first hotel step (Designer option, decisions #73, #80) -------------------------------
-// A "Grid · Map" toggle above the hotels (kept with the place, st.views). Map: a compact list of the
-// category's hotels beside (≥ 1024 px) or under (narrower) one calm grey OpenStreetMap map with a
-// price pin per hotel (terra for the chosen one) and the walk anchor's dot. Pins that would overlap
-// move aside or merge into "2 hotels · from $480", which opens on tap. No key, no paid call.
-
-/** One city's hotel view: 'grid' (the default) or 'map'. */
-const hotelView = (st, name) => (st.views && st.views[name] === 'map' ? 'map' : 'grid');
-
-/** The segmented "Grid · Map" control. */
-function hotelViewToggleHtml(name, on) {
-  return `<div class="seg hmseg" role="group" aria-label="Show hotels as">${[['grid', 'Grid'], ['map', 'Map']].map(([k, l]) => `<button type="button" data-hview="${esc(`${name}|${k}`)}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>`;
-}
-
-/** "6 min walk" from a card's walk line; '' when unknown. */
-const shortWalk = (card) => (/unknown/i.test(card.walk) ? '' : card.walk.replace(/^about /i, '').replace(/ to .*$/, ''));
-
-/** A pin's spoken label: "Hotel name, $542, 6 min walk". */
-function hotelPinLabel(e) {
-  const walk = shortWalk(e.card);
-  return `${e.card.name}, ${e.priced.unpriced ? 'not priced for these dates' : e.priced.price}${walk ? `, ${walk}` : ''}${e.sel ? ', chosen' : ''}`;
-}
-
-/** One 96 px row of the map view's list: thumbnail, name, class · rating, walk, price, radio. */
-function hotelMapRowHtml(name, e) {
-  const { card, priced } = e;
-  const off = Boolean(priced.unpriced);
-  return `<div class="hmrow${e.sel ? ' sel' : ''}${off ? ' off' : ''}" data-hmrow="${esc(card.id)}">
-    <label class="hmrl">
-      <span class="hmth">${photoHtml(card, 'thumb')}</span>
-      <span class="hmtx"><span class="strong hmname">${esc(card.name)}</span><small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span></small><small class="ash">${esc(off ? UNPRICED_TEXT[priced.unpriced] : shortWalk(card) || card.walk)}</small></span>
-      <span class="hmpr num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
-      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${e.sel ? ' checked' : ''}${off ? ' disabled' : ''}>
-    </label>
-  </div>`;
-}
-
-/** One map box ('desk' | 'phone'): tiles, the anchor dot, the pins and groups. '' without coordinates. */
-function hotelMapBoxHtml(name, entries, size) {
-  const byId = new Map(entries.map((e) => [e.card.id, e]));
-  const sel = entries.find((e) => e.sel);
-  const anchor = (entries.find((e) => e.card.anchor_pt) || { card: {} }).card.anchor_pt || null;
-  const pts = entries.filter((e) => Number.isFinite(e.card.lat) && Number.isFinite(e.card.lng))
-    .map((e) => ({ id: e.card.id, lat: e.card.lat, lng: e.card.lng, label: e.priced.unpriced ? '—' : e.priced.price, total: e.priced.unpriced ? NaN : e.priced.total }));
-  const mm = hotelMap(pts, anchor, size, sel ? sel.card.id : null);
-  if (!mm) return '';
-  const pinBtn = (m, cls) => {
-    const e = byId.get(m.id);
-    return `<button type="button" class="${cls}${e.sel ? ' on' : ''}" data-hmpin="${esc(`${name}|${m.id}`)}" aria-label="${esc(hotelPinLabel(e))}">${cls === 'hmgi' ? `<span class="hmgn">${esc(e.card.name)}</span> ` : ''}<span class="num">${esc(m.label)}</span></button>`;
-  };
-  const items = mm.items.map((it, i) => {
-    const on = it.members.some((m) => byId.get(m.id).sel);
-    const ids = it.members.map((m) => m.id).join(' ');
-    const pos = `left:${it.x}px;top:${it.y}px`;
-    const dot = it.at ? `<span class="hmdot" style="left:${it.at.x}px;top:${it.at.y}px"></span>` : '';
-    if (it.members.length === 1) return `${dot}<span class="hmg${on ? ' on' : ''}" data-hmids="${esc(ids)}" style="${pos}">${pinBtn(it.members[0], 'hmpin')}</span>`;
-    const gid = `${name}_hm_${size}_${i}`;
-    const names = it.members.map((m) => byId.get(m.id).card.name).join(', ');
-    return `${dot}<span class="hmg${on ? ' on' : ''}" data-hmids="${esc(ids)}" style="${pos}"><button type="button" class="hmpin hmgrp${on ? ' on' : ''}" data-hmgrp="${esc(gid)}" aria-expanded="false" aria-controls="${esc(gid)}" aria-label="${esc(`${it.label}: ${names}. Show them.`)}"><span class="num">${esc(it.label)}</span></button><span class="hmgl" id="${esc(gid)}" hidden>${it.members.map((m) => pinBtn(m, 'hmgi')).join('')}</span></span>`;
-  }).join('');
-  return `<div class="hmbox hmbox-${size}">
-    <span class="hmin" style="width:${mm.w}px;height:${mm.h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
-      ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
-      ${items}</span>
-    <small class="mattr">© OpenStreetMap</small>
-  </div>`;
-}
-
-/**
- * The map view of one city's hotels. entries: [{ card, priced, sel }] in the category's order; labId:
- * what names the radiogroup. The list comes first (so the pins follow it in the tab order). Side by
- * side when the step is 640 px or wider (a 1180 px window and up beside the Plans rail); narrower,
- * the map is drawn above the list.
- */
-function hotelMapViewHtml(name, labId, entries) {
-  const sel = entries.find((e) => e.sel) || entries.find((e) => e.card.maps);
-  const anchor = (entries.find((e) => e.card.anchor_pt) || { card: {} }).card.anchor_pt;
-  const label = `Map of these hotels${anchor && anchor.name ? ` and ${anchor.name}` : ''}. Each price pin chooses its hotel.`;
-  return `<div class="hmcq"><div class="hmv">
-    <div class="hmlist" role="radiogroup" aria-labelledby="${esc(labId)}">${entries.map((e) => hotelMapRowHtml(name, e)).join('')}</div>
-    <div class="hmap" role="group" aria-label="${esc(label)}">${hotelMapBoxHtml(name, entries, 'desk')}${hotelMapBoxHtml(name, entries, 'phone')}
-      ${sel && sel.card.maps ? `<p class="hmfoot"><a class="ext" href="${esc(sel.card.maps)}" target="_blank" rel="noopener">${esc(`Open ${sel.card.name} in Google Maps`)}</a></p>` : ''}</div>
-  </div></div>`;
-}
-
 /**
  * The "See all N" block for one radio name. kind 'flight' | 'hotel'. items: every offer; view: listView's
  * result; rowHtml(o, i): one row. Closed: the button only.
@@ -13652,6 +13406,124 @@ function foldHtml(step, num, title, what, price) {
 
 /** Audit 7: " · Checked 2 h ago" after a hotel step's window line, the providers in its tooltip. */
 const checkedHtml = (chk) => (chk && chk.text ? ` <span class="mchk" title="${esc(chk.title)}">· ${esc(chk.text)}</span>` : '');
+
+// ---- Roadmap #26: the living itinerary bar --------------------------------------------------
+// The Plans bar is a two-slot capsule: the flight (airline, outbound times) and the stay (a small
+// photo, the name, the nights). A slot that changes fills in with a soft spring (≤ 240 ms) and the
+// total rolls to its new value (240 ms); neither moves with reduced motion. A slot is a button that
+// opens its step. 2 cities: the legs and the cities fold into "3 flights" / "2 hotels".
+
+const PLANE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 9.2l13-5.2-3.4 9.6-3.3-3.1-2.4 2.3.2-3.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+const BED_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 12.5v-8M1.5 10h13v2.5M14.5 10V8.2c0-1-.8-1.7-1.7-1.7H7v3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.2" cy="8.2" r="1.2" fill="currentColor"/></svg>';
+
+/** One slot: { kind: 'flight'|'hotel', key, empty, main, sub (HTML, already escaped), thumb (HTML), label }. */
+function barSlotHtml(sl) {
+  const media = sl.thumb ? `<span class="ibth" aria-hidden="true">${sl.thumb}</span>` : `<span class="ibic" aria-hidden="true">${sl.kind === 'flight' ? PLANE_ICON : BED_ICON}</span>`;
+  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}" aria-label="${esc(sl.label)}">${media}<span class="ibw"><span class="ibm">${esc(sl.main)}</span>${sl.sub ? `<span class="ibs num">${sl.sub}</span>` : ''}</span></button>`;
+}
+
+/** The chosen stay's photo row: the one its card drew (PHOTO_ROWS), else a fresh one (only its photo is read). */
+const barCard = (s) => PHOTO_ROWS.get(s.id) || hotelCard(s, '', '');
+const nightsText = (k) => `${k} night${k === 1 ? '' : 's'}`;
+const thumbOf = (card) => (card && card.photo && (card.photo.thumb || card.photo.main || card.photo.sample) ? photoHtml(card, 'thumb') : '');
+
+/** 1 city: the chosen flight's outbound ("7:40 am → 8:00 am⁺¹") and the chosen stay. */
+function oneCitySlots(flight, fc, cab, sel, hp, mkCard) {
+  const d = fc.dirs[0];
+  const airline = `${d.airline || fc.airline}${cab && cab !== 'economy' ? ` · ${CABIN_TEXT[cab] || cab}` : ''}`;
+  const later = d.arrPlus ? (d.arrPlus === 1 ? ' the next day' : ` ${d.arrPlus} days later`) : '';
+  const fl = {
+    kind: 'flight', key: flight.id, empty: false, main: airline,
+    sub: `${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}`,
+    label: `Flight: ${airline}, out ${d.dep} to ${d.arr}${later}. Change the flight`,
+  };
+  const priced = sel && !hp.unpriced;
+  const ho = priced
+    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), label: `Hotel: ${sel.name}, ${nightsText(hp.nights)}. Change the hotel` }
+    : { kind: 'hotel', key: '', empty: true, main: 'Choose a hotel', sub: sel ? esc('Not priced for these dates') : '', label: sel ? `Choose a hotel. ${sel.name} is not priced for these dates` : 'Choose a hotel' };
+  return { flight: fl, hotel: ho };
+}
+
+/** 2 cities: "3 flights" (the airlines) and "2 hotels" (the cities, the nights), or what is left to choose. */
+function twoCitySlots(flights, c, rows, mkCard) {
+  const airlines = flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: `${flights.length} flights`, sub: esc(airlines), label: `Flights: ${flights.length} flights, ${airlines}. Change the flights` };
+  const ok = rows.filter((x) => x.sel && !x.pr.unpriced);
+  const left = rows.filter((x) => !(x.sel && !x.pr.unpriced)).map((x) => cityName(x.city.city));
+  const nights = ok.reduce((t, x) => t + (x.pr.nights || 0), 0);
+  if (!ok.length) {
+    const main = rows.length === 1 ? 'Choose a hotel' : `Choose ${rows.length} hotels`;
+    return { flight: fl, hotel: { kind: 'hotel', key: '', empty: true, main, sub: '', label: `${main}: ${left.join(' and ')}` } };
+  }
+  const key = ok.map((x) => x.sel.id).join('|');
+  const thumb = thumbOf(mkCard(ok[0]));
+  if (left.length) {
+    const rest = `Choose a hotel in ${left.join(' and ')}`;
+    return { flight: fl, hotel: { kind: 'hotel', key, empty: true, main: `${ok.length} of ${rows.length} hotels`, sub: esc(rest), thumb, label: `Hotels: ${ok.length} of ${rows.length} chosen. ${rest}` } };
+  }
+  const cities = rows.map((x) => cityName(x.city.city)).join(' + ');
+  return { flight: fl, hotel: { kind: 'hotel', key, empty: false, main: `${rows.length} hotels`, sub: esc(`${cities} · ${nightsText(nights)}`), thumb, label: `Hotels: ${ok.map((x) => x.sel.name).join(' and ')}, ${nightsText(nights)}. Change the hotels` } };
+}
+
+/** The total's roll lasts this long (ms). */
+const ROLL_MS = 240;
+
+/**
+ * What the bar does after a redraw: which slots fill in (their pick changed to a chosen one) and
+ * whether the total rolls. Nothing on the first draw of a result, nothing with reduced motion.
+ * prev / next: { flight, hotel, total } (slot keys, '' when empty; the total or null).
+ */
+function barMotion(prev, next, reduce) {
+  if (!prev || reduce) return { fill: [], roll: null };
+  const fill = ['flight', 'hotel'].filter((k) => next[k] && next[k] !== prev[k]);
+  const roll = Number.isFinite(prev.total) && Number.isFinite(next.total) && prev.total !== next.total ? { from: prev.total, to: next.total } : null;
+  return { fill, roll };
+}
+
+/** The rolled total at t (0..1 of ROLL_MS): eased out, whole dollars, exactly `to` at the end. */
+function rollAt(from, to, t) {
+  const x = Math.min(1, Math.max(0, t));
+  return x >= 1 ? to : Math.round(from + (to - from) * (1 - (1 - x) ** 3));
+}
+
+/** After a redraw: fill the changed slots, roll the total, keep the page padded for the phone bar. */
+function animateBar(st, box) {
+  const bar = box.querySelector('.mixbar');
+  if (!bar) return;
+  const keyOf = (k) => { const el = bar.querySelector(`[data-slot="${k}"]`); return el && !el.classList.contains('ibempty') ? el.dataset.slotkey : ''; };
+  const tot = bar.querySelector('.ibtot');
+  const next = { flight: keyOf('flight'), hotel: keyOf('hotel'), total: tot ? Number(tot.dataset.total) : null };
+  const mo = barMotion(st.bar, next, reducedMotion());
+  st.bar = next;
+  mo.fill.forEach((k) => {
+    const el = bar.querySelector(`[data-slot="${k}"]`);
+    el.classList.add('ibfill');
+    el.addEventListener('animationend', () => el.classList.remove('ibfill'), { once: true });
+  });
+  if (mo.roll && tot) {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (!tot.isConnected) return;
+      const t = (now - t0) / ROLL_MS;
+      tot.textContent = fmtMoney(rollAt(mo.roll.from, mo.roll.to, t));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    tot.textContent = fmtMoney(mo.roll.from);
+    requestAnimationFrame(step);
+  }
+  padForBar(bar);
+}
+
+/** Phones: the bar is fixed to the bottom; the page keeps its height free (--ibar-h) so nothing hides behind it. */
+let BAR_RO = null;
+function padForBar(bar) {
+  const set = () => document.documentElement.style.setProperty('--ibar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  set();
+  if (BAR_RO) BAR_RO.disconnect();
+  if (typeof ResizeObserver !== 'function') return;
+  BAR_RO = new ResizeObserver(set);
+  BAR_RO.observe(bar);
+}
 
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
 function mixHtml() {
@@ -13743,14 +13615,7 @@ function mixHtml() {
     }
     // Roadmap #19: hotels priced here, but none passes every check: say so, and where to look.
     const none = all.length && !hp.picks.length ? `<p class="small ash">${esc(NO_HOTEL_PASSES_TEXT)}</p>` : '';
-    const gridLab = cats.length ? `${name}_cat_${cat.key}` : hid;
-    // The map-first option (Designer): a Grid · Map toggle when a shown hotel has coordinates; kept with the place.
-    const mapped = shown.some((p) => Number.isFinite(p.offer.lat) && Number.isFinite(p.offer.lng));
-    const asMap = mapped && hotelView(st, name) === 'map';
-    const toggle = mapped ? hotelViewToggleHtml(name, asMap ? 'map' : 'grid') : '';
-    const grid = toggle + (asMap
-      ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
-      : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
+    const grid = `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${cats.length ? `${name}_cat_${cat.key}` : hid}">${cards}</div>`;
     const tools = cats.length && (more > 0 || cat.key !== 'rec')
       ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
     const panel = cats.length
@@ -13760,6 +13625,7 @@ function mixHtml() {
   };
   let body = '';
   let pick = null;
+  let slots = null; // the itinerary bar's flight and stay slots (roadmap #26)
   if (!r.multi) {
     const m = st.m;
     // Decision #73: the cards are the shown cabin's flights; hotels re-price for the chosen one's window.
@@ -13793,6 +13659,7 @@ function mixHtml() {
     }
     const cab = flight.cabin || baseCabin(S.brief);
     pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null };
+    slots = oneCitySlots(flight, fc, cab, selStay, hp, barCard);
   } else {
     const m = st.m;
     const dates = multiCityDates(S.brief);
@@ -13842,6 +13709,7 @@ function mixHtml() {
       body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
     }
     pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
+    slots = twoCitySlots(flights, c, hotelRows, (x) => barCard(x.sel));
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
   // Audit 3: the parts of the open step that can be compared, for the tray above the bar.
@@ -13849,8 +13717,8 @@ function mixHtml() {
     ? (st.step === 'hotel' ? st.m.cities.map((x, i) => `mixh${i}`) : st.m.legs.map((x, i) => `mixf${i}`))
     : [st.step === 'hotel' ? 'mixh' : 'mixf'];
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
-    <p class="mixsel"><span class="small ash">Your pick</span><span class="mixwhat">${esc(pick.what)} + ${esc(pick.stays.filter(Boolean).join(' + ') || 'no hotel priced')}</span></p>
-    <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
+    <div class="mixsel ibcap" role="group" aria-label="Your itinerary">${barSlotHtml(slots.flight)}${barSlotHtml(slots.hotel)}</div>
+    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
@@ -13923,7 +13791,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -14017,7 +13885,6 @@ function wireMix() {
     redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
   wireCategories(box, st);
-  wireHotelMap(box, st);
   // Roadmap #17 + audit 3: Compare ticks (2 per part); the tray opens the side-by-side; Clear.
   box.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', (ev) => {
     st.ptr = 0;
@@ -14054,66 +13921,11 @@ function wireMix() {
   }));
   const rv = document.getElementById('mixReview');
   if (rv) rv.addEventListener('click', reviewMix);
+  // Roadmap #26: a bar slot opens its step and focuses its heading.
+  box.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.slot)));
+  animateBar(st, box);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
-}
-
-/**
- * The map-first hotel step: the Grid · Map toggle; a row hovered or focused lifts its pin; a pin
- * (or a hotel in an opened group) chooses that hotel and brings its row into view; a group opens
- * and closes on tap (Escape closes it).
- */
-function wireHotelMap(box, st) {
-  box.querySelectorAll('[data-hview]').forEach((b) => b.addEventListener('click', () => {
-    const [name, v] = b.dataset.hview.split('|');
-    if (hotelView(st, name) === v) return;
-    if (!st.views) st.views = {};
-    st.views[name] = v;
-    redrawMix(`[data-hview="${CSS.escape(b.dataset.hview)}"]`);
-    announce(v === 'map' ? 'Showing the hotels on a map.' : 'Showing the hotels as a grid.');
-  }));
-  box.querySelectorAll('[data-hmrow]').forEach((row) => {
-    const wrap = row.closest('.hmv');
-    const sel = `.hmg[data-hmids~="${CSS.escape(row.dataset.hmrow)}"]`;
-    const lift = (on) => wrap.querySelectorAll(sel).forEach((g) => g.classList.toggle('lift', on));
-    row.addEventListener('pointerenter', () => lift(true));
-    row.addEventListener('pointerleave', () => lift(row.contains(document.activeElement)));
-    row.addEventListener('focusin', () => lift(true));
-    row.addEventListener('focusout', () => lift(false));
-  });
-  box.querySelectorAll('[data-hmpin]').forEach((b) => b.addEventListener('click', () => {
-    const key = b.dataset.hmpin;
-    const [name, ...rest] = key.split('|');
-    const id = rest.join('|');
-    const m = /^mixh(\d?)$/.exec(name);
-    const radio = [...b.closest('.hmv').querySelectorAll('.hmlist .mradio')].find((r) => r.value === id);
-    if (m && radio && !radio.disabled && !radio.checked) {
-      st.note = null;
-      if (m[1] === '') st.s = id; else st.s[Number(m[1])] = id;
-      redrawMix(null);
-      // Focus stays on the pin in the box on screen (or on its group, now closed).
-      const seen = (x) => x.offsetParent !== null;
-      const pin = [...document.querySelectorAll(`#mixWrap [data-hmpin="${CSS.escape(key)}"]`)].find(seen)
-        || [...document.querySelectorAll(`#mixWrap .hmg[data-hmids~="${CSS.escape(id)}"] .hmgrp`)].find(seen);
-      if (pin) pin.focus({ preventScroll: true });
-      const nm = radio.closest('.hmrow').querySelector('.hmname');
-      announce(`${nm ? nm.textContent : 'Hotel'} chosen.`);
-    }
-    const row = document.querySelector(`#mixWrap .hmrow[data-hmrow="${CSS.escape(id)}"]`);
-    if (row) row.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
-  }));
-  box.querySelectorAll('[data-hmgrp]').forEach((b) => {
-    const g = b.closest('.hmg');
-    const panel = g.querySelector('.hmgl');
-    const set = (open) => { b.setAttribute('aria-expanded', String(open)); panel.hidden = !open; g.classList.toggle('open', open); };
-    b.addEventListener('click', () => set(b.getAttribute('aria-expanded') !== 'true'));
-    g.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Escape' || b.getAttribute('aria-expanded') !== 'true') return;
-      ev.stopPropagation();
-      set(false);
-      b.focus();
-    });
-  });
 }
 
 /**

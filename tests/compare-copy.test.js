@@ -108,7 +108,7 @@ test('#17 + audit 3/4 the Plans page: Compare ticks, a tray above the bar, the s
   // The tray sits in the bar, above the total: "2 selected · Compare" opens the dialog.
   const bar = h1.slice(h1.indexOf('class="mixbar"'));
   assert.match(bar, /<p class="mcmptray" data-tray="mixf"><span class="num">2 selected<\/span><span class="ash" aria-hidden="true">·<\/span><button class="ul mcmpgo" type="button" data-cmpopen="mixf" aria-haspopup="dialog" aria-label="Compare the two flights">Compare<\/button>/);
-  assert.ok(bar.indexOf('mcmptray') < bar.indexOf('class="mixsel"'), 'the tray is above the pick and total');
+  assert.ok(bar.indexOf('mcmptray') < bar.indexOf('class="mixsel'), 'the tray is above the pick and total');
   assert.doesNotMatch(h1, /class="mcmpp"/, 'the panel is not inline any more');
   const one = mixTestHtml(DATA, brief, result, (s) => { s.cmp = { mixf: [s.m.flights[0].id] }; });
   assert.match(one, /1 selected<\/span><span class="ash" aria-hidden="true">·<\/span><span class="ash">Tick one more to compare<\/span>/);

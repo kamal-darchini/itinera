@@ -1703,7 +1703,7 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .msplitstep{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1);border-radius:var(--r-pill);background:var(--fill)}
 .msplitb{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--r-pill);background:var(--sheet);color:var(--ink);font:400 var(--fs-title)/1 var(--f);box-shadow:var(--shadow-1);cursor:pointer}
 .msplitb:hover:not([disabled]){color:var(--ink-hover)}
-.msplitb:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.msplitb:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .msplitb[disabled]{opacity:.4;box-shadow:none;cursor:default}
 .msplitv{min-width:12ch;padding:0 var(--s-2);text-align:center;font-size:var(--fs-ui);color:var(--ink)}
 .msplitd{margin:var(--s-2) 0 0}

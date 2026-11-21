@@ -2052,3 +2052,4 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   body.opdock .opsite{margin-right:auto}
   .opsumline{min-height:3em}
 }
+.op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */

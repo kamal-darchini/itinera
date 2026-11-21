@@ -116,6 +116,34 @@ _Owner: PM. 2026-11-20. Queue for decision #70 (never idle). Goal #67: a profess
 
 ---
 
+---
+
+_Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev after 00054), the map snapshot and cabin buttons (#73)._
+
+**13 · Calm loading and empty states.** Plans, Plan, share-link open and trips list open with quiet placeholder shapes in the real layout, then fade in. No layout jump.
+- Size S · Calls: none · Kamal: no. Checks: (a) layout shift under 0.02; (b) a slow share link shows placeholders, never blank; (c) no animation with reduced motion.
+
+**14 · One type and spacing scale.** A 4 px grid, 5 text sizes, 2 weights, tabular numerals on every price, one set of radii and elevations.
+- Size M · Calls: none · Kamal: no. Checks: (a) a script finds no off-scale values (or each is justified); (b) prices line up at 375, 768 and 1280 px; (c) before and after screenshots of all screens.
+
+**15 · Book it: a clear hand-off.** Before leaving, one block per flight and stay says what to pick on the other site (flight numbers, room, rate, cancellation), and each button says where it opens.
+- Size M · Calls: none · Kamal: no. Checks: (a) every line comes from plan data, and a missing field drops its line; (b) it works for a mixed pick and for 2-city trips; (c) a new tab with `rel="noopener"` and a visible cue.
+
+**16 · Day-by-day trip timeline.** On Plan: Day 1 arrive and check in … Day N check out and fly home, from the chosen flights and stays.
+- Size M · Calls: none · Kamal: no. Checks: (a) overnight arrivals show "+1"; (b) check-in and check-out days match the hotel; 2-city shows both stays; (c) it reads with headings for VoiceOver and prints on one page.
+
+**17 · Compare two picks side by side.** Pin any two options, with only the differing rows marked and the price difference at the top.
+- Size M · Calls: none · Kamal: no. Checks: (a) the total difference equals the sum of the row differences; (b) it works at 400 px and by keyboard; (c) a mixed pick can be compared with a suggested plan.
+
+**18 · Keep my place.** Back, forward and refresh keep the scroll, the cabin and the mixed picks, and the share link carries the mix.
+- Size S · Calls: none · Kamal: no. Checks: (a) Plan → back restores the same place; (b) an invalid shared pick falls back with a calm note; (c) no personal data in the link.
+
+**19 · Honest wording and errors.** One voice ("We checked 40 hotels", never "No results"), a designed message for every odd state, and a one-line "what we did not check" under the totals.
+- Size S · Calls: none · Kamal: no. Checks: (a) no "undefined", "null" or raw ids in the UI; (b) each stubbed edge case names a next step; (c) Kamal reads the 10 key strings.
+
+**20 · Hotel facts in plain rows.** Check-in time, free cancellation until a date, breakfast, bed type, from fields the search already returns.
+- Size M · Calls: none if the fields are already in the rates response; otherwise stop and ask · Kamal: only if a new endpoint is needed. Checks: (a) fields confirmed in a recorded fixture first; (b) a missing field shows no row; (c) refundable date in hotel local time.
+
 ## Later / needs Kamal
 1. **Price watch:** re-check a saved trip daily and flag drops. It needs a scheduled job (a new cloud resource) and recurring paid calls.
 2. **Haiku critic / judge of fit (L10-2):** 1 paid call per search, about $0.001–0.003.

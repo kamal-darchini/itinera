@@ -1078,7 +1078,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mnext{margin-top:var(--s-5)}
 .mnext .btn{min-height:44px}
 /* Pick labels and their one reason line (from offer data). */
-.plabs{display:flex;flex-wrap:wrap;align-items:baseline;padding-right:var(--s-6);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.plabs{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4em;padding-right:var(--s-6);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
 .hcard .plabs{padding-top:var(--s-1)}
 .mwhy{color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
 /* "See all N": compact rows on the sheet, hairline separators, numbers tabular and right-aligned. */

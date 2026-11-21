@@ -1972,6 +1972,12 @@ function cabinsHtml(st) {
   return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin">${btns}</div><p class="small ash cabmsg" aria-live="polite">${msg}</p>`;
 }
 
+/** A cabin switch selects that cabin's Recommended flight (round 9), else its first. */
+function recommendedId(flights) {
+  const p = flightPicks(flights, S.brief).picks.find((x) => x.labels.includes('Recommended'));
+  return p ? p.offer.id : flights[0].id;
+}
+
 /** Show a cabin: switch at once when it is known, else load it (one call) and switch when it arrives. */
 async function chooseCabin(st, cabin) {
   const e = cabinEntry(st, cabin);
@@ -1981,7 +1987,7 @@ async function chooseCabin(st, cabin) {
     st.cabin = cabin;
     st.pending = null;
     st.msg = null;
-    st.f = cabin === baseCabin(S.brief) ? st.m.pick.flightId : e.flights[0].id;
+    st.f = cabin === baseCabin(S.brief) ? st.m.pick.flightId : recommendedId(e.flights);
     redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`);
     const f = cabinList(st).find((x) => x.id === st.f);
     announce(`${CABIN_TEXT[cabin]} selected.${f ? ` Flight ${fmtMoney(f.total)}.` : ''}`);
@@ -2005,7 +2011,7 @@ async function chooseCabin(st, cabin) {
   if (!res.ok) { st.msg = { kind: 'error', cabin }; redrawMix(sel); announce(cabinErrorText(cabin)); return; }
   if (!res.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(sel); return; }
   st.cabin = cabin;
-  st.f = res.flights[0].id;
+  st.f = recommendedId(res.flights);
   redrawMix(sel);
   announce(`${CABIN_TEXT[cabin]} prices loaded. ${cabinButton(cabin, map[cabin]).sub}.`);
 }
@@ -2039,13 +2045,13 @@ function wireCabins(box, st) {
 // Show 10 more and a bottom group for offers that miss a check or have no price. No new calls.
 
 /** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
-const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</span>` : '');
+const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true">·</span>')}</span>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick) {
   return `<label class="mcard fcard${checked ? ' sel' : ''}">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${recBadge(rec)}</span>
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${pick && pick.labels.length ? '' : recBadge(rec)}</span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
@@ -2060,7 +2066,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick) {
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
-      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${recBadge(rec)}</span>
+      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${pick && pick.labels.length ? '' : recBadge(rec)}</span>
       ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>

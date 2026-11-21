@@ -378,26 +378,35 @@ function askKeepChanges(list) {
 }
 
 /**
- * Apply the reply's actions with the page's own code. Each free change keeps its undo (this tab);
- * a new search keeps the run it came from, so undo reopens that run from the store (no search).
+ * Apply the reply's actions with the page's own code. The chat's changes are a stack in the tab
+ * (newest last): each free change keeps what was there before it (plain data, so undo also works
+ * after a reload), and a new search keeps the run it came from, so undo reopens that run from the
+ * store (no search). Undo takes the top entry off and puts it back.
  */
 function askApply(actions, c) {
   let list = askChanges();
   const notes = [];
   for (const a of actions || []) {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const note = (kind, extra = {}) => list.push({ id, when: new Date().toISOString(), what: String(a.what || '').slice(0, 100), kind, run_id: c.runId || '', ...extra });
-    if (a.type === 'filter' && a.view) { ASK.undo.set(id, ASK.hooks.applyView(a.view)); note('filter'); }
-    else if (a.type === 'choose' && a.id) { ASK.undo.set(id, ASK.hooks.choose(a.kind, a.id)); note('swap'); }
-    else if (a.type === 'brief' && a.ops) { ASK.undo.set(id, a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops)); note('trip'); }
-    else if (a.type === 'show' && a.steps && ASK.hooks.show) { ASK.undo.set(id, ASK.hooks.show(a.steps)); note('view'); }
+    const keep = (kind, was, extra = {}) => {
+      if (typeof was === 'function') ASK.undo.set(id, was); // a page that hands back a function (older hooks)
+      else if (!was) return; // nothing changed on the page, so nothing to undo
+      list.push({ id, when: new Date().toISOString(), what: String(a.what || '').slice(0, 100), kind, run_id: c.runId || '', ...(was && typeof was === 'object' ? { revert: was } : {}), ...extra });
+    };
+    if (a.type === 'filter' && a.view) keep('filter', ASK.hooks.applyView(a.view));
+    else if (a.type === 'choose' && a.id) keep('swap', ASK.hooks.choose(a.kind, a.id));
+    else if (a.type === 'brief' && a.ops) keep('trip', a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops));
+    // The one page (ITINERA_ONE_PAGE): an arrangement of the view (its undo is a function), and "share this".
+    else if (a.type === 'show' && a.steps && ASK.hooks.show) keep('view', ASK.hooks.show(a.steps));
     else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(); if (t) notes.push(t); }
-    else if (a.type === 'search' && a.ops) { note('brief', { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what); }
+    else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what); }
     else if (a.type === 'undo') {
       const last = list.pop();
       if (!last) continue;
       const fn = ASK.undo.get(last.id);
-      if (fn) { fn(); ASK.undo.delete(last.id); } else if (last.kind === 'brief' && last.from_run) ASK.hooks.reopenRun(last.from_run);
+      if (fn) { fn(); ASK.undo.delete(last.id); }
+      else if (last.kind === 'brief' && last.from_run) ASK.hooks.reopenRun(last.from_run);
+      else if (ASK.hooks.revert) ASK.hooks.revert(last);
     }
   }
   askKeepChanges(list);

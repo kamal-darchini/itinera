@@ -212,7 +212,6 @@ function compare(c: ToolCtx, input: any): ToolOut {
 function filterResults(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.filter_current_results;
   if (!c.result) return noResults(label);
-  if (c.result.multi) return err('Filtering by chat is not ready for 2-city trips yet; the filters on the page work.', label);
   const ff = (input.flight_filters || []).filter((k: string) => (ASK_FLIGHT_FILTERS as readonly string[]).includes(k));
   const hf = (input.hotel_filters || []).filter((k: string) => (ASK_HOTEL_FILTERS as readonly string[]).includes(k));
   const sort = (ASK_HOTEL_SORTS as readonly string[]).includes(input.hotel_sort) ? input.hotel_sort : 'rec';
@@ -220,6 +219,7 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
   const ok = (o: any) => Number.isFinite(o.total) && !(o.failures || []).length;
   let walkMax = 15;
   try { walkMax = walkLimit(c.brief, c.data.config, c.result.suspended_toggles || []) || 15; } catch { /* default */ }
+  if (c.result.multi) return filterMulti(c, ff, hf, sort, max, walkMax, label);
   const flights = sortFlights(filterFlights((c.result.flights || []).filter(ok), ff), 'price');
   const pickedF = resultPool(c.result).flights.get(String(c.picked.flight_id || '')) || (c.result.plans?.[0]?.flight) || flights[0];
   const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort === 'rec' ? 'price' : sort);
@@ -233,8 +233,8 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
     pairs = pairs.sort((a, b) => a.total - b.total);
   }
   const words = [
-    ...ff.map((k: string) => ({ nonstop: 'nonstop only', max1: 'max 1 stop', morning: 'morning departures', noredeye: 'no red-eyes' } as any)[k]),
-    ...hf.map((k: string) => ({ five: '5★ only', four: '4★+', freecancel: 'free cancellation', walk: `under ${walkMax} min walk` } as any)[k]),
+    ...ff.map((k: string) => FLIGHT_WORDS[k]),
+    ...hf.map((k: string) => hotelWords(walkMax)[k]),
     ...(sort !== 'rec' ? [`hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : []),
     ...(max > 0 ? [`up to ${fmtMoney(max)} in all`] : []),
   ];
@@ -251,6 +251,40 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
       ...(max > 0 ? { pairs_under_max: pairs.length, top_pairs: pairs.slice(0, 3) } : {}),
       applied: Boolean(any && words.length),
       note: any ? 'Shown on the page now (free: the results already found). Say so in one sentence.' : 'Nothing we found matches, so the page is unchanged. The same route and dates would return the same flights; a change to the trip might help.',
+    },
+  };
+}
+
+const FLIGHT_WORDS: Record<string, string> = { nonstop: 'nonstop only', max1: 'max 1 stop', morning: 'morning departures', noredeye: 'no red-eyes' };
+const hotelWords = (walkMax: number): Record<string, string> => ({ five: '5★ only', four: '4★+', freecancel: 'free cancellation', walk: `under ${walkMax} min walk` });
+
+/**
+ * A 2-city trip: the same filters on every leg's flight list and every city's hotel list (the
+ * page's own lists, mixf0… and mixh0…). Applied only when each list keeps at least one option;
+ * otherwise nothing changes and the counts per leg and city say where nothing matches.
+ */
+function filterMulti(c: ToolCtx, ff: string[], hf: string[], sort: string, max: number, walkMax: number, label: string): ToolOut {
+  const priced = (o: any) => Number.isFinite(o && o.total);
+  const legs = (c.result.legs || []).map((l: any) => {
+    const list = sortFlights(filterFlights(((l && l.flights) || []).filter(priced), ff), 'price');
+    return { leg: `${cityName(c.data.places, l.from)} → ${cityName(c.data.places, l.to)}`, flights_matching: list.length, top_flights: list.slice(0, 2).map((f: any) => flightFacts(f)) };
+  });
+  const cities = (c.result.cities || []).map((x: any) => {
+    const all = Array.isArray(x && x.stays) ? x.stays : Object.values((x && x.stays) || {}).flat();
+    const list = sortHotels(filterHotels((all as any[]).filter(priced), hf, walkMax), sort === 'rec' ? 'price' : sort);
+    return { city: cityName(c.data.places, x.city), hotels_matching: list.length, top_hotels: list.slice(0, 2).map((s: any) => hotelFacts(s)) };
+  });
+  const words = [...ff.map((k) => FLIGHT_WORDS[k]), ...hf.map((k) => hotelWords(walkMax)[k]), ...(sort !== 'rec' ? [`hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : [])];
+  const any = (!ff.length || legs.every((l: any) => l.flights_matching > 0)) && (!(hf.length || sort !== 'rec') || cities.every((x: any) => x.hotels_matching > 0));
+  const applied = Boolean(any && words.length);
+  if (applied) c.actions.push({ type: 'filter', what: `Showing ${words.join(', ')} on every leg and city`, view: { flight_filters: ff, hotel_filters: hf, hotel_sort: sort, max_total_usd: -1 } });
+  return {
+    label,
+    content: {
+      flight_filters: ff, hotel_filters: hf, hotel_sort: sort, legs, cities, applied,
+      ...(max > 0 ? { max_total_usd: 'not used on a 2-city trip: each plan total is on the page' } : {}),
+      note: applied ? 'Shown on the page now, on every leg and city (free: the results already found). Say so in one sentence.'
+        : 'Nothing changed on the page: at least one leg or city has no option that matches (see the counts). Say which, in words.',
     },
   };
 }

@@ -101,6 +101,22 @@ export function remoteBackend({ sample, data }) {
     },
 
     /**
+     * Decision #73: the run's flights in another cabin (POST /api/cabin), asked for only
+     * when the traveler taps that cabin. At most 1 Ignav call, none on a 3 h cache hit.
+     * → { ok: true, flights, closest, checked_at } | { ok: false, message }. Never throws.
+     */
+    async searchCabin(runId, cabin) {
+      try {
+        const res = await fetch('/api/cabin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run_id: runId, cabin }) });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(body.flights)) return { ok: false, reason: body.reason || 'error', message: body.message || '' };
+        return { ok: true, flights: body.flights, closest: Boolean(body.closest), checked_at: body.checked_at || null };
+      } catch {
+        return { ok: false, reason: 'offline', message: '' };
+      }
+    },
+
+    /**
      * Roadmap #7: one answer from the rating card ({ rating } or { chosen_plan }).
      * Same-origin POST; the server allows it only while ITINERA_RATING_OPEN is on.
      * -> { ok: true, rating, chosen_plan } | { ok: false, status }. Never throws.

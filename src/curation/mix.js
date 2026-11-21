@@ -5,6 +5,7 @@
 //   mixOneCity(result, ctx)          → { flights, hotels, suggestions, pick }
 //   mixTwoCity(result, brief, dates) → { legs: [{ flights }], cities: [{ hotels }], suggestions, pick }
 //   hotelPrice(...)                  → the hotel priced for the chosen flight's dates, or why not
+//   cabinFlightList / cabinButton    → decision #73: the cabin choice above the flight cards
 //
 // Plain code from offers already found: no call, no model. The suggested plans
 // (Lowest price, More comfort …) come first, in their order (the AI layout's
@@ -16,7 +17,7 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate } from './time.js';
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
-import { missCaveat } from './options.js';
+import { missCaveat, isNearMiss } from './options.js';
 
 export const MIX_FLIGHTS = 5; // per trip (1 city) or per leg (2 cities)
 export const MIX_HOTELS = 6; // per city
@@ -191,4 +192,54 @@ export function cityPool(city, w) {
 /** "Oct 2 – 8 · 6 nights" for the window a hotel is priced for. */
 export function windowText(checkIn, checkOut, nights) {
   return `${fmtDateRange(checkIn, checkOut)} · ${nights} night${nights === 1 ? '' : 's'}`;
+}
+
+// ---- Decision #73 (Kamal): the cabin choice above "Choose your flight" -----------------------
+// Economy (or the cabin the traveler asked for) comes from the search; the better cabin
+// from the upgrade search when it ran (#65); any other cabin from one Ignav call made only
+// when the traveler taps it (POST /api/cabin). Prices are the fare for the whole party.
+
+export const CABIN_CHOICES = ['economy', 'premium_economy', 'business'];
+export const CABIN_TEXT = { economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' };
+
+/** The search's own cabin (the brief's, Economy when it says nothing). */
+export function baseCabin(brief) {
+  return (brief && brief.cabin && brief.cabin.value) || 'economy';
+}
+
+/** The cabins the control offers: Economy, Premium economy, Business, and the brief's own if it is another (First). */
+export function cabinOptions(brief) {
+  const base = baseCabin(brief);
+  return CABIN_CHOICES.includes(base) ? [...CABIN_CHOICES] : [...CABIN_CHOICES, base];
+}
+
+/**
+ * A cabin's flights for the cards: those that pass every check, cheapest first; when
+ * none does, the near misses (each card says what it misses), with closest: true.
+ */
+export function cabinFlightList(flights, brief, max = MIX_FLIGHTS) {
+  const list = (flights || []).filter(Boolean);
+  const pass = list.filter(mixPasses).sort(mixByTotal);
+  if (pass.length) return { flights: mixUniq(pass, max), closest: false };
+  return { flights: mixUniq(list.filter((f) => isNearMiss(f, brief)).sort(mixByTotal), max), closest: true };
+}
+
+/**
+ * One cabin button's words. entry: undefined (not loaded) | { status: 'loading' | 'error' }
+ * | { status: 'ready', flights }. → { name, sub, text }, e.g. "Premium economy · from $2,940".
+ */
+export function cabinButton(cabin, entry) {
+  const name = CABIN_TEXT[cabin] || cabin;
+  let sub = 'See price';
+  if (entry && entry.status === 'loading') sub = 'Loading…';
+  else if (entry && entry.status === 'ready') {
+    const totals = (entry.flights || []).map((f) => f.total).filter(Number.isFinite);
+    sub = totals.length ? `from ${fmtMoney(Math.min(...totals))}` : 'None found';
+  }
+  return { name, sub, text: `${name} · ${sub}` };
+}
+
+/** The plain failure line under the control. */
+export function cabinErrorText(cabin) {
+  return `Couldn't load ${CABIN_TEXT[cabin] || cabin} prices. Try again`;
 }

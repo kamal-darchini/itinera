@@ -59,6 +59,9 @@ export type RunRecord = {
   fresh?: boolean;
   /** Polish 3: ms from the start of the run until the plans were sent (the layout follows as a second event). */
   result_ms?: number;
+  /** Roadmap #27: a night moved between the cities of run `shift_of`; `split` = the new nights per city. */
+  shift_of?: string;
+  split?: number[];
 };
 
 /**

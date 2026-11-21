@@ -29,7 +29,7 @@ import {
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
-import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween, fmtDuration, localDate } from '../curation/time.js';
+import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween, fmtDuration, localDate, fmtShortDate } from '../curation/time.js';
 import { missCaveat, isNearMiss } from '../curation/options.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
@@ -46,6 +46,7 @@ import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.
 import { pwHeadline, pwAgesLine, pwTrackedLine, pwHistoryRows } from '../curation/price-watch.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
 import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
+import { currentSplit, searchedSplit, stepSplit, sameSplit, validSplit, splitBrief, splitText, splitShort, keptPick } from '../curation/split.js';
 import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, tripEntry, tripMeta, tripSummary, compareTrips, TRIPS_MAX, TRIPS_COMPARE } from './trips.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
@@ -248,7 +249,9 @@ function cityChips(b) {
   const dates = multiCityDates(b);
   return b.cities.map((c, i) => {
     const range = dates ? (i === 0 ? fmtDateRange(dates.start, dates.change) : fmtDateRange(dates.change, dates.end)) : '';
-    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}`, mark: c.nights ? c.mark : 'inferred' };
+    // Roadmap #27: a night moved on the Plans page reads "(you set it)"; the searched split stays on the stepper.
+    const own = c.mark === 'set' && Number.isInteger(c.base_nights) && c.base_nights !== c.nights ? ' (you set it)' : '';
+    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}${own}`, mark: c.nights ? c.mark : 'inferred' };
   });
 }
 
@@ -2106,7 +2109,7 @@ function mixState() {
   if (S.mix && S.mix.for === r) return S.mix;
   if (r.multi) {
     const m = mixTwoCity(r, multiCityDates(S.brief));
-    S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds] };
+    S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds], split: { pend: null, status: 'idle', msg: null } };
   } else {
     const m = mixOneCity(r, ctx(), cityName(S.brief.destination.value));
     // Decision #73: the cabin shown starts as the search's own (the brief's, else Economy).
@@ -2128,7 +2131,8 @@ const hasWindow = () => typeof window !== 'undefined' && typeof location !== 'un
 
 /** The pair (and cabin, when not the search's own) as a link carries it. */
 function pickOf(st) {
-  if (S.result.multi) return { f: st.f, s: st.s };
+  // Roadmap #27: a link to a trip with a night moved carries its split (n=5-2).
+  if (S.result.multi) return { f: st.f, s: st.s, n: S.brief.cities.some((c) => Number.isInteger(c.base_nights)) ? currentSplit(S.brief) : null };
   return { f: st.f, s: st.s, c: st.cabin !== baseCabin(S.brief) ? st.cabin : null };
 }
 
@@ -2174,6 +2178,8 @@ function applyView(st, p) {
     to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
     to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
   }
+  // Roadmap #27: a split chosen on the stepper and not updated yet.
+  if (st.split && p.pend) setPendingSplit(st, p.pend);
   // The map-first hotel step: each city's Grid or Map view.
   for (const [name, v] of Object.entries(p.views || {})) {
     if (!st.views) st.views = {};
@@ -2204,6 +2210,8 @@ function applyPick(st, pick) {
       if (s) st.s[i] = s.id; else note = 'unknown';
     });
     if ((pick.f && fl.length !== st.m.legs.length) || (pick.s && sl.length !== st.m.cities.length)) note = 'unknown';
+    // Roadmap #27: a link whose split isn't the one on screen shows it as pending (no call until Update).
+    if (pick.n) setPendingSplit(st, pick.n);
   } else {
     const base = baseCabin(S.brief);
     const want = pick.c || base;
@@ -2247,6 +2255,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
   const place = { step: st.step, views: st.views || {}, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
+  if (st.split && st.split.pend) place.pend = st.split.pend; // roadmap #27: a split chosen, not updated yet
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -3195,7 +3204,7 @@ function mixHtml() {
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
-  return `<div class="mix" id="mix">${note}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  return `<div class="mix" id="mix">${note}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**
@@ -3241,6 +3250,160 @@ export function compareTestHtml(data, brief, result, setup, name) {
   return x ? comparePanelHtml(name, x.model, x.selId) : '';
 }
 
+// ---- Roadmap #27: shift a night, keep the flights ------------------------------------------
+// On a 2-city trip a stepper moves one night between the cities. A tick only changes the
+// split shown as pending (no call); "Update hotels and the hop flight" asks the backend
+// (POST /api/split: at most 1 Ignav call for the hop, none for train/bus or on my own, plus the
+// two cities' stay windows). The answer is a run of its own: its link carries the split, Back
+// returns to the run before it, and the flights out and home the traveler chose stay chosen.
+
+/** May the page move a night: a 2-city run with an id, and a backend that can (live prices on, or the prototype). */
+const canShiftSplit = () => Boolean(BACKEND && BACKEND.shiftSplit && S.runId && (!S.sample || BACKEND.runsInTab));
+
+/** Show `nights` as the pending split, when it is a valid other split of this trip; the split on screen clears it. */
+function setPendingSplit(st, nights) {
+  const now = currentSplit(S.brief);
+  if (!now || !validSplit(nights, now[0] + now[1])) return;
+  st.split.pend = sameSplit(nights, now) ? null : [...nights];
+  st.split.status = 'idle';
+  st.split.msg = null;
+}
+
+/** The split control above the steps: "Lisbon 4 nights · Porto 3", − / +, and Update once it moved. */
+function splitHtml(st) {
+  const b = S.brief;
+  const now = currentSplit(b);
+  const dates = multiCityDates(b);
+  if (!st.split || !now || !dates || now[0] + now[1] < 2 || !canShiftSplit()) return '';
+  const sp = st.split;
+  const shown = sp.pend || now;
+  const names = b.cities.map((c) => cityName(c.value));
+  const busy = sp.status === 'loading';
+  const less = stepSplit(shown, -1);
+  const more = stepSplit(shown, 1);
+  const fly = b.between && b.between[0] && b.between[0].mode === 'flight';
+  const searched = searchedSplit(b);
+  const shd = multiCityDates(splitBrief(b, shown));
+  const daysLine = `${names[0]} ${fmtDateRange(shd.start, shd.change)} · ${names[1]} ${fmtDateRange(shd.change, shd.end)}. Your flights out and home stay the same.`;
+  const toSearched = sp.pend && sameSplit(sp.pend, searched);
+  const goText = toSearched ? `Show the plans for ${splitShort(searched)}` : fly ? 'Update hotels and the hop flight' : 'Update hotels';
+  const what = toSearched ? 'These are the plans you searched, so nothing new is looked up.'
+    : `Updating looks up hotels in both cities for these nights${fly ? ` and the ${names[0]} → ${names[1]} flight on ${fmtShortDate(shd.change)}` : ''}.`;
+  const pend = sp.pend ? `<div class="msplitp" role="status">
+      <p class="small">The plans below are still for ${esc(splitShort(now))}. ${esc(what)}</p>
+      <p class="msplita"><button class="btn sm" type="button" data-splitgo${busy ? ' disabled aria-busy="true"' : ''}>${busy ? 'Updating…' : esc(goText)}</button>${busy ? '' : `<button class="ul" type="button" data-splitundo>Keep ${esc(splitShort(now))}</button>`}</p>
+      ${sp.msg ? `<p class="small msplite">${esc(sp.msg)}</p>` : ''}
+    </div>` : '';
+  // The searched split (Claude's reading, or the traveler's answer) stays in view, one tap away.
+  const by = b.cities[0].base_mark === 'read' ? 'Claude read' : 'You searched';
+  const own = !sameSplit(now, searched) && !sp.pend
+    ? `<p class="small ash msplitw"><span class="msplitmark">You set it</span> ${esc(`${by} ${names[0]} ${searched[0]} · ${names[1]} ${searched[1]}.`)} <button class="ul" type="button" data-splitback>Back to ${esc(splitShort(searched))}</button></p>` : '';
+  return `<section class="msplit" aria-labelledby="msplitH"${busy ? ' aria-busy="true"' : ''}>
+    <div class="msplitrow">
+      <h3 class="msplith" id="msplitH">Nights in each city</h3>
+      <div class="msplitstep" role="group" aria-labelledby="msplitH" data-splitgroup>
+        <button class="msplitb" type="button" data-split="-1" aria-label="${esc(`One night less in ${names[0]}, one more in ${names[1]}`)}"${!less || busy ? ' disabled' : ''}><span aria-hidden="true">−</span></button>
+        <output class="msplitv num">${esc(splitText(shown, names))}</output>
+        <button class="msplitb" type="button" data-split="1" aria-label="${esc(`One night more in ${names[0]}, one less in ${names[1]}`)}"${!more || busy ? ' disabled' : ''}><span aria-hidden="true">+</span></button>
+      </div>
+    </div>
+    <p class="small ash msplitd">${esc(daysLine)}</p>
+    ${own}${pend}
+  </section>`;
+}
+
+function wireSplit(box, st) {
+  const tick = (d) => {
+    if (!st.split || st.split.status === 'loading') return;
+    const next = stepSplit(st.split.pend || currentSplit(S.brief), d);
+    if (!next) return;
+    setPendingSplit(st, next);
+    // Focus stays on the button pressed; at a bound (now disabled) it moves to the other one.
+    redrawMix(`[data-split="${d}"]`);
+    const same = document.querySelector(`#mixWrap [data-split="${d}"]`);
+    const other = document.querySelector(`#mixWrap [data-split="${-d}"]`);
+    if (same && same.disabled && other) other.focus({ preventScroll: true });
+    announce(splitText(next, S.brief.cities.map((c) => cityName(c.value))));
+  };
+  box.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', () => tick(Number(b.dataset.split))));
+  // Keyboard: the arrow keys move a night while focus is on the stepper (the buttons also work with Enter and Space).
+  const g = box.querySelector('[data-splitgroup]');
+  if (g) g.addEventListener('keydown', (ev) => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[ev.key];
+    if (!d) return;
+    ev.preventDefault();
+    tick(d);
+  });
+  const go = box.querySelector('[data-splitgo]');
+  if (go) go.addEventListener('click', () => updateSplit(st));
+  const undo = box.querySelector('[data-splitundo]');
+  if (undo) undo.addEventListener('click', () => { setPendingSplit(st, currentSplit(S.brief)); redrawMix('[data-split="1"]'); announce(`Kept ${splitText(currentSplit(S.brief), S.brief.cities.map((c) => cityName(c.value)))}.`); });
+  const back = box.querySelector('[data-splitback]');
+  if (back) back.addEventListener('click', () => { setPendingSplit(st, searchedSplit(S.brief)); redrawMix('[data-splitgo]'); });
+}
+
+/** "Update": one backend call, then the new run on screen with the traveler's flights out and home kept. */
+async function updateSplit(st) {
+  const sp = st.split;
+  if (!sp || !sp.pend || sp.status === 'loading' || !canShiftSplit()) return;
+  const want = sp.pend;
+  const runId = S.runId;
+  const names = S.brief.cities.map((c) => cityName(c.value));
+  sp.status = 'loading';
+  sp.msg = null;
+  redrawMix('[data-splitgo]');
+  announce(`Updating the plans for ${splitText(want, names)}.`);
+  const res = await BACKEND.shiftSplit(runId, want, { f: [st.f[0], st.f[st.f.length - 1]] });
+  if (S.mix !== st || S.runId !== runId) return; // the page moved on
+  if (!res.ok) {
+    sp.status = 'error';
+    sp.msg = res.message || "Couldn't update the plans for these nights. Try again";
+    redrawMix('[data-splitgo]');
+    announce(sp.msg);
+    return;
+  }
+  // Back to this run shows it as it is (its place is kept without the pending split).
+  const prev = { f: [...st.f], hotels: st.s.map((id) => { const x = stayById(st, id); return x ? { id: x.id, hotel_id: x.hotel_id, source: x.source } : null; }) };
+  sp.pend = null;
+  sp.status = 'idle';
+  savePlace({ scroll: true });
+  const run = res.run;
+  S.brief = run.brief;
+  S.result = run.result;
+  S.runId = run.id;
+  S.checkedAt = run.checked_at;
+  S.sample = run.sample;
+  S.now = Date.now();
+  S.swaps = {};
+  S.nearby = null;
+  S.priceChange = null;
+  S.mix = null;
+  // A new history entry (no hashchange: the page is drawn here), so Back returns to the run before.
+  try { history.pushState(history.state, '', plansHash(run.id)); } catch { /* the address keeps the old link; the page is right */ }
+  const nst = mixState();
+  nst.step = st.step;
+  if (st.views) nst.views = { ...st.views };
+  const keep = keptPick(prev, S.result);
+  if (keep) {
+    keep.f.forEach((id, i) => { if (id) nst.f[i] = id; });
+    keep.s.forEach((id, i) => { if (id) nst.s[i] = id; });
+  }
+  noteTrip(); // roadmap #10: the shifted trip has its own row in Your trips
+  renderPlans();
+  const el = document.querySelector('#mixWrap [data-split="1"]:not([disabled]), #mixWrap [data-split="-1"]');
+  if (el) el.focus({ preventScroll: true });
+  const calls = run.calls || {};
+  announce(`Updated: ${splitText(currentSplit(S.brief), names)}. Your flights out and home are the same.${run.same ? '' : calls.ignav ? ' The flight between the cities and the hotels are new.' : ' The hotels are new.'}`);
+}
+
+/** Tests only: the 2-city mix with a backend that can move a night (no call is made by drawing). */
+export function splitTestHtml(data, brief, result, setup, backend = { shiftSplit: async () => ({ ok: false }), runsInTab: true }) {
+  const was = { b: BACKEND, id: S.runId };
+  BACKEND = backend;
+  S.runId = 'run-split-test';
+  try { return mixTestHtml(data, brief, result, setup); } finally { BACKEND = was.b; S.runId = was.id; }
+}
+
 /** 2 cities: every flight a leg found (the cards' list first). */
 function legAll(l) {
   const all = [...l.flights, ...(l.all || [])];
@@ -3264,7 +3427,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -3399,6 +3562,7 @@ function wireMix() {
   box.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.slot)));
   animateBar(st, box);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
+  if (S.result.multi) wireSplit(box, st);
   wirePhotos(box);
 }
 

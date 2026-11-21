@@ -21,7 +21,7 @@ import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, FL
 import { blockingCheck, countDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
-import { isNearMiss, missCaveat, closestFlightOk } from './options.js';
+import { isNearMiss, missCaveat, closestFlightOk, flightTradeBits, stayTradeBits, tradeLine } from './options.js';
 import { fmtDuration, fmtMoney } from './time.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
@@ -178,6 +178,7 @@ const windowOf = (s) => legWindow(s.check_in_date, s.check_out_date);
 function multiAlternatives(pick, legs, cities, dates, mode, brief, config, places) {
   const budget = (brief.budget && brief.budget.amount) || null;
   const cityName = (c) => places.cities[c.city].name;
+  const legName = (l) => (l.key === 'home' ? 'flight home' : `flight to ${places.cities[l.to].name}`);
   const make = (key, label, flights, stays, gain, extraCaveats = []) => {
     const total = flights.reduce((n, f) => n + f.total, 0) + stays.reduce((n, s) => n + s.total, 0);
     const misses = [];
@@ -185,7 +186,12 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
     for (const f of flights) for (const id of f.failures || []) { misses.push(id); caveats.push(missCaveat(id, f, brief, config)); }
     stays.forEach((s, i) => { for (const id of s.failures || []) { misses.push(id); caveats.push(`${cityName(cities[i])} stay: ${missCaveat(id, s, cities[i].brief, config)}`); } });
     if (budget && total > budget) caveats.push(`${fmtMoney(total - budget)} over your budget`);
-    return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !(budget && total > budget) };
+    // Roadmap #2: one code-built line against Lowest price, naming each part that differs.
+    const fl = flights.map((f, i) => (f.id === pick.flights[i].id ? '' : `${legName(legs[i])}: ${flightTradeBits(f, pick.flights[i]).join(', ')}`));
+    const st = stays.map((s, i) => (s.id === pick.stays[i].id ? '' : `${cityName(cities[i])}: ${stayTradeBits(s, pick.stays[i], cities[i].brief.anchor.value).join(', ')}`));
+    const same = fl.every((x) => !x) ? 'flights' : st.every((x) => !x) ? 'stays' : null;
+    const tradeoff = { line: tradeLine(total - pick.total, [...fl, ...st], same), delta: total - pick.total, same };
+    return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !(budget && total > budget), tradeoff };
   };
   const pool = (c, w) => [c.goodFor(w), c.nearFor(w)];
   const best = (lists, rank) => { for (const l of lists) { const x = [...l].sort(rank)[0]; if (x) return x; } return null; };

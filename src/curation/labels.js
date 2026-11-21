@@ -35,6 +35,8 @@ export function priceLabel(offer, now, config) {
     const changed = stale ? ' · may have changed' : '';
     return {
       type: 'live_quote',
+      // Roadmap #4: source and age in one short tag for every price row.
+      badge: `Live, ${offer.source}, ${ageText} ago${changed}`,
       full: `${main}${changed}`,
       main,
       sub: stale ? 'May have changed' : '',
@@ -46,6 +48,8 @@ export function priceLabel(offer, now, config) {
   if (offer.price_type === 'cached') {
     return {
       type: 'cached',
+      // A cache that only tells its oldest age (Aviasales: up to 48 h) says "up to".
+      badge: offer.age_is_max ? `Cached, ${offer.source}, up to ${Math.round(age / 60)} h old` : `Cached, ${offer.source}, ${ageText} ago`,
       full: `Seen on ${offer.source} ${ageText} ago — not a quote, may have changed`,
       main: `Seen on ${offer.source} ${ageText} ago`,
       sub: 'Not a quote, may have changed',
@@ -56,6 +60,7 @@ export function priceLabel(offer, now, config) {
   }
   return {
     type: 'estimate',
+    badge: 'Estimate, Itinera',
     full: 'Itinera estimate — not a live price',
     main: 'Itinera estimate — not a live price',
     sub: '',

@@ -14,7 +14,7 @@ import { partySize } from './normalize.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
-  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras, priceSource,
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
@@ -40,6 +40,7 @@ const MC_NO_HOP = { self: 'You arrange it', ground: 'Train or bus, not searched'
 /** "Lowest total. Trade-off: 1 stop to Lisbon, 4 h 15 m in Newark." (B3 row 2). */
 export function multiWhy(plan, brief, places, airports) {
   if (plan.closest) return closestWhy(plan); // decision #65: nothing passes every check
+  if (plan.tradeoff) return plan.tradeoff.line; // roadmap #2: the trade-off against Lowest price
   // Decision #65: an alternative says what it gives for the difference ("+$640: Lisbon 5★, 9.2/10").
   if (plan.key !== 'cheapest' && plan.gain) return `${plan.delta < 0 ? '−' : '+'}${fmtMoney(Math.abs(plan.delta))}: ${plan.gain}`;
   const { legs, cities } = multiParts(plan, brief, places);
@@ -62,8 +63,10 @@ function mcPriceLines(offers, names, kind, ctx) {
   const sameType = labels.every((l) => l.type === labels[0].type);
   const oldest = offers.reduce((a, b) => (Date.parse(b.retrieved_at) < Date.parse(a.retrieved_at) ? b : a));
   const head = kind === 'flight' ? 'Flight' : 'Stay';
-  if (sameType) return [priceLabel(oldest, ctx.now, ctx.config).compact.replace(new RegExp(`^${head}:`), `${head} prices:`)];
-  return labels.map((l, i) => l.compact.replace(new RegExp(`^${head}:`), `${names[i]}:`));
+  // Roadmap #4: each line names its source(s) too.
+  const sources = [...new Set(offers.map(priceSource))].join(', ');
+  if (sameType) return [`${priceLabel(oldest, ctx.now, ctx.config).compact.replace(new RegExp(`^${head}:`), `${head} prices:`)} · ${sources}`];
+  return labels.map((l, i) => `${l.compact.replace(new RegExp(`^${head}:`), `${names[i]}:`)} · ${priceSource(offers[i])}`);
 }
 
 /** Sample mode: "As if: flights seen 3 h ago, stays seen 2 h ago". */
@@ -129,7 +132,7 @@ export function multiComparisonTable(plans, ctx) {
       main: fmtMoney(p.total), sub: n > 1 ? `${fmtMoney(p.per_person)} each` : '',
       sub2: p.key === 'cheapest' && ctx.overBudget ? `Over your budget by ${fmtMoney(ctx.overBudget)}` : '',
     })) },
-    { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: multiWhy(p, brief, places, airports) })) },
+    { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: multiWhy(p, brief, places, airports), tradeoff: p.closest ? null : p.tradeoff || null })) },
   ];
   base.legs.forEach((l, i) => {
     if (l.none) {

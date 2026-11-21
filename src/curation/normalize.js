@@ -205,6 +205,8 @@ const COMMON = (raw) => ({
   currency: orMissing(raw.currency),
   item_url: orMissing(raw.item_url),
   search_url: orMissing(raw.search_url),
+  // Roadmap #4: the source gives only the oldest the price can be (Aviasales cache: 48 h).
+  age_is_max: raw.age_is_max === true,
   // Test mode only (ITINERA_ALLOW_UNLINKED_STAYS): a stay kept without a link.
   unlinked_test_mode: raw.unlinked_test_mode === true,
 });

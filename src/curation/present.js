@@ -220,6 +220,8 @@ export function closestWhy(plan) {
 
 /** "Why this one" (spec §4): one fact plus a price. */
 export function whyText(plan, brief, airports) {
+  // Roadmap #2: an alternative says its trade-off against Lowest price, built from the data.
+  if (plan.tradeoff && !plan.closest) return plan.tradeoff.line;
   // R30: the saving is out plus back, which travelers read as one way unless told.
   if (plan.key === 'fastest') return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
   if (plan.key === 'best_located') return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
@@ -264,7 +266,17 @@ export function whyText(plan, brief, airports) {
 export function freshness(offer, ctx, compact) {
   const label = priceLabel(offer, ctx.now, ctx.config);
   const sample = Boolean(ctx.sample);
-  return compact ? { main: label.compact, sub: '', label, sample } : { main: label.main, sub: label.sub, label, sample };
+  const badge = priceBadge(offer, ctx);
+  return compact ? { main: label.compact, sub: '', label, sample, badge } : { main: label.main, sub: label.sub, label, sample, badge };
+}
+
+/** Roadmap #4: whose number a price is: the site's, or Itinera's own for an estimate. */
+export const priceSource = (offer) => (offer.price_type === 'estimate' ? 'Itinera' : offer.source);
+
+/** Roadmap #4: "Live, Ignav, 4 min ago" / "Cached, Aviasales, up to 48 h old"; sample data says "Sample", never "Live". */
+export function priceBadge(offer, ctx) {
+  if (ctx.sample) return `Sample, ${offer.source}`;
+  return priceLabel(offer, ctx.now, ctx.config).badge;
 }
 
 /** Short lower-case phrase for "As if: …" in sample mode: "flight seen 3 h ago", "flight checked live 12 min ago" (R32). */
@@ -341,7 +353,8 @@ export function comparisonTable(plans, ctx) {
   // Plan table fix (Designer `plan-table-fix.md`, decision #51): one table read
   // top to bottom: cost → why → the flight → the stay → what to watch → when we
   // checked prices. The page puts the "See this plan" buttons in a footer row.
-  const pricePart = (offer, whose) => freshness(offer, ctx, true).main.replace(/^(Flight|Stay):/, `${whose} price:`);
+  // Roadmap #4: each price line names its source too ("Flight price: checked live 4 min ago · Ignav").
+  const pricePart = (offer, whose) => `${freshness(offer, ctx, true).main.replace(/^(Flight|Stay):/, `${whose} price:`)} · ${priceSource(offer)}`;
   const rows = [
     { id: 'total', label: `Total for ${n}`, cells: cell((p) => {
       const c = changed.get(p.flight.id);
@@ -352,7 +365,7 @@ export function comparisonTable(plans, ctx) {
         old: c ? fmtMoney(p.total - (c.after - c.before)) : '',
       };
     }) },
-    { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports) })) },
+    { id: 'why', label: 'Why this one', cells: cell((p) => ({ main: whyText(p, brief, airports), tradeoff: p.closest ? null : p.tradeoff || null })) },
     { id: 'flight', label: 'Flight', cells: cell((p) => {
       const [o, b] = p.flight.directions;
       const stops = p.flight.stops_max === 0 ? 'nonstop' : `${p.flight.stops_max} stop`;
@@ -408,7 +421,7 @@ function flightBody(offer, tag, ctx, delta, choosable, priceChange) {
     tag,
     directions: dirs,
     bags,
-    source: { main: fresh.main, sub: fresh.sub, link, sample: fresh.sample },
+    source: { main: fresh.main, sub: fresh.sub, link, sample: fresh.sample, badge: fresh.badge },
     fare: {
       main: fmtMoney(offer.total),
       // L4-D10: no "Fare $X" line when it repeats the amount above it.
@@ -619,7 +632,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
     total: {
       main: fmtMoney(offer.total),
       // Per night incl. taxes, so it agrees with the total beside it (review D-06).

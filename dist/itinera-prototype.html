@@ -16402,19 +16402,44 @@ function wireTripSpan() {
 }
 
 /**
- * Live check (rev 00096): in the desktop browser a smooth scroll sometimes didn't move, or landed
- * on the previous target. So: scroll smoothly to the section's top (16 px of air), then, once the
- * animation should be over, jump there instantly if the page isn't there. Reduced motion: no animation ('auto').
+ * Live check (revs 00096–00097): the browser's own smooth scroll sometimes didn't move, or landed
+ * late and overrode a correction. So the page runs its own short ease-out (420 ms, frame by frame,
+ * each step instant) to the section's top with 16 px of air; at 700 ms it stops and jumps there if
+ * it isn't there. A wheel, touch or key from the traveler stops it. Reduced motion: one jump.
  */
 const SECTION_GAP = 16;
+const SECTION_MS = 420;
+let sectionRun = null;
 function scrollToSection(el) {
+  if (sectionRun) sectionRun.stop();
   const target = () => Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - SECTION_GAP));
-  window.scrollTo({ top: target(), behavior: reducedMotion() ? 'auto' : 'smooth' });
-  clearTimeout(scrollToSection.t);
-  scrollToSection.t = setTimeout(() => {
-    if (!el.isConnected) return;
-    if (Math.abs(el.getBoundingClientRect().top - SECTION_GAP) > 4) window.scrollTo({ top: target(), behavior: 'instant' });
+  if (reducedMotion()) { window.scrollTo({ top: target(), behavior: 'instant' }); return; }
+  const from = window.scrollY;
+  const to = target();
+  const t0 = performance.now();
+  const run = { done: false };
+  const userMoved = () => run.stop();
+  const quit = ['wheel', 'touchstart', 'keydown'];
+  run.stop = () => {
+    run.done = true;
+    clearTimeout(run.t);
+    quit.forEach((k) => window.removeEventListener(k, userMoved));
+    if (sectionRun === run) sectionRun = null;
+  };
+  quit.forEach((k) => window.addEventListener(k, userMoved, { passive: true }));
+  const step = (now) => {
+    if (run.done) return;
+    const k = Math.min(1, (now - t0) / SECTION_MS);
+    window.scrollTo({ top: from + (to - from) * (1 - (1 - k) ** 3), behavior: 'instant' });
+    if (k < 1) requestAnimationFrame(step);
+  };
+  run.t = setTimeout(() => {
+    const off = el.isConnected && Math.abs(el.getBoundingClientRect().top - SECTION_GAP) > 4;
+    run.stop();
+    if (off) window.scrollTo({ top: target(), behavior: 'instant' });
   }, 700);
+  sectionRun = run;
+  requestAnimationFrame(step);
 }
 
 /** Designer audit: the drawer's head: its title and a × Close at the top-right. */

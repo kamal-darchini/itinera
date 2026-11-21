@@ -95,7 +95,7 @@ export function readSettings(env: Env = process.env): Settings {
       callsPerDay: {
         travelpayouts: num(env, 'ITINERA_TRAVELPAYOUTS_CALLS_PER_DAY', 300),
         ignav: num(env, 'ITINERA_IGNAV_CALLS_PER_DAY', 200),
-        liteapi: num(env, 'ITINERA_LITEAPI_CALLS_PER_DAY', 300),
+        liteapi: num(env, 'ITINERA_LITEAPI_CALLS_PER_DAY', 1200), // Kamal 2026-11-21 (#76): 1,200 (~100 searches with the 200-hotel pool); LiteAPI has no per-call fee
       },
       stayWindowsPerSearch: num(env, 'ITINERA_STAY_WINDOWS_PER_SEARCH', 2),
       hotelsPerRatesCall: num(env, 'ITINERA_HOTELS_PER_RATES_CALL', 50),

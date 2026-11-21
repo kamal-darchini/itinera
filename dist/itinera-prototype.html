@@ -108,7 +108,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Site chrome */
 .site{display:flex;align-items:center;padding:var(--s-6) var(--s-7)}
 .mark{font:500 19px/1 var(--f) /* scale: the 19px logo mark is exempt (polish-1 §2) */;letter-spacing:.01em;text-decoration:none;display:flex;align-items:center;gap:var(--s-2)}
-.mark::before{content:"";width:10px;height:10px;border-radius:var(--r-pill);background:var(--terra)}
+/* The logo (Kamal round 10): a dotted route from an origin ring to a terra destination, beside the wordmark. */
+.markic{flex:none;color:var(--ink)}
+.markw{font-weight:600;letter-spacing:-.02em}
+.mark:hover .markic circle:last-child{fill:var(--ink)}
 .site nav{margin-left:auto;display:flex;gap:var(--s-6);font-size:var(--fs-ui);color:var(--ash)}
 .site nav a{text-decoration:none}
 .site nav a:hover{color:var(--ink)}
@@ -1122,7 +1125,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrow small{display:block;color:var(--ash);font-size:var(--fs-micro)}
 .mrow.off{opacity:.6}
 .mrcav{grid-column:2 / -1}
-.mlgh{margin:0;padding:var(--s-3) var(--s-4) var(--s-1);border-top:1px solid var(--mist);font-size:var(--fs-micro);font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--ash)}
+.mlgh{margin:0;padding:var(--s-3) var(--s-4) var(--s-1);border-top:1px solid var(--mist);font-size:var(--fs-meta);font-weight:500;color:var(--ash)}
+.mlgh.mlgok{color:var(--ink);border-top:0}
 .mrp{text-align:right;font-variant-numeric:tabular-nums}
 .mrp .strong{font-weight:500}
 /* A flight row: radio · airline · out / back (stops, layover) · journey · price. */
@@ -1349,7 +1353,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 <body>
 <div class="page">
   <p class="samplebar"><b>Phase 0 prototype</b> · Sample data, not real prices · links go to placeholder sample sites</p>
-  <header class="site"><a class="mark" href="#/">Itinera</a><nav aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a></nav></header>
+  <header class="site"><a class="mark" href="#/" aria-label="Itinera, home"><svg class="markic" viewBox="0 0 28 28" width="26" height="26" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span class="markw">Itinera</span></a><nav aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a></nav></header>
   <main id="app" tabindex="-1"></main>
   <footer class="foot"><span>Prices and availability aren't guaranteed. Confirm the final price with each provider.</span><span>Sample data</span></footer>
   <div class="srlive" id="announce" aria-live="polite"></div>
@@ -6632,6 +6636,8 @@ function minimap(hotel, anchor, w = MAP_W, h = MAP_H) {
 // ============================================================================
 
 
+const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
+
 const MIX_FLIGHTS = 5; // per trip (1 city) or per leg (2 cities)
 const MIX_HOTELS = 6; // per city
 
@@ -6688,7 +6694,8 @@ function flightCard(f, ctx) {
     total: f.total,
     price: fmtMoney(f.total),
     badge: priceBadge(f, ctx),
-    caveats: [...new Set((f.failures || []).map((id) => missCaveat(id, f, ctx.brief, ctx.config)))],
+    // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
+    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
   };
 }
 
@@ -12165,7 +12172,8 @@ function rankOpts() {
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
-const flightChoosable = (f) => Number.isFinite(f.total) && (!(f.failures || []).length || isNearMiss(f, S.brief));
+// Kamal round 10: every priced flight can be chosen and compared; a missed check stays as its caveat (#65).
+const flightChoosable = (f) => Number.isFinite(f.total);
 
 function flightRowHtml(f, name, checked, rec, c, i, cmp = '') {
   const card = flightCard(f, c);
@@ -12285,8 +12293,8 @@ function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax, shelfName = '
       </div>
       <p class="small ash mlcount" aria-live="polite">${view.matching === n ? `${n} ${noun}${n === 1 ? '' : 's'}` : `${view.matching} of ${n} ${noun}s match`}${view.more ? `, showing ${view.matching - view.more}` : ''}</p>
       ${view.matching ? '' : `<p class="small mlnone">No ${noun}s match these filters. <button class="ul" type="button" data-clearf="${esc(name)}">Clear filters</button></p>`}
-      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${rows(view.main)}
-        ${view.missed.length ? `<p class="mlgh">${esc(head)}</p>${rows(view.missed)}` : ''}</div>
+      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${view.main.length && view.missed.length ? `<p class="mlgh mlgok">${esc(`Pass every check · ${view.main.length}`)}</p>` : ''}${rows(view.main)}
+        ${view.missed.length ? `<p class="mlgh">${esc(`${head} · ${view.missed.length}`)}</p>${rows(view.missed)}` : ''}</div>
       ${view.more ? `<button class="ul mlmore" type="button" data-more="${esc(name)}">Show ${Math.min(LIST_STEP, view.more)} more</button>` : ''}
     </div></div>`;
 }

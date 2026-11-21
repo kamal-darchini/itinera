@@ -98,7 +98,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Site chrome */
 .site{display:flex;align-items:center;padding:var(--s-6) var(--s-7)}
 .mark{font:500 19px/1 var(--f) /* scale: the 19px logo mark is exempt (polish-1 §2) */;letter-spacing:.01em;text-decoration:none;display:flex;align-items:center;gap:var(--s-2)}
-.mark::before{content:"";width:10px;height:10px;border-radius:var(--r-pill);background:var(--terra)}
+/* The logo (Kamal round 10): a dotted route from an origin ring to a terra destination, beside the wordmark. */
+.markic{flex:none;color:var(--ink)}
+.markw{font-weight:600;letter-spacing:-.02em}
+.mark:hover .markic circle:last-child{fill:var(--ink)}
 .site nav{margin-left:auto;display:flex;gap:var(--s-6);font-size:var(--fs-ui);color:var(--ash)}
 .site nav a{text-decoration:none}
 .site nav a:hover{color:var(--ink)}
@@ -1112,7 +1115,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrow small{display:block;color:var(--ash);font-size:var(--fs-micro)}
 .mrow.off{opacity:.6}
 .mrcav{grid-column:2 / -1}
-.mlgh{margin:0;padding:var(--s-3) var(--s-4) var(--s-1);border-top:1px solid var(--mist);font-size:var(--fs-micro);font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--ash)}
+.mlgh{margin:0;padding:var(--s-3) var(--s-4) var(--s-1);border-top:1px solid var(--mist);font-size:var(--fs-meta);font-weight:500;color:var(--ash)}
+.mlgh.mlgok{color:var(--ink);border-top:0}
 .mrp{text-align:right;font-variant-numeric:tabular-nums}
 .mrp .strong{font-weight:500}
 /* A flight row: radio · airline · out / back (stops, layover) · journey · price. */

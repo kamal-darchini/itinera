@@ -2364,7 +2364,8 @@ function rankOpts() {
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
-const flightChoosable = (f) => Number.isFinite(f.total) && (!(f.failures || []).length || isNearMiss(f, S.brief));
+// Kamal round 10: every priced flight can be chosen and compared; a missed check stays as its caveat (#65).
+const flightChoosable = (f) => Number.isFinite(f.total);
 
 function flightRowHtml(f, name, checked, rec, c, i, cmp = '') {
   const card = flightCard(f, c);
@@ -2484,8 +2485,8 @@ function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax, shelfName = '
       </div>
       <p class="small ash mlcount" aria-live="polite">${view.matching === n ? `${n} ${noun}${n === 1 ? '' : 's'}` : `${view.matching} of ${n} ${noun}s match`}${view.more ? `, showing ${view.matching - view.more}` : ''}</p>
       ${view.matching ? '' : `<p class="small mlnone">No ${noun}s match these filters. <button class="ul" type="button" data-clearf="${esc(name)}">Clear filters</button></p>`}
-      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${rows(view.main)}
-        ${view.missed.length ? `<p class="mlgh">${esc(head)}</p>${rows(view.missed)}` : ''}</div>
+      <div class="mrows" role="radiogroup" aria-label="${kind === 'flight' ? 'All flights' : 'All hotels'}">${view.main.length && view.missed.length ? `<p class="mlgh mlgok">${esc(`Pass every check · ${view.main.length}`)}</p>` : ''}${rows(view.main)}
+        ${view.missed.length ? `<p class="mlgh">${esc(`${head} · ${view.missed.length}`)}</p>${rows(view.missed)}` : ''}</div>
       ${view.more ? `<button class="ul mlmore" type="button" data-more="${esc(name)}">Show ${Math.min(LIST_STEP, view.more)} more</button>` : ''}
     </div></div>`;
 }

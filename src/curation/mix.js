@@ -19,6 +19,8 @@ import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate 
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
 import { missCaveat, isNearMiss } from './options.js';
 
+export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
+
 export const MIX_FLIGHTS = 5; // per trip (1 city) or per leg (2 cities)
 export const MIX_HOTELS = 6; // per city
 
@@ -75,7 +77,8 @@ export function flightCard(f, ctx) {
     total: f.total,
     price: fmtMoney(f.total),
     badge: priceBadge(f, ctx),
-    caveats: [...new Set((f.failures || []).map((id) => missCaveat(id, f, ctx.brief, ctx.config)))],
+    // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
+    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
   };
 }
 

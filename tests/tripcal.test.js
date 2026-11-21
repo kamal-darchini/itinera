@@ -57,3 +57,16 @@ test('Kamal round 10: a clear Back to plans button at the top of both Plan pages
   assert.match(app, /location\.hash = plansHash\(S\.runId\);/);
   assert.match(css, /\.backbtn\{[^}]*min-height:44px/);
 });
+
+test('Kamal round 10: every priced flight can be chosen and compared; passing flights first under their own heading; short mixed-airline caveat; the logo', async () => {
+  const { MIXED_AIRLINES_SHORT } = await import('../src/curation/mix.js');
+  assert.equal(MIXED_AIRLINES_SHORT, 'Mixed airlines: may be separate tickets');
+  assert.match(app, /const flightChoosable = \(f\) => Number\.isFinite\(f\.total\);/);
+  assert.match(app, /Pass every check · \$\{view\.main\.length\}/);
+  assert.match(app, /\$\{head\} · \$\{view\.missed\.length\}/);
+  assert.match(css, /\.mlgh\.mlgok\{color:var\(--ink\)/);
+  const tpl = fs.readFileSync(path.join(ROOT, 'src/ui/template.html'), 'utf8');
+  const page = fs.readFileSync(path.join(ROOT, 'app/page.tsx'), 'utf8');
+  for (const t of [tpl, page]) assert.match(t, /class(Name)?="markic"[\s\S]*<span class(Name)?="markw">Itinera<\/span>/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'app/icon.svg'), 'utf8'), /stroke-dasharray/);
+});

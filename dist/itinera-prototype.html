@@ -520,6 +520,31 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+/* Kamal round 11: each flight direction as a route line: big times at the ends, the journey
+   above, stops as dots with their airport and wait; flying solid, waiting dotted, sized by time. */
+.fvls{display:flex;flex-direction:column;gap:var(--s-4);margin:var(--s-3) 0 var(--s-1)}
+.fvl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:var(--s-3);row-gap:var(--s-1)}
+.fvlab{grid-column:1 / -1;font-size:var(--fs-micro);font-weight:500}
+.fvend{display:flex;flex-direction:column;min-width:0}
+.fvarr{align-items:flex-end;text-align:right}
+.fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
+.fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
+.fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
+.fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvtrack{position:relative;display:flex;align-items:center;height:var(--s-6);padding-right:var(--s-4)}
+.fvfly{height:2px;background:var(--ink);border-radius:var(--r-pill);flex-basis:0}
+.fvwait{position:relative;display:flex;align-items:center;justify-content:center;flex-basis:0;min-width:var(--s-3);height:2px;background:repeating-linear-gradient(90deg,var(--ash) 0 2px,transparent 2px 6px)}
+.fvdot{position:absolute;left:50%;top:50%;width:var(--s-2);height:var(--s-2);margin:calc(-1 * var(--s-1)) 0 0 calc(-1 * var(--s-1));border-radius:var(--r-pill);background:var(--sheet);box-shadow:inset 0 0 0 2px var(--ink) /* scale: the stop ring */}
+.fvstop{position:absolute;top:var(--s-3);left:50%;transform:translateX(-50%);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvstop .strong{color:var(--ink);font-weight:500}
+.fvplane{position:absolute;right:0;top:50%;transform:translateY(-52%);font-size:var(--fs-ui);line-height:1;color:var(--ink)}
+.fvday{display:block;margin-top:var(--s-2)}
+.fvc .fvstop{display:none}
+.fvc .fvt{font-size:var(--fs-ui)}
+.fvc .fvtrack{height:var(--s-4)}
+.fvc .fvdur{display:none}
+.mrdl > small{display:block;margin-top:2px /* scale: tucks the stops under the line */;color:var(--ash);font-size:var(--fs-micro)}
+@media (max-width:640px){.fvt{font-size:var(--fs-body)}.fvl{column-gap:var(--s-2)}}
 /* Kamal round 10: "+1" sits small and raised on a time that falls on the next day. */
 .tplus{margin-left:2px /* scale: hugs the time it marks */;font-size:var(--fs-micro);font-weight:500;color:var(--terra);vertical-align:super;line-height:0}
 .tlcap small{color:var(--ash);font-size:var(--fs-micro);margin-left:var(--s-2)}
@@ -1004,9 +1029,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding-right:var(--s-6);font-size:var(--fs-body)}
 .mhead .strong{font-weight:500}
 .rec{font-size:var(--fs-micro);font-weight:500;color:var(--terra)}
-.mdir{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);font-size:var(--fs-ui)}
-.mdir .mdl{min-width:2.6em}
-.mdir small{flex-basis:100%;color:var(--ash);font-size:var(--fs-micro);padding-left:calc(2.6em + var(--s-2)) /* scale: lines up under the 2.6em direction label */}
 .mprice{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);margin-top:auto;padding-top:var(--s-2)}
 .mprice .strong{font-size:var(--fs-body);font-weight:500}
 .mprice small{color:var(--ash);font-size:var(--fs-micro)}
@@ -1315,7 +1337,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tcleg i.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
 @media print{.tdwrap{grid-template-columns:240px 1fr}}
 /* Roadmap #14: tabular numerals wherever prices, times and durations sit, so digits line up in columns. */
-.mprice,.mrp,.mrj,.mrd,.mdir,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
+.mprice,.mrp,.mrj,.mrd,.fvl,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
 /* Roadmap #20: a hotel's small facts (check-in, check-out, meals), one quiet line; a missing fact has no item. */
 .hfacts{display:block;font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .hfact{white-space:nowrap}
@@ -7006,6 +7028,33 @@ function layoverText(layovers) {
   return ok.map((l) => `${l.airport}${Number.isFinite(l.minutes) ? ` (${fmtDuration(l.minutes)})` : ''}`).join(', ');
 }
 
+/**
+ * Kamal round 11: the shape of one direction for the visual line: flying parts and waiting
+ * parts as shares of the whole journey (by the segments' own durations), each wait with its
+ * airport and length. Without segment times the stops are spaced evenly.
+ * [{ kind: 'fly', pct } | { kind: 'wait', pct, code, wait }]
+ */
+function flightTrack(d) {
+  const segs = d.segments || [];
+  const lays = d.layovers || [];
+  const total = Number.isFinite(d.journey_min) && d.journey_min > 0 ? d.journey_min : null;
+  const timed = total && segs.length === lays.length + 1 && segs.every((x) => Number.isFinite(x.duration_min)) && lays.every((l) => Number.isFinite(l.minutes));
+  const parts = [];
+  if (!lays.length || !timed) {
+    const n = Math.max(d.stops || 0, lays.length);
+    for (let i = 0; i <= n; i++) {
+      parts.push({ kind: 'fly', pct: 100 / (n + 1) });
+      if (i < n) { const l = lays[i] || {}; parts.push({ kind: 'wait', pct: 0, code: l.airport || '', wait: Number.isFinite(l.minutes) ? fmtDuration(l.minutes) : '' }); }
+    }
+    return parts;
+  }
+  segs.forEach((x, i) => {
+    parts.push({ kind: 'fly', pct: (x.duration_min / total) * 100 });
+    if (i < lays.length) parts.push({ kind: 'wait', pct: (lays[i].minutes / total) * 100, code: lays[i].airport, wait: fmtDuration(lays[i].minutes) });
+  });
+  return parts;
+}
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -7020,6 +7069,9 @@ function flightCard(f, ctx) {
     route: `${d.from} → ${d.to}`,
     stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers.length ? ` via ${layoverText(d.layovers)}` : ''}`,
     journey: fmtDuration(d.journey_min),
+    from: d.from,
+    to: d.to,
+    track: flightTrack(d),
   }));
   const air = offerAirline(f);
   return {
@@ -12816,6 +12868,25 @@ function mapSnapHtml(card, size) {
   </a>`;
 }
 
+/**
+ * Kamal round 11: one direction drawn as a route line. Times large at each end (with +1),
+ * the airports under them, the journey above the line, a dot per stop with its airport and
+ * wait; flying parts solid, waiting parts dotted, sized by time. Plain text for screen readers.
+ */
+function flightLineHtml(d, compact = false) {
+  const stops = d.track.filter((p) => p.kind === 'wait');
+  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}, ${d.journey}, ${d.stops}`;
+  const track = d.track.map((p) => (p.kind === 'fly'
+    ? `<span class="fvfly" style="flex-grow:${Math.max(p.pct, 6).toFixed(1)}"></span>`
+    : `<span class="fvwait" style="flex-grow:${Math.max(p.pct, 3).toFixed(1)}"><span class="fvdot"></span>${compact ? '' : `<span class="fvstop"><span class="strong">${esc(p.code)}</span>${p.wait ? ` ${esc(p.wait)}` : ''}</span>`}</span>`)).join('');
+  return `<span class="fvl${compact ? ' fvc' : ''}" role="img" aria-label="${esc(sr)}">
+    ${d.label ? `<span class="fvlab ash">${esc(d.label)}</span>` : ''}
+    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span></span>
+    <span class="fvmid"><span class="fvdur num">${esc(d.journey)}${stops.length ? '' : ' · nonstop'}</span><span class="fvtrack">${track}<span class="fvplane" aria-hidden="true">✈</span></span></span>
+    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span></span>
+  </span>`;
+}
+
 /** Kamal round 10: a small "+1" above a time on the next day (read as "next day"). */
 const plusMark = (n) => (n > 0 ? `<sup class="tplus"><span aria-hidden="true">+${n}</span><span class="sr">${n === 1 ? ', next day' : `, ${n} days later`}</span></sup>` : '');
 
@@ -12973,7 +13044,8 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span></span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
-    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
+    <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
+    <small class="ash fvday">${card.dirs.map((d) => `${d.label ? `${esc(d.label)} ` : ''}${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''}`).join(' · ')}</small>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${inPlansHtml(rec)}
@@ -13074,7 +13146,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
   return `<div class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}"><label class="frl">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
     <span class="mra"><span class="strong">${esc(card.airline)}</span>${pickLabels(pick)}${inPlansHtml(rec)}</span>
-    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
+    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl">${flightLineHtml(d, true)}<small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
     <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}

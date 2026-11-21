@@ -93,7 +93,8 @@ test('round 9: flight cards show each layover with its wait, and the journey is 
   assert.equal(layoverText([{ airport: 'JFK', minutes: 130 }]), 'JFK · 2 h 10 m layover');
   assert.equal(layoverText([{ airport: 'JFK', minutes: 65 }, { airport: 'LHR', minutes: 180 }]), 'JFK (1 h 05 m), LHR (3 h 00 m)');
   assert.equal(layoverText([{ airport: 'JFK' }]), 'JFK');
-  assert.match(app, /· \$\{esc\(d\.stops\)\} · \$\{esc\(d\.journey\)\} total<\/small>/);
+  // Kamal round 11: the card draws each direction as a route line (journey above, stops with waits).
+  assert.match(app, /<span class="fvls">\$\{card\.dirs\.map\(\(d\) => flightLineHtml\(d\)\)\.join\(''\)\}<\/span>/);
 });
 
 test('round 9 live: a hotel reached by transit says transit in its reason too; a hotel with no photo says so', async () => {

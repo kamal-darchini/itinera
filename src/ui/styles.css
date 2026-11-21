@@ -510,6 +510,31 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+/* Kamal round 11: each flight direction as a route line: big times at the ends, the journey
+   above, stops as dots with their airport and wait; flying solid, waiting dotted, sized by time. */
+.fvls{display:flex;flex-direction:column;gap:var(--s-4);margin:var(--s-3) 0 var(--s-1)}
+.fvl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;column-gap:var(--s-3);row-gap:var(--s-1)}
+.fvlab{grid-column:1 / -1;font-size:var(--fs-micro);font-weight:500}
+.fvend{display:flex;flex-direction:column;min-width:0}
+.fvarr{align-items:flex-end;text-align:right}
+.fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
+.fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
+.fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
+.fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvtrack{position:relative;display:flex;align-items:center;height:var(--s-6);padding-right:var(--s-4)}
+.fvfly{height:2px;background:var(--ink);border-radius:var(--r-pill);flex-basis:0}
+.fvwait{position:relative;display:flex;align-items:center;justify-content:center;flex-basis:0;min-width:var(--s-3);height:2px;background:repeating-linear-gradient(90deg,var(--ash) 0 2px,transparent 2px 6px)}
+.fvdot{position:absolute;left:50%;top:50%;width:var(--s-2);height:var(--s-2);margin:calc(-1 * var(--s-1)) 0 0 calc(-1 * var(--s-1));border-radius:var(--r-pill);background:var(--sheet);box-shadow:inset 0 0 0 2px var(--ink) /* scale: the stop ring */}
+.fvstop{position:absolute;top:var(--s-3);left:50%;transform:translateX(-50%);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvstop .strong{color:var(--ink);font-weight:500}
+.fvplane{position:absolute;right:0;top:50%;transform:translateY(-52%);font-size:var(--fs-ui);line-height:1;color:var(--ink)}
+.fvday{display:block;margin-top:var(--s-2)}
+.fvc .fvstop{display:none}
+.fvc .fvt{font-size:var(--fs-ui)}
+.fvc .fvtrack{height:var(--s-4)}
+.fvc .fvdur{display:none}
+.mrdl > small{display:block;margin-top:2px /* scale: tucks the stops under the line */;color:var(--ash);font-size:var(--fs-micro)}
+@media (max-width:640px){.fvt{font-size:var(--fs-body)}.fvl{column-gap:var(--s-2)}}
 /* Kamal round 10: "+1" sits small and raised on a time that falls on the next day. */
 .tplus{margin-left:2px /* scale: hugs the time it marks */;font-size:var(--fs-micro);font-weight:500;color:var(--terra);vertical-align:super;line-height:0}
 .tlcap small{color:var(--ash);font-size:var(--fs-micro);margin-left:var(--s-2)}
@@ -994,9 +1019,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding-right:var(--s-6);font-size:var(--fs-body)}
 .mhead .strong{font-weight:500}
 .rec{font-size:var(--fs-micro);font-weight:500;color:var(--terra)}
-.mdir{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);font-size:var(--fs-ui)}
-.mdir .mdl{min-width:2.6em}
-.mdir small{flex-basis:100%;color:var(--ash);font-size:var(--fs-micro);padding-left:calc(2.6em + var(--s-2)) /* scale: lines up under the 2.6em direction label */}
 .mprice{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);margin-top:auto;padding-top:var(--s-2)}
 .mprice .strong{font-size:var(--fs-body);font-weight:500}
 .mprice small{color:var(--ash);font-size:var(--fs-micro)}
@@ -1305,7 +1327,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tcleg i.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
 @media print{.tdwrap{grid-template-columns:240px 1fr}}
 /* Roadmap #14: tabular numerals wherever prices, times and durations sit, so digits line up in columns. */
-.mprice,.mrp,.mrj,.mrd,.mdir,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
+.mprice,.mrp,.mrj,.mrd,.fvl,.mixbar,.mixtot,.pbar,.ffacts dd,.sfacts dd,.tripstrip dd,.tline,.tdays,.book,.brk,.cmp,.mcmpp,.hfacts{font-variant-numeric:tabular-nums}
 /* Roadmap #20: a hotel's small facts (check-in, check-out, meals), one quiet line; a missing fact has no item. */
 .hfacts{display:block;font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .hfact{white-space:nowrap}

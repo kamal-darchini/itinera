@@ -58,6 +58,33 @@ export function layoverText(layovers) {
   return ok.map((l) => `${l.airport}${Number.isFinite(l.minutes) ? ` (${fmtDuration(l.minutes)})` : ''}`).join(', ');
 }
 
+/**
+ * Kamal round 11: the shape of one direction for the visual line: flying parts and waiting
+ * parts as shares of the whole journey (by the segments' own durations), each wait with its
+ * airport and length. Without segment times the stops are spaced evenly.
+ * [{ kind: 'fly', pct } | { kind: 'wait', pct, code, wait }]
+ */
+export function flightTrack(d) {
+  const segs = d.segments || [];
+  const lays = d.layovers || [];
+  const total = Number.isFinite(d.journey_min) && d.journey_min > 0 ? d.journey_min : null;
+  const timed = total && segs.length === lays.length + 1 && segs.every((x) => Number.isFinite(x.duration_min)) && lays.every((l) => Number.isFinite(l.minutes));
+  const parts = [];
+  if (!lays.length || !timed) {
+    const n = Math.max(d.stops || 0, lays.length);
+    for (let i = 0; i <= n; i++) {
+      parts.push({ kind: 'fly', pct: 100 / (n + 1) });
+      if (i < n) { const l = lays[i] || {}; parts.push({ kind: 'wait', pct: 0, code: l.airport || '', wait: Number.isFinite(l.minutes) ? fmtDuration(l.minutes) : '' }); }
+    }
+    return parts;
+  }
+  segs.forEach((x, i) => {
+    parts.push({ kind: 'fly', pct: (x.duration_min / total) * 100 });
+    if (i < lays.length) parts.push({ kind: 'wait', pct: (lays[i].minutes / total) * 100, code: lays[i].airport, wait: fmtDuration(lays[i].minutes) });
+  });
+  return parts;
+}
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 export function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -72,6 +99,9 @@ export function flightCard(f, ctx) {
     route: `${d.from} → ${d.to}`,
     stops: d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${d.layovers.length ? ` via ${layoverText(d.layovers)}` : ''}`,
     journey: fmtDuration(d.journey_min),
+    from: d.from,
+    to: d.to,
+    track: flightTrack(d),
   }));
   const air = offerAirline(f);
   return {

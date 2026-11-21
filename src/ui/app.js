@@ -2258,6 +2258,25 @@ function mapSnapHtml(card, size) {
   </a>`;
 }
 
+/**
+ * Kamal round 11: one direction drawn as a route line. Times large at each end (with +1),
+ * the airports under them, the journey above the line, a dot per stop with its airport and
+ * wait; flying parts solid, waiting parts dotted, sized by time. Plain text for screen readers.
+ */
+function flightLineHtml(d, compact = false) {
+  const stops = d.track.filter((p) => p.kind === 'wait');
+  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}, ${d.journey}, ${d.stops}`;
+  const track = d.track.map((p) => (p.kind === 'fly'
+    ? `<span class="fvfly" style="flex-grow:${Math.max(p.pct, 6).toFixed(1)}"></span>`
+    : `<span class="fvwait" style="flex-grow:${Math.max(p.pct, 3).toFixed(1)}"><span class="fvdot"></span>${compact ? '' : `<span class="fvstop"><span class="strong">${esc(p.code)}</span>${p.wait ? ` ${esc(p.wait)}` : ''}</span>`}</span>`)).join('');
+  return `<span class="fvl${compact ? ' fvc' : ''}" role="img" aria-label="${esc(sr)}">
+    ${d.label ? `<span class="fvlab ash">${esc(d.label)}</span>` : ''}
+    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span></span>
+    <span class="fvmid"><span class="fvdur num">${esc(d.journey)}${stops.length ? '' : ' · nonstop'}</span><span class="fvtrack">${track}<span class="fvplane" aria-hidden="true">✈</span></span></span>
+    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span></span>
+  </span>`;
+}
+
 /** Kamal round 10: a small "+1" above a time on the next day (read as "next day"). */
 const plusMark = (n) => (n > 0 ? `<sup class="tplus"><span aria-hidden="true">+${n}</span><span class="sr">${n === 1 ? ', next day' : `, ${n} days later`}</span></sup>` : '');
 
@@ -2415,7 +2434,8 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span></span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
-    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
+    <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
+    <small class="ash fvday">${card.dirs.map((d) => `${d.label ? `${esc(d.label)} ` : ''}${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''}`).join(' · ')}</small>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${inPlansHtml(rec)}
@@ -2516,7 +2536,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
   return `<div class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}"><label class="frl">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
     <span class="mra"><span class="strong">${esc(card.airline)}</span>${pickLabels(pick)}${inPlansHtml(rec)}</span>
-    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
+    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl">${flightLineHtml(d, true)}<small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
     <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}

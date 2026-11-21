@@ -79,6 +79,19 @@ test('Kamal round 10: a small +1 above a time that falls on the next day (flight
   assert.match(app, /const plusMark = \(n\) => \(n > 0 \? `<sup class="tplus"><span aria-hidden="true">\+\$\{n\}<\/span><span class="sr">/);
   assert.match(app, /\$\{esc\(x\.time\)\}\$\{plusMark\(x\.plus\)\}/);
   assert.match(app, /\$\{esc\(x\.dep\.time\)\}\$\{plusMark\(x\.dep\.plus\)\}/);
-  assert.match(app, /\$\{esc\(d\.dep\)\} → \$\{esc\(d\.arr\)\}\$\{plusMark\(d\.arrPlus\)\}/);
+  assert.match(app, /<span class="fvt num">\$\{esc\(d\.arr\)\}\$\{plusMark\(d\.arrPlus\)\}<\/span>/); // round 11: in the route line
   assert.match(css, /\.tplus\{[^}]*vertical-align:super/);
+});
+
+test('Kamal round 11: flight cards draw each direction as a route line sized by time, stops with airport and wait', async () => {
+  const { flightTrack } = await import('../src/curation/mix.js');
+  const d = { journey_min: 600, stops: 1, segments: [{ duration_min: 300 }, { duration_min: 200 }], layovers: [{ airport: 'JFK', minutes: 100 }] };
+  const t = flightTrack(d);
+  assert.deepEqual(t.map((p) => [p.kind, Math.round(p.pct)]), [['fly', 50], ['wait', 17], ['fly', 33]]);
+  assert.equal(t[1].code, 'JFK');
+  assert.equal(t[1].wait, '1 h 40 m');
+  assert.deepEqual(flightTrack({ journey_min: 300, stops: 0, segments: [{ duration_min: 300 }], layovers: [] }).map((p) => p.kind), ['fly']);
+  assert.match(app, /function flightLineHtml\(d, compact = false\)/);
+  assert.match(app, /role="img" aria-label="\$\{esc\(sr\)\}"/);
+  assert.match(css, /\.fvwait\{[^}]*repeating-linear-gradient/);
 });

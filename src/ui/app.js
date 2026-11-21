@@ -2689,7 +2689,9 @@ function cmpOf(st, name) {
 function cmpBtnHtml(st, name, where, id, what) {
   const on = cmpOf(st, name).includes(id);
   const full = !on && cmpOf(st, name).length >= COMPARE_MAX;
-  const words = where === 'row' ? `<span class="sr">${esc(`Compare ${what}`)}</span>` : `<span class="mcmpl">Compare</span><span class="sr">${esc(` ${what}`)}</span>`;
+  // After the first tick, the ticked card says what to do next (it used to say it only in the bottom bar).
+  const one = on && cmpOf(st, name).length === 1;
+  const words = where === 'row' ? `<span class="sr">${esc(`Compare ${what}`)}</span>` : `<span class="mcmpl">${one ? 'Compare: tick one more' : 'Compare'}</span><span class="sr">${esc(` ${what}`)}</span>`;
   return `<label class="mcmpc${where === 'row' ? ' mcmpr' : ''}"><input class="mcmpx" type="checkbox" data-cmp="${esc(`${name}|${where}|${id}`)}"${on ? ' checked' : ''}${full ? ' aria-disabled="true"' : ''}>${words}</label>`;
 }
 
@@ -3605,7 +3607,8 @@ function wireMix() {
     if (list.includes(id)) st.cmp[name] = list.filter((x) => x !== id);
     else if (list.length >= COMPARE_MAX) { ev.preventDefault(); announce(`You can compare two ${kind} at a time. Clear one first.`); return; } else st.cmp[name] = [...list, id];
     redrawMix(`[data-cmp="${CSS.escape(b.dataset.cmp)}"]`);
-    if (st.cmp[name].length === COMPARE_MAX) announce(`Two ${kind} selected. Compare, above the total, shows them side by side.`);
+    // Kamal: "how does compare work? I don't see anything happening." The second tick opens the comparison at once.
+    if (st.cmp[name].length === COMPARE_MAX) openCompare(name, box.querySelector(`[data-cmp="${CSS.escape(b.dataset.cmp)}"]`) || b);
   }));
   box.querySelectorAll('[data-cmpopen]').forEach((b) => b.addEventListener('click', () => openCompare(b.dataset.cmpopen, b)));
   box.querySelectorAll('[data-cmpclear]').forEach((b) => b.addEventListener('click', () => clearCompare(st, b.dataset.cmpclear)));

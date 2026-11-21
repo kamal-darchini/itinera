@@ -59,73 +59,8 @@ const shelvesFor = (brief, pool = bigPool(), extra = {}) => {
   return { hp, shelves: hotelShelves(pool, brief, { walkMax: 15, anchor: 'Chiado', score: hp.score, picks: hp.picks.map((p) => p.offer), ...extra }) };
 };
 
-test('#75 which shelves, and their order, follow the reading (#57), not raw words', () => {
-  const keys = (b, extra) => shelvesFor(b, bigPool(), extra).shelves.map((x) => x.key);
-  assert.deepEqual(keys(READINGS.plain), ['closest', 'value', 'toprated', 'five', 'freecancel']);
-  assert.deepEqual(keys(READINGS.luxuryWalk), ['closest', 'five', 'toprated', 'value', 'freecancel']);
-  assert.deepEqual(keys(READINGS.budget, { budget: 4000, budgetLeft: 1500 }).slice(0, 3), ['value', 'underbudget', 'closest']);
-  assert.deepEqual(keys(READINGS.family).slice(0, 3), ['family', 'value', 'freecancel']);
-  // The layout's emphasis moves the order too: 'reviews' lifts Top rated to the front of the plain reading.
-  assert.equal(shelvesFor(READINGS.plain, bigPool(), { emphasis: ['reviews', 'cancel'] }).shelves[0].key, 'toprated');
-  // Signals come from structured fields only: the raw text is never read.
-  const withText = { ...READINGS.plain, text: 'luxury 5-star walkable family budget', wishes: ['luxury'] };
-  assert.deepEqual(readingSignals(withText), readingSignals(READINGS.plain));
-  assert.doesNotMatch(shelvesSrc, /brief\.text|\.wishes|\.said\b/);
-  // One commented table holds the weights; every shelf key is in it.
-  assert.deepEqual(shelfOrder(readingSignals(READINGS.plain)).map((x) => x.key).sort(), SHELF_TABLE.map((r) => r.key).sort());
-  assert.match(shelvesSrc, /export const SHELF_TABLE = \[/);
-});
 
-test('#75 a shelf needs 3 hotels; 3–5 shelves of up to 6 cards; a hotel sits on 2 shelves at most', () => {
-  for (const b of Object.values(READINGS)) {
-    const { shelves, hp } = shelvesFor(b, bigPool(), { budget: 4000, budgetLeft: 1500 });
-    assert.ok(shelves.length >= 3 && shelves.length <= SHELF_MAX, `${shelves.length} shelves`);
-    const uses = new Map();
-    shelves.forEach((x, i) => {
-      assert.ok(x.cards.length >= SHELF_MIN_CARDS && x.cards.length <= SHELF_MAX_CARDS);
-      for (const s of x.cards) uses.set(s.id, (uses.get(s.id) || 0) + 1);
-      // After the first shelf, the Recommended row's hotels step aside while others are there.
-      if (i > 0) assert.ok(x.cards.every((s) => !hp.picks.some((p) => p.offer.id === s.id)), `${x.key} repeats a pick`);
-    });
-    assert.ok([...uses.values()].every((n) => n <= SHELF_MAX_PER_HOTEL));
-  }
-  // Only two 5★ hotels: no 5★ shelf. Two hotels in all: no shelves.
-  const few = bigPool().map((s, i) => ({ ...s, stars: i < 2 ? 5 : 4 }));
-  assert.ok(!shelvesFor(READINGS.luxuryWalk, few).shelves.some((x) => x.key === 'five'));
-  assert.deepEqual(shelvesFor(READINGS.plain, bigPool().slice(0, 2)).shelves, []);
-  // A hotel missing a check or without a price is never on a shelf.
-  const pool = [...bigPool(), st('miss', 100, { stars: 5, score: 9.9, walk: 1, failures: ['S1'] }), st('noprice', NaN, { stars: 5, walk: 1 })];
-  assert.ok(shelvesFor(READINGS.plain, pool).shelves.every((x) => x.cards.every((s) => !['miss', 'noprice'].includes(s.id))));
-});
 
-test('#75 counts and every number on a shelf come from the offers (or the brief\'s budget)', () => {
-  const pool = bigPool();
-  const { shelves } = shelvesFor(READINGS.budget, pool, { budget: 4000, budgetLeft: 1500 });
-  for (const x of shelves) {
-    const test = shelfTest(x.key, pool, { walkMax: 15, budgetLeft: 1500 });
-    assert.equal(x.count, pool.filter(test).length, `${x.key} count`);
-    assert.ok(x.cards.every(test), `${x.key} cards belong`);
-    assert.equal(x.label, shelfLabel(x.key, { anchor: 'Chiado' }));
-  }
-  const by = Object.fromEntries(shelves.map((x) => [x.key, x]));
-  assert.equal(by.closest.label, 'Closest to Chiado');
-  assert.equal(by.closest.sub, 'Within 15 min, nearest first');
-  assert.deepEqual(by.closest.cards.map((s) => s.walk_min), [...by.closest.cards.map((s) => s.walk_min)].sort((a, b) => a - b));
-  assert.equal(by.underbudget.sub, `Fits your ${fmtMoney(4000)} with this flight`);
-  assert.ok(by.underbudget.cards.every((s) => s.total <= 1500));
-  // Best value: rated at or above the middle rating, priced at or below the middle price; both named.
-  const prices = pool.map((s) => s.total).sort((a, b) => a - b);
-  const ratings = pool.map((s) => s.review.score10).sort((a, b) => a - b);
-  const mid = (a) => a[Math.floor((a.length - 1) / 2)];
-  assert.equal(by.value.sub, `Rated ${mid(ratings).toFixed(1)}/10 or more, at ${fmtMoney(mid(prices))} or less: the middle of these hotels`);
-  // Top rated: 9.0/10 from 100+ reviews.
-  const top = shelvesFor(READINGS.plain, pool).shelves.find((x) => x.key === 'toprated');
-  assert.ok(top.cards.every((s) => s.review.score10 >= 9 && s.review.count >= 100));
-  assert.equal(top.sub, '9.0/10 or more from 100+ reviews');
-  // No shelf without a budget figure for "Within your budget"; no family shelf unless the reading names one.
-  assert.ok(!shelvesFor(READINGS.plain, pool).shelves.some((x) => ['underbudget', 'family'].includes(x.key)));
-  assert.doesNotMatch(shelvesSrc, /fetch\(|BACKEND|import\(/, 'plain code over the offers: no calls');
-});
 
 /** The Lisbon sample with 16 more synthetic stays (copies of the fixture's, other prices and classes). */
 function richLisbon(edits = []) {
@@ -195,6 +130,7 @@ test('#80 the hotel step: one chip row (a tablist, Recommended first, then the c
 
 test('#80 switching category: its hotels in the grid, 6 at a time, Show 6 more up to its full count, See all in this category', () => {
   const { brief, result, data } = richLisbon();
+  result.layout = { stories: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`Sample Stay ${i}`, 'restored old house'])) };
   const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
   const big = chipsOf(h0).filter((c) => c.key !== 'rec').sort((a, b) => b.count - a.count)[0];
   assert.ok(big.count > CATEGORY_STEP, `the biggest category holds ${big.count}`);
@@ -208,7 +144,7 @@ test('#80 switching category: its hotels in the grid, 6 at a time, Show 6 more u
   // Every card in the grid is a member of the category (its test), in the category's own order.
   const all = onePerHotel(result.staysFor(result.plans[0].flight));
   const hp = hotelPicks(all, brief, appOpts(brief));
-  const members = shelfMembers(big.key, all, brief, { ...appOpts(brief), brief, anchor: 'Chiado', score: hp.score });
+  const members = shelfMembers(big.key, all, brief, { ...appOpts(brief), brief, anchor: 'Chiado', score: hp.score, stories: result.layout.stories });
   assert.equal(members.length, big.count, 'the chip count is the category\'s full count');
   assert.deepEqual(ids, members.slice(0, CATEGORY_STEP).map((s) => s.id));
   const left = big.count - CATEGORY_STEP;
@@ -340,29 +276,6 @@ test('#75 the prototype build inlines the categories', () => {
 // fields and the layout's 'story' emphasis place it (#57). No calls.
 const STORIES = { 'Hotel h1': 'former royal palace', 'Hotel h4': 'in a UNESCO-listed old town', 'Hotel h7': 'a converted convent', 'Hotel h10': 'landmark Art Deco building', 'Hotel h13': 'former merchant\'s mansion' };
 
-test('Story: a category of the hotels with a story, shown with 3 or more, placed by the reading', () => {
-  const keys = (b, extra) => shelvesFor(b, bigPool(), extra).shelves.map((x) => x.key);
-  assert.equal(shelfLabel('story'), 'Stays with a story');
-  // Nothing said: just after Best value.
-  assert.deepEqual(keys(READINGS.plain, { stories: STORIES }), ['closest', 'value', 'story', 'toprated', 'five']);
-  // The layout read history or character in the traveler's words ('story' emphasis): first.
-  assert.equal(keys(READINGS.plain, { stories: STORIES, emphasis: ['story'] })[0], 'story');
-  // A 5★ ask lifts it too (above Best value).
-  const lux = keys(READINGS.luxuryWalk, { stories: STORIES });
-  assert.ok(lux.indexOf('story') >= 0 && lux.indexOf('story') < lux.indexOf('value'), lux.join());
-  // Fewer than 3 hotels with a story, or no layout: no category.
-  assert.ok(!keys(READINGS.plain, { stories: { 'Hotel h1': 'former royal palace', 'Hotel h4': 'a castle' } }).includes('story'));
-  assert.ok(!keys(READINGS.plain).includes('story'));
-  // Membership: exactly the hotels with a story (a story on a hotel failing a check doesn't count).
-  const pool = [...bigPool(), st('miss', 100, { failures: ['S1'] })];
-  const members = shelfMembers('story', pool, READINGS.plain, { walkMax: 15, stories: { ...STORIES, 'Hotel miss': 'old castle' } });
-  assert.deepEqual(members.map((s) => s.name).sort(), Object.keys(STORIES).sort());
-  assert.equal(shelfTest('story', pool, { stories: STORIES })(pool[1]), true);
-  assert.equal(shelfTest('story', pool, { stories: STORIES })(pool[0]), false);
-  // The signal comes from the layout's emphasis, never the raw words or wishes.
-  assert.equal(readingSignals({ ...READINGS.plain, text: 'historic UNESCO hotel', wishes: ['historic'] }).story, 0);
-  assert.equal(readingSignals(READINGS.plain, { emphasis: ['story'] }).story, 1);
-});
 
 test('Story: the chip, and on each card in that category a small "Story: …" line labelled AI', () => {
   const { brief, result, data } = richLisbon();
@@ -371,16 +284,27 @@ test('Story: the chip, and on each card in that category a small "Story: …" li
   const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
   const chip = chipsOf(h0).find((c) => c.key === 'story');
   assert.ok(chip, 'the chip shows');
-  assert.equal(chip.label, 'Stays with a story');
+  assert.equal(chip.label, 'Historic &amp; unique');
   assert.doesNotMatch(panelOf(h0), /class="hline hstory"/, 'Recommended cards carry no story line');
   const h = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
   const panel = panelOf(h);
   assert.equal(cardIds(panel).length, chip.count);
   assert.equal((panel.match(/<span class="hline hstory"><span class="ash">Story:<\/span> [^<]+ <span class="ash">· AI<\/span><\/span>/g) || []).length, chip.count);
   assert.match(panel, /Story:<\/span> former convent <span class="ash">· AI<\/span>/);
-  assert.match(h, /Historic buildings, landmarks and UNESCO-listed areas, as the AI reads them/);
+  assert.match(h, /Historic buildings, restored old places, former palaces and convents, UNESCO sites, one-of-a-kind stays \(as the AI reads them\)/);
   assert.doesNotMatch(h, /undefined|NaN|\[object/);
   // A late layout adds the stories in place (the chips row redraws, the reading position kept).
   assert.match(app, /if \(hasStories\) S\.result\.layout = \{ \.\.\.\(S\.result\.layout \|\| \{\}\), stories \};/);
   assert.match(css, /\.hstory\{font-size:var\(--fs-micro\)/);
+});
+
+
+test('Kamal round 12 (#87): the categories are fixed: Recommended, Best value, Top rated, Historic & unique, in that order', () => {
+  const { brief, result, data } = richLisbon();
+  const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
+  assert.deepEqual(chipsOf(h).map((c) => c.key), ['rec', 'value', 'toprated', 'story']);
+  assert.equal(chipsOf(h).find((c) => c.key === 'story').count, 0, 'Historic & unique shows even with none');
+  const none = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
+  assert.match(none, /None of these hotels stands out as historic or one of a kind \(as the AI reads them\)\./);
+  assert.doesNotMatch(h, /Closest to [A-Z]|5★ luxury ·|Within your budget/);
 });

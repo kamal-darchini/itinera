@@ -8863,7 +8863,7 @@ function shelfLabel(key, opts = {}) {
     freecancel: 'Free cancellation',
     family: 'Apartments and family rooms',
     underbudget: 'Within your budget',
-    story: 'Stays with a story',
+    story: 'Historic & unique',
   }[key] || key;
 }
 
@@ -8874,7 +8874,7 @@ function shSub(key, cx, opts) {
   if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
   if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
   if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
-  if (key === 'story') return 'Historic buildings, landmarks and UNESCO-listed areas, as the AI reads them';
+  if (key === 'story') return cx.storyCount ? 'Historic buildings, restored old places, former palaces and convents, UNESCO sites, one-of-a-kind stays (as the AI reads them)' : 'None of these hotels stands out as historic or one of a kind (as the AI reads them).';
   return '';
 }
 
@@ -8900,45 +8900,24 @@ function shSorter(key, score) {
  * → [{ key, label, sub, count, cards: [offer], sort }]: 3–5 shelves when the data allows, each with
  *   3–6 cards; a hotel sits on 2 shelves at most. count: every hotel of the pool on that shelf.
  */
+/**
+ * Kamal round 12 (#87): the hotel categories are fixed: Recommended (the picks row, drawn by the page),
+ * then Best value, Top rated and Historic & unique, always in that order. Each shows when it has at
+ * least one hotel; Historic & unique always shows, saying so when none stands out. A hotel may sit
+ * in several categories. The other filters (closest, 5★, free cancellation …) live in See all.
+ */
+const FIXED_CATEGORIES = ['value', 'toprated', 'story'];
 function hotelShelves(pool, brief, opts = {}) {
   const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
-  if (ok.length < SHELF_MIN_CARDS) return [];
+  if (!ok.length) return [];
   const cx = shContext(ok, { ...opts, party: shParty(brief) });
-  const signals = readingSignals(brief, opts);
-  const pickIds = new Set((opts.picks || []).map((s) => s.id));
-  const uses = new Map();
   const out = [];
-  for (const { key } of shelfOrder(signals)) {
-    if (out.length >= SHELF_MAX) break;
-    if (key === 'underbudget' && cx.budgetLeft === null) continue;
-    if (key === 'family' && !signals.family) continue; // shown when the reading names a family or a family's needs
-    const test = shTestOf(key, cx);
-    const members = ok.filter(test).sort(shSorter(key, opts.score));
-    // A filter shelf holding every hotel adds nothing the Recommended row and See all don't.
-    if (key !== 'closest' && key !== 'value' && key !== 'toprated' && members.length === ok.length) continue;
-    const free = members.filter((s) => (uses.get(s.id) || 0) < SHELF_MAX_PER_HOTEL);
-    let cards;
-    // "Stays with a story" is defined by a rare trait, not a slice of the pool: it shows when 3+ hotels have one,
-    // whichever other shelves they sit on (and it takes no place from them).
-    if (key === 'story') {
-      if (members.length < SHELF_MIN_CARDS) continue;
-      const row = SHELF_TABLE.find((r) => r.key === key);
-      out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
-      continue;
-    }
-    if (!out.length) cards = free.slice(0, SHELF_MAX_CARDS);
-    else {
-      // After the first shelf, the Recommended row's hotels step aside; they come back only to reach the minimum.
-      cards = free.filter((s) => !pickIds.has(s.id)).slice(0, SHELF_MAX_CARDS);
-      if (cards.length < SHELF_MIN_CARDS) {
-        const back = free.filter((s) => pickIds.has(s.id)).slice(0, SHELF_MIN_CARDS - cards.length);
-        cards = free.filter((s) => cards.includes(s) || back.includes(s));
-      }
-    }
-    if (cards.length < SHELF_MIN_CARDS) continue;
-    for (const s of cards) uses.set(s.id, (uses.get(s.id) || 0) + 1);
+  for (const key of FIXED_CATEGORIES) {
+    const members = ok.filter(shTestOf(key, cx)).sort(shSorter(key, opts.score));
+    if (key === 'story') cx.storyCount = members.length;
+    if (!members.length && key !== 'story') continue;
     const row = SHELF_TABLE.find((r) => r.key === key);
-    out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards, sort: row.sort });
+    out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
   }
   return out;
 }
@@ -14529,7 +14508,9 @@ function cmpOf(st, name) {
 function cmpBtnHtml(st, name, where, id, what) {
   const on = cmpOf(st, name).includes(id);
   const full = !on && cmpOf(st, name).length >= COMPARE_MAX;
-  const words = where === 'row' ? `<span class="sr">${esc(`Compare ${what}`)}</span>` : `<span class="mcmpl">Compare</span><span class="sr">${esc(` ${what}`)}</span>`;
+  // After the first tick, the ticked card says what to do next (it used to say it only in the bottom bar).
+  const one = on && cmpOf(st, name).length === 1;
+  const words = where === 'row' ? `<span class="sr">${esc(`Compare ${what}`)}</span>` : `<span class="mcmpl">${one ? 'Compare: tick one more' : 'Compare'}</span><span class="sr">${esc(` ${what}`)}</span>`;
   return `<label class="mcmpc${where === 'row' ? ' mcmpr' : ''}"><input class="mcmpx" type="checkbox" data-cmp="${esc(`${name}|${where}|${id}`)}"${on ? ' checked' : ''}${full ? ' aria-disabled="true"' : ''}>${words}</label>`;
 }
 
@@ -15445,7 +15426,8 @@ function wireMix() {
     if (list.includes(id)) st.cmp[name] = list.filter((x) => x !== id);
     else if (list.length >= COMPARE_MAX) { ev.preventDefault(); announce(`You can compare two ${kind} at a time. Clear one first.`); return; } else st.cmp[name] = [...list, id];
     redrawMix(`[data-cmp="${CSS.escape(b.dataset.cmp)}"]`);
-    if (st.cmp[name].length === COMPARE_MAX) announce(`Two ${kind} selected. Compare, above the total, shows them side by side.`);
+    // Kamal: "how does compare work? I don't see anything happening." The second tick opens the comparison at once.
+    if (st.cmp[name].length === COMPARE_MAX) openCompare(name, box.querySelector(`[data-cmp="${CSS.escape(b.dataset.cmp)}"]`) || b);
   }));
   box.querySelectorAll('[data-cmpopen]').forEach((b) => b.addEventListener('click', () => openCompare(b.dataset.cmpopen, b)));
   box.querySelectorAll('[data-cmpclear]').forEach((b) => b.addEventListener('click', () => clearCompare(st, b.dataset.cmpclear)));

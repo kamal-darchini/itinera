@@ -53,7 +53,7 @@ export function layoutSchema() {
           hotel: { type: 'string', description: 'The hotel name exactly as in "hotels".' },
           words: { type: 'string', description: 'Only when shown is true, else "": 2 to 5 plain words on the character of its neighbourhood that matter to this traveler (e.g. "quiet, hilly, viewpoints"), from what you know of the area. No hotel facts.' },
           transfer: { type: 'string', description: 'Only when shown is true, else "": how most visitors get there from the airport they land at in its city (trip.arrive), a few words that follow "most visitors take" (e.g. "the metro or a taxi"). No times.' },
-          story: { type: 'string', description: 'Under 50 characters, else "": what makes the hotel itself notable, when its "about" or what you know clearly says so: a historic building, a former palace or convent, a landmark, or inside a UNESCO-listed area (e.g. "former royal palace"). "" for an ordinary hotel; never guess.' },
+          story: { type: 'string', description: 'Under 50 characters, else "": what makes the stay itself historic or one of a kind, when its "about" or what you know clearly says so: a historic building, a restored old place (a former palace, convent, factory), a landmark, inside a UNESCO site, or a truly unusual stay (e.g. "restored former convent"). "" for an ordinary hotel; never guess.' },
         } },
       },
     },

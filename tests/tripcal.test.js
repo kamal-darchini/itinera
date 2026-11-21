@@ -115,3 +115,8 @@ test('Kamal round 11: seats asked on every trip in the flight step; Basic-fare w
   const ho = fs.readFileSync(path.join(ROOT, 'src/curation/handoff.js'), 'utf8');
   assert.match(ho, /label: 'Seats', text: 'Choose a fare that includes seat selection \(not Basic\)'/);
 });
+
+test('Kamal round 12: Compare opens by itself on the second tick; the first ticked card says "tick one more"', () => {
+  assert.match(app, /if \(st\.cmp\[name\]\.length === COMPARE_MAX\) openCompare\(name, /);
+  assert.match(app, /\$\{one \? 'Compare: tick one more' : 'Compare'\}/);
+});

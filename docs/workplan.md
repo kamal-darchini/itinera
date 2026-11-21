@@ -3,6 +3,20 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (night): live = rev 00075.**
+  - **New since 00068:**
+    - hotel category chips (#80);
+    - nearby dates (#3, Travelpayouts token stored, #77);
+    - hotel check-in/beds on tap (#78);
+    - Your trips (#10);
+    - Home first run (#22);
+    - Designer audit fixes on Plans and Plan (Book buttons, Day by day fix, Share menu, one naming system, compare dialog, per-direction times, custom radios, one container);
+    - +1 marks;
+    - the logo;
+    - LiteAPI cap 1,200 (#76);
+    - headline on the scale (#79).
+  - **Queue:** roadmap 21 (a11y), 23 (price changes), 26 (phone), 24, 27, 28, 25; the Designer's premium ideas (itinerary bar, map-first hotels, horizontal timeline); 29 (AI chat, later).
+  - **Waiting on Kamal:** #30 family access. Ask him for the emails when we get there (gate #2).
 - **2026-11-21 (later): live = rev 00068** (round 10: calendar, flight cards, no Leave home; #14, #20; hotel list dedupe). In build: #75 hotel shelves. The roadmap queue is empty after #75: ask the PM for a refill.
 - **2026-11-21: live = rev 00065** (#17 compare two, #19 wording + docs/copy.md for Kamal). In build: #14 type scale and #20 hotel facts. Queue after that: PM refill.
 - **2026-11-21 (earlier): live = rev 00064** (#13 calm loading, #18 keep my place). In build: #17 compare two picks and #19 wording. Then #14 type scale and #20 hotel facts.

@@ -57,7 +57,57 @@ export async function readLayout(reader, decoder, buf, onLayout, onNearby) {
   } catch { /* the plans already stand */ }
 }
 
-export function remoteBackend({ sample, data }) {
+/**
+ * North-star #6: how long the page waits on a quiet stream and on a run it resumes.
+ * The server pings every 10 s, so 30 s of silence means the stream is gone. A resumed
+ * run is read from the store every 2 s for up to 150 s (the run stops at 90 s, Cloud Run
+ * cuts a request at 120 s). Reads only: a resume never searches again.
+ */
+export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 150_000 };
+
+class StreamLost extends Error {}
+
+/** One read of the stream, or StreamLost after stallMs with no bytes (0 = no limit). */
+async function readWithin(reader, ms) {
+  if (!ms) return reader.read();
+  let t;
+  const stalled = new Promise((_, reject) => { t = setTimeout(() => reject(new StreamLost('stalled')), ms); });
+  try { return await Promise.race([reader.read(), stalled]); } finally { clearTimeout(t); }
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * North-star #6: the stream dropped after the server named the run. Read the run until it
+ * is no longer running (GET /api/runs/<id>), then load its saved result
+ * (GET /api/runs/<id>/trip): the same answer the stream would have carried, layout included.
+ */
+async function resumeRun(runId, t) {
+  const until = Date.now() + t.resumeMs;
+  for (;;) {
+    let run = null;
+    try {
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' });
+      if (res.status === 404) throw new Error('The search was lost. Please search again.');
+      if (res.ok) run = await res.json().catch(() => null);
+    } catch (e) {
+      if (!(e instanceof TypeError)) throw e; // offline for a moment: keep trying
+    }
+    if (run && run.status === 'failed') throw new Error(run.error || 'The search failed.');
+    if (run && run.status && run.status !== 'running') {
+      const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/trip`, { cache: 'no-store' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.result) throw new Error('The search finished, but its result could not be loaded. Open it from Your trips.');
+      return { result: withStaysFor(body.result), sample: body.sample === true, now: Date.parse(body.checked_at) || Date.now(), runId, cached: null, priceChange: body.price_change || null, ratingOpen: body.rating_open === true, resumed: true };
+    }
+    if (Date.now() + t.pollMs > until) throw new Error('Lost touch with the search. It may still finish: open it from Your trips in a minute.');
+    await wait(t.pollMs);
+  }
+}
+
+/** timing (tests only): overrides STREAM_TIMING. */
+export function remoteBackend({ sample, data, timing = null }) {
+  const t = { ...STREAM_TIMING, ...(timing || {}) };
   return {
     sample,
 
@@ -93,8 +143,18 @@ export function remoteBackend({ sample, data }) {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
+      let runId = null; // North-star #6: named by the server once the run is stored
       for (;;) {
-        const { value, done } = await reader.read();
+        let chunk;
+        try {
+          chunk = await readWithin(reader, t.stallMs);
+        } catch (e) {
+          // The stream dropped or went quiet. With the run's id, pick it up from the store.
+          if (!runId) throw e instanceof StreamLost ? new Error('The search stopped answering. Please try again.') : e;
+          if (reader.cancel) reader.cancel().catch(() => {});
+          return resumeRun(runId, t);
+        }
+        const { value, done } = chunk;
         if (value) buf += decoder.decode(value, { stream: true });
         let nl;
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -103,6 +163,7 @@ export function remoteBackend({ sample, data }) {
           if (!line) continue;
           const ev = JSON.parse(line);
           if (ev.type === 'step') onProgress(ev);
+          else if (ev.type === 'run') runId = ev.run_id || runId;
           else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, message: ev.message };
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {
@@ -110,8 +171,12 @@ export function remoteBackend({ sample, data }) {
             if (opts.onLayout || opts.onNearby) readLayout(reader, decoder, buf, opts.onLayout, opts.onNearby);
             return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, priceChange: ev.price_change || null, ratingOpen: ev.rating_open === true };
           }
+          // {type:"ping"} (north-star #6) only keeps the line busy.
         }
-        if (done) throw new Error('The search ended without a result.');
+        if (done) {
+          if (runId) return resumeRun(runId, t);
+          throw new Error('The search ended without a result.');
+        }
       }
     },
 

@@ -30,7 +30,7 @@ const list = (ids: string[], description: string) => ({ type: 'array', descripti
 export function layoutSchema() {
   return {
     type: 'object', additionalProperties: false,
-    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines', 'area_notes'],
+    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines', 'area_notes', 'transfer_notes'],
     properties: {
       plans_page: list(LAYOUT_LIBRARY.plans_page, 'Sections of the Plans page, most useful to this traveler first. lead = one line on the best fit for them; compare_table = the side-by-side table; notes = notes about the search; how_we_picked = how the plans were chosen.'),
       compare_rows: list(LAYOUT_LIBRARY.compare_rows, 'Rows of the comparison table, in the order this traveler should read them, leading with what they care about most (a stay-led trip: stay, class, reviews; a trip where the flights matter: flight, bags; a budget trip: total, bags). Rows left out move under "More details". total and prices are always shown.'),
@@ -51,6 +51,14 @@ export function layoutSchema() {
         type: 'array', description: 'For each hotel in "hotels": 2 to 5 plain words on the character of its neighbourhood that matter to this traveler (e.g. "quiet, hilly, viewpoints" or "lively, nightlife, flat streets"), from what you know of the area. No numbers, no prices, no hotel facts. Leave a hotel out when you are not sure of its area.',
         items: { type: 'object', additionalProperties: false, required: ['hotel', 'words'], properties: {
           hotel: { type: 'string', description: 'The hotel name exactly as in "hotels".' },
+          words: { type: 'string' },
+        } },
+      },
+      // Roadmap #24: how visitors usually get from the arrival airport to each hotel's area; the distance is ours.
+      transfer_notes: {
+        type: 'array', description: 'For each hotel in "hotels": how most visitors get there from the airport they land at in its city (trip.arrive), in a few plain words that follow "most visitors take" (e.g. "the metro or a taxi", "the airport train, then a short walk"). No numbers, no prices, no times. Leave a hotel out when you are not sure.',
+        items: { type: 'object', additionalProperties: false, required: ['hotel', 'words'], properties: {
+          hotel: { type: 'string' },
           words: { type: 'string' },
         } },
       },
@@ -80,6 +88,7 @@ export function layoutInput(result: any, brief: any) {
     nights: typeof brief?.dates?.nights === 'number' ? `${brief.dates.nights} nights` : null,
     prefs: brief?.prefs || {},
     wishes: brief?.wishes || [],
+    arrive: arrivalAirports(result),
   };
   // Polish 3: a 2-city plan has flights per leg and stays per city.
   if (result.multi) {
@@ -131,6 +140,16 @@ export function layoutInput(result: any, brief: any) {
   });
   const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], [brief?.destination?.value]);
   return { trip, plans, multi: Boolean(result.multi), hotels };
+}
+
+/** Roadmap #24: the airports the traveler lands at in each stay city (codes), for transfer_notes. 2 cities: a flight between adds its airport. */
+function arrivalAirports(result: any): string[] {
+  const codes = (result.plans || []).flatMap((p: any) => {
+    if (!result.multi) return [p.flight?.directions?.[0]?.to];
+    const fl = (p.flights || []).filter(Boolean);
+    return (fl.length >= 3 ? fl.slice(0, 2) : fl.slice(0, 1)).map((f: any) => f.directions?.[0]?.to);
+  });
+  return [...new Set(codes.filter((c: any) => typeof c === 'string' && c))] as string[];
 }
 
 /** Roadmap #9: the hotels shown (plan stays and the hotel list), by name, with the district or address we have. At most 12. */

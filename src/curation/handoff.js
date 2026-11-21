@@ -5,12 +5,14 @@
 //   multiHandoffBlocks(plan, ctx)        2 cities: one block per flight leg and per stay
 //   tripDays(plan, ctx)                  1 city: Day 1 … Day N, the nights between collapsed
 //   multiTripDays(plan, ctx)             2 cities: both stays and the day between them
+//   planTransfers(plan, ctx)             #24: airport to each hotel, in a straight line
+//   beforeYouGo(plan, ctx)               #28: the Before you go checklist
 //
 // Every line comes from the plan's offers. A field the source didn't give drops its
 // line: never "unknown", "undefined" or "missing" (decision #57: facts stay facts).
 // No new calls; the leave-home time is the same estimate the summary strip shows.
 //
-// ctx = { brief, config, airports, places, now, sample }
+// ctx = { brief, config, airports, places, now, sample, transferNotes }
 
 import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween, addDays } from './time.js';
 import { bookLink, priceLabel } from './labels.js';
@@ -267,6 +269,74 @@ function tdNumber(days, day1) {
   return days;
 }
 
+// ---- Roadmap #24: airport to hotel, in a line ----------------------------------------------
+// The distance is ours: straight-line km from the airport's and the hotel's coordinates
+// (fixtures/airports.json lat/lng; the stay's own lat/lng), rounded, and it says "in a
+// straight line". How visitors usually go is the AI's (layout transfer_notes, no digits),
+// labelled "AI note". No coordinates → no line. A local arrival 22:00–05:00 adds the
+// late-night hint (code-built, from the flight's own time).
+
+export const LATE_ARRIVAL_TEXT = 'Arriving late: check the late-night options before you fly.';
+
+function xferKm(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+const xferPoint = (o) => (o && Number.isFinite(o.lat) && Number.isFinite(o.lng) ? { lat: o.lat, lng: o.lng } : null);
+
+/** A local arrival at or after 22:00, or at or before 05:00 ("2027-03-12T23:40"). */
+export function lateArrival(local) {
+  const m = /T(\d\d):(\d\d)/.exec(String(local || ''));
+  if (!m) return false;
+  const min = Number(m[1]) * 60 + Number(m[2]);
+  return min >= 22 * 60 || min <= 5 * 60;
+}
+
+/**
+ * One transfer: airport code + the stay + the local arrival → { line, ai, late }, or null
+ * without coordinates. line: "Lisbon airport (LIS) to Graça: about 6 km in a straight line".
+ */
+export function transferLine(code, s, arr, ctx) {
+  const ap = ctx.airports && ctx.airports[code];
+  const from = xferPoint(ap);
+  const to = xferPoint(s);
+  if (!from || !to) return null;
+  const area = hoText(s.area);
+  const where = area && area !== 'Address not listed' && area.length <= 40 ? area : hoText(s.name) || 'your stay';
+  const km = xferKm(from, to);
+  const dist = km < 1 ? 'under 1 km' : `about ${Math.round(km)} km`;
+  const notes = ctx.transferNotes || {};
+  const words = typeof notes[s.name] === 'string' && !/\d/.test(notes[s.name]) ? notes[s.name] : '';
+  return {
+    line: `${ap.city} airport (${code}) to ${where}: ${dist} in a straight line`,
+    ai: words ? `most visitors take ${words}` : '',
+    late: lateArrival(arr),
+  };
+}
+
+/** One text: "…in a straight line; most visitors take the metro or a taxi (AI note)". */
+export const transferText = (t) => (t ? `${t.line}${t.ai ? `; ${t.ai} (AI note)` : ''}` : '');
+
+/** Each stay's transfer, in stay order (1 city: one; 2 cities: the first landing, then the hop). null where none. */
+export function planTransfers(plan, ctx) {
+  if (plan.stays) {
+    const { legs } = multiParts(plan, ctx.brief, ctx.places);
+    const out = legs[0].flight && legs[0].flight.directions[0];
+    const hop = legs[1].flight && legs[1].flight.directions[0];
+    return [out ? transferLine(out.to, plan.stays[0], out.arr, ctx) : null, hop ? transferLine(hop.to, plan.stays[1], hop.arr, ctx) : null];
+  }
+  const out = plan.flight && plan.flight.directions[0];
+  return [out ? transferLine(out.to, plan.stay, out.arr, ctx) : null];
+}
+
+/** Day by day: the transfer (and the late hint) right after the arrival. */
+function tdTransfer(day, t) {
+  if (!t) return;
+  day.events.push({ time: '', text: transferText(t), plus: 0 });
+  if (t.late) day.events.push({ time: '', text: LATE_ARRIVAL_TEXT, plus: 0 });
+}
+
 /** 1 city: Day 1 depart; the landing day arrive → check in; the days between; the last day check out → depart → home. */
 export function tripDays(plan, ctx) {
   const [out, back] = plan.flight.directions;
@@ -275,7 +345,9 @@ export function tripDays(plan, ctx) {
   // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
   const first = dayOf(1, localDate(out.dep));
   const days = [first];
-  tdCheckIn(days, tdFlight(days, first, out, ctx, 'Arrive in', true), s);
+  const landed = tdFlight(days, first, out, ctx, 'Arrive in', true);
+  tdTransfer(landed, planTransfers(plan, ctx)[0]);
+  tdCheckIn(days, landed, s);
   days.push(tdNights(s, city));
   const last = dayOf(0, s.check_out_date);
   tdCheckOut(last, s, back, ctx);
@@ -292,7 +364,10 @@ export function multiTripDays(plan, ctx) {
   // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
   const first = dayOf(1, localDate(out.dep));
   const days = [first];
-  tdCheckIn(days, tdFlight(days, first, out, ctx, 'Arrive in', true), s1);
+  const xfer = planTransfers(plan, ctx);
+  const landed1 = tdFlight(days, first, out, ctx, 'Arrive in', true);
+  tdTransfer(landed1, xfer[0]);
+  tdCheckIn(days, landed1, s1);
   days.push(tdNights(s1, cities[0].name));
   const change = dayOf(0, s1.check_out_date);
   days.push(change);
@@ -301,6 +376,7 @@ export function multiTripDays(plan, ctx) {
   let landed = change;
   if (hop) {
     landed = tdFlight(days, change, hop, ctx, 'Arrive in', true);
+    tdTransfer(landed, xfer[1]);
   } else {
     change.events.push({ time: '', text: `Get to ${cities[1].name} ${mode === 'ground' ? 'by train or bus' : 'on your own'} (not in this plan)`, plus: 0 });
   }
@@ -312,4 +388,62 @@ export function multiTripDays(plan, ctx) {
   if (home) tdFlight(days, last, home, ctx, 'Arrive home in', false);
   days.push(last);
   return tdNumber(days, first.date);
+}
+
+// ---- Roadmap #28: Before you go -------------------------------------------------------------
+// A short checklist. It says "check", never "you need", and states no entry or visa facts:
+// the entry line links to an official source for the destination country. Lines are tailored
+// from structured facts only (the brief's children, the plan's flight length and arrival time).
+
+/** Official, generic entry-rule pages, by destination country (the countries in fixtures/places.json). */
+export const ENTRY_SOURCES = {
+  PT: { name: 'Portugal', url: 'https://vistos.mne.gov.pt/en/', by: 'Portugal’s official visa portal' },
+  FR: { name: 'France', url: 'https://france-visas.gouv.fr/en/', by: 'France-Visas, the French government' },
+  JP: { name: 'Japan', url: 'https://www.mofa.go.jp/j_info/visit/visa/index.html', by: 'Japan’s Ministry of Foreign Affairs' },
+  MX: { name: 'Mexico', url: 'https://www.inm.gob.mx/', by: 'Mexico’s National Migration Institute' },
+  US: { name: 'the United States', url: 'https://travel.state.gov/content/travel/en/us-visas.html', by: 'the U.S. Department of State' },
+};
+/** A default: a direction this long or longer adds the Long flight line. */
+export const BYG_LONG_FLIGHT_MIN = 8 * 60;
+
+const bygCountry = (key, ctx) => {
+  const c = key && ctx.places && ctx.places.cities && ctx.places.cities[key];
+  return c ? c.country : null;
+};
+
+/**
+ * The checklist: [{ id, text, sub, link? }], link = { url, text }.
+ * ids: passport, entry:XX (one per destination country abroad), transfer, late, flight, insurance.
+ */
+export function beforeYouGo(plan, ctx) {
+  const b = ctx.brief || {};
+  const home = bygCountry(b.origin && b.origin.value, ctx);
+  const keys = plan.stays && Array.isArray(b.cities) ? b.cities.map((c) => c.value) : [b.destination && b.destination.value];
+  const dest = keys.map((k) => bygCountry(k, ctx));
+  const abroad = [...new Set(dest.filter((c) => c && c !== home))];
+  const unsure = !home || dest.some((c) => !c);
+  const kids = ((b.travelers && b.travelers.children) || []).length;
+  const out = [];
+  if (abroad.length || unsure) {
+    out.push(kids
+      ? { id: 'passport', text: 'Passports for everyone, children’s too: valid 6 months past your return?', sub: 'Check your country’s rules, including for children.' }
+      : { id: 'passport', text: 'Passport valid 6 months past your return?', sub: 'Check your country’s rules.' });
+    for (const cc of abroad) {
+      const src = ENTRY_SOURCES[cc];
+      out.push(src
+        ? { id: `entry:${cc}`, text: `Entry rules for ${src.name}`, sub: 'Check the official source, and your own government’s travel advice.', link: { url: src.url, text: src.by } }
+        : { id: `entry:${cc}`, text: 'Entry rules', sub: 'Check the official source and your own government’s travel advice.' });
+    }
+  } else {
+    out.push({ id: 'passport', text: kids ? 'ID for everyone on the flight, children too?' : 'ID for the flight?', sub: 'Check the airline’s rules.' });
+  }
+  const xfers = planTransfers(plan, ctx);
+  const first = xfers.find(Boolean);
+  out.push({ id: 'transfer', text: 'Airport transfer', sub: first ? `${transferText(first)}. Check how you’ll get there.` : 'Check how you’ll get from the airport to your stay.' });
+  if (xfers.some((t) => t && t.late)) out.push({ id: 'late', text: 'Arriving late', sub: 'Check the late-night options before you fly.' });
+  const dirs = plan.stays ? (plan.flights || []).filter(Boolean).flatMap((f) => f.directions || []) : (plan.flight && plan.flight.directions) || [];
+  const longest = Math.max(0, ...dirs.map((d) => (known(d.journey_min) ? d.journey_min : 0)));
+  if (longest >= BYG_LONG_FLIGHT_MIN) out.push({ id: 'flight', text: 'Long flight', sub: kids ? 'Check seats together and what the fare includes.' : 'Check your seat and what the fare includes.' });
+  out.push({ id: 'insurance', text: 'Travel insurance', sub: kids ? 'Check what your cover includes for the whole family.' : 'Check what your cover includes.' });
+  return out;
 }

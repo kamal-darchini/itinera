@@ -124,7 +124,7 @@ a an the my our your his her their its this that these those some any all both e
 i we me us you he she they it him them myself ourselves
 and or but then plus also maybe perhaps possibly probably either
 to from for in on at of by with without around about near nearby under over into onto
-back return returning home stay stays staying spend spending
+back return returning home stay stays staying spend spending come coming go going head heading drive driving
 see do eat drink relax rest explore visit visiting tour shop love like want need would will can could should
 fly flying flight flights hotel hotels room rooms stay airbnb apartment
 day days night nights week weeks weekend weekends month months year trip trips side day-trip daytrip

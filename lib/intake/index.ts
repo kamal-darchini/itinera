@@ -142,7 +142,7 @@ const toggle = (t: string) => (t === 'soft' ? { on: true, mark: 'read', strength
  * the traveler typed is never dropped because the model missed it. Names in
  * all lower case are shown in Title Case ("rome" → "Rome").
  */
-export function mergePlaces(base: any, r: any, places: any): Array<{ name: string; role: 'origin' | 'destination' }> {
+export function mergePlaces(base: any, r: any, places: any, text = ''): Array<{ name: string; role: 'origin' | 'destination' }> {
   const title = (s: string) => (s === s.toLowerCase() ? s.replace(/(^|[\s-])(\p{L})/gu, (_m, sep, ch) => sep + ch.toUpperCase()) : s);
   const cityName = (k: string | null) => (k && places.cities[k] ? places.cities[k].name : null);
   const used = new Set([cityName(r.origin?.city), cityName(r.destination?.city)].filter(Boolean).map((n) => (n as string).toLowerCase()));
@@ -154,7 +154,11 @@ export function mergePlaces(base: any, r: any, places: any): Array<{ name: strin
     out.push({ name: n, role: role === 'origin' ? 'origin' : 'destination' });
   };
   for (const p of Array.isArray(r.other_places) ? r.other_places : []) if (p) add(p.name, p.role);
-  for (const p of base.unknown_places || []) add(p.name, p.role);
+  // Decision #57: Claude read the trip, so a keyword guess counts only when the traveler typed it
+  // as a name (capitalized, "Rome"); lower-case guesses ("and come back" → "Come") are dropped.
+  // Without the text (older callers) the keyword reading stays a floor (PM-1).
+  const typedAsName = (n: string) => !text || new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(text);
+  for (const p of base.unknown_places || []) if (typedAsName(p.name)) add(p.name, p.role);
   // Known cities the keyword parser read as extra destinations (keys like "porto").
   for (const k of base.extra_destinations || []) if (places.cities[k]) add(places.cities[k].name, 'destination');
   // The keyword parser's own destination, if the model put a different city there.
@@ -297,7 +301,7 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   b.toggles.must_haves = must.length ? { on: true, mark: 'read', items: must } : { on: false, mark: 'default', items: [] };
 
   // Places we can't search: never dropped silently (PM-1), same copy as the keyword parser.
-  const others = mergePlaces(base, r, places);
+  const others = mergePlaces(base, r, places, opts.text || '');
   b.unknown_places = others;
   b.extra_destinations = [];
   const extraDest = others.filter((p: any) => p.role === 'destination').map((p: any) => p.name);

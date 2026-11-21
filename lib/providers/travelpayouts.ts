@@ -75,6 +75,7 @@ export function mapTravelpayoutsItem(item: any, airports: any, now: number): Raw
     source: 'Aviasales',
     price_type: 'cached',
     retrieved_at: new Date(now - MAX_AGE_MIN * 60000).toISOString(),
+    age_is_max: true, // roadmap #4: "Cached, Aviasales, up to 48 h old
     expires_at: null,
     currency: 'USD',
     item_url: null,

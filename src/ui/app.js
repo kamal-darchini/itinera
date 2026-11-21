@@ -35,9 +35,9 @@ import {
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
-import { layoutRows, layoutSections } from '../curation/layout.js';
+import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { configWithRelaxations } from '../curation/engine.js';
-import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, copyText, copyFeedback, tripUnavailable } from './share.js';
+import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -1431,6 +1431,12 @@ function tripBarHtml() {
   if (!S.runId) return '';
   const copy = copyLinkHtml(plansHash(S.runId));
   if (!S.reopened) return `<p class="tripbar">${copy}</p>`;
+  // Roadmap #4: 24 h or older → the "prices may have changed" bar, a status the screen reader hears.
+  const old = staleHead(S.checkedAt, Date.now());
+  if (old) return `<div class="tripbar stale old" role="status">
+      <p class="small"><span class="strong">${esc(old)}</span> ${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p>
+      <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
+    </div>`;
   return `<div class="tripbar stale">
       <p class="small info"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p>
       <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
@@ -1445,6 +1451,8 @@ function planHeadActs(key) {
 
 function planStaleHtml() {
   if (!S.reopened) return '';
+  const old = staleHead(S.checkedAt, Date.now()); // roadmap #4: the same bar on the Plan page at 24 h or more
+  if (old) return `<div class="tripbar stale old pstale" role="status"><p class="small"><span class="strong">${esc(old)}</span> ${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p><p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button></p></div>`;
   return `<p class="small info pstale"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
 }
 
@@ -1733,7 +1741,7 @@ function flightAltHtml(body, n) {
       <span class="sn"><span class="tagc">${esc(body.tag)}</span><span class="strong">${esc(dirs.map((d) => d.airline).filter((a, i, all) => all.indexOf(a) === i).join(' / '))}</span>${lines((d, i) => `<small>${i === 0 ? 'Out' : 'Back'} · ${esc(d.via)}</small>`)}</span>
       <span class="ft num">${lines((d, i) => `<span class="ash">${i === 0 ? 'Out' : 'Back'}</span> ${esc(d.depart.main)} → ${esc(d.arrive.main)}<small>${esc(d.depart.sub)} → ${esc(d.arrive.sub.split(' · ')[0])}</small>`)}</span>
       <span class="fj num">${lines((d) => `${esc(d.journey)}<small>journey</small>`)}</span>
-      <span class="sp num"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span><small>for ${esc(String(n))}${body.fare.delta ? ` · ${esc(body.fare.delta)}` : ''}</small><button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button></span>
+      <span class="sp num"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span><small>for ${esc(String(n))}${body.fare.delta ? ` · ${esc(body.fare.delta)}` : ''}</small>${body.source && body.source.badge ? `<small class="pbadge">${esc(body.source.badge)}</small>` : ''}<button class="choose" type="button" data-choose="flight:${esc(body.id)}">Choose</button></span>
     </div>
     <details class="sdet"><summary class="ul">Details</summary>${timelineHtml(body.timeline)}${flightFactsHtml(body, n)}</details>
   </li>`;
@@ -1873,7 +1881,7 @@ function stayAltHtml(row, anchorLabel, priceLabel) {
       <span class="sc${row.class_cell.sub ? '' : ' ash'}">${esc(row.class_cell.main)}${sub(row.class_cell.sub)}</span>
       <span class="sw num">${esc(row.to_anchor.main)}<small>${esc(anchorLabel.replace(/^To /, 'to '))} · our estimate</small></span>
       <span class="sv num">${esc(row.reviews.main)}${sub(row.reviews.sub)}</span>
-      <span class="sp num"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.delta)}</small><button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button></span>
+      <span class="sp num"><span class="strong">${esc(row.total.main)}</span><small>${esc(row.total.delta)}</small>${row.source && row.source.badge ? `<small class="pbadge">${esc(row.source.badge)}</small>` : ''}<button class="choose" type="button" data-choose="stay:${esc(row.id)}">Choose</button></span>
     </div>
     <details class="sdet"><summary class="ul">Details</summary>${stayFactsHtml(stayFacts(row, anchorLabel, priceLabel))}</details>
   </li>`;
@@ -2015,7 +2023,9 @@ function renderPlan(key) {
     ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
 
   const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
-  const aiWhy = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
+  const aiLine = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
+  // Roadmap #2 (c): an alternative leads with its code-built trade-off; the AI line shows only when it agrees.
+  const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
   const planParts = {
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">

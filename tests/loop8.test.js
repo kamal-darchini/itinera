@@ -122,9 +122,9 @@ test('AC108: Prices checked: one "Flight prices" line with the oldest age; per f
   const ago = (h) => new Date(NOW - h * 3600000).toISOString();
   const plan = (types) => ({ ...a.plan, flights: a.plan.flights.map((f, i) => ({ ...f, price_type: types[i][0], retrieved_at: ago(types[i][1]) })), stays: a.plan.stays.map((s) => ({ ...s, price_type: 'cached', retrieved_at: ago(2) })) });
   const cell = (p, sample = false) => row(multiComparisonTable([p], { ...a.ctx, sample }), 'prices').cells[0];
-  assert.deepEqual(cell(plan([['cached', 3], ['cached', 5], ['cached', 3]])).lines.map((l) => l.text), ['Flight prices: seen 5 h ago', 'Stay prices: seen 2 h ago']);
+  assert.deepEqual(cell(plan([['cached', 3], ['cached', 5], ['cached', 3]])).lines.map((l) => l.text), ['Flight prices: seen 5 h ago · FareSite', 'Stay prices: seen 2 h ago · StaySite']); // roadmap #4: + source
   const mixed = cell(plan([['cached', 3], ['live_quote', 0.2], ['estimate', 0]])).lines.map((l) => l.text);
-  assert.deepEqual(mixed.slice(0, 3), ['Flight to Lisbon: seen 3 h ago', 'Flight to Porto: checked live 12 min ago', 'Flight home: our estimate']);
+  assert.deepEqual(mixed.slice(0, 3), ['Flight to Lisbon: seen 3 h ago · FareSite', 'Flight to Porto: checked live 12 min ago · FareSite', 'Flight home: our estimate · Itinera']);
   assert.deepEqual(cell(plan([['cached', 3], ['cached', 3], ['cached', 3]]), true), { main: 'Sample data', sub: 'As if: flights seen 3 h ago, stays seen 2 h ago' });
   // Good to know: each part-specific item led by its part.
   assert.ok(row(multiComparisonTable([a.plan], a.ctx), 'warnings').cells[0].main.split(' · ').every((x) => /^(All flights|Flight to Lisbon|Flight to Porto|Flight home|Lisbon stay|Porto stay): /.test(x))); // Polish 2

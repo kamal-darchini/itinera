@@ -52,6 +52,22 @@ export function pricesCheckedLine(checkedAt, nowMs, opts = {}) {
   return `Prices checked ${day}, ${time}, may have changed.`;
 }
 
+/** Roadmap #4: a reopened trip at least this old opens with the "prices may have changed" bar. */
+export const STALE_AFTER_H = 24;
+
+/**
+ * Roadmap #4: the head of the stale bar, or '' when the prices are under 24 h old:
+ * "These prices are 2 days old." (whole days, from when they were checked).
+ */
+export function staleHead(checkedAt, nowMs) {
+  const t = Date.parse(checkedAt);
+  if (!Number.isFinite(t)) return '';
+  const h = (nowMs - t) / 3600000;
+  if (h < STALE_AFTER_H) return '';
+  const days = Math.floor(h / 24);
+  return `These prices are ${days} day${days === 1 ? '' : 's'} old.`;
+}
+
 /**
  * Copy text to the clipboard. env = { clipboard, document } (the browser's by default).
  * Tries the async Clipboard API, then a hidden textarea + execCommand (older Safari,

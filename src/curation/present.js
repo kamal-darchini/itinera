@@ -549,9 +549,18 @@ export function flightTimeline(offer, ctx) {
  *      | { kind: 'seg', flight, dur, note }
  *      | { kind: 'gap', dur, airport, notes: [] }.
  */
+/** Whole days from one local date (YYYY-MM-DD) to another: 0, 1, 2 … (Kamal round 10: the "+1" mark). */
+export function dayPlus(fromIso, toIso) {
+  if (!fromIso || !toIso) return 0;
+  return Math.max(0, Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000));
+}
+
 export function timelineLine(d, offer, ctx) {
   const { airports } = ctx;
-  const node = (code, local, term) => ({ kind: 'node', code, city: cityText(code, airports), time: fmtTime(local), day: fmtDay(localDate(local)), terminal: known(term) ? `Terminal ${term}` : '' });
+  // Kamal round 10: a time on a later day than this direction's first departure carries "+1".
+  const start = localDate(d.segments[0].dep);
+  const plus = (local) => dayPlus(start, localDate(local));
+  const node = (code, local, term) => ({ kind: 'node', code, city: cityText(code, airports), time: fmtTime(local), plus: plus(local), day: fmtDay(localDate(local)), terminal: known(term) ? `Terminal ${term}` : '' });
   const items = [];
   d.segments.forEach((s, j) => {
     if (j > 0) {
@@ -560,7 +569,7 @@ export function timelineLine(d, offer, ctx) {
       items.push({ kind: 'gap', dur: fmtDuration(l.minutes), airport: cityText(l.airport, airports), notes: layoverNotes(l, prev, s, ctx) });
       // An airport change gets its own departure node; otherwise the arrival node is also the departure node.
       if (prev.to !== s.from) items.push(node(s.from, s.dep, s.dep_terminal));
-      else items[items.length - 2].dep = { time: fmtTime(s.dep), day: fmtDay(localDate(s.dep)), terminal: known(s.dep_terminal) ? `Terminal ${s.dep_terminal}` : '' };
+      else items[items.length - 2].dep = { time: fmtTime(s.dep), plus: plus(s.dep), day: fmtDay(localDate(s.dep)), terminal: known(s.dep_terminal) ? `Terminal ${s.dep_terminal}` : '' };
     } else {
       items.push(node(s.from, s.dep, s.dep_terminal));
     }

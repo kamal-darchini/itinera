@@ -510,6 +510,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+/* Kamal round 10: "+1" sits small and raised on a time that falls on the next day. */
+.tplus{margin-left:2px /* scale: hugs the time it marks */;font-size:var(--fs-micro);font-weight:500;color:var(--terra);vertical-align:super;line-height:0}
 .tlcap small{color:var(--ash);font-size:var(--fs-micro);margin-left:var(--s-2)}
 .tline{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;row-gap:var(--s-3);min-width:0}
 .tline li{min-width:0}

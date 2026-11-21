@@ -163,7 +163,8 @@ test('#65: AC127 as one horizontal line: SEA → UA 1288 → EWR (layover, depar
   assert.deepEqual(shape, [
     'SEA 7:05 am Wed Feb 24', 'United UA 1288, 5 h 10 m', 'EWR 3:15 pm Wed Feb 24', 'layover 4 h 15 m', 'United UA 64, 7 h 45 m', 'LIS 8:15 am Thu Feb 25',
   ]);
-  assert.deepEqual(out.line[2].dep, { time: '7:30 pm', day: 'Wed Feb 24', terminal: '' });
+  assert.deepEqual(out.line[2].dep, { time: '7:30 pm', plus: 0, day: 'Wed Feb 24', terminal: '' });
+  assert.equal(out.line[5].plus, 1); // Kamal round 10: LIS 8:15 am lands the next day (+1)
   assert.equal(out.line[2].city, 'Newark');
   assert.deepEqual(back.line.map((x) => x.kind), ['node', 'seg', 'node']);
 });

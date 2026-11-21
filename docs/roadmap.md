@@ -165,6 +165,11 @@ _Added 2026-11-21 by the PM (refill 21–28). Ranked by value ÷ cost; #57 and #
 **28 · Before you go.** A checklist (passport validity, transfer, insurance) that links to official entry-rule sources. It says "check", never "you need". Size S · a few fields on the existing Haiku call.
 
 
+**29 · Ask Itinera (an always-there AI chat).** _Kamal, 2026-11-21: "add to backlog and prioritize later when backlog is light."_ A chat box on every screen: ask about a flight or a hotel ("Is the JFK connection tight?", "Which hotel is quieter?"), about the trip ("What's the weather in Porto in March?"), or change the search ("Make it 5 nights and add my son, 9") and search again after a confirm.
+- Why: the most natural way to plan; it makes every page answerable.
+- Size L · Calls: 1 Haiku call per message (within the $2/day cap), with a structured-output template (#58) that returns an answer plus an optional brief patch. A new paid search runs only after the traveler confirms. Kamal: yes for scope at build time (it raises Haiku use).
+- Checks: (a) answers use only the result's data for prices and times, labelled AI, never invented numbers (same guard as the why lines); (b) a search change shows the edited brief chips and asks "Search again?" before any paid call; (c) the history stays with the trip, and the box works at 375 px and by keyboard.
+
 ## Later / needs Kamal
 1. **Price watch:** re-check a saved trip daily and flag drops. It needs a scheduled job (a new cloud resource) and recurring paid calls.
 2. **Haiku critic / judge of fit (L10-2):** 1 paid call per search, about $0.001–0.003.

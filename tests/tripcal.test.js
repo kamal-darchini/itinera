@@ -70,3 +70,15 @@ test('Kamal round 10: every priced flight can be chosen and compared; passing fl
   for (const t of [tpl, page]) assert.match(t, /class(Name)?="markic"[\s\S]*<span class(Name)?="markw">Itinera<\/span>/);
   assert.match(fs.readFileSync(path.join(ROOT, 'app/icon.svg'), 'utf8'), /stroke-dasharray/);
 });
+
+test('Kamal round 10: a small +1 above a time that falls on the next day (flight line nodes, connection departures, flight cards and rows)', async () => {
+  const { dayPlus } = await import('../src/curation/present.js');
+  assert.equal(dayPlus('2027-02-24', '2027-02-25'), 1);
+  assert.equal(dayPlus('2027-02-24', '2027-02-24'), 0);
+  assert.equal(dayPlus('2027-02-28', '2027-03-02'), 2);
+  assert.match(app, /const plusMark = \(n\) => \(n > 0 \? `<sup class="tplus"><span aria-hidden="true">\+\$\{n\}<\/span><span class="sr">/);
+  assert.match(app, /\$\{esc\(x\.time\)\}\$\{plusMark\(x\.plus\)\}/);
+  assert.match(app, /\$\{esc\(x\.dep\.time\)\}\$\{plusMark\(x\.dep\.plus\)\}/);
+  assert.match(app, /\$\{esc\(d\.dep\)\} → \$\{esc\(d\.arr\)\}\$\{plusMark\(d\.arrPlus\)\}/);
+  assert.match(css, /\.tplus\{[^}]*vertical-align:super/);
+});

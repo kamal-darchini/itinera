@@ -18,6 +18,7 @@
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate } from './time.js';
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
 import { missCaveat, isNearMiss } from './options.js';
+import { dayPlus } from './present.js';
 
 export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
 
@@ -62,6 +63,9 @@ export function flightCard(f, ctx) {
     label: f.directions.length > 1 ? (i === 0 ? 'Out' : 'Back') : '',
     airline: directionAirline(d),
     times: `${fmtTime(d.dep)} → ${fmtTime(d.arr)}`,
+    dep: fmtTime(d.dep),
+    arr: fmtTime(d.arr),
+    arrPlus: dayPlus(localDate(d.dep), localDate(d.arr)),
     day: fmtDay(localDate(d.dep)),
     arrDay: localDate(d.arr) !== localDate(d.dep) ? fmtDay(localDate(d.arr)) : '',
     route: `${d.from} → ${d.to}`,

@@ -2024,7 +2024,7 @@ function flightAltHtml(body, n) {
  */
 function lineHtml(items, label) {
   // Decision #72: a connection airport reads Arrive → Layover → Depart, top to bottom.
-  const node = (x) => `<li class="tn${x.lay ? ' tconn' : ''}"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.lay ? lay(x.lay) : ''}${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
+  const node = (x) => `<li class="tn${x.lay ? ' tconn' : ''}"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}${plusMark(x.plus)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.lay ? lay(x.lay) : ''}${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}${plusMark(x.dep.plus)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
   const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `<span class="nw">${esc(x.dur)} flight</span>` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
   const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num nw">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
   // Decision #71 (round 6): a layover sits under its connection airport, in the node's column.
@@ -2256,6 +2256,9 @@ function mapSnapHtml(card, size, defer = false) {
   </a>`;
 }
 
+/** Kamal round 10: a small "+1" above a time on the next day (read as "next day"). */
+const plusMark = (n) => (n > 0 ? `<sup class="tplus"><span aria-hidden="true">+${n}</span><span class="sr">${n === 1 ? ', next day' : `, ${n} days later`}</span></sup>` : '');
+
 const recBadge = (labels) => (labels && labels.length ? `<span class="rec">${esc(labels.join(' · '))}</span>` : '');
 /** Labels of the suggestions using offer `id` for part 'f' or 's' (2 cities: at index i). */
 function inPlansLabels(sugs, part, id, i) {
@@ -2407,7 +2410,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${pick && pick.labels.length ? '' : recBadge(rec)}</span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
-    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
+    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)} total</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
   </label>${cmp}</div>`;
@@ -2496,7 +2499,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '') {
   return `<div class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}"><label class="frl">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
     <span class="mra"><span class="strong">${esc(card.airline)}</span>${recBadge(rec)}</span>
-    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.times)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
+    <span class="mrd">${card.dirs.map((d) => `<span class="mrdl"><span class="num">${d.label ? `${esc(d.label)} ` : ''}${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}</span><small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num">${esc(fmtDuration(f.journey_total_min || f.directions.reduce((t, d) => t + d.journey_min, 0)))}<small>total</small></span>
     <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}

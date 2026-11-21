@@ -13,8 +13,8 @@ const remote = fs.readFileSync(path.join(ROOT, 'src/ui/backend-remote.js'), 'utf
 const local = fs.readFileSync(path.join(ROOT, 'src/ui/backend-local.js'), 'utf8');
 
 test('#25: one card per city on both Plan pages, under Before you go, wired once each', () => {
-  assert.match(app, /beforeGoHtml\(byg\) \+ cityGuidesHtml\(\[b\.destination\.value\]\)/, '1 city: the destination');
-  assert.match(app, /\$\{beforeGoHtml\(byg\)\}\n\s*\$\{cityGuidesHtml\(\(b\.cities \|\| \[\]\)\.map\(\(x\) => x\.value\)\)\}/, '2 cities: one per city');
+  assert.match(app, /tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\) \+ cityGuidesHtml\(\[b\.destination\.value\]\)/, '1 city: the destination');
+  assert.match(app, /\$\{cityGuidesHtml\(\(b\.cities \|\| \[\]\)\.map\(\(x\) => x\.value\)\)\}/, '2 cities: one per city');
   assert.equal((app.match(/wireCityGuides\(\); \/\/ roadmap #25/g) || []).length, 2);
 });
 

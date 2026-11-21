@@ -2417,6 +2417,17 @@ function showCabins(st) {
   return canLoadCabin() || cabinOptions(S.brief).filter((c) => { const e = cabinEntry(st, c); return e && e.status === 'ready' && e.flights.length; }).length > 1;
 }
 
+/**
+ * Kamal round 11: "seat selection … very necessary, ask user if they want it or not." Asked on every
+ * trip, at the top of the flight step (no extra screen); the answer is the seats pref and its chip.
+ * We never show a guessed seat price: the flight source gives no seat fees (see seatStepNote).
+ */
+function seatsAskHtml() {
+  const v = S.brief && S.brief.prefs && S.brief.prefs.seats ? S.brief.prefs.seats.value : null;
+  const b = (val, label) => `<button class="mchip mseatb" type="button" data-seats="${val}" aria-pressed="${v === val}">${esc(label)}</button>`;
+  return `<div class="mseats" role="group" aria-labelledby="mseatsH"><span class="small" id="mseatsH">${v ? 'Seats' : 'Do you want to choose your seats?'}</span>${b('any', 'Any seat is fine')}${b('choose', 'Choose seats')}</div>`;
+}
+
 function cabinsHtml(st) {
   if (!showCabins(st)) return '';
   const opts = cabinOptions(S.brief);
@@ -3091,7 +3102,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -3529,6 +3540,10 @@ function wireMix() {
   const box = document.getElementById('mixWrap');
   if (!box) return;
   const st = mixState();
+  box.querySelectorAll('[data-seats]').forEach((b) => b.addEventListener('click', () => {
+    S.brief = setBriefField(S.brief, 'pref:seats', b.dataset.seats, DATA.places);
+    redrawMix(`[data-seats="${b.dataset.seats}"]`);
+  }));
   // A flight tapped with a pointer moves on to the hotel; arrow keys only move the choice (keyboard users: Continue).
   box.querySelectorAll('.mflights, .frow').forEach((el) => el.addEventListener('pointerdown', () => { st.ptr = Date.now(); }));
   box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
@@ -4242,7 +4257,6 @@ function renderMultiPlan(key) {
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         ${tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value))))}
-        ${beforeGoHtml(byg)}
         ${cityGuidesHtml((b.cities || []).map((x) => x.value))}
 
         <div class="sect">
@@ -4260,6 +4274,7 @@ function renderMultiPlan(key) {
             <tbody>${multiBreakdown(plan, b, places).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
           </table>
         </details>
+        ${beforeGoHtml(byg)}
       </div>
 
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
@@ -4349,7 +4364,7 @@ function renderPlan(key) {
   const byg = beforeYouGo(plan, { ...c, places: DATA.places }); // roadmap #28
   const planParts = {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + beforeGoHtml(byg) + cityGuidesHtml([b.destination.value]),
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + cityGuidesHtml([b.destination.value]),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -4387,6 +4402,7 @@ function renderPlan(key) {
         ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
+        ${beforeGoHtml(byg)}
       </div>
 
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">

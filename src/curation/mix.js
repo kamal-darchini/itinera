@@ -91,7 +91,7 @@ export function flightTrack(d) {
 // data (Ignav today), the flight step says once that the airline sets seat fees.
 export const SEAT_INCLUDED_TEXT = 'Includes seat choice';
 export const SEAT_NOT_INCLUDED_TEXT = 'Seat choice not included (Basic fare); the airline charges for it';
-export const SEAT_FEES_TEXT = 'Seat fees are set by the airline.';
+export const SEAT_FEES_TEXT = 'Pick a fare that includes seat selection: Basic fares often don\'t allow it, and seat fees are set by the airline.'; // Kamal round 11
 const wantsSeats = (brief) => Boolean(brief && brief.prefs && brief.prefs.seats && brief.prefs.seats.value === 'choose');
 
 /** One flight's seat line for a traveler who wants seat choice: { kind: 'included' | 'caveat', text } or null. */

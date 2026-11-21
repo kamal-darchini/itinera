@@ -82,6 +82,9 @@ export function flightHandoff(f, ctx, title, dirLabels) {
   f.directions.forEach((d, i) => lines.push(...directionLines(d, dirLabels[i] || `Flight ${i + 1}`, ctx.airports)));
   const cabin = cabinOf(f, ctx.brief);
   if (cabin) lines.push({ label: 'Cabin', text: cabin, sub: '' });
+  // Kamal round 11: some fares (Basic) don't allow seat selection; when the traveler wants seats, say what to pick.
+  const seatsPref = ctx && ctx.brief && ctx.brief.prefs && ctx.brief.prefs.seats;
+  if (seatsPref && seatsPref.value === 'choose') lines.push({ label: 'Seats', text: 'Choose a fare that includes seat selection (not Basic)', sub: 'Seat fees are set by the airline' });
   const bags = f.bags && f.bags.status === 'estimated' && f.bags.total > 0 ? `Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline` : '';
   const btn = handoffButton(f);
   const look = btn && btn.is_search ? lookForFlight(f) : '';

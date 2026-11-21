@@ -511,6 +511,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tld + .tld{margin-top:var(--s-5)}
 .tlcap{margin:0 0 var(--s-2);font-size:var(--fs-ui)}
 .tlcap .strong{font-weight:500}
+.mseats{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3);margin:var(--s-3) 0 var(--s-4)}
+.mseats > .small{margin-right:var(--s-1)}
 /* Kamal round 11: the break between flights and hotels: space, a full-width rule, the step's name on it. */
 .mdivide{display:flex;align-items:center;gap:var(--s-4);margin:var(--s-8) 0 var(--s-5)}
 .mdivide::before,.mdivide::after{content:"";flex:1;height:1px;background:var(--line-strong)}

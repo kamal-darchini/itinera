@@ -103,3 +103,15 @@ test('Kamal round 11: "Nights in each city" is not on the page; a clear divider 
   assert.match(app, /if \(i === 0\) body \+= stepDivider\(2, 'Hotels'\);/);
   assert.match(css, /\.mdivide\{display:flex/);
 });
+
+test('Kamal round 11: seats asked on every trip in the flight step; Basic-fare warning; hand-off Seats line; Before you go at the bottom', async () => {
+  assert.match(app, /return `\$\{name === 'mixf' \|\| name === 'mixf0' \? seatsAskHtml\(\) : ''\}/);
+  assert.match(app, /Do you want to choose your seats\?/);
+  assert.match(app, /S\.brief = setBriefField\(S\.brief, 'pref:seats', b\.dataset\.seats, DATA\.places\);/);
+  const { SEAT_FEES_TEXT } = await import('../src/curation/mix.js');
+  assert.match(SEAT_FEES_TEXT, /Basic fares often don't allow it/);
+  const { flightHandoff } = await import('../src/curation/handoff.js');
+  assert.equal(typeof flightHandoff, 'function');
+  const ho = fs.readFileSync(path.join(ROOT, 'src/curation/handoff.js'), 'utf8');
+  assert.match(ho, /label: 'Seats', text: 'Choose a fare that includes seat selection \(not Basic\)'/);
+});

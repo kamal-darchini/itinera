@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, cabinOf, handoffButton, HANDOFF_PRICE_NOTE } from '../src/curation/handoff.js';
+import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, cabinOf, handoffButton, HANDOFF_PRICE_NOTE, HANDOFF_NO_LINK_TEXT } from '../src/curation/handoff.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
 import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { swapPart } from '../src/curation/pick.js';
+import { tripDates } from '../src/curation/tripcal.js';
 import { config, places, airports, offers, NOW, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,7 +53,7 @@ test('#15: 1 city: a flight block (airline, numbers, dates and times per directi
   assert.ok(f.price.subs[0].includes(plan.flight.source), 'the price names its source and age');
   assert.equal(f.note, HANDOFF_PRICE_NOTE);
   assert.equal(HANDOFF_PRICE_NOTE, 'Prices may differ there; check the total before paying.');
-  assert.match(f.button.text, /^Open (a search )?on /);
+  assert.match(f.button.text, /^(Book flight|Find this flight) on /);
   // Decision #78: the room's beds have their own line when the stay lists them (the sample stay does).
   assert.deepEqual(s.lines.map((l) => l.label), ['Hotel', 'Room', 'Beds', 'Check-in', 'Check-out', 'Nights', 'Cancellation']);
   assert.equal(s.lines[0].text, plan.stay.name);
@@ -84,11 +85,14 @@ test('#15: a missing field drops its line, never "unknown" or "undefined"', () =
   assert.equal(handoffButton({ ...plan.stay, item_url: 'missing', search_url: 'missing' }), null);
 });
 
-test('#15: button words say where they open; a hotel page reads "Open hotel booking"; the page opens them in a new tab', () => {
+test('#15 (Designer audit): button words say what they do; the provider is named on a real link; a hotel page reads "Book stay"; new tab', () => {
   const { plan } = oneCity();
-  assert.deepEqual(handoffButton({ ...plan.flight, price_type: 'live_quote', source: 'Ignav', item_url: 'https://ignav.example/x' }), { text: 'Open on Ignav', url: 'https://ignav.example/x', is_search: false });
-  assert.equal(handoffButton({ ...plan.stay, price_type: 'live_quote', source: 'LiteAPI', item_url: 'https://book.example/h' }).text, 'Open hotel booking');
-  assert.equal(handoffButton({ ...plan.stay, price_type: 'cached', source: 'StaySite' }).text, 'Open a search on StaySite');
+  assert.deepEqual(handoffButton({ ...plan.flight, price_type: 'live_quote', source: 'Ignav', item_url: 'https://ignav.example/x' }), { text: 'Book flight on Ignav', url: 'https://ignav.example/x', is_search: false });
+  assert.equal(handoffButton({ ...plan.stay, price_type: 'live_quote', source: 'LiteAPI', item_url: 'https://book.example/h' }).text, 'Book stay');
+  assert.equal(handoffButton({ ...plan.stay, price_type: 'cached', source: 'StaySite' }).text, 'Find this stay on StaySite');
+  assert.equal(handoffButton({ ...plan.flight, price_type: 'live_quote', source: '', item_url: 'https://ignav.example/x' }).text, 'Book flight');
+  assert.equal(HANDOFF_NO_LINK_TEXT, 'Booking link not available yet');
+  assert.doesNotMatch(app.slice(app.indexOf('function handoffHtml('), app.indexOf('function tripCalHtml(')), /NO_LINK_TEST_TEXT|test mode/);
   assert.match(app, /function link\(l\)[\s\S]{0,200}target="_blank" rel="noopener"/);
   assert.match(app, /function handoffHtml\(/);
   assert.equal((app.match(/handoffHtml\(/g) || []).length, 3); // defined once, used on the 1-city and 2-city plan
@@ -117,24 +121,41 @@ test('#15: 2 cities: one block per flight leg and per stay, in booking order', (
 
 // ---- #16 -----------------------------------------------------------------------------------
 
-test('#16: 1 city: Day 1 leave → depart → arrive (+1) → check in; the nights collapsed; the last day check out → depart → home', () => {
+test('#16 (Designer audit): 1 city: Day 1 depart; Day 2 (the landing day) arrive → check in; the days between collapsed with no gap; the last day check out → depart → home', () => {
   const { plan, ctx } = oneCity();
   const days = tripDays(plan, ctx);
-  assert.deepEqual(days.map((d) => d.kind), ['day', 'stay', 'day']);
-  const [d1, mid, last] = days;
+  assert.deepEqual(days.map((d) => d.kind), ['day', 'day', 'stay', 'day']);
+  const [d1, d2, mid, last] = days;
   assert.equal(d1.heading, 'Day 1 · Mon Oct 4');
-  assert.deepEqual(d1.events.map((e) => e.text.split(' ')[0]), ['Depart', 'Arrive', 'Check'] /* Kamal round 10: no Leave home */);
-  const arrive = d1.events[1];
-  assert.equal(arrive.plus, 1); // SEA 7:05 am → LIS 8:15 am the next day
-  assert.equal(d1.events[2].plus, 1); // check-in is on the landing day
-  assert.equal(mid.heading, `${plan.stay.nights} nights in Lisbon · ${plan.stay.name}`);
-  assert.equal(mid.sub, 'Tue Oct 5 to Mon Oct 11');
+  assert.deepEqual(d1.events.map((e) => e.text.split(' ')[0]), ['Depart'] /* Kamal round 10: no Leave home; it lands the next day */);
+  assert.equal(d2.heading, 'Day 2 · Tue Oct 5'); // SEA 7:05 am → LIS 8:15 am the next day
+  assert.deepEqual(d2.events.map((e) => [e.time, e.text]), [['8:15 am', 'Arrive in Lisbon (LIS)'], [d2.events[1].time, `Check in at ${plan.stay.name}`]]);
+  assert.ok(days.flatMap((d) => d.events || []).every((e) => e.plus === 0), 'no +1: every event is on its own day');
+  assert.equal(mid.heading, `Days 3–7 in Lisbon · ${plan.stay.nights} nights · ${plan.stay.name}`);
+  assert.equal(mid.sub, 'Wed Oct 6 to Sun Oct 10');
   assert.equal(last.date, plan.stay.check_out_date); // check-out on the hotel's own day
   assert.equal(last.heading, 'Day 8 · Mon Oct 11');
   assert.deepEqual(last.events.map((e) => e.text.split(' ')[0]), ['Check', 'Depart', 'Arrive']);
   assert.match(last.events[2].text, /^Arrive home in Seattle \(SEA\)$/);
-  assert.equal(last.events[2].plus, 0);
   assert.doesNotMatch(JSON.stringify(days), BAD);
+});
+
+test('#16 (Designer audit): a same-day arrival stays on Day 1; one day between reads "Day 2 in …"; none reads "In …" or "1 night in …"', () => {
+  const { plan, ctx } = oneCity();
+  const [out, back] = plan.flight.directions;
+  const sameDay = { ...out, arr: `${out.dep.slice(0, 10)}T21:30` };
+  const short = (inDate, outDate, nights) => tripDays({ ...plan, flight: { ...plan.flight, directions: [sameDay, { ...back, dep: `${outDate}T10:40`, arr: `${outDate}T19:50` }] }, stay: { ...plan.stay, check_in_date: inDate, check_out_date: outDate, nights } }, ctx);
+  const d = short('2027-10-04', '2027-10-06', 2);
+  assert.deepEqual(d.map((x) => x.kind), ['day', 'stay', 'day']);
+  assert.deepEqual(d[0].events.map((e) => e.text.split(' ')[0]), ['Depart', 'Arrive', 'Check']);
+  assert.equal(d[1].heading, `Day 2 in Lisbon · 2 nights · ${plan.stay.name}`);
+  assert.equal(d[1].sub, 'Tue Oct 5');
+  assert.equal(d[2].heading, 'Day 3 · Wed Oct 6');
+  const one = short('2027-10-04', '2027-10-05', 1);
+  assert.equal(one[1].heading, `1 night in Lisbon · ${plan.stay.name}`);
+  assert.equal(one[1].sub, 'Mon Oct 4 to Tue Oct 5');
+  assert.equal(one[2].heading, 'Day 2 · Tue Oct 5');
+  assert.equal(short('2027-10-04', '2027-10-05', 0)[1].heading, `In Lisbon · ${plan.stay.name}`);
 });
 
 test('#16: an overnight return lands "+1" on the last day; times are the flight line\'s local times', () => {
@@ -148,19 +169,33 @@ test('#16: an overnight return lands "+1" on the last day; times are the flight 
   assert.equal(last.events[2].plus, 1);
 });
 
-test('#16: 2 cities: both stays, the change day with the between flight (or on your own), then home', () => {
+test('#16: 2 cities: both stays, the landing day, the change day with the between flight (or on your own), then home; numbering has no gap', () => {
   const { plan, ctx } = twoCity('flight');
   const days = multiTripDays(plan, ctx);
-  assert.deepEqual(days.map((d) => d.kind), ['day', 'stay', 'day', 'stay', 'day']);
-  assert.match(days[1].heading, new RegExp(`^${plan.stays[0].nights} nights in Lisbon · `));
-  assert.match(days[3].heading, new RegExp(`^${plan.stays[1].nights} nights in Porto · `));
-  assert.equal(days[2].date, plan.stays[0].check_out_date);
-  assert.deepEqual(days[2].events.map((e) => e.text.split(' ')[0]), ['Check', 'Depart', 'Arrive', 'Check']);
-  assert.equal(days[4].date, plan.stays[1].check_out_date);
-  assert.ok(days[4].n > days[2].n && days[2].n > days[0].n);
+  assert.deepEqual(days.map((d) => d.kind), ['day', 'day', 'stay', 'day', 'stay', 'day']);
+  assert.deepEqual(days[0].events.map((e) => e.text.split(' ')[0]), ['Depart']);
+  assert.deepEqual(days[1].events.map((e) => e.text.split(' ')[0]), ['Arrive', 'Check']);
+  assert.match(days[2].heading, new RegExp(`^Days 3–4 in Lisbon · ${plan.stays[0].nights} nights · `));
+  assert.match(days[4].heading, new RegExp(`^Days 6–7 in Porto · ${plan.stays[1].nights} nights · `));
+  assert.equal(days[3].date, plan.stays[0].check_out_date);
+  assert.equal(days[3].n, 5);
+  assert.deepEqual(days[3].events.map((e) => e.text.split(' ')[0]), ['Check', 'Depart', 'Arrive', 'Check']);
+  assert.equal(days[5].date, plan.stays[1].check_out_date);
+  assert.equal(days[5].n, 8);
   const self = multiTripDays(twoCity('self').plan, twoCity('self').ctx);
-  assert.match(self[2].events[1].text, /^Get to Porto on your own \(not in this plan\)$/);
+  const change = self.find((d) => d.kind === 'day' && d.events.some((e) => /^Get to/.test(e.text)));
+  assert.match(change.events[1].text, /^Get to Porto on your own \(not in this plan\)$/);
   assert.doesNotMatch(JSON.stringify(days), BAD);
+});
+
+test('#16: the calendar agrees with the days: Day 1 is its first day, the landing day is a flight day and the first night', () => {
+  const { plan, ctx } = oneCity();
+  const days = tripDays(plan, ctx).filter((d) => d.kind === 'day');
+  const t = tripDates(plan, ['Lisbon']);
+  assert.equal(t.start, days[0].date);
+  assert.ok(t.days.get(days[1].date).fly.includes('out'));
+  assert.equal(t.days.get(days[1].date).stayStart, true);
+  assert.ok(t.days.get(days.at(-1).date).fly.includes('back'));
 });
 
 test('#16: the page: a list with headings, the AI layout\'s "journey" slot (after the summary), tokens only, prints on one page', () => {

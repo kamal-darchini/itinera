@@ -13,8 +13,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = fs.readFileSync(path.join(ROOT, 'src/ui/app.js'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
 
-test('P4-1: one traveler reads "for one" with no "each"; two or more keep "each"', () => {
-  assert.equal(partyTotalLine(1, 1910), 'for one');
+test('P4-1: one traveler reads "for 1" (Designer audit) with no "each"; two or more keep "each"', () => {
+  assert.equal(partyTotalLine(1, 1910), 'for 1');
   assert.equal(partyTotalLine(2, 1246), 'for two · $1,246 each');
   assert.equal(partyTotalLine(9, 100), 'for 9 · $100 each');
   assert.doesNotMatch(app, /each\$\{S\.sample/); // both plan bars use partyTotalLine
@@ -52,8 +52,9 @@ test('P4-2, P4-6, P4-9, P4-11: trip strip, 16 px phone gutter, Book title and le
   assert.match(css, /\.tripstrip\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,150px\),1fr\)\)\}/); // decision #71: five cells
   assert.match(css, /@media \(max-width:640px\)\{\.stage\{padding:var\(--s-5\) var\(--s-4\) var\(--s-7\)\}\}/);
-  assert.equal((app.match(/<h3 class="bookh">Book in \$\{book\.rows\.length\} steps<\/h3>/g) || []).length, 2);
+  assert.match(app, /<h3 class="bookh">Book in \$\{steps\} steps<\/h3>/); // Designer audit: in the drawer head, with the × Close
+  assert.equal((app.match(/\$\{bookHeadHtml\(book\.rows\.length\)\}/g) || []).length, 2);
   assert.match(css, /\.book th\.r,\.book td\.r\{text-align:left\}/);
-  assert.match(app, /data-print>Print or save as PDF</);
+  assert.match(app, /item\('data-print', 'Print or save as PDF'\)/); // Designer audit: in the Share menu
   assert.match(css, /@media print\{[\s\S]*\.rail[\s\S]*\.pbar \.btn/);
 });

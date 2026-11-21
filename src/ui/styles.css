@@ -1411,3 +1411,30 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .tempty{padding:var(--s-5) var(--s-4)}
 }
 @media (max-width:420px){.site nav{gap:var(--s-3)}}
+/* ===== Designer audit: the Plan page (Book drawer, Share menu, title, route fade). Tokens only. ===== */
+/* The hand-off action: a full-width primary button, at least 44 px. */
+.book p.hoa .hobtn{display:flex;width:100%;justify-content:center;min-height:44px;margin-top:0;font-size:var(--fs-ui);color:var(--sheet);border:0}
+.book p.hoa .hobtn:hover{color:var(--sheet)}
+/* The drawer's head: title left, × Close top-right; it stays in view while the drawer scrolls. */
+.bookhd{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s-4);background:var(--sheet-2);padding-top:var(--s-2)}
+.bookhd .bookh{margin-top:0}
+.bookx{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:calc(-1 * var(--s-2)) calc(-1 * var(--s-3)) 0 0;border-radius:var(--r-pill);font-size:var(--fs-title);line-height:1;color:var(--ash);transition:background var(--dur-hover),color var(--dur-hover)}
+.bookx:hover{background:var(--bg);color:var(--ink)}
+.bookx:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+/* While the drawer is open the plan bar is hidden, so it never covers the drawer. */
+.panel.bookon .pbar{display:none}
+.panel.bookon .book{bottom:0}
+.panel.bookon .book .in{padding-bottom:var(--s-5)}
+/* The Share menu, right-aligned with the eyebrow. */
+.shmenu{position:relative;display:inline-flex;align-items:center;gap:var(--s-3);margin-left:auto}
+.shpop{position:absolute;top:100%;right:0;margin-top:var(--s-2);z-index:20;min-width:220px;display:flex;flex-direction:column;padding:var(--s-2);background:var(--sheet-2);border-radius:var(--r-m);box-shadow:var(--shadow-3)}
+.shpop[hidden]{display:none}
+.shitem{display:flex;align-items:center;min-height:44px;padding:0 var(--s-3);border-radius:var(--r-s);font-size:var(--fs-ui);color:var(--ink);text-align:left;white-space:nowrap}
+.shitem:hover,.shitem:focus-visible{background:var(--bg);outline:none}
+/* The plan title's date range never breaks mid-range. */
+.nowrap{white-space:nowrap}
+/* A route change: only the new main section eases in, from .6 and 8 px lower; never from 0. */
+.routein{animation:routeIn var(--dur-reveal) var(--ease-out)}
+@keyframes routeIn{from{opacity:.6;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.routein{animation:none}}
+@media print{.shmenu,.bookx{display:none!important}}

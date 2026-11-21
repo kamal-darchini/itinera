@@ -12,7 +12,7 @@
 //
 // ctx = { brief, config, airports, places, now, sample }
 
-import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween } from './time.js';
+import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween, addDays } from './time.js';
 import { bookLink, priceLabel } from './labels.js';
 import { partySize } from './normalize.js';
 import { CABIN_NAMES } from './options.js';
@@ -44,14 +44,20 @@ function sawLine(offer, ctx) {
   return priceLabel(offer, ctx.now, ctx.config).badge;
 }
 
-/** What the button says and where it goes: "Open on Ignav", "Open hotel booking", "Open a search on …". */
+/**
+ * What the button says and where it goes (Designer audit): "Book flight on Ignav", "Book stay";
+ * a search link: "Find this flight on Aviasales", "Find this stay on StaySite". No link: null
+ * (the card says HANDOFF_NO_LINK_TEXT).
+ */
+export const HANDOFF_NO_LINK_TEXT = 'Booking link not available yet';
 export function handoffButton(offer) {
   const l = bookLink(offer);
   if (!l) return null;
   const src = hoText(offer.source);
-  if (l.is_search) return { text: src ? `Open a search on ${src}` : 'Open a search', url: l.url, is_search: true };
-  if (offer.kind === 'flight') return { text: src ? `Open on ${src}` : 'Open the flight', url: l.url, is_search: false };
-  return { text: 'Open hotel booking', url: l.url, is_search: false };
+  const what = offer.kind === 'flight' ? 'flight' : 'stay';
+  if (l.is_search) return { text: src ? `Find this ${what} on ${src}` : `Find this ${what}`, url: l.url, is_search: true };
+  if (offer.kind === 'flight') return { text: src ? `Book flight on ${src}` : 'Book flight', url: l.url, is_search: false };
+  return { text: 'Book stay', url: l.url, is_search: false };
 }
 
 /** One direction: "United UA 1288 · TAP TP 200" and "7:05 am Seattle (SEA) → 8:15 am Lisbon (LIS), next day". */
@@ -150,15 +156,17 @@ export function multiHandoffBlocks(plan, ctx) {
 
 /**
  * Day = { kind: 'day', n, date, heading, events: [{ time, text, plus }] }
- *     | { kind: 'stay', heading, sub }   (the nights between, collapsed)
- * `plus`: days after the day's own date ("+1" on an overnight arrival).
+ *     | { kind: 'stay', heading, sub }   (the days between, collapsed)
+ * Each event sits on the day it happens: an outbound that lands the next day opens a new
+ * day for the arrival and the check-in (Designer audit). `plus` shows once, on the flight
+ * home's arrival when it lands after the last day ("+1").
  */
 function dayOf(n, date) {
   return { kind: 'day', n, date, heading: `Day ${n} · ${fmtDay(date)}`, events: [] };
 }
 
 function tdEvent(day, local, text) {
-  return { time: local ? fmtTime(local) : '', text, plus: local ? hoDaysAfter(day.date, localDate(local)) : 0 };
+  return { time: local ? fmtTime(local) : '', text, plus: local ? Math.max(0, hoDaysAfter(day.date, localDate(local))) : 0 };
 }
 
 function tdIntl(d, airports) {
@@ -175,16 +183,32 @@ function tdFlightNos(d) {
   return nos.length ? ` · ${nos.join(', ')}` : '';
 }
 
-/** Depart and arrive for one direction, into one day. */
-function tdFlight(day, d, ctx, arriveWord) {
-  day.events.push(tdEvent(day, d.dep, `Depart ${hoAirport(d.from, ctx.airports)}${tdFlightNos(d)}`));
-  day.events.push(tdEvent(day, d.arr, `${arriveWord} ${hoAirport(d.to, ctx.airports)}`));
+/** The day for a later date: a new day pushed onto `days`; the same day when the date is not later. */
+function tdDayFor(days, day, date) {
+  if (!date || date <= day.date) return day;
+  const next = dayOf(0, date);
+  days.push(next);
+  return next;
 }
 
-function tdCheckIn(day, s) {
-  const at = hoClock(s.check_in);
-  const plus = hoDaysAfter(day.date, s.check_in_date);
-  day.events.push({ time: at ? `from ${at}` : '', text: `Check in at ${hoText(s.name) || 'the stay'}`, plus });
+/**
+ * Depart, then arrive. split: an arrival on a later date opens its own day (the trip out
+ * and between cities); otherwise it stays on this day with "+1" (the flight home).
+ * Returns the day the flight lands on.
+ */
+function tdFlight(days, day, d, ctx, arriveWord, split) {
+  day.events.push(tdEvent(day, d.dep, `Depart ${hoAirport(d.from, ctx.airports)}${tdFlightNos(d)}`));
+  const at = split ? tdDayFor(days, day, localDate(d.arr)) : day;
+  at.events.push(tdEvent(at, d.arr, `${arriveWord} ${hoAirport(d.to, ctx.airports)}`));
+  return at;
+}
+
+/** Check in on the landing day (or on the hotel's own later check-in date, as a day of its own). */
+function tdCheckIn(days, day, s) {
+  const at = tdDayFor(days, day, hoText(s.check_in_date));
+  const t = hoClock(s.check_in);
+  at.events.push({ time: t ? `from ${t}` : '', text: `Check in at ${hoText(s.name) || 'the stay'}`, plus: 0 });
+  return at;
 }
 
 /**
@@ -203,9 +227,9 @@ function tdCheckOut(day, s, d, ctx) {
   day.events.push({ time: at ? `by ${at}` : '', text: `Check out of ${name}`, plus: 0 });
 }
 
+/** The collapsed row; tdNumber heads it with the days it covers once the days are numbered. */
 function tdNights(s, city) {
-  const name = hoText(s.name);
-  return { kind: 'stay', heading: `${hoNights(s.nights)} in ${city}${name ? ` · ${name}` : ''}`, sub: `${fmtDay(s.check_in_date)} to ${fmtDay(s.check_out_date)}` };
+  return { kind: 'stay', stay: s, city, heading: '', sub: '' };
 }
 
 /** Leave home: first departure − airport buffer − ground time (the summary strip's same estimate). */
@@ -214,49 +238,78 @@ function tdLeave(out, ctx) {
   return leaveHomeTime(out.dep, tdIntl(out, ctx.airports), ground, ctx.config);
 }
 
+/**
+ * Number the days from Day 1's date, then head each collapsed row with the days strictly
+ * between its neighbours, so the numbering has no gap: "Days 3–7 in Lisbon · 6 nights ·
+ * Hotel" (dates under it). No day between: "1 night in Lisbon · Hotel".
+ */
 function tdNumber(days, day1) {
   for (const d of days) if (d.kind === 'day') { d.n = hoDaysAfter(day1, d.date) + 1; d.heading = `Day ${d.n} · ${fmtDay(d.date)}`; }
+  days.forEach((x, i) => {
+    if (x.kind !== 'stay') return;
+    const { stay: s, city } = x;
+    const prev = days[i - 1];
+    const next = days[i + 1];
+    const name = hoText(s.name);
+    const nights = Number.isFinite(s.nights) && s.nights > 0 ? hoNights(s.nights) : '';
+    const from = prev.n + 1;
+    const to = next.n - 1;
+    if (to >= from) {
+      x.heading = [`${to > from ? `Days ${from}–${to}` : `Day ${from}`} in ${city}`, nights, name].filter(Boolean).join(' · ');
+      x.sub = to > from ? `${fmtDay(addDays(prev.date, 1))} to ${fmtDay(addDays(next.date, -1))}` : fmtDay(addDays(prev.date, 1));
+    } else {
+      x.heading = `${nights ? `${nights} in` : 'In'} ${city}${name ? ` · ${name}` : ''}`;
+      x.sub = `${fmtDay(s.check_in_date)} to ${fmtDay(s.check_out_date)}`;
+    }
+    delete x.stay;
+    delete x.city;
+  });
   return days;
 }
 
-/** 1 city: Day 1 leave → depart → arrive → check in; the nights; last day check out → depart → home. */
+/** 1 city: Day 1 depart; the landing day arrive → check in; the days between; the last day check out → depart → home. */
 export function tripDays(plan, ctx) {
   const [out, back] = plan.flight.directions;
   const s = plan.stay;
   const city = ctx.places && ctx.places.cities[ctx.brief.destination.value] ? ctx.places.cities[ctx.brief.destination.value].name : hoCity(out.to, ctx.airports);
   // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
   const first = dayOf(1, localDate(out.dep));
-  tdFlight(first, out, ctx, 'Arrive in');
-  tdCheckIn(first, s);
-  const days = [first, tdNights(s, city)];
+  const days = [first];
+  tdCheckIn(days, tdFlight(days, first, out, ctx, 'Arrive in', true), s);
+  days.push(tdNights(s, city));
   const last = dayOf(0, s.check_out_date);
   tdCheckOut(last, s, back, ctx);
-  if (back) tdFlight(last, back, ctx, 'Arrive home in');
+  if (back) tdFlight(days, last, back, ctx, 'Arrive home in', false);
   days.push(last);
   return tdNumber(days, first.date);
 }
 
-/** 2 cities: Day 1 to city 1; its nights; the change day (between leg or on your own); city 2's nights; home. */
+/** 2 cities: Day 1 to city 1 (and its landing day); its days; the change day (between leg or on your own); city 2's days; home. */
 export function multiTripDays(plan, ctx) {
   const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
   const out = legs[0].flight.directions[0];
   const [s1, s2] = plan.stays;
   // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
   const first = dayOf(1, localDate(out.dep));
-  tdFlight(first, out, ctx, 'Arrive in');
-  tdCheckIn(first, s1);
+  const days = [first];
+  tdCheckIn(days, tdFlight(days, first, out, ctx, 'Arrive in', true), s1);
+  days.push(tdNights(s1, cities[0].name));
   const change = dayOf(0, s1.check_out_date);
+  days.push(change);
   const hop = legs[1].flight ? legs[1].flight.directions[0] : null;
   tdCheckOut(change, s1, hop, ctx);
+  let landed = change;
   if (hop) {
-    tdFlight(change, hop, ctx, 'Arrive in');
+    landed = tdFlight(days, change, hop, ctx, 'Arrive in', true);
   } else {
     change.events.push({ time: '', text: `Get to ${cities[1].name} ${mode === 'ground' ? 'by train or bus' : 'on your own'} (not in this plan)`, plus: 0 });
   }
-  tdCheckIn(change, s2);
+  tdCheckIn(days, landed, s2);
+  days.push(tdNights(s2, cities[1].name));
   const home = legs[2].flight ? legs[2].flight.directions[0] : null;
   const last = dayOf(0, s2.check_out_date);
   tdCheckOut(last, s2, home, ctx);
-  if (home) tdFlight(last, home, ctx, 'Arrive home in');
-  return tdNumber([first, tdNights(s1, cities[0].name), change, tdNights(s2, cities[1].name), last], first.date);
+  if (home) tdFlight(days, last, home, ctx, 'Arrive home in', false);
+  days.push(last);
+  return tdNumber(days, first.date);
 }

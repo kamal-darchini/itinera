@@ -132,13 +132,13 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **16 · ✅ Live rev 00063. Day-by-day trip timeline.** On Plan: Day 1 arrive and check in … Day N check out and fly home, from the chosen flights and stays.
 - Size M · Calls: none · Kamal: no. Checks: (a) overnight arrivals show "+1"; (b) check-in and check-out days match the hotel; 2-city shows both stays; (c) it reads with headings for VoiceOver and prints on one page.
 
-**17 · Compare two picks side by side.** Pin any two options, with only the differing rows marked and the price difference at the top.
+**17 · ✅ Live rev 00065. Compare two picks side by side.** Pin any two options, with only the differing rows marked and the price difference at the top.
 - Size M · Calls: none · Kamal: no. Checks: (a) the total difference equals the sum of the row differences; (b) it works at 400 px and by keyboard; (c) a mixed pick can be compared with a suggested plan.
 
 **18 · ✅ Live rev 00064. Keep my place.** Back, forward and refresh keep the scroll, the cabin and the mixed picks, and the share link carries the mix.
 - Size S · Calls: none · Kamal: no. Checks: (a) Plan → back restores the same place; (b) an invalid shared pick falls back with a calm note; (c) no personal data in the link.
 
-**19 · Honest wording and errors.** One voice ("We checked 40 hotels", never "No results"), a designed message for every odd state, and a one-line "what we did not check" under the totals.
+**19 · ✅ Live rev 00065. Honest wording and errors.** One voice ("We checked 40 hotels", never "No results"), a designed message for every odd state, and a one-line "what we did not check" under the totals.
 - Size S · Calls: none · Kamal: no. Checks: (a) no "undefined", "null" or raw ids in the UI; (b) each stubbed edge case names a next step; (c) Kamal reads the 10 key strings.
 
 **20 · Hotel facts in plain rows.** Check-in time, free cancellation until a date, breakfast, bed type, from fields the search already returns.

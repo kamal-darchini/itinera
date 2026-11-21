@@ -2,6 +2,11 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Roadmap #17 and #19 (2026-11-21, live rev 00065)
+- **Compare two:** tap "Compare" on any two flights or hotels. A side-by-side table shows the difference first ("British Airways: $187 more, 49 m faster than Delta"), marks only the rows that differ, and offers "Choose this one" on each side. It survives Back and refresh.
+- **Wording:** one calm voice ("We checked N flights and M places to stay …"). Every odd state (past dates, too long, party too big, city not covered, cap reached, searches paused, no hotels for these dates) has a named message and a next step. Raw server text and ids never reach the page, and a test guards it. Voice guide: `docs/copy.md` (10 key strings for Kamal).
+- Live check (no API cost): the compare panel on the saved Lisbon trip.
+
 ## Roadmap #13 and #18 (2026-11-20, live rev 00064)
 - **Keep my place:** Back from a plan, or a refresh, brings back the same flight and hotel, open step, list settings, cabin and scroll. The link carries the pick (`?f=…&s=…`), so a shared link opens on it. An unknown pick falls back with one calm line. A cabin is never loaded by itself (no surprise cost).
 - **Calm loading:** a share link, a plan and a cabin load open on quiet placeholder shapes, then fade in. Late area notes update in place without moving the page.

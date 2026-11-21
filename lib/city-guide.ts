@@ -25,7 +25,7 @@ import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
 
 export const GUIDE_TTL_MS = 30 * 24 * 3600 * 1000;
-export const GUIDE_MAX_TOKENS = 900;
+export const GUIDE_MAX_TOKENS = 2000; // live rev 00081: 900 cut the reply off (invalid_output)
 export const GUIDE_TIMEOUT_MS = 15_000;
 /** How long a request waits for a run that is still finishing (as /api/hotel). */
 export const GUIDE_WAIT_MS = 20_000;
@@ -219,7 +219,12 @@ export async function cityGuide(runId: string, city: string, deps: GuideDeps): P
     let raw: any = null;
     if (body.stop_reason !== 'max_tokens' && text) { try { raw = JSON.parse(text.text); } catch { raw = null; } }
     const { guide, dropped } = checkGuide(raw);
-    if (!guide) { await step('failed', raw ? 'empty_after_check' : 'invalid_output'); return refuse(502, 'llm'); }
+    if (!guide) {
+      const why = raw ? 'empty_after_check' : body.stop_reason === 'max_tokens' ? 'cut_off' : 'invalid_output';
+      console.warn(`[guide] ${city}: ${why} (stop_reason ${body.stop_reason || 'none'})`);
+      await step('failed', why);
+      return refuse(502, 'llm');
+    }
     const checkedAt = new Date(now()).toISOString();
     const answer = { city, name: input.city, month: input.month, ...guide, checked_at: checkedAt };
     await step('done', dropped.length ? `dropped: ${dropped.join(', ')}` : undefined);

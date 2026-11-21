@@ -2,6 +2,10 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## One page: desktop polish + Kamal round 3 (2026-11-22, `next` rev 00155, no traffic)
+- Calmer frame on desktop: the total and Book stay pinned; one slim pinned strip (steps + the trip in one line) instead of three stacked bars; one left edge from the logo down; no jumps while things load; a Skip on the theme picker.
+- Kamal's round 3: clicking on a step never moves the page; finished steps fold to one row each; a clear "Choose …" button on every card; the page uses the width beside the chat. Spend ≈ $0.01.
+
 ## One page, round 2 (2026-11-21, `next` rev 00154, no traffic)
 - The chat sits in the middle of the page until the search starts, with the trip-check questions as today's components (date ranges and calendar, nights split, between the cities + "Let's discuss it in chat"); answers stick (also after a reload); themes (5, per user); picks step by step with a sticky steps bar and going back by chat; the final plan is the whole classic Plan page; the chat stays live during the search. Spend ≈ $0.015.
 

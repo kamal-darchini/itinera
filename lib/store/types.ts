@@ -74,10 +74,13 @@ export type ResultSnapshot = { run_id: string; checked_at: string; sample: boole
 /**
  * Same picks on a repeat search (lib/sticky.ts): each part's Recommended flight (airline + times)
  * and hotel (hotel_id), and the flights it offered, as short lines for "didn't come back".
+ * Decision #86: each offered flight's airline, Ignav id and Google Flights search link (when known),
+ * and the flight choices' keys and Ignav ids, so the next search can re-check a missing one by id.
  */
+export type PickedFlight = { key: string; line: string; air?: string; ignav?: string; url?: string };
 export type PicksRecord = {
   v: number;
-  flights: Record<string, { rec: string; offered: { key: string; line: string }[] }>;
+  flights: Record<string, { rec: string; offered: PickedFlight[]; choices?: PickedFlight[] }>;
   hotels: Record<string, { rec: string; name: string }>;
 };
 

@@ -5,6 +5,9 @@
 //   1. Flights   from the chosen source (sample, Travelpayouts or Ignav).
 //   2. Live check (Ignav) fills in connections and current prices for cached
 //      fares. If it fails, say so and keep the cached fares (AC24).
+//  2b. Re-check (decision #86, lib/flight-recheck.ts): a flight the last search
+//      of this brief offered that this one didn't list is re-checked by its
+//      Ignav id (≤ 2 calls; 0 when nothing is missing) and added back if priced.
 //   3. Stays     searched per stay window: the landing date → the return date
 //      of the flights (spec §4 Stay dates), the most common windows first,
 //      at most ITINERA_STAY_WINDOWS_PER_SEARCH of them (each costs calls).
@@ -44,6 +47,7 @@ import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
+import { recheckMissing, withRecheckLinks } from './flight-recheck.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -275,6 +279,8 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const previous = opts.fresh && opts.compareTo && opts.compareTo !== runId ? loadPrevious(deps.store, opts.compareTo, opts.pick || null) : Promise.resolve(null);
   // Same picks on a repeat search: the last search of this brief's picks, read while this one searches (0 calls).
   const priorPicks = loadPicks(deps.store, brief, { sample: sources.sample, compareTo: opts.fresh ? opts.compareTo : null, runId });
+  // Decision #86: the airline links a re-check by id gave for flights it couldn't bring back (by flight key).
+  let recheckLinks: Record<string, string> = {};
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
   if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks });
 
@@ -362,6 +368,14 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
         emit({ type: 'step', step: 'live_check', status: 'failed', note });
       }
     }
+    // 2b. Decision #86: flights the last search of this brief offered and this one didn't list,
+    // re-checked by their Ignav id (≤ 2 calls) before the stays, so a flight that comes back gets
+    // its stay window and the same checks. Not when Ignav just failed: it would fail the same way.
+    if (!liveFailed) {
+      const rc = await recheckMissing(brief, [{ part: 'trip', raws: rawFlights }], await priorPicks, { recheck: sources.recheck, sample: sources.sample, ctx, config, airports: data.airports, now, log, runId });
+      if (rc.added[0].length) rawFlights = [...rawFlights, ...rc.added[0]];
+      recheckLinks = rc.links;
+    }
     emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
 
     // 3. Stays, per stay window (landing date → return date).
@@ -448,7 +462,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
-    const prior = await priorPicks;
+    const prior = withRecheckLinks(await priorPicks, recheckLinks);
     stickTo(result, brief, config, prior);
     const shown = serializeResult(result);
     const compared = compareWith(await previous, shown, brief, { checkedAt, sample: sources.sample });
@@ -493,6 +507,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   const dates = multiCityDates(brief)!;
   const legs = multiLegs(brief, dates);
   const mode = brief.between[0].mode;
+  let recheckLinks: Record<string, string> = {};
   const work = async () => {
     // 1. Flights, one leg at a time (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
@@ -516,6 +531,12 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         throw new Error(note);
       }
     }
+    // 1b. Decision #86: per leg, flights the last search of this brief offered and this one didn't
+    // list, re-checked by their Ignav id (≤ 2 calls in all) before the stays and the checks.
+    const rc = await recheckMissing(brief, legs.map((l, i) => ({ part: l.key, raws: legRaws[i], leg: l })), await (reuse.priorPicks || Promise.resolve(null)),
+      { recheck: sources.recheck, sample: sources.sample, ctx, config, airports: data.airports, now, log, runId });
+    rc.added.forEach((a, i) => { if (a.length) legRaws[i] = [...legRaws[i], ...a]; });
+    recheckLinks = rc.links;
     // 2. Stays per city and window: city 1 from the out leg's landing days to the change day;
     //    city 2 from the between leg's landing days (or the change day) to the end day.
     const landings = (raws: any[]) => raws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean);
@@ -592,7 +613,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
-    const prior = await (reuse.priorPicks || Promise.resolve(null));
+    const prior = withRecheckLinks(await (reuse.priorPicks || Promise.resolve(null)), recheckLinks);
     stickTo(result, brief, config, prior);
     const shown = serializeResult(result);
     const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });

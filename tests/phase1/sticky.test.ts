@@ -98,7 +98,8 @@ test('Sticky 2 cities: each city and each leg keeps its own pick; a missing flig
   again.cities[0].stays = [stay('lis-a', 600, { check_in_date: '2027-02-21', check_out_date: '2027-02-24' }), stay('lis-b', 720, { check_in_date: '2027-02-21', check_out_date: '2027-02-24' })];
   const s: any = applySticky(again, brief, data.config, rec, { fromRun: 'run-1' });
   assert.deepEqual(s.hotels, { 0: 'lis-b', 1: 'por-b' });
-  assert.deepEqual(s.gone, { home: ['United 12:35 pm (1 stop via EWR)'] });
+  // Decision #86: each gone flight is { line, air, url }; these test flights name no airports, so no search link.
+  assert.deepEqual(s.gone, { home: [{ line: 'United 12:35 pm (1 stop via EWR)', air: 'United', url: null, airline_link: false }] });
   assert.equal(s.held, false, 'Lisbon yielded, so no "Same picks" line');
   const next = picksRecord(again, brief, data.config, rec);
   assert.equal(next.hotels['1'].rec, 'por-b', 'Porto kept its pick');
@@ -163,8 +164,9 @@ test('Sticky through a search: the repeat carries the picks forward with 1 store
   assert.equal(again.result.sticky.from_run, first.id);
   assert.deepEqual(again.result.sticky.hotels, Object.fromEntries(Object.entries(ptr.picks.hotels).map(([k, v]: any) => [k, v.rec])));
   assert.deepEqual(again.result.sticky.gone, {});
-  // The later United departure was offered (the cheapest home flight); this time it doesn't come back.
+  // The later United departure was offered (the cheapest home flight); this time it doesn't come back
+  // (decision #86: its re-check by id finds nothing here, so the line stays).
   const third = await run(false);
   assert.equal(third.result.sticky.gone.home.length, 1);
-  assert.match(goneText(third.result.sticky.gone.home[0]), /^United[A-Za-z ]* \d{1,2}:\d\d [ap]m \(\w.*\), offered in your last search, didn't come back this time\./);
+  assert.match(goneText(third.result.sticky.gone.home[0].line), /^United[A-Za-z ]* \d{1,2}:\d\d [ap]m \(\w.*\), offered in your last search, didn't come back this time\./);
 });

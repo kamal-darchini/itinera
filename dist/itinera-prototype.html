@@ -1743,6 +1743,13 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .mseat.inc{color:var(--ink)}
 .mseatnote{margin:var(--s-2) 0 0}
 
+/* ---- Re-checked flights (decision #86) ------------------------------------------------------
+   A flight the last search offered that this one didn't list, brought back by a re-check of its
+   id: one quiet line on its card, like the seat line. A flight that didn't come back keeps its
+   line under the cards, with "Check on <airline> ↗" after it. */
+.mrechk{display:block;margin:var(--s-1) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.mgone .ext{margin-top:0}
+
 /* "Stays with a story" (Kamal): the AI's phrase on a hotel card in that category, quiet like the area note. */
 .hstory{font-size:var(--fs-micro);color:var(--ink)}
 
@@ -2244,6 +2251,8 @@ function normalizeFlight(raw, brief, config, airports) {
     // 'unknown' today; a source that does would set 'included' or 'not_included' (and the brand's name).
     seat_choice: ['included', 'not_included'].includes(raw.seat_choice) ? raw.seat_choice : 'unknown',
     fare_brand: typeof raw.fare_brand === 'string' && raw.fare_brand.trim() ? raw.fare_brand.trim().slice(0, 40) : null,
+    // Decision #86: the last search offered it, this one didn't list it, and a re-check by its id priced it.
+    rechecked: raw.rechecked === true,
     bags,
     total: fare === null ? MISSING : fare + bags.total,
   };
@@ -7631,6 +7640,9 @@ function seatStepNote(flights, brief) {
   return (flights || []).some((f) => f && (f.seat_choice === 'included' || f.seat_choice === 'not_included')) ? null : SEAT_FEES_TEXT;
 }
 
+/** Decision #86: the quiet line on a flight that a re-check by its id brought back (lib/flight-recheck.ts). */
+const RECHECKED_TEXT = "Re-checked: offered in your last search; the search didn't list it this time.";
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -7662,6 +7674,8 @@ function flightCard(f, ctx) {
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),
+    // Decision #86: brought back by a re-check of its id after this search didn't list it.
+    recheck: f.rechecked === true ? RECHECKED_TEXT : '',
   };
 }
 
@@ -8562,6 +8576,10 @@ function listView(all, { sort = 'rec', filters = [], shown = LIST_STEP } = {}, k
 //   applySticky(result, brief, config, rec)  → result.sticky: the last search's picks, whether
 //                                              they held, and the flights that didn't come back
 //
+// Decision #86: the record also keeps each offered flight's Ignav id (and the flight choices'),
+// so the next search can re-check a missing one by id (lib/flight-recheck.ts), and a Google
+// Flights search link for the "didn't come back" line ("Check on United ↗").
+//
 // A part is the trip's flight ('trip') or a leg ('out' / 'between' / 'home'), and a city's
 // hotels ('0' / '1'; one city: '0'). Recommended is chosen by rank.js with `prior`: the last
 // search's Recommended keeps its slot while it is still offered and stPasses every check,
@@ -8574,6 +8592,8 @@ function listView(all, { sort = 'rec', filters = [], shown = LIST_STEP } = {}, k
 const STICKY_VERSION = 1;
 /** Flights per part a record remembers for "didn't come back" (Recommended + the plans' flights). */
 const ST_KEPT_MAX = 4;
+/** Decision #86: the flight choices per part a record remembers too, only to re-check them by id. */
+const ST_CHOICES_MAX = 3;
 
 const stPasses = (o) => o && Number.isFinite(o.total) && !(o.failures || []).length;
 const stBaseCabin = (brief) => (brief && brief.cabin && brief.cabin.value) || 'economy';
@@ -8602,11 +8622,11 @@ function stickyParts(result, brief) {
     const w = base.flight && base.flight.stay_window;
     const win = (w && result.stays_by_window && result.stays_by_window[w.key]) || [];
     return [
-      { kind: 'flight', part: 'trip', pool: flights, planIds: plans.map((p) => p.flight && p.flight.id) },
+      { kind: 'flight', part: 'trip', pool: flights, planIds: plans.map((p) => p.flight && p.flight.id), choices: result.flight_choices || [] },
       { kind: 'hotel', part: '0', pool: onePerHotel(win, win.find((s) => s.id === base.stay.id) || null) },
     ];
   }
-  const out = (result.legs || []).map((l, i) => ({ kind: 'flight', part: l.key, pool: l.flights || [], planIds: plans.map((p) => p.flights[i] && p.flights[i].id) }));
+  const out = (result.legs || []).map((l, i) => ({ kind: 'flight', part: l.key, pool: l.flights || [], planIds: plans.map((p) => p.flights[i] && p.flights[i].id), choices: l.flight_choices || [] }));
   (result.cities || []).forEach((c, i) => {
     const w = stCityWindow(i, base.flights, result);
     const win = (c.stays || []).filter((s) => s.check_in_date === w.check_in && (!w.check_out || s.check_out_date === w.check_out));
@@ -8623,6 +8643,46 @@ function flightLine(f) {
   const via = (d.layovers || []).map((l) => l && l.airport).filter(Boolean);
   const stops = d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${via.length ? ` via ${via.join(', ')}` : ''}`;
   return `${air.charAt(0).toUpperCase()}${air.slice(1)} ${fmtTime(d.dep)}${f.directions.length > 1 ? ' out' : ''} (${stops})`;
+}
+
+/** Decision #86: the Ignav id of an offer (its own id, or the one in its on-click link after a live check), else null. */
+function ignavIdOf(f) {
+  let v = f && typeof f.id === 'string' && f.id.startsWith('ig-') ? f.id.slice(3) : null;
+  const m = !v && f && typeof f.item_url === 'string' ? /^\/api\/go\/ignav\/([^/?#]+)$/.exec(f.item_url) : null;
+  if (m) { try { v = decodeURIComponent(m[1]); } catch { v = null; } }
+  return v && /^[A-Za-z0-9_-]{1,100}$/.test(v) ? v : null;
+}
+
+/** "United"; '' when the flight mixes airlines. */
+const stAirName = (f) => {
+  const a = offerAirline(f);
+  return a === 'mixed airlines' ? '' : `${a.charAt(0).toUpperCase()}${a.slice(1)}`;
+};
+const stHttps = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
+
+/**
+ * Decision #86: a plain Google Flights search for this flight's route, day(s) and airline (no API,
+ * no call): https://www.google.com/travel/flights?q=Flights%20from%20OPO%20to%20SEA%20on%202027-02-27%20on%20United.
+ * null when the flight doesn't say where or when it flies.
+ */
+function flightSearchLink(f) {
+  const d = (f && f.directions) || [];
+  const first = d[0];
+  if (!first || !first.from || !first.to || !first.dep) return null;
+  const back = d.length > 1 && d[d.length - 1].dep ? ` through ${localDate(d[d.length - 1].dep)}` : '';
+  const air = stAirName(f);
+  const q = `Flights from ${first.from} to ${first.to} on ${localDate(first.dep)}${back}${air ? ` on ${air}` : ''}`;
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}`;
+}
+
+/** One remembered flight: its key and line, and (#86) its airline, Ignav id and search link when known. */
+function stOffered(f) {
+  const o = { key: flightKey(f), line: flightLine(f), air: stAirName(f) };
+  const ig = ignavIdOf(f);
+  if (ig) o.ignav = ig;
+  const url = flightSearchLink(f);
+  if (url) o.url = url;
+  return o;
 }
 
 /** The prior key for one part, or undefined. */
@@ -8652,16 +8712,22 @@ function picksRecord(result, brief, config, prior = null) {
     if (c.kind === 'hotel') { rec.hotels[c.part] = { rec: c.key, name: typeof c.offer.name === 'string' ? c.offer.name.slice(0, 80) : '' }; continue; }
     const offered = [c.offer, ...c.planIds.map((id) => c.pool.find((f) => f.id === id))].filter(stPasses)
       .filter((f, i, a) => a.findIndex((x) => flightKey(x) === flightKey(f)) === i).slice(0, ST_KEPT_MAX);
-    rec.flights[c.part] = { rec: c.key, offered: offered.map((f) => ({ key: flightKey(f), line: flightLine(f) })) };
+    const kept = new Set(offered.map(flightKey));
+    // #86: the flight choices too, only those with an Ignav id: they are kept to re-check, not for a line.
+    const choices = (c.choices || []).map((fc) => c.pool.find((f) => f.id === fc.id) || fc).filter(stPasses)
+      .filter((f, i, a) => !kept.has(flightKey(f)) && ignavIdOf(f) && a.findIndex((x) => flightKey(x) === flightKey(f)) === i).slice(0, ST_CHOICES_MAX);
+    rec.flights[c.part] = { rec: c.key, offered: offered.map(stOffered), ...(choices.length ? { choices: choices.map((f) => ({ key: flightKey(f), line: flightLine(f), ignav: ignavIdOf(f) })) } : {}) };
   }
   return rec;
 }
 
 /**
  * result.sticky for the page, or null when there is no earlier record:
- *   { flights: { part: key }, hotels: { part: key }, held, gone: { part: [line] }, from_run, checked_at }
+ *   { flights: { part: key }, hotels: { part: key }, held, gone: { part: [{ line, air, url, airline_link }] }, from_run, checked_at }
  * `held`: every part that had a pick kept it ("Same picks as your last search"). `gone`: flights the
- * last search offered as a pick or a plan that this search didn't get back at all (no price guessed).
+ * last search offered as a pick or a plan that this search didn't get back at all (no price guessed),
+ * not even by a re-check by id (#86). `url`: the airline's own link that re-check gave (meta.links,
+ * by flight key), else the record's Google Flights search; null for a record from before #86.
  */
 function applySticky(result, brief, config, prior, meta = {}) {
   if (!prior || prior.v !== STICKY_VERSION) return null;
@@ -8669,12 +8735,16 @@ function applySticky(result, brief, config, prior, meta = {}) {
   const flights = {};
   const hotels = {};
   const gone = {};
+  const links = (meta && meta.links) || {};
   for (const c of chosen) {
     if (!c.prior) continue;
     (c.kind === 'flight' ? flights : hotels)[c.part] = c.prior;
     if (c.kind !== 'flight') continue;
     const here = new Set(c.pool.map(flightKey));
-    const lost = ((prior.flights[c.part] || {}).offered || []).filter((o) => o && !here.has(o.key)).map((o) => o.line);
+    const lost = ((prior.flights[c.part] || {}).offered || []).filter((o) => o && !here.has(o.key)).map((o) => {
+      const airlineUrl = stHttps(links[o.key]);
+      return { line: o.line, air: typeof o.air === 'string' ? o.air : '', url: airlineUrl || stHttps(o.url), airline_link: Boolean(airlineUrl) };
+    });
     if (lost.length) gone[c.part] = lost;
   }
   const withPrior = chosen.filter((c) => c.prior);
@@ -8687,6 +8757,16 @@ function applySticky(result, brief, config, prior, meta = {}) {
 
 /** The calm line for a flight the last search offered that didn't come back (Kamal's United OPO→SEA). */
 const goneText = (line) => `${line}, offered in your last search, didn't come back this time. It may be sold out or not listed right now.`;
+
+/**
+ * Decision #86: the line's link, { text: "Check on United", url } or null. A gone entry from before
+ * #86 is a plain string (no link). A flight that mixes airlines says where the link goes instead.
+ */
+function goneLink(g) {
+  const url = g && typeof g === 'object' ? stHttps(g.url) : null;
+  if (!url) return null;
+  return { text: `Check on ${g.air || (g.airline_link ? 'the airline' : 'Google Flights')}`, url };
+}
 
 // ---- src/curation/shelves.js -----------------------------------------------
 // ============================================================================
@@ -14353,6 +14433,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${card.seat ? `<small class="mseat${card.seat.kind === 'included' ? ' inc' : ''}">${esc(card.seat.text)}</small>` : ''}
+    ${card.recheck ? `<small class="mrechk">${esc(card.recheck)}</small>` : ''}
     ${inPlansHtml(rec)}
   </label>${cmp ? `<p class="hlinks flinks">${cmp}</p>` : ''}</div>`;
 }
@@ -14442,11 +14523,21 @@ function stickyPrior(kind, part, st) {
   return m ? m[part] : undefined;
 }
 
-/** "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" */
+/**
+ * "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" and
+ * (decision #86) "Check on United ↗": the airline's own link from a re-check, else a Google Flights
+ * search; new tab. An entry saved before #86 is a plain line, without a link.
+ */
 function goneHtml(part) {
   const sk = S.result && S.result.sticky;
   const lines = (sk && sk.gone && sk.gone[part]) || [];
-  return lines.map((l) => `<p class="small ash mgone">${esc(goneText(l))}</p>`).join('');
+  return lines.map((g) => {
+    const line = typeof g === 'string' ? g : g && g.line;
+    if (typeof line !== 'string') return '';
+    const l = goneLink(g);
+    const a = l ? ` <a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a>` : '';
+    return `<p class="small ash mgone">${esc(goneText(line))}${a}</p>`;
+  }).join('');
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */

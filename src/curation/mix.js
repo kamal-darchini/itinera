@@ -108,6 +108,9 @@ export function seatStepNote(flights, brief) {
   return (flights || []).some((f) => f && (f.seat_choice === 'included' || f.seat_choice === 'not_included')) ? null : SEAT_FEES_TEXT;
 }
 
+/** Decision #86: the quiet line on a flight that a re-check by its id brought back (lib/flight-recheck.ts). */
+export const RECHECKED_TEXT = "Re-checked: offered in your last search; the search didn't list it this time.";
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 export function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -139,6 +142,8 @@ export function flightCard(f, ctx) {
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),
+    // Decision #86: brought back by a re-check of its id after this search didn't list it.
+    recheck: f.rechecked === true ? RECHECKED_TEXT : '',
   };
 }
 

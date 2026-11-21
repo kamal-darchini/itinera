@@ -233,6 +233,8 @@ export function normalizeFlight(raw, brief, config, airports) {
     // 'unknown' today; a source that does would set 'included' or 'not_included' (and the brand's name).
     seat_choice: ['included', 'not_included'].includes(raw.seat_choice) ? raw.seat_choice : 'unknown',
     fare_brand: typeof raw.fare_brand === 'string' && raw.fare_brand.trim() ? raw.fare_brand.trim().slice(0, 40) : null,
+    // Decision #86: the last search offered it, this one didn't list it, and a re-check by its id priced it.
+    rechecked: raw.rechecked === true,
     bags,
     total: fare === null ? MISSING : fare + bags.total,
   };

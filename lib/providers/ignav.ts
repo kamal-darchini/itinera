@@ -6,6 +6,9 @@
 // Cost: $2 per 1,000 successful requests after 1,000 free (FAQ). Every call
 // goes through the cost guard (per-day cap, kill switch).
 //
+// Decision #86: booking-links also re-checks, by id, a flight the last search of the same
+// brief offered and this one didn't list (ignavRecheck; lib/flight-recheck.ts).
+//
 // One call per search, used two ways:
 //   - as the flight source (ITINERA_FLIGHT_SOURCE=ignav), or
 //   - as the live check: it fills in the connecting flights and a current
@@ -22,7 +25,7 @@
 import { fetchJson, fetchJsonRetry } from '../http.ts';
 import { utcToLocal } from '../time.ts';
 import { BudgetRefused } from './types.ts';
-import type { FlightSource, LiveCheck, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
+import type { FlightSource, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
 
 const BASE = 'https://ignav.com/api/fares';
 
@@ -219,17 +222,71 @@ export const ignavLiveCheck = (apiKey: string): LiveCheck => ({
   },
 });
 
-/** On click: fetch a fresh booking link (exact flight preferred). Costs one Ignav call. */
-export async function ignavBookingLink(apiKey: string, ignavId: string, ctx: SourceContext): Promise<string | null> {
+/** POST /api/fares/booking-links for one Ignav id: one call through the cost guard (cap, kill switch), no retry. */
+async function bookingLinks(apiKey: string, ignavId: string, ctx: SourceContext): Promise<any> {
   const ok = await ctx.budget.allowCall('ignav');
   if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
-  const body = await fetchJson(ctx.fetch, `${BASE}/booking-links`, {
+  return fetchJson(ctx.fetch, `${BASE}/booking-links`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ ignav_id: ignavId }),
   }, ctx.timeoutMs);
+}
+
+const httpsUrl = (u: any): string | null => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
+
+/** On click: fetch a fresh booking link (exact flight preferred). Costs one Ignav call. */
+export async function ignavBookingLink(apiKey: string, ignavId: string, ctx: SourceContext): Promise<string | null> {
+  const body = await bookingLinks(apiKey, ignavId, ctx);
   const links = (body.booking_options || []).flatMap((o: any) => o.links || []);
   const exact = links.find((l: any) => l.specificity === 'exact_flight');
   const pick = exact || links[0];
-  return pick && typeof pick.url === 'string' && /^https:\/\//.test(pick.url) ? pick.url : null;
+  return pick ? httpsUrl(pick.url) : null;
 }
+
+/** The first https link an airline itself gives (provider_type on the link, or on its booking option); else null. */
+export function airlineLink(body: any): string | null {
+  for (const o of (body && Array.isArray(body.booking_options) ? body.booking_options : [])) {
+    for (const l of (o && Array.isArray(o.links) ? o.links : [])) {
+      if (l && (l.provider_type || o.provider_type) === 'airline' && httpsUrl(l.url)) return l.url;
+    }
+  }
+  return null;
+}
+
+/** Ignav ids as our own links and records carry them (the /api/go route's rule). */
+export const IGNAV_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * Decision #86: a booking-links answer → the itinerary as a raw flight, through the same mapping
+ * as a search result (mapIgnavItinerary), with `rechecked: true`. The answer has no ignav_id
+ * inside, so the id asked for is put back (its on-click link is the same /api/go route). Only a
+ * priced USD itinerary of the right shape counts: outbound + inbound for the trip's round trip,
+ * outbound only for a 2-city leg, in the cabin asked for. Recorded live: tests/recorded/ignav-booking-links-recheck.json.
+ */
+export function mapRecheck(body: any, ignavId: string, brief: Brief, observedAt: string, oneWay: boolean): RecheckResult {
+  const link = airlineLink(body);
+  const it = body && body.itinerary;
+  const no = (why: string): RecheckResult => ({ flight: null, link, why });
+  if (!it || typeof it !== 'object') return no('no_itinerary');
+  if (!it.price || !Number.isFinite(it.price.amount) || it.price.amount <= 0) return no('no_price');
+  if (it.price.currency && it.price.currency !== 'USD') return no('not_usd');
+  const legOk = (l: any) => Boolean(l && Array.isArray(l.segments) && l.segments.length);
+  if (!legOk(it.outbound) || (oneWay ? Boolean(it.inbound) : !legOk(it.inbound))) return no('other_shape');
+  if (!sameCabin(it, brief)) return no('other_cabin');
+  try {
+    return { flight: { ...mapIgnavItinerary({ ...it, ignav_id: ignavId }, brief, observedAt), rechecked: true }, link, why: 'back' };
+  } catch {
+    return no('other_shape');
+  }
+}
+
+/** Decision #86: re-check a missing flight by its Ignav id (1 capped call, $0.002 after the free 1,000, #85). */
+export const ignavRecheck = (apiKey: string): FlightRecheck => ({
+  name: 'Ignav',
+  async recheck(brief: Brief, ignavId: string, ctx: SourceContext, leg?: FlightLeg) {
+    if (!IGNAV_ID_RE.test(ignavId)) return { flight: null, link: null, why: 'bad_id' };
+    const body = await bookingLinks(apiKey, ignavId, ctx);
+    return mapRecheck(body, ignavId, brief, (body && body.observed_at) || new Date(ctx.now).toISOString(), Boolean(leg));
+  },
+});

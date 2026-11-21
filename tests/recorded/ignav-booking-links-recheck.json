@@ -1,0 +1,112 @@
+{
+  "_note": "RECORDED LIVE (PL, 2026-11-21, 1 call): POST https://ignav.com/api/fares/booking-links {\"ignav_id\":\"518c743533b84c0387fa03aa671d602a\"}, the United UA145 + UA2096 OPO→EWR→SEA one-way of Feb 27 2027 from a search hours earlier that the latest one-way search no longer listed. 200 with the itinerary (outbound only for a one-way; same shape as search itineraries, no ignav_id inside) and 5 United links. No key in it. Decision #86.",
+  "itinerary": {
+    "price": {
+      "amount": 2091,
+      "currency": "USD",
+      "status": "verified"
+    },
+    "outbound": {
+      "carrier": "United",
+      "duration_minutes": 1028,
+      "segments": [
+        {
+          "marketing_carrier_code": "UA",
+          "flight_number": "145",
+          "operating_carrier_name": "United",
+          "departure_airport": "OPO",
+          "departure_time_local": "2027-02-27T12:35:00",
+          "departure_timezone": "Europe/Lisbon",
+          "departure_time_utc": "2027-02-27T12:35:00Z",
+          "arrival_airport": "EWR",
+          "arrival_time_local": "2027-02-27T16:00:00",
+          "arrival_timezone": "America/New_York",
+          "arrival_time_utc": "2027-02-27T21:00:00Z",
+          "duration_minutes": 505,
+          "aircraft": "Boeing 757"
+        },
+        {
+          "marketing_carrier_code": "UA",
+          "flight_number": "2096",
+          "operating_carrier_name": "United",
+          "departure_airport": "EWR",
+          "departure_time_local": "2027-02-27T18:14:00",
+          "departure_timezone": "America/New_York",
+          "departure_time_utc": "2027-02-27T23:14:00Z",
+          "arrival_airport": "SEA",
+          "arrival_time_local": "2027-02-27T21:43:00",
+          "arrival_timezone": "America/Los_Angeles",
+          "arrival_time_utc": "2027-02-28T05:43:00Z",
+          "duration_minutes": 389,
+          "aircraft": "Boeing 737MAX 8 Passenger"
+        }
+      ]
+    },
+    "cabin_class": "economy",
+    "has_mixed_carriers": false
+  },
+  "booking_options": [
+    {
+      "legs": [
+        "outbound"
+      ],
+      "links": [
+        {
+          "provider_name": "United",
+          "provider_type": "airline",
+          "fare_name": "Basic Economy",
+          "price": {
+            "amount": 2091,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "https://www.united.com/ual/en/pt/Booking/SearchInjection/VendorQueryPinDown?encodedParameters=ec75570e-45c5-430c-abed-d73bda97c5c6%5Ebf7ee45c-b5cf-45b2-a22d-c70680cb9eb8&Name=Google-Web&gclid=AAcRjHL7L0e0jGGnfA8fzgqVegYODlJY_tj77V7faW3dGPgAZoJKFy9ehiK1vLz9Zcu4FrNPFoxXgXR5LFOBoblI8LhS1w5R45gw37vZTMqKG2sYzts&gclsrc=gf"
+        },
+        {
+          "provider_name": "United",
+          "provider_type": "airline",
+          "fare_name": "Basic Economy",
+          "price": {
+            "amount": 2102,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "https://www.united.com/ual/en/us/Booking/SearchInjection/VendorQueryPinDown?encodedParameters=a80eafe1-0281-4c9f-9e2a-d52f880b23a1%5E4d9f02f6-54ea-4ecd-bb74-3cc749ed1850&Name=Google-Web&gclid=AAcRjHL41A6_qDxlFdxAGbyXb0swTx5Cv5smHmxQJgKVofmJVFfdLRDRAvXVhiZyfk0JcTAg4NQ3JoeqKZHbBoPC8uq79ttsKEubfH7oHjqNFwBAIBA&gclsrc=gf"
+        },
+        {
+          "provider_name": "United",
+          "provider_type": "airline",
+          "fare_name": "Economy",
+          "price": {
+            "amount": 2323,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "https://www.united.com/ual/en/pt/Booking/SearchInjection/VendorQueryPinDown?encodedParameters=56e2275a-8176-41cc-9499-b6e7f18bf991%5E8d481a68-4287-4340-be89-528bdf9a9cba&Name=Google-Web&gclid=AAcRjHKfSxkCDAKhTyqPLSUJEIn7TTKe7fX6WdHfzu_fPwptP199gjQeotjFfVM_n7SIeDoz52kZYgf9yx3msy2Y0mK_TivXVFB51Ax24QfGE5R3U74&gclsrc=gf"
+        },
+        {
+          "provider_name": "United",
+          "provider_type": "airline",
+          "fare_name": "Economy",
+          "price": {
+            "amount": 2334,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "https://www.united.com/ual/en/us/Booking/SearchInjection/VendorQueryPinDown?encodedParameters=c71b1335-bead-44bb-88e3-f1f9e90253e6%5E27567b3c-0dae-4f97-8b1e-03c19af08e55&Name=Google-Web&gclid=AAcRjHLQ_u3j0dAnFr36e54owIW2mk91wB2FwssO_x4No8CSO6mqYvom7GmY9C6FyI-wyR2NZV22D2eYNF4Y9HGQTo1O4uOYuty5mPgiFmw3LaFGXZw&gclsrc=gf"
+        },
+        {
+          "provider_name": "United",
+          "provider_type": "airline",
+          "fare_name": "Economy Partially Refundable",
+          "price": {
+            "amount": 2552,
+            "currency": "USD",
+            "status": "verified"
+          },
+          "url": "https://www.united.com/ual/en/pt/Booking/SearchInjection/VendorQueryPinDown?encodedParameters=56e2275a-8176-41cc-9499-b6e7f18bf991%5Eae8b207c-1cd5-4edc-b011-d2e2caf67766&Name=Google-Web&gclid=AAcRjHILr_4q9xDSgvGMAQIwrPGdJQxoSXiNHuY4gzCxpcMkBF2ze-NFoXF9GfcPXzo8m71b9M3BN3dr5YrH-N0gE3VmKjayzzpUsvW_wG2z__jqMas&gclsrc=gf"
+        }
+      ]
+    }
+  ]
+}

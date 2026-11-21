@@ -40,7 +40,7 @@ import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS, seatStepNote } from '../curation/mix.js';
 import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP, rankOptsFor } from '../curation/rank.js';
-import { goneText } from '../curation/sticky.js';
+import { goneText, goneLink } from '../curation/sticky.js';
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
@@ -2533,6 +2533,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${card.seat ? `<small class="mseat${card.seat.kind === 'included' ? ' inc' : ''}">${esc(card.seat.text)}</small>` : ''}
+    ${card.recheck ? `<small class="mrechk">${esc(card.recheck)}</small>` : ''}
     ${inPlansHtml(rec)}
   </label>${cmp ? `<p class="hlinks flinks">${cmp}</p>` : ''}</div>`;
 }
@@ -2622,11 +2623,21 @@ function stickyPrior(kind, part, st) {
   return m ? m[part] : undefined;
 }
 
-/** "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" */
+/**
+ * "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" and
+ * (decision #86) "Check on United ↗": the airline's own link from a re-check, else a Google Flights
+ * search; new tab. An entry saved before #86 is a plain line, without a link.
+ */
 function goneHtml(part) {
   const sk = S.result && S.result.sticky;
   const lines = (sk && sk.gone && sk.gone[part]) || [];
-  return lines.map((l) => `<p class="small ash mgone">${esc(goneText(l))}</p>`).join('');
+  return lines.map((g) => {
+    const line = typeof g === 'string' ? g : g && g.line;
+    if (typeof line !== 'string') return '';
+    const l = goneLink(g);
+    const a = l ? ` <a class="ext" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a>` : '';
+    return `<p class="small ash mgone">${esc(goneText(line))}${a}</p>`;
+  }).join('');
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */

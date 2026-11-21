@@ -17556,7 +17556,13 @@ function initTheme() {
 // revert() can put it back on this run's page, also after a reload.
 
 function askHooks() {
-  const redrawPlans = () => { if (parseRoute(location.hash).name === 'plans') renderPlans(); else location.hash = plansHash(S.runId); };
+  // As a tap does: on Plans the mix redraws in place and the link takes the new pair (a full
+  // render would re-read the old pair from the link); elsewhere Plans opens with it.
+  const redrawPlans = () => {
+    const st = S.mix;
+    if (parseRoute(location.hash).name === 'plans' && document.getElementById('mixWrap')) { if (st) st.note = null; redrawMix(null); }
+    else location.hash = st ? plansHash(S.runId, pickOf(st)) : plansHash(S.runId);
+  };
   const withOps = (ops) => (ops || []).reduce((b, o) => setBriefField(b, o.field, o.value, DATA.places), S.brief);
   const copy = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
   // Every list of the Plans page: one flight list and one hotel list, or (2-city) one per leg and per city.

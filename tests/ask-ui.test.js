@@ -208,7 +208,7 @@ test('page: Plan draws; a message sends the run id and the page digest; a swap f
     assert.equal(sent[0].run_id, RUN);
     assert.equal(sent[0].picked.plan_key, 'cheapest');
     assert.ok(Array.isArray(sent[0].page.sections) && sent[0].page.sections.length > 0, 'the page digest goes with it');
-    assert.equal(location.hash, `#/trip/${RUN}`, 'the swap shows on Plans');
+    assert.equal(location.hash, `#/trip/${RUN}?f=${encodeURIComponent(plan.flight.id)}&s=${encodeURIComponent(other.id)}`, 'the swap shows on Plans, and the link has the new pair');
     routeTestHtml({ data: DATA, backend }, location.hash, {});
     assert.equal(askHooks().ctx().picked.hotel_id, other.id);
     const log = document.getElementById('askLog').innerHTML;

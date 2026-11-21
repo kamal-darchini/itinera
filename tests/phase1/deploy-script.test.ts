@@ -60,6 +60,24 @@ test('Redeploy of a service without the kill switch set: adds ITINERA_SEARCH_ENA
   assert.deepEqual([r.after.ITINERA_SEARCH_ENABLED, r.after.ITINERA_FLIGHT_SOURCE], ['false', 'ignav']);
 });
 
+test('One page (#91): a deploy from main always sets ITINERA_ONE_PAGE=false (never inherits next\'s true); NEXT=1 is a new no-traffic revision tagged next with it on', () => {
+  const r = deploy({ ITINERA_SEARCH_ENABLED: 'true', ITINERA_ONE_PAGE: 'true' });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.deployCall[r.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_ONE_PAGE=false/);
+  assert.equal(r.after.ITINERA_ONE_PAGE, 'false');
+  assert.ok(!r.deployCall.includes('--no-traffic') && !r.deployCall.includes('--tag'));
+  const prev = process.env.NEXT;
+  process.env.NEXT = '1';
+  try {
+    const n = deploy({ ITINERA_SEARCH_ENABLED: 'true' });
+    assert.equal(n.code, 0, n.out);
+    assert.match(n.deployCall[n.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_ONE_PAGE=true/);
+    assert.ok(n.deployCall.includes('--no-traffic'));
+    assert.equal(n.deployCall[n.deployCall.indexOf('--tag') + 1], 'next');
+    assert.ok(!n.calls.some((c: string[]) => c[0] === 'run' && c[2] === 'update-traffic'), 'traffic is never moved');
+  } finally { if (prev === undefined) delete process.env.NEXT; else process.env.NEXT = prev; }
+});
+
 test('deploy.sh parses with bash -n', () => {
   execFileSync('bash', ['-n', path.join(ROOT, 'deploy/deploy.sh')]);
 });

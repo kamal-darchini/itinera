@@ -202,7 +202,8 @@ test('#74 the page: 3 steps, a folded step is a button with aria-expanded and Ch
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,6}\b/, 'no new colours');
   assert.match(block, /\.mchip\{min-height:44px/);
   assert.match(block, /\.mrow\{position:relative;min-height:52px/);
-  assert.match(block, /\.mrow\.sel\{box-shadow:inset 0 0 0 2px var\(--ink\)/);
+  assert.match(block, /\.mrow\.sel\{box-shadow:var\(--ring-sel-in\)/); // roadmap #14: the 2px inset ink ring as a token
+  assert.match(css, /--ring-sel-in:inset 0 0 0 2px var\(--ink\)/);
   assert.match(block, /animation:mstepIn var\(--dur-hover\)/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\*\{transition:none !important;animation:none !important\}\}/);
   assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.frow\{grid-template-columns:20px minmax\(0,1fr\) auto/);

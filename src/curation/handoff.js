@@ -106,6 +106,8 @@ export function stayHandoff(s, ctx, title) {
   if (hoText(s.check_in_date)) lines.push({ label: 'Check-in', text: fmtDay(s.check_in_date), sub: inAt ? `From ${inAt}` : '' });
   if (hoText(s.check_out_date)) lines.push({ label: 'Check-out', text: fmtDay(s.check_out_date), sub: outAt ? `By ${outAt}` : '' });
   if (Number.isFinite(s.nights) && s.nights > 0) lines.push({ label: 'Nights', text: hoNights(s.nights), sub: '' });
+  // Roadmap #20: the meal plan in the source's words ("Breakfast Included"); none given, no line.
+  if (hoText(s.board)) lines.push({ label: 'Meals', text: hoText(s.board), sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   if (s.cancellation) lines.push({ label: 'Cancellation', text: cancellationText(s), sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   for (const w of s.unconfirmed || []) lines.push({ label: 'Ask first', text: askHotelText(name || 'the hotel', w), sub: '' });
   const btn = handoffButton(s);

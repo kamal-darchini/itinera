@@ -101,6 +101,8 @@ export function hotelCard(s, anchor, place, notes = {}) {
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
     walk: stayDistanceText(s, anchor).replace(/^about /, 'About '),
     cancel: cancellationText(s),
+    // Roadmap #20: check-in and check-out times and the meal plan, each only when the source gives it.
+    facts: x.facts,
     district: districtOf(s),
     area_note: (notes && notes[s.name]) || '',
     lat: Number.isFinite(s.lat) ? s.lat : null,

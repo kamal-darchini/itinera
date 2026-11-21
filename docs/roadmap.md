@@ -8,7 +8,7 @@ North star: a very easy flow, a clean and sleek UI, the fewest buttons and contr
 3. **The AI arranges the page.** One tool, `show(...)`: the chat can focus, expand, hide, reorder or compare sections ("only nonstop", "put the two cheapest side by side", "show me the Porto hotel") and scroll to them. The page follows what the traveler asked.
 4. **Controls diet.** Designer audit: count every visible control per screen and remove what the chat can do. Keep Book, the chat box and a few essentials (target ≤ 3 visible controls per screen). Chips become a read-only summary.
 5. **Sleek visual pass.** Designer review against Apple HIG: motion (calm transitions as the page changes), type, spacing, dark mode, phone first.
-6. **Search progress in the chat.** While a search runs, the chat shows calm progress and the first results as they land. Fix the stream that dropped at about 50 s on long searches (keep-alive and resume).
+6. **Search progress in the chat.** While a search runs, the chat shows calm progress and the first results as they land. Fix the stream that dropped at about 50 s on long searches (keep-alive and resume). _Reliability part done on main 2026-11-21 (ping every 10 s, resume by run id; not deployed yet); chat progress still to do._
 7. **Chat remembered per trip.** Reopening a trip brings its conversation back (store, not only the tab).
 8. **Voice input on phones.** The browser's speech input in the chat box (free, no new service).
 9. **Every trip question answered by chat.** Entry rules for any country (AI, labelled, with the official link), airport-to-hotel, weather, what to pack.

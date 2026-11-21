@@ -151,12 +151,22 @@ export function checkLayout(raw, summary) {
     if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`area:${String(name).slice(0, 30)}`); continue; }
     area[name] = words.charAt(0).toUpperCase() + words.slice(1);
   }
+  // Roadmap #24: how visitors usually reach each hotel from the airport; the same checks (no digits, ≤ 60 characters).
+  // The page writes "most visitors take …", so a repeated lead-in is trimmed; the distance is ours, never the AI's.
+  const transfer = {};
+  for (const a of Array.isArray(raw.transfer_notes) ? raw.transfer_notes : []) {
+    const name = a && a.hotel;
+    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').replace(/^most visitors (take|use)\s+/i, '') : '';
+    if (!names.has(name) || !words || name in transfer) continue;
+    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`transfer:${String(name).slice(0, 30)}`); continue; }
+    transfer[name] = words.replace(/^(The|A|An) /, (m) => m.toLowerCase()); // it follows "most visitors take"
+  }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer },
     dropped,
   };
 }

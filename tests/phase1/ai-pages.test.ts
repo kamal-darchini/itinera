@@ -243,3 +243,29 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   assert.equal(req.max_tokens, 3000);
   assert.equal(typeof layoutInput, 'function');
 });
+
+// ---- Roadmap #24: transfer notes on the same call -----------------------------------------------
+test('#24: the layout call asks for transfer_notes; the model sees the arrival airport; digits, long lines and unknown hotels are dropped', async () => {
+  const schema: any = layoutSchema();
+  assert.ok(schema.required.includes('transfer_notes'));
+  assert.deepEqual(schema.properties.transfer_notes.items.required, ['hotel', 'words']);
+  assert.match(schema.properties.transfer_notes.description, /No numbers/);
+  let hotel = '';
+  const reply = (input: any) => {
+    hotel = input.hotels[0].name;
+    return { ...STAY_LED, transfer_notes: [
+      { hotel, words: 'Most visitors take the metro or a taxi.' },
+      { hotel: input.hotels[1]?.name || 'x', words: 'bus 744 or a taxi' }, // a digit: dropped
+      { hotel: input.hotels[2]?.name || 'y', words: 'the airport shuttle and then a long walk up the hill past the castle walls' }, // too long
+      { hotel: 'Not a hotel we showed', words: 'a taxi' },
+    ] };
+  };
+  const { calls, result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: (_u: string, init: any) => haikuReply(reply(JSON.parse(JSON.parse(init.body).messages[0].content))) });
+  const input = JSON.parse(JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body).messages[0].content);
+  assert.deepEqual(input.trip.arrive, ['LIS']);
+  assert.deepEqual(result.layout.transfer_notes, { [hotel]: 'the metro or a taxi' }, 'lead-in trimmed, first word lower-cased, the rest dropped');
+  assert.ok((run!.layout as any).dropped.some((d: string) => d.startsWith('transfer:')));
+  // checkLayout on its own: no reply field → an empty map (the page shows the distance only).
+  assert.deepEqual(checkLayout({}, { plans: [], hotels: [] }).layout!.transfer_notes, {});
+  assert.deepEqual(checkLayout({ transfer_notes: [{ hotel: 'H', words: 'the 2nd metro line' }] }, { plans: [], hotels: [{ name: 'H' }] }).layout!.transfer_notes, {});
+});

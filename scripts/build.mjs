@@ -104,7 +104,9 @@ const html = read('src/ui/template.html')
 
 // Guards: Phase 0 makes no network calls and links nowhere real.
 if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon|EventSource/.test(script)) fail('the page script makes a network call');
-const ALLOWED = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.google.com', 'tile.openstreetmap.org']); // decision #72: Google Maps search links; #73: OSM map tiles (images only)
+const ALLOWED = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.google.com', 'tile.openstreetmap.org', // decision #72: Google Maps search links; #73: OSM map tiles (images only)
+  // Roadmap #28: the official entry-rule pages Before you go links to (src/curation/handoff.js ENTRY_SOURCES; links only, never fetched).
+  'vistos.mne.gov.pt', 'france-visas.gouv.fr', 'www.mofa.go.jp', 'www.inm.gob.mx', 'travel.state.gov']);
 const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
 for (const h of hosts) if (!ALLOWED.has(h) && !h.endsWith('.example')) fail(`unexpected host ${h}`);
 if (/package|bundle/i.test(read('src/ui/app.js').replace(/\/\/.*$/gm, ''))) fail('"package"/"bundle" wording in the UI (D4)');

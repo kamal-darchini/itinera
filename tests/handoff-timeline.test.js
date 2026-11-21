@@ -129,7 +129,8 @@ test('#16 (Designer audit): 1 city: Day 1 depart; Day 2 (the landing day) arrive
   assert.equal(d1.heading, 'Day 1 · Mon Oct 4');
   assert.deepEqual(d1.events.map((e) => e.text.split(' ')[0]), ['Depart'] /* Kamal round 10: no Leave home; it lands the next day */);
   assert.equal(d2.heading, 'Day 2 · Tue Oct 5'); // SEA 7:05 am → LIS 8:15 am the next day
-  assert.deepEqual(d2.events.map((e) => [e.time, e.text]), [['8:15 am', 'Arrive in Lisbon (LIS)'], [d2.events[1].time, `Check in at ${plan.stay.name}`]]);
+  // Roadmap #24: the airport-to-hotel line sits between the arrival and the check-in.
+  assert.deepEqual(d2.events.map((e) => [e.time, e.text]), [['8:15 am', 'Arrive in Lisbon (LIS)'], ['', 'Lisbon airport (LIS) to Graça: about 6 km in a straight line'], [d2.events[2].time, `Check in at ${plan.stay.name}`]]);
   assert.ok(days.flatMap((d) => d.events || []).every((e) => e.plus === 0), 'no +1: every event is on its own day');
   assert.equal(mid.heading, `Days 3–7 in Lisbon · ${plan.stay.nights} nights · ${plan.stay.name}`);
   assert.equal(mid.sub, 'Wed Oct 6 to Sun Oct 10');
@@ -147,7 +148,7 @@ test('#16 (Designer audit): a same-day arrival stays on Day 1; one day between r
   const short = (inDate, outDate, nights) => tripDays({ ...plan, flight: { ...plan.flight, directions: [sameDay, { ...back, dep: `${outDate}T10:40`, arr: `${outDate}T19:50` }] }, stay: { ...plan.stay, check_in_date: inDate, check_out_date: outDate, nights } }, ctx);
   const d = short('2027-10-04', '2027-10-06', 2);
   assert.deepEqual(d.map((x) => x.kind), ['day', 'stay', 'day']);
-  assert.deepEqual(d[0].events.map((e) => e.text.split(' ')[0]), ['Depart', 'Arrive', 'Check']);
+  assert.deepEqual(d[0].events.map((e) => e.text.split(' ')[0]), ['Depart', 'Arrive', 'Lisbon', 'Check']); // #24: "Lisbon airport (LIS) to …"
   assert.equal(d[1].heading, `Day 2 in Lisbon · 2 nights · ${plan.stay.name}`);
   assert.equal(d[1].sub, 'Tue Oct 5');
   assert.equal(d[2].heading, 'Day 3 · Wed Oct 6');
@@ -174,12 +175,12 @@ test('#16: 2 cities: both stays, the landing day, the change day with the betwee
   const days = multiTripDays(plan, ctx);
   assert.deepEqual(days.map((d) => d.kind), ['day', 'day', 'stay', 'day', 'stay', 'day']);
   assert.deepEqual(days[0].events.map((e) => e.text.split(' ')[0]), ['Depart']);
-  assert.deepEqual(days[1].events.map((e) => e.text.split(' ')[0]), ['Arrive', 'Check']);
+  assert.deepEqual(days[1].events.map((e) => e.text.split(' ')[0]), ['Arrive', 'Lisbon', 'Check']); // #24: the airport-to-hotel line
   assert.match(days[2].heading, new RegExp(`^Days 3–4 in Lisbon · ${plan.stays[0].nights} nights · `));
   assert.match(days[4].heading, new RegExp(`^Days 6–7 in Porto · ${plan.stays[1].nights} nights · `));
   assert.equal(days[3].date, plan.stays[0].check_out_date);
   assert.equal(days[3].n, 5);
-  assert.deepEqual(days[3].events.map((e) => e.text.split(' ')[0]), ['Check', 'Depart', 'Arrive', 'Check']);
+  assert.deepEqual(days[3].events.map((e) => e.text.split(' ')[0]), ['Check', 'Depart', 'Arrive', 'Porto', 'Check']); // #24: the hop's airport to the 2nd hotel
   assert.equal(days[5].date, plan.stays[1].check_out_date);
   assert.equal(days[5].n, 8);
   const self = multiTripDays(twoCity('self').plan, twoCity('self').ctx);

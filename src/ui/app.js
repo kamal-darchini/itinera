@@ -48,7 +48,7 @@ import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, tripEntry, tripMeta, tripSummary, compareTrips, TRIPS_MAX, TRIPS_COMPARE } from './trips.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
-import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT } from '../curation/handoff.js';
+import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT, planTransfers, transferText, beforeYouGo, LATE_ARRIVAL_TEXT } from '../curation/handoff.js';
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 
@@ -1194,6 +1194,9 @@ function applyLateLayout(ev) {
   if (S.plansTouched || !onPlansRoute() || Object.keys(S.swaps).length) {
     // Roadmap #9: keep the order they are reading, but add the area notes to the hotel cards in place.
     const notes = ev.result.layout && ev.result.layout.area_notes;
+    // Roadmap #24: the transfer notes come along too (the Plan page reads them when it next draws).
+    const xfer = ev.result.layout && ev.result.layout.transfer_notes;
+    if (xfer && Object.keys(xfer).length) S.result.layout = { ...(S.result.layout || {}), transfer_notes: xfer };
     if (notes && Object.keys(notes).length) {
       S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
       if (onPlansRoute()) {
@@ -1396,7 +1399,7 @@ function renderSearch() {
 
 function ctx() {
   const r = S.result;
-  return { brief: S.brief, config: S.config, baseConfig: DATA.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor };
+  return { brief: S.brief, config: S.config, baseConfig: DATA.config, airports: DATA.airports, now: S.now, sample: S.sample, priceChanges: r.price_changes, overBudget: r.over_budget, overnightFallback: r.overnight_fallback, staysFor: r.staysFor, transferNotes: (r.layout && r.layout.transfer_notes) || {} };
 }
 
 /** Polish 5: "Good to know" with caveats: the caveat on its own calm line, then the rest; a repeat says "Same". */
@@ -3499,6 +3502,51 @@ function tripDaysHtml(days, cal = '') {
         </div>`;
 }
 
+/** Roadmap #24: under a stay's facts, the airport to the hotel in a straight line (and the late-night hint). None without coordinates. */
+function transferHtml(t) {
+  if (!t) return '';
+  return `<div class="xfer"><p class="small"><span class="strong">From the airport</span> ${esc(transferText(t))}</p>${t.late ? `<p class="small info"><span class="dotnote"></span>${esc(LATE_ARRIVAL_TEXT)}</p>` : ''}</div>`;
+}
+
+/**
+ * Roadmap #28: Before you go, a short checklist under Day by day. It can be hidden; the
+ * choice is remembered in this browser (localStorage, which can throw: then it simply shows).
+ */
+const BYG_KEY = 'itinera-before-you-go-hidden';
+function bygHidden() {
+  try { return localStorage.getItem(BYG_KEY) === '1'; } catch { return false; }
+}
+function setBygHidden(hide) {
+  try { if (hide) localStorage.setItem(BYG_KEY, '1'); else localStorage.removeItem(BYG_KEY); } catch { /* storage off: this page only */ }
+}
+function bygInnerHtml(items, hidden) {
+  if (hidden) return '<p class="bygoff"><button class="ul" type="button" data-byg="show" aria-controls="byg">Show Before you go</button></p>';
+  const item = (x) => `<li><span class="bygbox" aria-hidden="true"></span><div><span class="strong">${esc(x.text)}</span><small>${esc(x.sub)}${x.link ? ` <a class="ul ext" href="${esc(x.link.url)}" target="_blank" rel="noopener">${esc(x.link.text)}<span class="sr"> (opens in a new tab)</span></a>` : ''}</small></div></li>`;
+  return `<div class="sect-h"><h4 id="bygH">Before you go</h4><span class="acts"><button class="ul" type="button" data-byg="hide" aria-controls="byg">Hide</button></span></div>
+          <ul class="bygl" aria-labelledby="bygH">${items.map(item).join('')}</ul>`;
+}
+function beforeGoHtml(items) {
+  if (!items || !items.length) return '';
+  const hidden = bygHidden();
+  return `<section class="sect byg${hidden ? ' bygh' : ''}" id="byg"${hidden ? ' aria-label="Before you go, hidden"' : ''}>${bygInnerHtml(items, hidden)}</section>`;
+}
+function wireBeforeGo(items) {
+  const box = document.getElementById('byg');
+  if (!box) return;
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('[data-byg]');
+    if (!btn) return;
+    const hide = btn.dataset.byg === 'hide';
+    setBygHidden(hide);
+    box.classList.toggle('bygh', hide);
+    if (hide) box.setAttribute('aria-label', 'Before you go, hidden'); else box.removeAttribute('aria-label');
+    box.innerHTML = bygInnerHtml(items, hide);
+    const next = box.querySelector('[data-byg]');
+    if (next) next.focus({ preventScroll: true });
+    announce(hide ? 'Before you go hidden.' : 'Before you go shown.');
+  });
+}
+
 /**
  * Loop 8 (R57, R58; Designer L8-D4, L8-D5): the plan page for a 2-city trip.
  * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
@@ -3534,10 +3582,12 @@ function renderMultiPlan(key) {
     </dl>
   </div>`;
   // Polish 2: each stay under its city; "To Chiado" like a 1-city plan (fallback: "To your place").
-  const stayBlock = (x) => {
-    const y = { ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
+  const xfers = planTransfers(plan, c); // roadmap #24: the first landing, then the hop between cities
+  const byg = beforeYouGo(plan, c); // roadmap #28
+  const stayBlock = (x, i) => {
+    const y ={ ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
       to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
+    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
   };
   PHOTO_ROWS = new Map(stays.map((x) => [x.id, { ...x, maps: mapsFor(x, x.city) }]));
   app().innerHTML = `
@@ -3554,6 +3604,7 @@ function renderMultiPlan(key) {
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
         ${tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value))))}
+        ${beforeGoHtml(byg)}
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
@@ -3586,6 +3637,7 @@ function renderMultiPlan(key) {
     </div>
   </div>`;
   wireBook();
+  wireBeforeGo(byg);
   wirePhotos();
   planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
 }
@@ -3650,9 +3702,10 @@ function renderPlan(key) {
   const aiLine = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
   // Roadmap #2 (c): an alternative leads with its code-built trade-off; the AI line shows only when it agrees.
   const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
+  const byg = beforeYouGo(plan, { ...c, places: DATA.places }); // roadmap #28
   const planParts = {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])),
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])) + beforeGoHtml(byg),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -3668,6 +3721,7 @@ function renderPlan(key) {
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
           ${stayHeadHtml(st.current, cityName(b.destination.value))}
           ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
+          ${transferHtml(planTransfers(plan, { ...c, places: DATA.places })[0])}
           ${st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
             <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
           </div>` : ''}
@@ -3723,6 +3777,7 @@ function renderPlan(key) {
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
   wireBook();
+  wireBeforeGo(byg);
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));
   wirePhotos();
   planHotelInfo([plan.stay], () => renderPlan(key)); // decision #78: once, for the plan's stay

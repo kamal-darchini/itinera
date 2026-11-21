@@ -1507,3 +1507,20 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Audit 7: one "Checked 2 h ago" per section. */
 .mchk{cursor:help}
 p.mchk{margin-top:var(--s-3)}
+
+/* ===== Roadmap #24 (airport to hotel) and #28 (Before you go). Tokens only. ===== */
+.xfer{margin-top:var(--s-3)}
+.xfer p{margin:0 0 var(--s-1)}
+.xfer .strong{margin-right:var(--s-1)}
+.byg .sect-h .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.byg .sect-h .ul:hover{color:var(--ink)}
+.bygl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s-3)}
+.bygl li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s-3);align-items:start;font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.bygl small{display:block;color:var(--ash);font-size:var(--fs-meta);overflow-wrap:anywhere}
+.bygl .ext{color:var(--ink)}
+.bygbox{width:16px;height:16px;margin-top:var(--s-1);border:1.5px solid var(--line-strong);border-radius:4px /* scale: a 16 px tick box, like a checkbox */}
+.byg.bygh{margin-top:var(--s-3)}
+.bygoff{margin:0}
+.bygoff .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer}
+.bygoff .ul:hover{color:var(--ink)}
+@media print{.byg{break-inside:avoid;margin-top:var(--s-5)}.byg .sect-h .acts,.byg.bygh{display:none!important}.bygbox{border-color:black}}

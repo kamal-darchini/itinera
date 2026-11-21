@@ -119,6 +119,8 @@ export function remoteBackend({ sample, data, timing = null }) {
       if (body && body.learned && data && data.places) {
         for (const [k, c] of Object.entries(body.learned.cities || {})) if (!data.places.cities[k]) data.places.cities[k] = c;
         for (const [code, a] of Object.entries(body.learned.airports || {})) if (data.airports && !data.airports[code]) data.airports[code] = a;
+        // North-star #9: the official entry page for a new country, looked up with the city.
+        for (const [cc, e] of Object.entries(body.learned.entry || {})) { const kept = (data.places.entry_sources ||= {}); if (!kept[cc]) kept[cc] = e; }
       }
       return body;
     },
@@ -252,6 +254,21 @@ export function remoteBackend({ sample, data, timing = null }) {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body || body.city !== city) return { ok: false };
         return { ok: true, guide: body };
+      } catch {
+        return { ok: false };
+      }
+    },
+
+    /**
+     * North-star #9: the official entry-rules page for a destination country with none yet
+     * (GET /api/entry/<CC>). -> { ok: true, source } | { ok: false }. Never throws.
+     */
+    async entrySource(cc) {
+      try {
+        const res = await fetch(`/api/entry/${encodeURIComponent(cc)}`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body || body.country !== cc || !body.source) return { ok: false };
+        return { ok: true, source: body.source };
       } catch {
         return { ok: false };
       }

@@ -407,6 +407,32 @@ export const ENTRY_SOURCES = {
   MX: { name: 'Mexico', url: 'https://www.inm.gob.mx/', by: 'Mexico’s National Migration Institute' },
   US: { name: 'the United States', url: 'https://travel.state.gov/content/travel/en/us-visas.html', by: 'the U.S. Department of State' },
 };
+/** North-star #9: the line under an entry page Claude named (lib/entry-sources.ts checked it is a government site). */
+export const ENTRY_AI_SUB = 'Check the official source (found by AI, checked to be a government site), and your own government’s travel advice.';
+
+const regionName = (cc) => {
+  try {
+    const n = typeof Intl !== 'undefined' && Intl.DisplayNames ? new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) : null;
+    return n && n !== cc ? n : null;
+  } catch { return null; }
+};
+
+/**
+ * The entry line for one destination country: a hand-checked page (ENTRY_SOURCES), else the
+ * page Claude named and code checked (places.entry_sources, labelled as found by AI), else a
+ * neutral line with no link. `pending: CC` = not asked yet; the page may ask once (GET /api/entry/CC).
+ * It points to the official page only: never a rule in our words.
+ */
+export function entryItem(cc, places) {
+  const id = `entry:${cc}`;
+  const src = ENTRY_SOURCES[cc];
+  if (src) return { id, text: `Entry rules for ${src.name}`, sub: 'Check the official source, and your own government’s travel advice.', link: { url: src.url, text: src.by } };
+  const got = places && places.entry_sources && places.entry_sources[cc];
+  if (got && got.url && /^https:\/\//.test(got.url)) return { id, text: `Entry rules for ${got.name}`, sub: ENTRY_AI_SUB, link: { url: got.url, text: got.by }, ai: true };
+  const name = (got && got.name) || regionName(cc);
+  return { id, text: name ? `Entry rules for ${name}` : 'Entry rules', sub: name ? `Check your country’s travel advice for ${name}.` : 'Check your country’s travel advice.', ...(got ? {} : { pending: cc }) };
+}
+
 /** A default: a direction this long or longer adds the Long flight line. */
 export const BYG_LONG_FLIGHT_MIN = 8 * 60;
 
@@ -432,12 +458,7 @@ export function beforeYouGo(plan, ctx) {
     out.push(kids
       ? { id: 'passport', text: 'Passports for everyone, children’s too: valid 6 months past your return?', sub: 'Check your country’s rules, including for children.' }
       : { id: 'passport', text: 'Passport valid 6 months past your return?', sub: 'Check your country’s rules.' });
-    for (const cc of abroad) {
-      const src = ENTRY_SOURCES[cc];
-      out.push(src
-        ? { id: `entry:${cc}`, text: `Entry rules for ${src.name}`, sub: 'Check the official source, and your own government’s travel advice.', link: { url: src.url, text: src.by } }
-        : { id: `entry:${cc}`, text: 'Entry rules', sub: 'Check the official source and your own government’s travel advice.' });
-    }
+    for (const cc of abroad) out.push(entryItem(cc, ctx.places));
   } else {
     out.push({ id: 'passport', text: kids ? 'ID for everyone on the flight, children too?' : 'ID for the flight?', sub: 'Check the airline’s rules.' });
   }

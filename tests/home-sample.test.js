@@ -13,9 +13,9 @@ const home = app.slice(app.indexOf('function renderHome()'), app.indexOf('async 
 
 test('R35: the demo only ever writes the placeholder, never the value, and never reads the sample', () => {
   assert.ok(home.length > 0);
-  // Every write to the box's value is an example button (on purpose, AC77); nothing else.
+  // Nothing writes the box's value (Kamal round 11 removed the example trips that used to).
   const writes = [...home.matchAll(/\bt\.value\s*=(?!=)\s*([^;]+);/g)].map((m) => m[1].trim());
-  assert.deepEqual(writes, ['STARTERS[Number(b.dataset.ex)][1]']);
+  assert.deepEqual(writes, []);
   assert.match(home, /t\.placeholder = DEMO\.slice\(0, \+\+i\);/);
   // The animation timer doesn't call read(), so the sample never makes chips or enables "Plan it".
   const timer = home.slice(home.indexOf('demoTimer = setInterval('), home.indexOf('}, 38);'));

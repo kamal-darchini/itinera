@@ -12276,13 +12276,7 @@ function renderHome() {
       <p><b>A few clear picks, never a wall of results.</b>Each one a flight and a stay that pass our checks.</p>
       <p><b>Every price shows its source and age.</b>Confirm the final price with the provider.</p>
     </aside>
-    <div class="starts" id="starts" role="group" aria-labelledby="startsH">
-      <p class="startsh" id="startsH">${esc(HOME_COPY.examples)}</p>
-      <div class="startgrid">
-        ${STARTERS.map(([label, , meta], i) => `<button type="button" class="startcard" data-ex="${i}" aria-describedby="startsNote"><span class="sc-t">${esc(label)}</span><span class="sc-m">${esc(meta)}</span></button>`).join('')}
-      </div>
-      <p class="sr" id="startsNote">${esc(HOME_COPY.exampleNote)}</p>
-    </div>
+    <!-- Kamal round 11: the example trips were removed from Home ("useless"). -->
   </div>`;
   const t = document.getElementById('t1');
   const heard = document.getElementById('heard1');
@@ -12309,14 +12303,6 @@ function renderHome() {
   read();
   t.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitHome(); } });
   document.getElementById('homeForm').addEventListener('submit', (e) => { e.preventDefault(); submitHome(); });
-  // Roadmap #22: a tap fills the box exactly as typing would (the chips update locally).
-  // It makes no request: only "Plan it" (submitHome) calls the backend.
-  document.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', () => {
-    stopDemo();
-    t.value = STARTERS[Number(b.dataset.ex)][1];
-    read();
-    t.focus();
-  }));
 
   // L6-1 (R35): the demo sentence is an animated placeholder only, never the
   // box's value, so it is never read, never glued onto the traveler's words and

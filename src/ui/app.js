@@ -1473,10 +1473,18 @@ function tripBarHtml() {
     </div>`;
 }
 
+/** Kamal round 10: a clear "Back to plans" at the top of the Plan page; it returns to where they were. */
+const backToPlansHtml = () => `<button class="btn ghost sm backbtn" type="button" data-backplans><span aria-hidden="true">←</span> Back to plans</button>`;
+function backToPlans() {
+  // Came here from Plans in this tab: go back in history, so Back and this button agree.
+  if (S.prevRouteName === 'plans' && history.length > 1) { history.back(); return; }
+  location.hash = plansHash(S.runId);
+}
+
 function planHeadActs(key) {
   // Roadmap #5: two quiet hand-offs, made in the browser (src/ui/takeaway.js).
   const take = `<button class="ul ash takelink" type="button" data-ics="${esc(key)}">Add to calendar</button><span class="copyrow"><button class="ul ash takelink" type="button" data-send="${esc(key)}">Send to my partner</button><span class="copied" role="status" aria-live="polite"></span></span>`;
-  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}${take}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button><a class="small ash ul backlink" href="${plansHash(S.runId)}">Back to plans</a></span>`;
+  return `<span class="phacts">${S.runId ? copyLinkHtml(planHash(S.runId, key)) : ''}${take}<button class="ul ash printlink" type="button" data-print>Print or save as PDF</button></span>`;
 }
 
 function planStaleHtml() {
@@ -1502,6 +1510,7 @@ function wireShare() {
       out.hideTimer = setTimeout(() => out.classList.remove('on'), 2400);
       return;
     }
+    if (t && t.closest('[data-backplans]')) { backToPlans(); return; }
     if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch({ fresh: true }); return; }
     const rate = t && t.closest('#rateCard [data-rate],#rateCard [data-choose],#rateCard [data-rate-close],#rateCard [data-rate-edit]');
     if (rate) { await onRateTap(rate); return; }
@@ -3029,6 +3038,7 @@ function renderMultiPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      ${backToPlansHtml()}
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
@@ -3159,6 +3169,7 @@ function renderPlan(key) {
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
+      ${backToPlansHtml()}
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
@@ -3260,6 +3271,7 @@ function route() {
   const r = parseRoute(h);
   // Roadmap #18: leaving Plans keeps its place (the old page is still drawn, so this is its scroll).
   if (S.routeName === 'plans' && r.name !== 'plans') savePlace({ scroll: true, leaving: true });
+  S.prevRouteName = S.routeName;
   S.routeName = r.name;
   // Share link: a trip that isn't the one on the page is read from the store first.
   if (r.runId && !(S.runId === r.runId && S.result)) { openTrip(r.runId, h, r.name); window.scrollTo(0, 0); return; }

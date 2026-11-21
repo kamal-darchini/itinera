@@ -871,7 +871,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media print{
   :root,:root[data-theme="dark"],[data-theme="dark"]{--bg:white;--sheet:white;--sheet-2:white;--ink:black;--ash:dimgray;--mist:lightgray;--line-strong:silver}
   body{background:white;color:black}
-  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.printlink,.takelink,.ratecard,.copyrow,.pstale .ul,.foot{display:none!important}
+  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.backbtn,.printlink,.takelink,.ratecard,.copyrow,.pstale .ul,.foot{display:none!important}
   .planview{display:block}
   .pbar{position:static;border-top:1px solid black}
   .book,.book.open,.book.multi.open{position:static;max-height:none!important;overflow:visible;display:block;box-shadow:none;border:0}
@@ -1302,3 +1302,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Roadmap #20: a hotel's small facts (check-in, check-out, meals), one quiet line; a missing fact has no item. */
 .hfacts{display:block;font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .hfact{white-space:nowrap}
+
+/* Kamal round 10: Back to plans is a clear button at the top of the Plan page. */
+.backbtn{margin:0 0 var(--s-4);gap:var(--s-2);font-weight:500;min-height:44px}

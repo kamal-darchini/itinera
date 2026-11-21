@@ -49,3 +49,11 @@ test('the Plan page: calendar beside Day by day (1 and 2 cities), city names on 
   assert.match(css, /\.tcm td\.tcs1\{background:color-mix/);
   assert.doesNotMatch(app, /leaveCell/);
 });
+
+test('Kamal round 10: a clear Back to plans button at the top of both Plan pages; it goes back in history when it came from Plans', () => {
+  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 2);
+  assert.match(app, /if \(t && t\.closest\('\[data-backplans\]'\)\) \{ backToPlans\(\); return; \}/);
+  assert.match(app, /if \(S\.prevRouteName === 'plans' && history\.length > 1\) \{ history\.back\(\); return; \}/);
+  assert.match(app, /location\.hash = plansHash\(S\.runId\);/);
+  assert.match(css, /\.backbtn\{[^}]*min-height:44px/);
+});

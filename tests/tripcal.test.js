@@ -53,8 +53,9 @@ test('the Plan page: calendar beside Day by day (1 and 2 cities), city names on 
 test('Kamal round 10: a clear Back to plans button at the top of both Plan pages; it goes back in history when it came from Plans', () => {
   assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 2);
   assert.match(app, /if \(t && t\.closest\('\[data-backplans\]'\)\) \{ backToPlans\(\); return; \}/);
-  assert.match(app, /if \(S\.prevRouteName === 'plans' && history\.length > 1\) \{ history\.back\(\); return; \}/);
-  assert.match(app, /location\.hash = plansHash\(S\.runId\);/);
+  // Kamal: always lands on Plans; no history.back().
+  assert.doesNotMatch(app.slice(app.indexOf('function backToPlans'), app.indexOf('function backToPlans') + 900), /history\.back\(\)/);
+  assert.match(app, /const h = plansHash\(S\.runId, pick\);\n  if \(S\.result && location\.hash === h\) \{ route\(\); return; \}/);
   assert.match(css, /\.backbtn\{[^}]*min-height:44px/);
 });
 

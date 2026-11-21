@@ -1611,9 +1611,15 @@ function tripBarOnly() {
 /** Kamal round 10: a clear "Back to plans" at the top of the Plan page; it returns to where they were. */
 const backToPlansHtml = () => `<button class="btn ghost sm backbtn" type="button" data-backplans><span aria-hidden="true">←</span> Back to plans</button>`;
 function backToPlans() {
-  // Came here from Plans in this tab: go back in history, so Back and this button agree.
-  if (S.prevRouteName === 'plans' && history.length > 1) { history.back(); return; }
-  location.hash = plansHash(S.runId);
+  // Kamal (twice): Back to plans must always land on Plans. History is not used: after a 2-city search
+  // or a re-check the entry before the plan isn't always Plans, so going back in history could do nothing.
+  // Always go to this trip's Plans with the pick on screen; redraw if the address is already there.
+  let pick = null;
+  try { pick = S.mix && S.result && S.mix.for === S.result ? pickOf(S.mix) : null; } catch { pick = null; }
+  const h = plansHash(S.runId, pick);
+  if (S.result && location.hash === h) { route(); return; }
+  if (!S.result) { location.hash = '#/'; return; } // nothing to go back to: Home
+  location.hash = h;
 }
 
 /**

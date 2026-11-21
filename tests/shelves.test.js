@@ -8,9 +8,10 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  hotelShelves, shelfTest, shelfLabel, readingSignals, shelfOrder, SHELF_TABLE, SHELF_MAX, SHELF_MIN_CARDS,
-  SHELF_MAX_CARDS, SHELF_MAX_PER_HOTEL,
+  hotelShelves, shelfTest, shelfLabel, shelfMembers, readingSignals, shelfOrder, SHELF_TABLE, SHELF_MAX, SHELF_MIN_CARDS,
+  SHELF_MAX_CARDS, SHELF_MAX_PER_HOTEL, CATEGORY_STEP,
 } from '../src/curation/shelves.js';
+import { walkLimit } from '../src/curation/checks.js';
 import { hotelPicks, onePerHotel } from '../src/curation/rank.js';
 import { fmtMoney } from '../src/curation/time.js';
 import { mixTestHtml } from '../src/ui/app.js';
@@ -24,6 +25,7 @@ import { config, places, airports, offers, NOW, TODAY, makeBrief, LISBON_TEXT, L
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
 const shelvesSrc = fs.readFileSync(path.join(ROOT, 'src/curation/shelves.js'), 'utf8');
+const app = fs.readFileSync(path.join(ROOT, 'src/ui/app.js'), 'utf8');
 
 /** A judged stay, as the shelves read it. */
 function st(id, total, { score = 8.5, count = 300, walk = 12, stars = 4, free = true, type = 'Hotel', room = {}, failures = [] } = {}) {
@@ -149,79 +151,143 @@ function richLisbon(edits = []) {
   return { brief, result, data: { config, places, airports, offers: rich } };
 }
 
-test('#75 the hotel step: Recommended for you, then shelves as regions with a count, See all and previous/next', () => {
+// ---- Decision #80 (Kamal): "select each category and then see the hotels" -------------------------
+
+/** The options the page's Recommended score and categories read (rankOpts in app.js). */
+const appOpts = (brief) => ({ walkMax: walkLimit(brief, config), minReview: config.stay_checks.S2_min_score_out_of_10, walkStressed: false, emphasis: [] });
+const walkMax = (brief) => appOpts(brief).walkMax;
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The chips of one hotel step: [{ key, label, count, selected, tabindex }]. */
+const chipsOf = (h, name = 'mixh') => [...h.matchAll(new RegExp(`<button type="button" role="tab" class="mcat" id="${name}_cat_([a-z]+)" data-cat="${name}\\|[a-z]+" aria-selected="(true|false)" aria-controls="${name}_catp" tabindex="(0|-1)">([^<]+) <span class="mcatn num">· (\\d+)</span></button>`, 'g'))]
+  .map((m) => ({ key: m[1], selected: m[2] === 'true', tabindex: m[3], label: m[4], count: Number(m[5]) }));
+const panelOf = (h, name = 'mixh') => h.slice(h.indexOf(`id="${name}_catp"`), h.indexOf(`id="${name}_catp"`) >= 0 ? h.indexOf('class="mall"', h.indexOf(`id="${name}_catp"`)) : 0);
+const cardIds = (html, name = 'mixh') => [...html.matchAll(new RegExp(`name="${name}" value="([^"]+)"`, 'g'))].map((m) => m[1]);
+
+test('#80 the hotel step: one chip row (a tablist, Recommended first, then the categories in reading order with counts) and one grid', () => {
   const { brief, result, data } = richLisbon();
   const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
-  assert.match(h, /<h4 class="mshh mrech" id="mhH_rec">Recommended for you<\/h4><div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH_rec">/);
-  const regions = [...h.matchAll(/<section class="mshelf" role="region" aria-label="([^"]+), (\d+) hotels">/g)];
-  assert.ok(regions.length >= 3 && regions.length <= 5, `${regions.length} shelves`);
-  assert.ok(h.indexOf('Recommended for you') < h.indexOf('class="mshelf"'), 'the picks come first');
-  for (const [, label, n] of regions) {
-    assert.match(h, new RegExp(`${label.replace(/[★]/g, '.')} <span class="ash mshn num">· ${n} hotels</span>`));
-    assert.match(h, new RegExp(`aria-label="See all ${n} hotels: ${label.replace(/[★]/g, '.')}">See all</button>`));
-    assert.match(h, new RegExp(`aria-label="Previous hotels: ${label.replace(/[★]/g, '.')}"`));
-    assert.match(h, new RegExp(`aria-label="Next hotels: ${label.replace(/[★]/g, '.')}"`));
-  }
-  assert.match(h, /<div class="mshtrack" id="mixh_sh_[a-z]+" data-radio="mixh_s0" role="radiogroup" aria-labelledby="mixh_sh_[a-z]+H">/);
-  assert.match(h, /name="mixh_s1"/);
-  // Shelf cards keep the whole card (photo, map, area line, price, Compare), their tiles waiting for view.
-  assert.match(h, /data-cmp="mixh\|s0\|/);
-  assert.match(h, /<img class="mtile" data-src="https:\/\/tile\.openstreetmap\.org\//);
-  assert.match(h, /<img class="pimg" src="[^"]+" alt="[^"]+" loading="lazy"|class="pimg pholder"/);
+  assert.match(h, /<div class="mcats" role="tablist" aria-label="Hotel categories" data-cats="mixh">/);
+  const chips = chipsOf(h);
+  assert.ok(chips.length >= 4 && chips.length <= 1 + SHELF_MAX, `${chips.length} chips`);
+  assert.equal(chips[0].key, 'rec');
+  assert.equal(chips[0].label, 'Recommended');
+  // Exactly one chip selected, and it alone is in the tab order (roving tabindex; arrows move between them).
+  assert.deepEqual(chips.filter((c) => c.selected).map((c) => c.key), ['rec']);
+  assert.ok(chips.every((c) => (c.selected ? c.tabindex === '0' : c.tabindex === '-1')));
+  assert.match(app, /k === 'ArrowRight' \? \(i \+ 1\) % tabs\.length : k === 'ArrowLeft'/);
+  assert.match(app, /k === 'Home' \? 0 : k === 'End' \? tabs\.length - 1/);
+  // The tab panel is labelled by the selected chip; the grid is one radiogroup.
+  assert.match(h, /<div class="mcatp" id="mixh_catp" role="tabpanel" aria-labelledby="mixh_cat_rec">/);
+  assert.match(panelOf(h), /<div class="mgrid mhotels" role="radiogroup" aria-labelledby="mixh_cat_rec">/);
+  assert.equal((h.match(/class="mgrid mhotels"/g) || []).length, 1, 'one grid, not a stack of shelves');
+  // The categories and their order are the shelves', from the reading (#57); each count is its shelf's count.
+  const { shelves } = (() => {
+    const all = onePerHotel(result.staysFor(result.plans[0].flight));
+    const hp = hotelPicks(all, brief, appOpts(brief));
+    return { shelves: hotelShelves(all, brief, { ...appOpts(brief), brief, anchor: 'Chiado', score: hp.score, picks: hp.picks.map((p) => p.offer) }) };
+  })();
+  assert.deepEqual(chips.slice(1).map((c) => c.key), shelves.map((x) => x.key));
+  // Gone: the sideways shelves and their previous/next buttons.
+  assert.doesNotMatch(h, /class="mshelf"|class="mshtrack"|data-shnav|class="mshbtn"/);
+  assert.doesNotMatch(app, /function shelfRowHtml|SHELF_TILES_SEEN|st\.sx/);
   assert.doesNotMatch(h, /undefined|NaN|\[object/);
-  // Every card on a shelf is a priced hotel that passes every check.
-  const ids = new Set(result.stays.filter((s) => Number.isFinite(s.total) && !(s.failures || []).length).map((s) => s.id));
-  for (const m of h.matchAll(/name="mixh_s\d" value="([^"]+)"/g)) assert.ok(ids.has(m[1]), `${m[1]} on a shelf`);
 });
 
-test('#75 one hotel chosen: its radio is checked on every shelf it sits on, and only one hotel is', () => {
+test('#80 switching category: its hotels in the grid, 6 at a time, Show 6 more up to its full count, See all in this category', () => {
   const { brief, result, data } = richLisbon();
   const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
-  // A hotel on two shelves (if any), else any shelf hotel.
-  const counts = new Map();
-  for (const m of h0.matchAll(/name="mixh_s\d" value="([^"]+)"/g)) counts.set(m[1], (counts.get(m[1]) || 0) + 1);
-  const id = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.s = id; });
-  const checked = [...h.matchAll(/name="(mixh(?:_s\d)?)" value="([^"]+)" checked/g)];
-  assert.ok(checked.length >= counts.get(id));
+  const big = chipsOf(h0).filter((c) => c.key !== 'rec').sort((a, b) => b.count - a.count)[0];
+  assert.ok(big.count > CATEGORY_STEP, `the biggest category holds ${big.count}`);
+  const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.cats = { mixh: { key: big.key, shown: CATEGORY_STEP } }; });
+  const chips = chipsOf(h);
+  assert.deepEqual(chips.filter((c) => c.selected).map((c) => c.key), [big.key]);
+  assert.match(h, new RegExp(`role="tabpanel" aria-labelledby="mixh_cat_${big.key}"`));
+  const panel = panelOf(h);
+  const ids = cardIds(panel);
+  assert.equal(ids.length, CATEGORY_STEP, 'the first 6');
+  // Every card in the grid is a member of the category (its test), in the category's own order.
+  const all = onePerHotel(result.staysFor(result.plans[0].flight));
+  const hp = hotelPicks(all, brief, appOpts(brief));
+  const members = shelfMembers(big.key, all, brief, { ...appOpts(brief), brief, anchor: 'Chiado', score: hp.score });
+  assert.equal(members.length, big.count, 'the chip count is the category\'s full count');
+  assert.deepEqual(ids, members.slice(0, CATEGORY_STEP).map((s) => s.id));
+  const left = big.count - CATEGORY_STEP;
+  assert.match(panel, new RegExp(`data-catmore="mixh">Show ${Math.min(CATEGORY_STEP, left)} more</button>`));
+  assert.match(panel, new RegExp(`data-shelfall="mixh\\|${big.key}">See all ${big.count} in this category</button>`));
+  // Show 6 more, until every hotel of the category shows; then the button goes.
+  const h2 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.cats = { mixh: { key: big.key, shown: 2 * CATEGORY_STEP } }; });
+  assert.equal(cardIds(panelOf(h2)).length, Math.min(big.count, 2 * CATEGORY_STEP));
+  const h3 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.cats = { mixh: { key: big.key, shown: 500 } }; });
+  assert.equal(cardIds(panelOf(h3)).length, big.count);
+  assert.doesNotMatch(panelOf(h3), /data-catmore=/);
+  // A category the reading doesn't show falls back to Recommended.
+  const h4 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.cats = { mixh: { key: 'nope', shown: 6 } }; });
+  assert.deepEqual(chipsOf(h4).filter((c) => c.selected).map((c) => c.key), ['rec']);
+  // The switch keeps the page still (the chip row stays where it was) and fades the grid (≤ 200 ms, none with reduced motion).
+  const fn = app.slice(app.indexOf('function wireCategories('), app.indexOf('/** "Review plan →"'));
+  assert.match(fn, /const top = row \? row\.getBoundingClientRect\(\)\.top : null;/);
+  assert.match(fn, /window\.scrollBy\(0, d\)/);
+  assert.match(fn, /fadeIn\(document\.getElementById\(`\$\{name\}_catp`\)\)/);
+  assert.doesNotMatch(fn, /fetch\(|BACKEND/);
+});
+
+test('#80 one hotel chosen: its radio is checked wherever it shows; Compare works in a category', () => {
+  const { brief, result, data } = richLisbon();
+  const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
+  const key = chipsOf(h0).filter((c) => c.key !== 'rec')[0].key;
+  const hk = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.cats = { mixh: { key, shown: 6 } }; });
+  const id = cardIds(panelOf(hk))[1];
+  const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.s = id; s.cats = { mixh: { key, shown: 6 } }; s.lists = { mixh: { open: true, sort: 'rec', filters: [], shown: 50 } }; });
+  const checked = [...h.matchAll(/name="(mixh(?:_all)?)" value="([^"]+)" checked/g)];
+  assert.ok(checked.length >= 2, 'in the grid and in the list');
   assert.ok(checked.every((m) => m[2] === id), 'only the chosen hotel is checked');
   assert.equal(new Set(checked.map((m) => m[1])).size, checked.length, 'one checked radio per group');
-  // On a shelf already, it isn't pushed into the Recommended row (no jump when a shelf card is chosen).
-  const rec = h.slice(h.indexOf('mgrid mhotels'), h.indexOf('class="mshelf"'));
-  if (!rec.includes(`value="${id}"`)) assert.ok(!/name="mixh" value="[^"]+" checked/.test(rec));
+  // Chosen in a category, it doesn't jump into Recommended.
+  const hr = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.s = id; });
+  if (!cardIds(panelOf(h0)).includes(id)) assert.ok(!cardIds(panelOf(hr)).includes(id));
+  assert.match(panelOf(hk), /data-cmp="mixh\|card\|/);
   assert.match(h, /id="mixReview">Review plan →/);
 });
 
-test('#75 a shelf\'s See all opens the list filtered to that shelf, with a chip that clears it', () => {
+test('#80 keep my place: the category and rows shown are kept, cleaned and restored', () => {
+  const p = cleanPlace({ cats: { mixh: { key: 'five', shown: 13 }, mixf: { key: 'five' }, mixh2: { key: 'BAD!', shown: 6 }, mixh1: { key: 'x', shown: 9999 } }, sx: { mixh_sh_five: 5 } });
+  assert.deepEqual(p.cats, { mixh: { key: 'five', shown: 13 }, mixh1: { key: 'x', shown: 500 } });
+  assert.equal(p.sx, undefined, 'the old sideways-scroll field is dropped');
+  assert.equal(cleanPlace({}).cats, undefined);
   const { brief, result, data } = richLisbon();
   const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
-  // The shelf holding the fewest hotels, so the filter visibly narrows the list.
-  const heads = [...h0.matchAll(/data-shelfall="mixh\|([a-z]+)" aria-label="See all (\d+) hotels: ([^"]+)"/g)].sort((a, b) => a[2] - b[2]);
-  const [, key, n, label] = heads[0];
-  assert.ok(Number(n) < (h0.match(/See all (\d+) hotels<\/button>/) || [])[1], 'the shelf is a part of the list');
+  const big = chipsOf(h0).filter((c) => c.key !== 'rec').sort((a, b) => b.count - a.count)[0];
+  let cats = null;
+  const h = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: big.key, shown: 7 } } })); cats = s.cats; });
+  assert.deepEqual(cats.mixh, { key: big.key, shown: 2 * CATEGORY_STEP }, 'rows shown round up to Show 6 more');
+  assert.deepEqual(chipsOf(h).filter((c) => c.selected).map((c) => c.key), [big.key]);
+  assert.equal(cardIds(panelOf(h)).length, Math.min(big.count, 2 * CATEGORY_STEP));
+  const h2 = mixTestHtml(data, brief, result, (s, t) => { t.applyView({ step: 'hotel', cats: { mixh: { key: 'teleport', shown: 6 } } }); });
+  assert.deepEqual(chipsOf(h2).filter((c) => c.selected).map((c) => c.key), ['rec']);
+  assert.match(app, /cmp: st\.cmp \|\| \{\}, cats: st\.cats \|\| \{\}, y \};/);
+});
+
+test('#75 a category\'s See all opens the list filtered to it, with a chip that clears it', () => {
+  const { brief, result, data } = richLisbon();
+  const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
+  // The category holding the fewest hotels, so the filter visibly narrows the list.
+  const small = chipsOf(h0).filter((c) => c.key !== 'rec').sort((a, b) => a.count - b.count)[0];
+  const { key, count: n, label } = small;
+  assert.ok(n < Number((h0.match(/See all (\d+) hotels<\/button>/) || [])[1]), 'the category is a part of the list');
   const row = SHELF_TABLE.find((r) => r.key === key);
   const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; s.lists = { mixh: { open: true, shelf: key, sort: row.sort, filters: [], shown: 50 } }; });
   const list = h.slice(h.indexOf('id="mixh_list"'));
-  assert.match(list, new RegExp(`data-shelfoff="mixh" aria-pressed="true" aria-label="${label.replace(/[★]/g, '.')}: remove this filter">`));
+  assert.match(list, new RegExp(`data-shelfoff="mixh" aria-pressed="true" aria-label="${reEsc(label)}: remove this filter">`));
   const main = list.split('<p class="mlgh">')[0];
-  assert.equal((main.match(/class="mrow hrow/g) || []).length, Number(n), 'the list shows the shelf\'s count');
+  assert.equal((main.match(/class="mrow hrow/g) || []).length, n, 'the list shows the category\'s count');
   assert.match(list, new RegExp(`<p class="small ash mlcount" aria-live="polite">${n} of \\d+ hotels match`));
-  // The kept place keeps the shelf; an unknown shelf key is dropped (the full list shows).
   const h2 = mixTestHtml(data, brief, result, (s, t) => { s.step = 'hotel'; t.applyView({ lists: { mixh: { open: true, sort: 'rec', filters: [], shown: 10, shelf: 'nope' } } }); });
   assert.doesNotMatch(h2, /data-shelfoff=/);
   const h3 = mixTestHtml(data, brief, result, (s, t) => { s.step = 'hotel'; t.applyView(cleanPlace({ lists: { mixh: { open: true, sort: row.sort, filters: [], shown: 10, shelf: key } } })); });
   assert.match(h3, /data-shelfoff="mixh"/);
 });
 
-test('#75 keep my place: each shelf\'s sideways scroll is kept and cleaned', () => {
-  const p = cleanPlace({ sx: { mixh_sh_five: 560.4, mixh1_sh_closest: 20, mixf_sh_x: 3, 'bad key': 9, mixh_sh_top: -4 }, lists: { mixh: { open: true, sort: 'rec', filters: [], shown: 10, shelf: 'five' }, mixf: { shelf: 'NO!' } } });
-  assert.deepEqual(p.sx, { mixh_sh_five: 560, mixh1_sh_closest: 20 });
-  assert.equal(p.lists.mixh.shelf, 'five');
-  assert.equal(p.lists.mixf.shelf, undefined);
-  assert.equal(cleanPlace({}).sx, undefined);
-});
-
-test('#75 2 cities: each city gets its own shelves when its hotels allow, with no errors', () => {
+test('#75 2 cities: each city gets its own categories when its hotels allow, with no errors', () => {
   // The sample's 2-city pools are small: whatever shows must keep the rules; nothing may break.
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', places, TODAY, { multiCity: true });
   b = setBriefField(setBriefField(b, 'city_nights', [4, 3], places), 'between', 'flight', places);
@@ -229,10 +295,10 @@ test('#75 2 cities: each city gets its own shelves when its hotels allow, with n
   const legs = multiLegs(b, dates).map((l) => ({ ...l, raws: searchSampleOneWay(b, l, offers, airports, NOW) }));
   const result = runMultiCuration({ brief: b, config, airports, places, now: NOW, dates, legs, cityStays: (city, w) => sampleCityStays(cityBrief(b, city, places), city, w, offers, NOW), maxWindows: 2 });
   const h = mixTestHtml({ config, places, airports, offers }, b, result, (s) => { s.step = 'hotel'; });
-  assert.equal((h.match(/class="mgrid mhotels"/g) || []).length, 2, 'each city keeps its picks');
+  assert.equal((h.match(/class="mgrid mhotels"/g) || []).length, 2, 'each city keeps its grid');
   assert.doesNotMatch(h, /undefined|NaN|\[object/);
-  for (const m of h.matchAll(/class="mshtrack" id="(mixh\d)_sh_[a-z]+" data-radio="(mixh\d)_s\d"/g)) assert.equal(m[1], m[2], 'a city\'s shelves use its own radio names');
-  // With a pool large enough, a 2-city stay gets its shelves and the budget line names the flights and the other hotel.
+  for (const m of h.matchAll(/data-cats="(mixh\d?)"/g)) assert.match(m[1], /^mixh\d$/, 'a city\'s chips use its own step name');
+  // With a pool large enough, a 2-city stay gets its categories and the budget line names the flights and the other hotel.
   const pool = onePerHotel(bigPool());
   assert.equal(pool.length, 24);
   const { shelves } = shelvesFor({ ...b, budget: { amount: 6000, mark: 'read' } }, pool, { multi: true, budget: 6000, budgetLeft: 2000 });
@@ -241,21 +307,22 @@ test('#75 2 cities: each city gets its own shelves when its hotels allow, with n
   if (ub) assert.equal(ub.sub, `Fits your ${fmtMoney(6000)} with your flights and other hotel`);
 });
 
-test('#75 styles: one block at the end, tokens only, no page sideways scroll, nav hidden on touch, reduced motion', () => {
-  const at = css.indexOf('/* ===== Decision #75');
+test('#80 styles: one block, tokens only; only the chip row scrolls sideways on phones, with a fade; 3 / 2 / 1 columns', () => {
+  const at = css.indexOf('/* ===== Decision #75 + #80');
   assert.ok(at > 0);
-  const block = css.slice(at);
+  const block = css.slice(at, css.indexOf('/* ===== Designer audit (Plans)'));
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'existing tokens only');
-  assert.match(block, /\.mshtrack\{[^}]*overflow-x:auto[^}]*scroll-snap-type:x mandatory/);
-  assert.match(block, /\.mshtrack\{[^}]*grid-auto-columns:260px/);
-  assert.match(block, /\.mshtrack > \.mcard\{scroll-snap-align:start/);
-  assert.match(block, /\.mshelf\{min-width:0;max-width:100%/);
-  assert.match(block, /@media \(hover:none\),\(pointer:coarse\)\{\.mshnav\{display:none\}\}/);
-  assert.match(block, /@media \(prefers-reduced-motion:reduce\)\{\.mshtrack\{scroll-behavior:auto\}/);
+  assert.match(block, /\.mcat\{flex:none;min-height:44px/);
+  assert.match(block, /\.mcat\[aria-selected="true"\]\{background:var\(--ink\);color:var\(--sheet\)\}/);
+  assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.mcats\{flex-wrap:nowrap;overflow-x:auto;[^}]*mask-image:linear-gradient/);
+  assert.match(block, /@container \(min-width:640px\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
+  assert.match(block, /@container \(min-width:420px\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
   assert.match(block, /\.mshall\{display:inline-flex;align-items:center;min-height:44px/);
+  assert.match(block, /@media \(prefers-reduced-motion:reduce\)\{\.mcat\{transition:none\}\}/);
+  assert.doesNotMatch(css, /\.mshtrack|\.mshnav|\.mshbtn/);
 });
 
-test('#75 the prototype build inlines the shelves', () => {
+test('#75 the prototype build inlines the categories', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'itinera-build-'));
   const out = path.join(dir, 'proto.html');
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build.mjs')], { env: { ...process.env, ITINERA_BUILD_OUT: out }, encoding: 'utf8' });
@@ -263,6 +330,7 @@ test('#75 the prototype build inlines the shelves', () => {
   const html = fs.readFileSync(out, 'utf8');
   assert.match(html, /---- src\/curation\/shelves\.js/);
   assert.match(html, /function hotelShelves\(/);
-  assert.match(html, /function wireShelves\(/);
+  assert.match(html, /function shelfMembers\(/);
+  assert.match(html, /function wireCategories\(/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

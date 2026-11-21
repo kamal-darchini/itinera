@@ -103,8 +103,8 @@ test('round 9 live: a hotel reached by transit says transit in its reason too; a
   const out = hotelPicks([mk('near', 200, { minutes_to_anchor: 6, anchor_mode: 'walk' }), mk('far', 100, { minutes_to_anchor: 23, anchor_mode: 'transit' })], brief);
   const far = out.picks.find((p) => p.offer.id === 'far');
   assert.ok(far, JSON.stringify(out.picks.map((p) => p.offer.id)));
-  assert.match(far.reason, /23 min by transit/);
-  assert.doesNotMatch(far.reason, /min walk/);
+  // Audit 2: the card's distance line says "23 min by transit"; the reason never repeats it (or calls it a walk).
+  assert.doesNotMatch(far.reason, /min walk|min by transit/);
   assert.match(css, /\.hcard \.pholder::after\{content:"No photo from the hotel"/);
 });
 

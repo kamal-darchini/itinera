@@ -36,7 +36,7 @@
 
   /* Spacing: 4/8 grid only. */
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:64px; --s-9:96px;
-  --gutter:48px;       /* page side padding: 48 desktop, 24 tablet, 16 phone */
+  --gutter:48px;       /* page side padding: 48 desktop, 24 tablet, 16 phone (set below 980 / 600 px) */
   --row-y:16px;        /* table row padding (was 16/18) */
   --sect-gap:48px;     /* between Plan page sections (was 44) */
 
@@ -985,7 +985,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mcard{position:relative;display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring);cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
 .mcard:hover{box-shadow:var(--ring-strong)}
 .mcard.sel{box-shadow:var(--ring-sel)} /* outside the card, so a hotel photo never covers it */
-.mcard .mradio{position:absolute;top:var(--s-4);right:var(--s-4);width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.mcard .mradio{position:absolute;top:var(--s-4);right:var(--s-4)}
 .mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding-right:var(--s-6);font-size:var(--fs-body)}
 .mhead .strong{font-weight:500}
 .rec{font-size:var(--fs-micro);font-weight:500;color:var(--terra)}
@@ -1001,7 +1001,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .hcard .hsel{display:flex;flex-direction:column;gap:var(--s-1);padding:0 var(--s-4) var(--s-2);cursor:pointer;flex:1}
 .hcard .hph{display:block;margin:0 calc(-1 * var(--s-4)) var(--s-2)}
 .hcard .hph .pimg{border-radius:0}
-.hcard .mradio{top:var(--s-3);right:var(--s-3);z-index:1}
 .hcard .hname{font-weight:500}
 .hline{font-size:var(--fs-ui)}
 .hline.ash{font-size:var(--fs-micro)}
@@ -1014,7 +1013,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .shlinks .shopen{margin-top:0}
 .pdmaps{margin-top:var(--s-2);font-size:var(--fs-ui)}
 /* Map snapshot (decision #73): OSM tiles, calm greys, a pin for the hotel and a dot for where the walk is measured to. */
-.msnap{position:relative;display:block;margin:0 var(--s-4) var(--s-1);height:150px;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
+.msnap{position:relative;display:block;margin:0 var(--s-4) var(--s-1);height:96px;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
 .msnap-dialog{margin:var(--s-3) 0 0;height:220px}
 .msin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .mtile{position:absolute;width:256px;height:256px;max-width:none;filter:grayscale(1) contrast(.92) brightness(1.04)}
@@ -1060,12 +1059,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mixbar .btn{flex:0 0 auto;justify-content:center}
   /* Compact hotel cards on phones: a square photo beside the facts, so 6 hotels don't run 6 screens. */
   .hcard .hsel{display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:var(--s-3);row-gap:var(--s-1);padding:var(--s-3) var(--s-3) var(--s-1);align-content:start}
-  .hcard .hsel > :not(.hph):not(.mradio){grid-column:2}
+  .hcard .hsel > :not(.hph):not(.mrw){grid-column:2}
   .hcard .hph{grid-column:1;grid-row:1 / span 6;margin:0;align-self:start}
   .hcard .hph .pimg{aspect-ratio:1 / 1;border-radius:var(--r-m)}
   .hcard .mprice{padding-top:var(--s-1)}
   .hlinks{padding:0 var(--s-3) var(--s-2);gap:0 var(--s-4)}
-  .msnap{margin:0 var(--s-3) var(--s-1);height:110px}
+  .msnap{margin:0 var(--s-3) var(--s-1)}
   .msnap-dialog{margin:var(--s-3) 0 0;height:200px}
   .cabseg .cab{padding:var(--s-2) var(--s-1);font-size:var(--fs-meta)}
 }
@@ -1111,7 +1110,6 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrow{position:relative;min-height:52px;border-top:1px solid var(--mist)}
 .mrows > .mrow:first-child,.mlgh + .mrow{border-top:0}
 .mrow.sel{box-shadow:var(--ring-sel-in);border-radius:var(--r-s)}
-.mrow .mradio{width:20px;height:20px;margin:0;accent-color:var(--ink)}
 .mrow small{display:block;color:var(--ash);font-size:var(--fs-micro)}
 .mrow.off{opacity:.6}
 .mrcav{grid-column:2 / -1}
@@ -1120,36 +1118,36 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mrp{text-align:right;font-variant-numeric:tabular-nums}
 .mrp .strong{font-weight:500}
 /* A flight row: radio · airline · out / back (stops, layover) · journey · price. */
-.frow{display:grid;grid-template-columns:20px minmax(7em,1fr) minmax(0,2.4fr) auto minmax(5.5em,auto) auto;align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
+.frow{display:grid;grid-template-columns:40px minmax(120px,1fr) minmax(0,2fr) 96px 104px 56px;align-items:center;gap:var(--s-1) var(--s-4);padding:var(--s-3) var(--s-4);font-size:var(--fs-ui);cursor:pointer}
 .frow.off{cursor:default}
 .mra{display:flex;flex-direction:column;min-width:0}
 .mra .rec{font-size:var(--fs-micro)}
 .mrd{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
 .mrdl small{overflow-wrap:anywhere}
 .mrj{text-align:right;white-space:nowrap}
-/* A hotel row: radio · 64 px photo · name, class, rating, walk, cancellation · price; Photos and details below. */
-.hrow{padding:var(--s-2) var(--s-4)}
-.mrl{display:grid;grid-template-columns:20px 64px minmax(0,1fr) auto;align-items:center;gap:var(--s-1) var(--s-3);font-size:var(--fs-ui);cursor:pointer}
+/* A hotel row: radio · 64 px photo · name, class, rating, walk, cancellation · price · Compare; Details below. */
+.hrow{display:grid;grid-template-columns:40px 64px minmax(0,1fr) 104px 56px;align-items:center;gap:0 var(--s-3);padding:var(--s-2) var(--s-4);font-size:var(--fs-ui)}
+.mrl{display:contents;cursor:pointer}
 .hrow.off .mrl{cursor:default}
 .mrth{display:block;width:64px;height:64px}
 .mrth .pimg{display:block;width:64px;height:64px;aspect-ratio:1 / 1;object-fit:cover;border-radius:var(--r-s)}
 .mrh{min-width:0;display:flex;flex-direction:column}
 .mrh .strong{font-weight:500;overflow-wrap:anywhere}
 .mrh .rec{font-size:var(--fs-micro)}
-.mrph{display:inline-flex;align-items:center;min-height:44px;margin-left:calc(20px + 64px + 2 * var(--s-3)) /* scale: lines up with the text after the radio (20px) and thumbnail (64px) */;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;cursor:pointer}
+.mrph{grid-column:3;grid-row:2;justify-self:start;display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;cursor:pointer}
 @media (max-width:640px){
   .msteps{gap:var(--s-1) var(--s-4)}
   /* Phones: a flight row wraps to two lines (times / price). */
-  .frow{grid-template-columns:20px minmax(0,1fr) auto;padding:var(--s-3)}
+  .frow{grid-template-columns:32px minmax(0,1fr) 88px 44px;padding:var(--s-3)}
   .frow .mra{grid-column:2;grid-row:1}
   .frow .mrp{grid-column:3;grid-row:1}
   .frow .mrd{grid-column:2;grid-row:2}
   .frow .mrj{grid-column:3;grid-row:2;align-self:start}
   .frow .mradio{grid-row:1}
-  .hrow{padding:var(--s-2) var(--s-3)}
-  .mrl{grid-template-columns:20px 56px minmax(0,1fr) auto;gap:var(--s-1) var(--s-2)}
+  .hrow{grid-template-columns:32px 56px minmax(0,1fr) 44px;gap:0 var(--s-2);padding:var(--s-2) var(--s-3)}
+  .hrow .mrp{grid-column:3;grid-row:2;text-align:left}
+  .hrow .mrph{grid-row:3}
   .mrth,.mrth .pimg{width:56px;height:56px}
-  .mrph{margin-left:calc(20px + 56px + 2 * var(--s-2)) /* scale: lines up with the text after the radio (20px) and thumbnail (56px) */}
   .mchip{padding:0 var(--s-3)}
 }
 @media print{.msteps,.mfold{display:none!important}}
@@ -1238,13 +1236,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* ===== Roadmap #17: compare two picks. Tokens only, no new colour. ===== */
 .fcard .fsel{display:flex;flex-direction:column;gap:var(--s-1);flex:1;cursor:pointer}
 .frl{display:contents}
-.frow .mcmp{grid-column:6;grid-row:1}
+.frow .mrc{grid-column:6;grid-row:1}
 .mcmp,.mcmpclr{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-meta);color:var(--ink);cursor:pointer}
 .mcmp[aria-pressed="true"]{font-weight:500}
 .mcmp[aria-disabled="true"]{opacity:.5;cursor:default}
 .mcmp:focus-visible,.mcmpclr:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.fcard .mcmp{align-self:flex-start;margin-top:var(--s-1)}
-.hrow .mcmp{margin-left:var(--s-4)}
+.hrow .mrc{grid-column:5;grid-row:1}
 .mcmpp{margin-top:var(--s-5);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:var(--ring);animation:mstepIn var(--dur-hover) var(--ease)}
 .mcmphd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-4)}
 .mcmph{margin:0;font-size:var(--fs-body);font-weight:500}
@@ -1273,7 +1270,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mcmpt .mcmpact{border-top:0}
   .mcmpact th{display:none}
   .mcmpact .btn{width:100%;justify-content:center;white-space:normal}
-  .frow .mcmp{grid-column:2 / -1;grid-row:auto;justify-self:end}
+  .frow .mrc{grid-column:4;grid-row:1}
+  .hrow .mrc{grid-column:4;grid-row:1}
 }
 
 /* Trip calendar (Kamal round 10): the trip's days on a month grid, beside Day by day. */
@@ -1309,31 +1307,78 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* Kamal round 10: Back to plans is a clear button at the top of the Plan page. */
 .backbtn{margin:0 0 var(--s-4);gap:var(--s-2);font-weight:500;min-height:44px}
-/* ===== Decision #75 (Kamal round 10): hotel category shelves. One block, tokens only. ===== */
-.mrech{margin-top:var(--s-5)}
-.mrech + .mhotels{margin-top:var(--s-3)}
-.mshelf{min-width:0;max-width:100%;margin-top:var(--s-6)}
-.mshhd{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s-4)}
-.mshh{margin:0;font-size:var(--fs-body);font-weight:500;letter-spacing:var(--track-body)}
-.mshn{font-weight:400}
+/* ===== Decision #75 + #80 (Kamal): hotel categories as one chip row and one grid. Tokens only. ===== */
+.mcats{display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-5);padding:var(--s-1) 0}
+.mcat{flex:none;min-height:44px;padding:0 var(--s-4);border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);white-space:nowrap;cursor:pointer;transition:background var(--dur-hover) var(--ease)}
+.mcat:hover{background:var(--line-strong)}
+.mcat[aria-selected="true"]{background:var(--ink);color:var(--sheet)}
+.mcatn{color:var(--ash)}
+.mcat[aria-selected="true"] .mcatn{color:inherit;opacity:.72}
+.mcat:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mcatp{margin-top:var(--s-3);container-type:inline-size}
+.mcatsub{margin:0}
+.mcatp .mhotels{margin-top:var(--s-3)}
+.mcatmore{display:flex;flex-wrap:wrap;gap:0 var(--s-5);margin-top:var(--s-2)}
 .mshall{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
-.mshnav{display:inline-flex;gap:var(--s-2);margin-left:auto}
-.mshbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);cursor:pointer;transition:background var(--dur-hover) var(--ease),opacity var(--dur-hover) var(--ease)}
-.mshbtn:hover{background:var(--line-strong)}
-.mshbtn[aria-disabled="true"]{opacity:.4;cursor:default}
-.mshbtn[aria-disabled="true"]:hover{background:var(--mist)}
-.mshall:focus-visible,.mshbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.mshsub{margin:0}
-/* The row scrolls sideways inside itself (the page never does); 6 px inset so the selected ring and focus outline show. */
-.mshtrack{display:grid;grid-auto-flow:column;grid-auto-columns:260px;gap:var(--s-4);margin:var(--s-2) calc(-1 * var(--s-2)) 0;padding:var(--s-2);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:6px;scroll-behavior:smooth;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
-.mshtrack > .mcard{scroll-snap-align:start;min-width:0}
+.mshall:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .mshchip{display:inline-flex;align-items:center;gap:var(--s-1)}
-@media (hover:none),(pointer:coarse){.mshnav{display:none}}
-@media (prefers-reduced-motion:reduce){.mshtrack{scroll-behavior:auto}.mshbtn{transition:none}}
+/* One grid: 3 columns when the step is wide, 2 on a tablet, 1 on a phone (no orphan third card in a row of 3). */
+.mcatp .mhotels{grid-template-columns:minmax(0,1fr)}
+@container (min-width:420px){.mcatp .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:640px){.mcatp .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:640px){
-  /* Phones: a card is most of the screen wide, the next one peeking; photo on top, as on desktop. */
-  .mshtrack{grid-auto-columns:min(82%,300px);gap:var(--s-3)}
-  .mshelf .hcard .hsel{display:flex;flex-direction:column;padding:0 var(--s-3) var(--s-2)}
-  .mshelf .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
-  .mshelf .hcard .hph .pimg{aspect-ratio:3 / 2;border-radius:0}
+  /* Phones: only the chip row scrolls sideways (the page never does), with a fade at its edge. */
+  .mcats{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:calc(-1 * var(--gutter));padding-inline:var(--gutter);-webkit-mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent);mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent)}
+  .mcats::-webkit-scrollbar{display:none}
 }
+@media (prefers-reduced-motion:reduce){.mcat{transition:none}}
+/* ===== Designer audit (Plans): one naming system, shorter cards, steady lists, calm radios. Tokens only. ===== */
+/* One content container for the trip strip (rail), Plans main and the skeletons. */
+.studio{width:100%;max-width:1120px;margin-inline:auto;padding-inline:var(--gutter)}
+.studio > .rail{padding-left:0}
+.studio > .stage{padding-right:0}
+@media (max-width:980px){:root{--gutter:24px}.studio > .rail,.studio > .stage{padding-left:0;padding-right:0}}
+@media (max-width:600px){:root{--gutter:16px}}
+/* Edit trip and Copy link: 44 px taps. */
+.rail .edit,.copylink{align-items:center;min-height:44px}
+.copylink{display:inline-flex}
+@media (min-width:981px){.rail .edit-bottom{display:inline-flex}}
+/* The live banner, shorter on phones. */
+.samplebar .sbs{display:none}
+@media (max-width:600px){.samplebar .sbl{display:none}.samplebar .sbs{display:inline}}
+/* Radios: 22 px, a 1.5 px ring; chosen: an ink dot in a 2 px ink ring (the tokens flip in dark mode). */
+.mradio{appearance:none;-webkit-appearance:none;display:inline-block;flex:none;width:22px;height:22px;margin:0;border-radius:var(--r-pill);background:var(--sheet);box-shadow:inset 0 0 0 1.5px var(--line-strong) /* scale: the radio's 1.5 px ring */;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
+.mradio:hover{box-shadow:inset 0 0 0 1.5px var(--ash) /* scale: the radio's 1.5 px ring */}
+.mradio:checked{background:var(--ink);box-shadow:inset 0 0 0 2px var(--ink),inset 0 0 0 6px var(--sheet) /* scale: the ring, then the gap round the 10 px dot */}
+.mradio:disabled{opacity:.4;cursor:default}
+.mradio:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+/* On a photo the radio sits on a 32 px scrim circle. */
+.hcard .mrw{position:absolute;top:var(--s-2);right:var(--s-2);z-index:1;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--sheet) 82%,transparent)}
+.hcard .mrw .mradio{position:static}
+/* Audit 1: a quiet "In 2 suggested plans", never terra. */
+.minp{display:block;color:var(--ash);font-size:var(--fs-micro);font-weight:400}
+.mra .plabs,.mrh .plabs{padding-right:0}
+/* Audit 2: one line of actions on a card, "Details · Compare". */
+.hlinks{flex-wrap:nowrap;align-items:center;gap:0 var(--s-2)}
+.fcard .flinks{padding:0;margin:var(--s-1) 0 0}
+/* Audit 3: Compare is a 20 px tick; on a row it sits in its own column, so nothing moves when it is ticked. */
+.mcmpc{display:inline-flex;align-items:center;gap:var(--s-2);min-height:44px;font-size:var(--fs-meta);color:var(--ink);cursor:pointer}
+.mcmpr{justify-content:center;min-width:44px}
+.mcmpx{width:20px;height:20px;margin:0;accent-color:var(--ink);cursor:pointer}
+.mcmpx[aria-disabled="true"]{opacity:.4;cursor:default}
+.mcmpx:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mrc{display:flex;justify-content:center}
+.mrjl{display:block}
+/* Audit 3: the tray above the bottom bar, "2 selected · Compare". */
+.mcmptrays{flex:1 1 100%;display:flex;flex-direction:column;padding-bottom:var(--s-1);border-bottom:1px solid var(--mist)}
+.mcmptray{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s-2);margin:0;font-size:var(--fs-ui)}
+.mcmptray .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;color:var(--ink);cursor:pointer}
+.mcmptray .mcmpgo{font-weight:500}
+.mcmptray .mcmpclr{margin-left:auto;font-size:var(--fs-meta)}
+/* Audit 4: the side-by-side in a dialog; marked rows only where the difference matters; the delta in column 2. */
+.cmpdlg .mcmpp{margin:0;padding:0;background:none;box-shadow:none;animation:none}
+.mcmpbtns{display:inline-flex;gap:var(--s-4)}
+.mcmpdl{color:var(--ink);font-weight:500;white-space:nowrap}
+/* Audit 7: one "Checked 2 h ago" per section. */
+.mchk{cursor:help}
+p.mchk{margin-top:var(--s-3)}

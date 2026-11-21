@@ -15,7 +15,8 @@
 // hotel with no price for those dates says so (it is never guessed).
 // ============================================================================
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate } from './time.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, fmtAge } from './time.js';
+import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
 import { missCaveat, isNearMiss } from './options.js';
 
@@ -80,6 +81,34 @@ export function flightCard(f, ctx) {
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
   };
+}
+
+/**
+ * Audit 1: a card or row in suggested plans says so once, quietly ("In 2 suggested plans"); the plan
+ * names themselves stay on the Suggested chips. → '' when it is in none.
+ */
+export function inPlansText(labels) {
+  const n = (labels || []).length;
+  return n ? (n === 1 ? 'In a suggested plan' : `In ${n} suggested plans`) : '';
+}
+
+/**
+ * Audit 7: one freshness line per section instead of a badge on every card: "Checked 2 h ago"
+ * (the oldest price shown), with the providers for a tooltip. Sample data says so.
+ * → { text, title }.
+ */
+export function sectionChecked(offers, ctx) {
+  const list = (offers || []).filter((o) => o && Number.isFinite(o.total));
+  if (ctx.sample) return { text: SAMPLE_LABEL, title: `Sample prices${list.length ? ` from ${[...new Set(list.map((o) => o.source).filter(Boolean))].join(', ')}` : ''}` };
+  if (!list.length) return { text: '', title: '' };
+  const labs = list.map((o) => ({ o, l: priceLabel(o, ctx.now, ctx.config), age: ageMin(o, ctx.now) }));
+  const timed = labs.filter((x) => Number.isFinite(x.age) && x.l.type !== 'estimate');
+  const oldest = timed.length ? Math.max(...timed.map((x) => x.age)) : null;
+  const seen = labs.some((x) => x.l.type === 'cached');
+  const changed = labs.some((x) => x.l.may_have_changed && x.l.type !== 'estimate');
+  const text = oldest === null ? 'Our estimate' : `${seen ? 'Seen' : 'Checked'} ${fmtAge(oldest)} ago${changed ? ' · may have changed' : ''}`;
+  const by = [...new Set(labs.map((x) => `${x.o.source}${x.l.type === 'live_quote' ? ' (live)' : x.l.type === 'cached' ? ' (cached)' : ''}`))];
+  return { text, title: `Prices from ${by.join(', ')}` };
 }
 
 /** Roadmap #9: the district as written, only when it reads as a place name (a street address has numbers). */

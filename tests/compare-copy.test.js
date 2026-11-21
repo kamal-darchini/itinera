@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../src/curation/compare.js';
-import { mixTestHtml } from '../src/ui/app.js';
+import { mixTestHtml, compareTestHtml } from '../src/ui/app.js';
 import { cleanPlace } from '../src/ui/place.js';
 import { placeNote } from '../src/ui/place.js';
 import { tripUnavailable } from '../src/ui/share.js';
@@ -62,7 +62,7 @@ test('#17 flights: one row per fact, only differing rows marked, the difference 
   const b = fl('b', 1906, 880, 831, 1, 'Delta', [{ airport: 'JFK', minutes: 70 }]);
   const m = compareFlights(b, a, ctx); // chosen in either order: the cheaper is the first column
   assert.deepEqual(m.cols.map((c) => c.id), ['a', 'b']);
-  assert.deepEqual(m.rows.map((r) => r.label), ['Price', 'Total journey', 'Out times', 'Out stops', 'Back times', 'Back stops', 'Airline', 'Cabin']);
+  assert.deepEqual(m.rows.map((r) => r.label), ['Price', 'Journey', 'Out times', 'Out stops', 'Back times', 'Back stops', 'Longest layover', 'Airline', 'Cabin']);
   // (a) the total difference is the row difference: the price row's two values, subtracted.
   assert.equal(m.price_delta, 186);
   assert.equal(m.rows[0].values.join(' | '), `${fmtMoney(1720)} | ${fmtMoney(1906)}`);
@@ -96,34 +96,48 @@ test('#17 hotels: price for the stay, class, rating (count), walk, area, cancell
   assert.equal(un.price_delta, null);
 });
 
-test('#17 the Plans page: Compare toggles, then a table with headers under the step, Choose this one and Clear', () => {
+test('#17 + audit 3/4 the Plans page: Compare ticks, a tray above the bar, the side-by-side in a dialog with Choose and Clear', () => {
   const { brief, result } = oneCity();
   const h0 = mixTestHtml(DATA, brief, result);
-  assert.match(h0, /class="ul mcmp" type="button" data-cmp="mixf\|card\|[^"]+" aria-pressed="false" aria-label="Compare /);
-  assert.doesNotMatch(h0, /class="mcmpp"/, 'no panel until two are chosen');
+  assert.match(h0, /<label class="mcmpc"><input class="mcmpx" type="checkbox" data-cmp="mixf\|card\|[^"]+"><span class="mcmpl">Compare<\/span><span class="sr"> [^<]+<\/span><\/label>/);
+  assert.doesNotMatch(h0, /class="mcmptray"/, 'no tray until one is ticked');
   const h1 = mixTestHtml(DATA, brief, result, (s) => { s.lists = { mixf: { open: true, sort: 'rec', filters: [], shown: 10 } }; s.cmp = { mixf: s.m.flights.slice(0, 2).map((f) => f.id) }; });
-  assert.match(h1, /data-cmp="mixf\|row\|/, 'list rows have the toggle too');
-  assert.equal((h1.match(/aria-pressed="true" aria-label="Compare/g) || []).length >= 2, true);
-  assert.match(h1, /aria-disabled="true" aria-label="Compare/, 'a third is not added while two are compared');
-  assert.match(h1, /<section class="mcmpp" id="mixf_cmp" aria-labelledby="mixf_cmpH">/);
-  assert.match(h1, /<table class="mcmpt" role="table">\s*<caption class="sr">Two flights side by side\. Rows that differ are marked\.<\/caption>/);
-  assert.match(h1, /<th scope="col" role="columnheader">/);
-  assert.match(h1, /<th scope="row" role="rowheader"><span class="dotnote" aria-hidden="true"><\/span>Price<span class="sr">, differs<\/span><\/th>/);
-  assert.match(h1, /data-cmpuse="mixf\|[^"]+" aria-label="Choose [^"]+">Choose this one<\/button>/);
-  assert.match(h1, /data-cmpclear="mixf">Clear<\/button>/);
-  assert.ok(h1.indexOf('class="mcmpp"') > h1.indexOf('aria-label="All flights"'), 'the panel sits under the step, after its list');
-  const h2 = mixTestHtml(DATA, brief, result, (s) => { s.step = 'hotel'; s.cmp = { mixh: s.m.hotels.slice(0, 2).map((x) => x.id) }; });
-  assert.match(h2, /<section class="mcmpp" id="mixh_cmp"/);
-  assert.match(h2, />Price for the stay</);
-  assert.match(h2, /Comparing two hotels/);
+  assert.match(h1, /<label class="mcmpc mcmpr"><input class="mcmpx" type="checkbox" data-cmp="mixf\|row\|[^"]+"( checked)?><span class="sr">Compare [^<]+<\/span><\/label>/, 'list rows have the tick, its label visually hidden');
+  assert.ok((h1.match(/data-cmp="mixf\|(?:card|row)\|[^"]+" checked>/g) || []).length >= 2);
+  assert.match(h1, /aria-disabled="true"><span/, 'a third is not added while two are compared');
+  // The tray sits in the bar, above the total: "2 selected · Compare" opens the dialog.
+  const bar = h1.slice(h1.indexOf('class="mixbar"'));
+  assert.match(bar, /<p class="mcmptray" data-tray="mixf"><span class="num">2 selected<\/span><span class="ash" aria-hidden="true">·<\/span><button class="ul mcmpgo" type="button" data-cmpopen="mixf" aria-haspopup="dialog" aria-label="Compare the two flights">Compare<\/button>/);
+  assert.ok(bar.indexOf('mcmptray') < bar.indexOf('class="mixsel"'), 'the tray is above the pick and total');
+  assert.doesNotMatch(h1, /class="mcmpp"/, 'the panel is not inline any more');
+  const one = mixTestHtml(DATA, brief, result, (s) => { s.cmp = { mixf: [s.m.flights[0].id] }; });
+  assert.match(one, /1 selected<\/span><span class="ash" aria-hidden="true">·<\/span><span class="ash">Tick one more to compare<\/span>/);
+  const d1 = compareTestHtml(DATA, brief, result, (s) => { s.cmp = { mixf: s.m.flights.slice(0, 2).map((f) => f.id) }; }, 'mixf');
+  assert.match(d1, /<section class="mcmpp" id="mixf_cmp" aria-labelledby="mixf_cmpH">/);
+  assert.match(d1, /<table class="mcmpt" role="table">\s*<caption class="sr">Two flights side by side\. Rows that matter and differ are marked\.<\/caption>/);
+  assert.match(d1, /<th scope="col" role="columnheader">/);
+  assert.match(d1, /<th scope="row" role="rowheader"><span class="dotnote" aria-hidden="true"><\/span>Price<span class="sr">, differs<\/span><\/th>/);
+  assert.match(d1, /data-cmpuse="mixf\|[^"]+" aria-label="Choose [^"]+">Choose this one<\/button>/);
+  assert.match(d1, /data-cmpclear="mixf">Clear<\/button><button class="ul mcmpclr" type="button" data-close>Close<\/button>/);
+  assert.match(d1, /<span class="mcmpdl num">\+\$[\d,]+<\/span>/, 'the price delta in the second column');
+  const d2 = compareTestHtml(DATA, brief, result, (s) => { s.step = 'hotel'; s.cmp = { mixh: s.m.hotels.slice(0, 2).map((x) => x.id) }; }, 'mixh');
+  assert.match(d2, /<section class="mcmpp" id="mixh_cmp"/);
+  assert.match(d2, />Price for the stay</);
+  assert.match(d2, /Comparing two hotels/);
+  // The dialog follows the photos dialog: a modal <dialog>, Esc and the backdrop close it, focus back to the opener.
+  const fn = app.slice(app.indexOf('function openCompare('), app.indexOf('function clearCompare('));
+  assert.match(fn, /dlg\.className = 'pdlg cmpdlg';/);
+  assert.match(fn, /dlg\.showModal\(\);/);
+  assert.match(fn, /if \(opener && opener\.isConnected\) opener\.focus\(\);/);
   // Kept with the place (roadmap #18): restored from a kept place, ids only, at most 2 per part.
-  const h3 = mixTestHtml(DATA, brief, result, (s, t) => t.applyView({ cmp: { mixf: s.m.flights.slice(0, 2).map((f) => f.id) } }));
-  assert.match(h3, /class="mcmpp" id="mixf_cmp"/);
+  const d3 = compareTestHtml(DATA, brief, result, (s, t) => t.applyView({ cmp: { mixf: s.m.flights.slice(0, 2).map((f) => f.id) } }), 'mixf');
+  assert.match(d3, /class="mcmpp" id="mixf_cmp"/);
   assert.deepEqual(cleanPlace({ cmp: { mixf: ['a', 'b', 'c', 'a'], mixh: ['bad id!'], evil: ['x'] } }).cmp, { mixf: ['a', 'b'], mixh: [] });
   // 2 cities: each leg compares on its own.
   const t = twoCity();
   const h4 = mixTestHtml(DATA, t.brief, t.result, (s) => { s.cmp = { mixf0: s.m.legs[0].flights.slice(0, 2).map((f) => f.id) }; });
-  assert.match(h4, /id="mixf0_cmp"/);
+  assert.match(h4, /data-cmpopen="mixf0"/);
+  assert.match(compareTestHtml(DATA, t.brief, t.result, (s) => { s.cmp = { mixf0: s.m.legs[0].flights.slice(0, 2).map((f) => f.id) }; }, 'mixf0'), /id="mixf0_cmp"/);
   assert.doesNotMatch(h4, /undefined|NaN|\[object/);
 });
 
@@ -131,10 +145,11 @@ test('#17 calm, keyboard and phone: tokens only, 44 px taps, stacked rows at 400
   const block = css.slice(css.indexOf('Roadmap #17: compare two picks'));
   assert.doesNotMatch(block, /#[0-9a-fA-F]{3,6}\b|rgba?\(/, 'no new colours');
   assert.match(block, /\.mcmp,\.mcmpclr\{display:inline-flex;align-items:center;min-height:44px/);
+  assert.match(css, /\.mcmpc\{display:inline-flex;align-items:center;gap:var\(--s-2\);min-height:44px/);
   assert.match(block, /\.mcmpact \.btn\{min-height:44px\}/);
   assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.mcmpt tr\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
   assert.match(block, /overflow-wrap:anywhere/);
-  assert.match(app, /'data-cmp', 'data-cmpuse', 'data-cmpclear', (?:'data-[a-z]+', )*'id'\]/, 'a redraw keeps focus on the toggle, Choose or Clear');
+  assert.match(app, /'data-cmp', 'data-cmpuse', 'data-cmpclear', (?:'data-[a-z]+', )*'id'\]/, 'a redraw keeps focus on the tick, Compare or Clear');
   assert.match(app, /You can compare two \$\{kind\} at a time\. Clear one first\./);
 });
 

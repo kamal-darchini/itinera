@@ -7,6 +7,7 @@
 //   hotelShelves(pool, brief, opts)    → 3–5 shelves: { key, label, sub, count, cards, sort }
 //   shelfTest(key, pool, opts)         → the shelf's membership test, for "See all" pre-filtered
 //   shelfLabel(key, opts)              → the shelf's name ("5★ luxury", "Closest to Baixa")
+//   shelfMembers(key, pool, brief, o)  → decision #80: every hotel of one category, in its order
 //
 // Plain code over the stays already priced for one window (onePerHotel of the window's
 // stays): no call, no model. Every label and number is built here from the offers
@@ -22,6 +23,8 @@ import { fmtMoney } from './time.js';
 
 /** Cards per shelf, shelves per city, the fewest hotels a shelf needs, shelves one hotel may sit on. */
 export const SHELF_MAX_CARDS = 6;
+/** Decision #80: a category shows this many hotels, then "Show 6 more". */
+export const CATEGORY_STEP = 6;
 export const SHELF_MAX = 5;
 export const SHELF_MIN_CARDS = 3;
 export const SHELF_MAX_PER_HOTEL = 2;
@@ -140,6 +143,17 @@ function shTestOf(key, cx) {
 export function shelfTest(key, pool, opts = {}) {
   const cx = shContext((pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length), { ...opts, party: opts.party || shParty(opts.brief) });
   return shTestOf(key, cx);
+}
+
+/**
+ * Decision #80 (Kamal: "select each category and then see the hotels"): every hotel of category `key`,
+ * in the category's own order (nearest first, best rated first, rating per dollar, or Recommended).
+ * pool and opts as hotelShelves; the length is the category's count.
+ */
+export function shelfMembers(key, pool, brief, opts = {}) {
+  const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
+  const cx = shContext(ok, { ...opts, party: shParty(brief) });
+  return ok.filter(shTestOf(key, cx)).sort(shSorter(key, opts.score));
 }
 
 /** The shelf's name. opts: { anchor } (the place the walk is measured to). */

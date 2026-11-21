@@ -4910,6 +4910,7 @@ function opState() {
   if (!opById('op')) return 'page';
   if (S.result) return OP.chosen ? 'plan' : 'results';
   if (S.searchState === 'running') return 'searching';
+  if (!S.brief && /^#\/trip\//.test(location.hash || '')) return 'searching'; // a saved trip opening: the chat docks at once (polish #10)
   if (OP.reading) return 'reading';
   if (!S.brief) return 'empty';
   return 'asking';

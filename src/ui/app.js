@@ -55,6 +55,8 @@ import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
+// Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
+import { startAsk } from './chat.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -4858,6 +4860,72 @@ function initTheme() {
   mq.addEventListener('change', set);
 }
 
+// ---- Ask Itinera hooks (docs/specs/ask-itinera.md) ------------------------------------------
+// The chat lives in src/ui/chat.js. These are its only ways into the page: what is on screen,
+// and the changes the traveler asks for in the chat. Every change is the page's own code
+// (applyView for the list filters, the Choose state, setBriefField for the trip, startSearch for a
+// search the traveler said yes to, and the share-link reopen for "go back"). Each returns its undo.
+
+export function askHooks() {
+  const redrawPlans = () => { if (parseRoute(location.hash).name === 'plans') renderPlans(); else location.hash = plansHash(S.runId); };
+  const withOps = (ops) => (ops || []).reduce((b, o) => setBriefField(b, o.field, o.value, DATA.places), S.brief);
+  return {
+    ctx() {
+      const r = parseRoute(location.hash || '#/');
+      const onResult = r.name === 'plans' || r.name === 'plan';
+      const picked = {};
+      try {
+        if (onResult && S.result && S.mix && S.mix.for === S.result && !S.result.multi) {
+          const ls = (n) => (S.mix.lists && S.mix.lists[n]) || {};
+          Object.assign(picked, { flight_id: S.mix.f, hotel_id: S.mix.s, open_step: S.mix.step, flight_filters: ls('mixf').filters, hotel_filters: ls('mixh').filters, hotel_sort: ls('mixh').sort });
+        }
+        if (r.name === 'plan' && r.key) picked.plan_key = r.key;
+      } catch { /* the snapshot goes without the pick */ }
+      return { screen: r.name, runId: onResult ? S.runId || null : null, brief: S.brief, picked };
+    },
+    applyView(v) {
+      const st = S.mix;
+      if (!st || !S.result) return () => {};
+      const before = JSON.parse(JSON.stringify(st.lists || {}));
+      const byPrice = v.max_total_usd > 0;
+      applyView(st, { lists: {
+        mixf: { open: v.flight_filters.length > 0 || byPrice, sort: byPrice ? 'price' : 'rec', filters: v.flight_filters },
+        mixh: { open: v.hotel_filters.length > 0 || v.hotel_sort !== 'rec' || byPrice, sort: byPrice ? 'price' : v.hotel_sort, filters: v.hotel_filters },
+      } });
+      redrawPlans();
+      return () => { if (S.mix === st) { st.lists = before; redrawPlans(); } };
+    },
+    choose(kind, id) {
+      const st = S.mix;
+      if (!st || !S.result) return () => {};
+      const before = JSON.parse(JSON.stringify({ f: st.f, s: st.s }));
+      if (S.result.multi) {
+        const i = kind === 'flight' ? st.m.legs.findIndex((l) => legAll(l).some((x) => x.id === id)) : st.m.cities.findIndex((c) => [...c.hotels, ...c.stays].some((x) => x.id === id));
+        if (i >= 0) (kind === 'flight' ? st.f : st.s)[i] = id;
+      } else st[kind === 'flight' ? 'f' : 's'] = id;
+      redrawPlans();
+      return () => { if (S.mix === st) { st.f = before.f; st.s = before.s; redrawPlans(); } };
+    },
+    applyOps(ops) {
+      const before = S.brief;
+      S.brief = withOps(ops);
+      if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
+      return () => { S.brief = before; if (location.hash === '#/trip') renderTrip(); };
+    },
+    searchWith(ops) {
+      // The confirmed brief first: the Searching screen's chips show it before the search runs.
+      S.brief = withOps(ops);
+      S.relaxed = [];
+      S.undo = [];
+      if (BACKEND.canSearch(S.brief).ok && !S.brief.questions.length) startSearch(); else location.hash = '#/trip';
+    },
+    reopenRun(runId) {
+      // A run kept in the store reopens through its share link: no new search.
+      if (runId) location.hash = plansHash(runId);
+    },
+  };
+}
+
 /**
  * Start the page. env = { data: { config, places, airports }, backend }.
  * backend = {
@@ -4882,4 +4950,5 @@ export function startApp(env) {
   wireShare();
   wireShareMenu();
   route();
+  startAsk({ backend: BACKEND, hooks: askHooks() }); // Ask Itinera hook
 }

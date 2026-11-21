@@ -1,0 +1,259 @@
+// Ask Itinera: one model-led loop per message (docs/specs/ask-itinera.md, roadmap #29).
+//
+// POST /api/ask { screen, run_id?, brief?, picked?, page?, changes?, turns?, last_proposal_id?, message, today? }
+//   → 200 { parts[], cites[], actions[], proposal: { id, chips } | null, tools[] }
+//   → 4xx/5xx { reason }   paused | unavailable | ask_limit | llm_cap | bad_request | llm
+//
+// The model gets (a) the snapshot (with the page as drawn), (b) the tools, (c) the principles
+// prompt and (d) the reply template, and decides what the traveler means and what to look up,
+// change or propose (#57). The chat is plain text (Kamal): free changes come back as code-made
+// `actions` the page applies; a new search waits for the traveler's typed yes. Code holds only
+// the guardrails:
+//   G1  only run_search starts a search, and only for the proposal of the previous reply
+//       (made by propose_brief_change, kept in the store, unused, ≤ 30 min, searches left)
+//   G2  actions and proposals exist only as tools made them; their chips come from the preview
+//   G3  the facts check on every part (lib/ask/guard.ts); unknown cites are dropped
+//   G4  40 messages a day, the Anthropic $2/day and $50/month caps (each round reserves its worst
+//       case and settles to usage), the LiteAPI cap inside get_hotel, the kill switch; a refused
+//       message makes no call
+//   G5  ≤ 4 tool calls and ≤ 4 rounds, 25 s in all, 1,200 output tokens and 12 s per round, one
+//       retry on a timeout or 5xx, never on 429; at the bound the model must answer (tool_choice none)
+// History stays in the browser tab; nothing of the conversation is stored. The run log gets one
+// `ask` step per message on the run (rounds, tools, ms, usd, tokens, dropped parts, proposal).
+
+import type { Settings } from '../settings.ts';
+import type { Budget } from '../cost.ts';
+import { dayKey } from '../cost.ts';
+import type { Store } from '../store/types.ts';
+import type { FetchLike } from '../http.ts';
+import { HttpError, fetchJson, isRetryable } from '../http.ts';
+import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
+import { snapshotResult } from '../trip.ts';
+import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS } from './schema.ts';
+import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
+import { buildEvidence, checkParts, } from './guard.ts';
+
+export const ASK_MAX_ROUNDS = 4;
+export const ASK_MAX_TOKENS = 1200;
+export const ASK_ROUND_MS = 12_000;
+export const ASK_TOTAL_MS = 25_000;
+export const ASK_PER_DAY_DEFAULT = 40;
+export const ASK_MESSAGE_MAX = 600;
+
+export type AskDeps = {
+  settings: Settings; budget: Budget; store: Store; fetch: FetchLike; sources: any;
+  data: { places: any; airports: any; config: any; offers?: any };
+  env?: Record<string, string | undefined>;
+  now?: () => number; roundMs?: number; totalMs?: number;
+};
+export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; calls: ToolCtx['log'] };
+export type AskAnswer = { status: number; body: any; log: AskLog };
+
+/** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
+export function askSettings(s: Settings, env: Record<string, string | undefined> = process.env) {
+  const n = Number(env.ITINERA_ASK_PER_DAY);
+  return {
+    perDay: env.ITINERA_ASK_PER_DAY !== undefined && env.ITINERA_ASK_PER_DAY !== '' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : ASK_PER_DAY_DEFAULT,
+    // Spec: Haiku by default; Sonnet only with Kamal's OK (cost gate), through this switch.
+    model: (env.ITINERA_ASK_MODEL || '').trim() || s.llm.model,
+  };
+}
+
+/** USD of one round from its usage: cache writes at 1.25×, cache reads at 0.1× the input price. */
+export function askRoundUsd(u: any, s: Settings): number {
+  const inTok = (u?.input_tokens || 0) + 1.25 * (u?.cache_creation_input_tokens || 0) + 0.1 * (u?.cache_read_input_tokens || 0);
+  return (inTok * s.llm.usdPerMTokIn + (u?.output_tokens || 0) * s.llm.usdPerMTokOut) / 1_000_000;
+}
+
+export function buildAskRequest(model: string, messages: any[], final: boolean) {
+  return {
+    model,
+    max_tokens: ASK_MAX_TOKENS,
+    // tools → system → messages: the cache breakpoint on the system prompt covers the tools too.
+    system: [{ type: 'text', text: askSystemPrompt(), cache_control: { type: 'ephemeral' } }],
+    tools: askTools(),
+    tool_choice: final ? { type: 'none' } : { type: 'auto' },
+    messages,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: askReplySchema() } },
+  };
+}
+
+const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ status, body: { reason }, log: { ...log, reason } });
+const RUN_RE = /^[0-9a-f-]{36}$/;
+
+/** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
+export function readReply(text: string): { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[] } | null {
+  let raw: any;
+  try { raw = JSON.parse(text); } catch { return null; }
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.parts)) return null;
+  const parts = raw.parts.filter((p: any) => p && typeof p.text === 'string' && p.text.trim() && (ASK_SOURCES as readonly string[]).includes(p.source))
+    .slice(0, 3).map((p: any) => ({ text: p.text.replace(/\s+/g, ' ').trim().slice(0, 600), source: p.source }));
+  if (!parts.length) return null;
+  const cites = (Array.isArray(raw.cites) ? raw.cites : []).filter((c: any) => c && (ASK_CITE_KINDS as readonly string[]).includes(c.kind) && typeof c.id === 'string').slice(0, 3);
+  return { parts, cites };
+}
+
+/** One message. Never throws. */
+export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> {
+  const now = deps.now || Date.now;
+  const started = now();
+  const s = deps.settings;
+  const log: AskLog = { screen: '', rounds: 0, tools: [], ms: 0, usd: 0, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, dropped_parts: 0, actions: [], proposal: 'none', calls: [] };
+  const screen = input?.screen as AskScreen;
+  const message = typeof input?.message === 'string' ? input.message.replace(/\s+/g, ' ').trim() : '';
+  if (!(ASK_SCREENS as readonly string[]).includes(screen) || !message || message.length > ASK_MESSAGE_MAX) return refuse(400, 'bad_request', log);
+  log.screen = screen;
+  // Kill switch first (G4): no read, no call.
+  if (!s.searchEnabled) return refuse(503, 'paused', log);
+  if (!s.keys.anthropic) return refuse(503, 'unavailable', log);
+  const cfg = askSettings(s, deps.env);
+
+  // The trusted state: the stored run, or the browser's brief where no run exists yet.
+  const runId = typeof input.run_id === 'string' && RUN_RE.test(input.run_id) ? input.run_id : null;
+  let run: any = null;
+  let result: any = null;
+  if (runId) {
+    try {
+      run = await deps.store.getRun(runId);
+      const snap = run && run.status === 'done' ? await deps.store.getResult(runId) : null;
+      result = snap ? snapshotResult(snap) : null;
+    } catch { run = null; result = null; }
+  }
+  let brief: any = run && run.brief ? run.brief : null;
+  if (!brief && (screen === 'home' || screen === 'trip') && input.brief && typeof input.brief === 'object' && JSON.stringify(input.brief).length < 30_000) brief = input.brief;
+
+  // G4: the daily message limit. Counted before the first call; given back if the $ cap refuses.
+  const day = dayKey(new Date(now()));
+  const counted = await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
+  if (!counted.ok) return refuse(429, 'ask_limit', log);
+
+  const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
+  const searchesLeft = Math.max(0, s.limits.searchesPerDay - searchesUsed);
+  const picked = cleanPicked(input.picked);
+  const subject = input.subject && typeof input.subject === 'object' && typeof input.subject.id === 'string' && (ASK_CITE_KINDS as readonly string[]).includes(input.subject.kind)
+    ? { kind: input.subject.kind, id: input.subject.id.slice(0, 80) } : null;
+  const today = typeof input.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.today) ? input.today : day;
+  const changes = cleanChanges(input.changes);
+  const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
+  const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId });
+
+  const ctx: ToolCtx = {
+    screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
+    data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
+    searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+  };
+  const toolResults: any[] = [];
+  const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
+  const totalMs = deps.totalMs ?? ASK_TOTAL_MS;
+  const roundMs = deps.roundMs ?? ASK_ROUND_MS;
+  let toolCalls = 0;
+  let reply: ReturnType<typeof readReply> = null;
+  let failure = '';
+
+  const call = async (req: any): Promise<any> => {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const worst = askRoundUsd({ input_tokens: estTokens(req), output_tokens: ASK_MAX_TOKENS }, s);
+      const r = await deps.budget.reserveLlm(worst);
+      if (!r.ok) throw new Error(r.reason === 'kill_switch' ? 'paused' : 'llm_cap');
+      try {
+        const left = Math.max(1000, Math.min(roundMs, started + totalMs - now()));
+        const body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+          method: 'POST',
+          headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
+          body: JSON.stringify(req),
+        }, left);
+        const usd = body.usage ? askRoundUsd(body.usage, s) : worst;
+        await deps.budget.settleLlm(r.reserved!, usd);
+        log.usd += usd;
+        log.tokens.input += body.usage?.input_tokens || 0;
+        log.tokens.output += body.usage?.output_tokens || 0;
+        log.tokens.cache_read += body.usage?.cache_read_input_tokens || 0;
+        log.tokens.cache_write += body.usage?.cache_creation_input_tokens || 0;
+        return body;
+      } catch (e: any) {
+        await deps.budget.settleLlm(r.reserved!, 0); // a failed request isn't billed
+        if (e instanceof HttpError) console.warn(`[ask] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+        if (attempt === 2 || !isRetryable(e) || now() - started > totalMs - 1000) throw e;
+      }
+    }
+  };
+
+  try {
+    for (let round = 1; round <= ASK_MAX_ROUNDS; round++) {
+      const final = round === ASK_MAX_ROUNDS || toolCalls >= MAX_TOOL_CALLS || now() - started > totalMs - roundMs;
+      log.rounds = round;
+      const body = await call(buildAskRequest(cfg.model, messages, final));
+      const content = Array.isArray(body?.content) ? body.content : [];
+      if (body?.stop_reason === 'tool_use') {
+        const uses = content.filter((b: any) => b.type === 'tool_use');
+        if (final || !uses.length) { failure = 'tool_at_bound'; break; }
+        const results: any[] = [];
+        for (const u of uses) {
+          if (toolCalls >= MAX_TOOL_CALLS) {
+            results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: JSON.stringify({ error: 'The tool limit for this message is reached. Answer now with what you have.' }) });
+            continue;
+          }
+          toolCalls += 1;
+          const out = await runTool(String(u.name), u.input, ctx);
+          log.tools.push(String(u.name));
+          toolResults.push(out.content);
+          results.push({ type: 'tool_result', tool_use_id: u.id, ...(out.is_error ? { is_error: true } : {}), content: JSON.stringify(out.content).slice(0, 4000) });
+        }
+        messages.push({ role: 'assistant', content });
+        messages.push({ role: 'user', content: results });
+        continue;
+      }
+      const text = content.find((b: any) => b.type === 'text');
+      if (body?.stop_reason !== 'end_turn' || !text) { failure = body?.stop_reason === 'max_tokens' ? 'cut_off' : body?.stop_reason === 'refusal' ? 'refusal' : 'invalid_output'; break; }
+      reply = readReply(text.text);
+      if (!reply) failure = 'invalid_output';
+      break;
+    }
+  } catch (e: any) {
+    const why = e?.message === 'paused' ? 'paused' : e?.message === 'llm_cap' ? 'llm_cap' : e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
+    if ((why === 'llm_cap' || why === 'paused') && log.rounds === 1) {
+      await deps.store.increment(`ask_${day}`, -1).catch(() => 0); // no call was made: the message doesn't count
+      log.ms = now() - started;
+      return refuse(why === 'paused' ? 503 : 429, why, log);
+    }
+    failure = why;
+  }
+
+  log.ms = now() - started;
+  if (!reply) {
+    log.reason = failure || 'invalid_output';
+    await stepLog(deps.store, ctx.runId, log, 'failed', now);
+    return { status: 502, body: { reason: 'llm' }, log };
+  }
+
+  // G3: the facts check, against what we sent and what our tools returned this message.
+  const ev = buildEvidence(snapshot, toolResults, message);
+  const checked = checkParts(reply.parts, ev);
+  log.dropped_parts = checked.dropped;
+  // G2: the page's actions and the proposal are the tools' own (the model only chose to call them).
+  log.actions = ctx.actions.map((a) => a.type);
+  log.proposal = ctx.proposal ? 'paid' : 'none';
+  const cites = reply.cites.filter((c) => knownCite({ result, places: deps.data.places }, c.kind, c.id));
+  await stepLog(deps.store, ctx.runId, log, 'done', now);
+  return {
+    status: 200,
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools },
+    log,
+  };
+}
+
+/** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */
+async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal} actions=${log.actions.join(',') || '-'}${log.reason ? ` reason=${log.reason}` : ''}`;
+  console.log(line);
+  if (!runId) return;
+  try {
+    await store.addStep(runId, {
+      step: 'ask', status, ms: log.ms, source: 'Claude', calls: log.rounds, usd: Math.round(log.usd * 1e6) / 1e6, at: new Date(now()).toISOString(),
+      details: { screen: log.screen, rounds: log.rounds, tools: log.tools, tokens: log.tokens, dropped_parts: log.dropped_parts, proposal: log.proposal, actions: log.actions },
+      ...(log.reason ? { note: log.reason } : {}),
+    });
+  } catch { /* best effort */ }
+}

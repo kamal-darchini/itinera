@@ -5175,7 +5175,7 @@ function opSearchEnded() {
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
     if (S.runId) opReplace(plansHash(S.runId));
     opRoute();
-    askSay(opTradeoffLine());
+    askSay(S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine());
     return;
   }
   const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });

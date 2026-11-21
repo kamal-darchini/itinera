@@ -1967,7 +1967,7 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 .askp.opchat{background-image:linear-gradient(var(--op-tint),var(--op-tint))}
 .ophero h1 span{text-decoration:underline;text-decoration-color:var(--op-accent);text-decoration-thickness:2px;text-underline-offset:10px}
 .opav{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-bottom:var(--s-1);border-radius:var(--r-pill);border:1px solid var(--op-accent);font-size:var(--fs-meta)}
-.opthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--s-3);border:0;margin:var(--s-2) 0 0;padding:0}
+.opthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--s-3);border:0;margin:var(--s-2) 0 0;padding:0}
 .opthc{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet);cursor:pointer;min-height:44px;transition:box-shadow var(--dur-hover) var(--ease)}
 .opthc:hover{box-shadow:var(--ring-strong)}
 .opthc:has(.opthr:checked){box-shadow:var(--ring-sel-in)}

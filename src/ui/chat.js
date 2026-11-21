@@ -631,7 +631,7 @@ export function askPlaceOne() {
   if (!panel || !compose) return;
   const dock = opDockMin();
   const st = ASK.hooks.state();
-  const hero = st === 'empty' && !ASK.turns.length;
+  const hero = st === 'empty';
   // Kamal, round 2: before the first search the conversation sits in the middle of the page (roomy);
   // it docks to the side (desktop) or the bottom (phone) once the search starts.
   const slot = document.getElementById('opChatSlot');

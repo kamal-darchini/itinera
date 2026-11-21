@@ -3,6 +3,12 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 outage and rule.** Revisions 00087–00089 crashed Home: a removed element was still looked up, and the tests didn't load the page. Fixed in 00090.
+  - **Deploy rule from now on:**
+    1. Deploy.
+    2. Point a `canary` tag at the new revision while traffic stays pinned to the current one.
+    3. Load Home and a saved trip (Plans and Plan) in the browser on the canary proxy (port 8081), and check there are no console errors.
+    4. Only then switch traffic.
 - **Backlog order (Kamal, 2026-11-21, #82):**
   - **Now:** #27 shift a night; #21 keyboard and contrast.
   - **Next:**

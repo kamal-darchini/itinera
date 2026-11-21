@@ -17,6 +17,8 @@ export default async function Page() {
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports };
   return (
     <div className="page">
+      {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). */}
+      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)&&innerWidth>=1100)document.body.classList.add('opdock')" }} /> : null}
       {sources.sample ? (
         <p className="samplebar"><b>Sample data</b> · live search is off · prices are not real · links go to placeholder sample sites</p>
       ) : (

@@ -2047,3 +2047,8 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opbook .book.open{position:fixed;left:0;right:0;bottom:var(--pbar-h);z-index:6}
   body.opdock .opbook .book.open{right:var(--ask-w)}
 }
+@media (min-width:68.75em){ /* 1100 px: #7 the mark on the content column; #10 the summary keeps two lines of room */
+  .opsite{width:100%;max-width:760px;margin:0 auto;padding:var(--s-6) var(--gutter)}
+  body.opdock .opsite{margin-right:auto}
+  .opsumline{min-height:3em}
+}

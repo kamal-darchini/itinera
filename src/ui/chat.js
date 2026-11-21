@@ -718,3 +718,12 @@ export function askReplaceNote(oldText, newText) {
   askDraw();
   return true;
 }
+
+/** One page: take back a line the page said, if it is still the last one (the theme picker, once the store knew). */
+export function askUnsay(text) {
+  const last = ASK.turns[ASK.turns.length - 1];
+  if (!ASK.started || !last || last.role !== 'itinera' || (last.parts || [])[0]?.text !== text) return;
+  ASK.turns.pop();
+  askSaveNow();
+  askDraw();
+}

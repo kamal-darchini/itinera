@@ -56,7 +56,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../cu
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote } from './chat.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
@@ -5077,12 +5077,20 @@ async function opLoadTheme() {
   let id = null;
   try { id = localStorage.getItem(OP_THEME_KEY); } catch { id = null; }
   if (id) opApplyTheme(id);
+  // Polish #10: on a first visit the picker is drawn with the page (not after the store answers), so nothing
+  // below it jumps; if the store already knows this traveler's theme, it applies and the picker goes.
+  const WELCOME = 'Welcome. Pick a look you like for your trips; you can change it any time by asking.';
+  const asked = !id && !S.result;
+  if (asked) { opApplyTheme('classic'); askSay(WELCOME, { widget: 'theme' }); }
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
-  if (saved && saved.theme) { opApplyTheme(saved.theme); try { localStorage.setItem(OP_THEME_KEY, themeOf(saved.theme).id); } catch { /* fine */ } return; }
-  if (id) { if (BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: themeOf(id).id })).catch(() => {}); return; }
-  opApplyTheme('classic');
-  askSay('Welcome. Pick a look you like for your trips; you can change it any time by asking.', { widget: 'theme' });
+  if (saved && saved.theme) {
+    opApplyTheme(saved.theme);
+    try { localStorage.setItem(OP_THEME_KEY, themeOf(saved.theme).id); } catch { /* fine */ }
+    if (asked) askUnsay(WELCOME);
+    return;
+  }
+  if (id && BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: themeOf(id).id })).catch(() => {});
 }
 
 

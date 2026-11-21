@@ -3,6 +3,44 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (morning) — HANDOVER. Live = rev 00093** (main pushed at 47e4e85+).
+  - **New since rev 00080:**
+    - #25 city guide
+    - #27 split stepper (built; the UI was removed by #83, the endpoint is dormant)
+    - stickiness: same picks on a repeat search
+    - re-check a missing flight by its Ignav id, plus an airline link (#86)
+    - seats asked on every trip, with Basic-fare wording (#84)
+    - fixed hotel categories: Recommended / Best value / Top rated / Historic & unique (#87)
+    - 2-city flight cards
+    - Before you go at the bottom
+    - Plans container widened to 1520 px
+    - route-line flight cards with dates under the times
+    - keyboard and contrast (#21, no VoiceOver, #81)
+    - Back to plans fixed (no history)
+    - 2-city searches use a 100-hotel pool
+  - **Deploy rule (after the Home outage, revs 00087–00089):**
+    1. Traffic stays pinned to the current revision.
+    2. Deploy; the new revision gets 0%.
+    3. `--set-tags canary=<new>`.
+    4. Load Home, a saved trip's Plans (Continue to hotel, Compare) and its Plan page on http://localhost:8081, and check there are no console errors.
+    5. `--to-revisions <new>=100` and `--remove-tags canary`.
+  - Also run the tests in a copy without docs/agents/dist, as the image build does.
+  - **Open with Kamal:** he asked for a side discussion before any new task (not had yet). Ask him what it was.
+  - **Pending live checks:**
+    - "Historic & unique" on a fresh search (the story field from Claude);
+    - the re-check on the second repeat of a brief (1 Ignav call).
+  - **Backlog order (#82):**
+    - **Next:** the horizontal trip timeline; #23 follow-ups.
+    - **Later:**
+      1. #30 family access: ask Kamal for the emails.
+      2. #29 Ask Itinera chat.
+      3. Trains.
+      4. Rating card decision.
+  - **Facts:**
+    - Ignav costs $0.002 a call after the first 1,000 free (#85); our cap is 200 a day.
+    - LiteAPI cap 1,200/day (#76).
+    - The Travelpayouts token is set (#77).
+    - Seat and fare-brand data isn't in Ignav; real seat prices would need Duffel or Amadeus (Kamal's call).
 - **2026-11-21 outage and rule.** Revisions 00087–00089 crashed Home: a removed element was still looked up, and the tests didn't load the page. Fixed in 00090.
   - **Deploy rule from now on:**
     1. Deploy.

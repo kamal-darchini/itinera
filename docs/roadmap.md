@@ -170,6 +170,12 @@ _Added 2026-11-21 by the PM (refill 21–28). Ranked by value ÷ cost; #57 and #
 - Size L · Calls: 1 Haiku call per message (within the $2/day cap), with a structured-output template (#58) that returns an answer plus an optional brief patch. A new paid search runs only after the traveler confirms. Kamal: yes for scope at build time (it raises Haiku use).
 - Checks: (a) answers use only the result's data for prices and times, labelled AI, never invented numbers (same guard as the why lines); (b) a search change shows the edited brief chips and asks "Search again?" before any paid call; (c) the history stays with the trip, and the box works at 375 px and by keyboard.
 
+**30 · Family access (fewer than 5 people).** _Kamal, 2026-11-21._ Let a few named family members open Itinera from their own phone or laptop, signing in with their Google account, with no proxy command and nobody else able to reach it.
+- How (PL proposal): turn on Cloud Run's built-in Identity-Aware Proxy (IAP) for the `itinera` service, and allow only the listed Google accounts (Kamal plus up to 4). They get a normal https link and a Google sign-in. Everyone else gets "access denied". No load balancer, the app stays private, and the API keys stay in Secret Manager.
+- Cost: IAP itself has no charge; searches count against the same caps (100/day, Anthropic $2/day). With more people, review the caps and decide whether each person gets a daily limit.
+- Kamal: **yes** (gate #2: it exposes the app beyond Kamal; also an IAM change). Before turning it on: switch off the test switches (`ITINERA_ALLOW_UNLINKED_STAYS`, `ITINERA_RATING_OPEN` or keep the rating for family feedback), review the OSM tile use (#73), and say who is invited.
+- Checks: (a) an invited account reaches the app with no proxy; (b) a non-invited account and a signed-out browser are refused; (c) the kill switch and caps still hold; (d) one-line instructions for family.
+
 ## Later / needs Kamal
 1. **Price watch:** re-check a saved trip daily and flag drops. It needs a scheduled job (a new cloud resource) and recurring paid calls.
 2. **Haiku critic / judge of fit (L10-2):** 1 paid call per search, about $0.001–0.003.

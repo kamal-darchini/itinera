@@ -4352,12 +4352,28 @@ function wireTripSpan() {
   app().querySelectorAll('[data-tbgo]').forEach((btn) => btn.addEventListener('click', () => {
     const el = document.getElementById(btn.dataset.tbgo);
     if (!el) return;
-    el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
     const h = el.querySelector('h4, h5, .tdh');
     const to = h || el;
     if (!to.hasAttribute('tabindex')) to.setAttribute('tabindex', '-1');
     to.focus({ preventScroll: true });
+    scrollToSection(el);
   }));
+}
+
+/**
+ * Live check (rev 00096): in the desktop browser a smooth scroll sometimes didn't move, or landed
+ * on the previous target. So: scroll smoothly to the section's top (16 px of air), then, once the
+ * animation should be over, jump there instantly if the page isn't there. Reduced motion: no animation ('auto').
+ */
+const SECTION_GAP = 16;
+function scrollToSection(el) {
+  const target = () => Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - SECTION_GAP));
+  window.scrollTo({ top: target(), behavior: reducedMotion() ? 'auto' : 'smooth' });
+  clearTimeout(scrollToSection.t);
+  scrollToSection.t = setTimeout(() => {
+    if (!el.isConnected) return;
+    if (Math.abs(el.getBoundingClientRect().top - SECTION_GAP) > 4) window.scrollTo({ top: target(), behavior: 'instant' });
+  }, 700);
 }
 
 /** Designer audit: the drawer's head: its title and a × Close at the top-right. */

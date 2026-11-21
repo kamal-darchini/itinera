@@ -2,6 +2,12 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Horizontal trip timeline (2026-11-21, live rev 00098)
+- **Trip bar on the Plan page:** under the title, the whole trip in one calm line: home → flight → each stay (sized by its nights) → the hop (2 cities) → flight home, a date under each point. It comes from the chosen flight and stay only, so a swap redraws it. On phones it stacks as a short vertical line.
+- **Tap to jump:** each flight or stay part is a button; a tap moves to its card (16 px of air) and puts focus on the card's heading.
+- **Fixed on the canary:** the browser's own smooth scroll sometimes didn't move, or landed late and pushed past the card (revs 00096, 00097). The page now runs its own short ease-out and, if needed, jumps there at 700 ms; a wheel, touch or key stops it; reduced motion jumps at once.
+- **Live check (canary, no new search):** Home; saved Seattle→Istanbul and Seattle→Lisbon trips: Plans, Continue to hotel, Compare, Plan. Bar checked at 1280 px and 400 px, light and dark; taps land on the Flight and Stay cards. No console errors.
+
 ## Any city (#88) (2026-11-21, live rev 00095)
 - **Any city:** Itinera now plans trips to any city with an airport, not only the 13 entered by hand. When the traveler names a city we don't have, Claude Haiku looks it up once: the airport (or metro) code, its time zone, the center and 3–5 areas, each with coordinates. Code checks it (IATA and country codes, a real time zone, airport within 150 km and areas within 30 km of the center), and the city is kept in Firestore, so the next trip there costs nothing extra. Hand-entered cities always win.
 - **Wording:** "We don't have X in this prototype yet" is gone. A place we can't find now asks for the spelling, or the nearest city with an airport.

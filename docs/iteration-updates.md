@@ -2,6 +2,22 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Rounds 8 and 9 (2026-11-20, live rev 00060+)
+- **Round 8 (#73):**
+  - **Cabin choice on Plans:** Economy / Premium economy / Business, each with its price. A cabin we haven't searched costs 1 flight call, only when tapped, and is cached 3 h.
+  - **A map snapshot on every hotel:** free OpenStreetMap tiles, a pin for the hotel and a dot for where the walk is measured to, opening Google Maps.
+  - **AI area line:** "Historic, quiet lanes, near riverfront · AI summary".
+  - **Phones:** compact hotel cards and a one-row selection bar. Badges now name the plans an option belongs to.
+- **Round 9 (#74):**
+  - Plans is now 3 steps (Flight → Hotel → Review).
+  - Flights show Recommended / Cheapest / Fastest picks, each with a reason line. Hotels show Recommended / Best value / Top rated or Closest.
+  - "See all N" lists add sort, filters and "Show 10 more", with options that miss a check grouped last.
+  - Layovers show their wait on every flight card ("JFK · 2 h 10 m layover").
+- **Fixed live:**
+  - Since the 200-hotel pool, results were over 1 MB, so share links and the repeat-search cache had silently stopped saving. Results are now stored compressed.
+  - A cabin tap before the AI layout finished answered "no such trip"; it now waits.
+- **Next:** roadmap 13–20 (calm loading states, type scale, booking hand-off, trip timeline, compare two, keep my place, wording, hotel facts).
+
 ## Polish 2 and 3 (2026-11-20, live rev 00043)
 - **Polish 2:** design tokens everywhere, depth in dark mode, and 8 detail fixes (unbroken times, 2-city hotel sheets under their city, one "Our estimate", merged warnings, visible switches).
 - **Polish 3:**

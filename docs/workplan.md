@@ -1,8 +1,14 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-19 23:30 PT (paused)._
+_Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-20 (night): live = grouped options (#74) on top of #73.**
+  - **Built:** cabin buttons (price on tap), map snapshots, the AI area line, layover waits, 3-step Plans with picks and See all lists.
+  - **Fixes:** results are stored gzipped (share links and the cache were broken since the 200-hotel pool), and a cabin tap waits for the run to finish.
+  - **Engineers:** none running.
+  - **Queue:** roadmap 13–20.
+  - **Open for Kamal:** the LiteAPI cap (about 25 searches a day with 200 hotels), the Travelpayouts token (nearby dates), and the OSM tiles review before going public (gate #2).
 - **2026-11-20 (evening): live = rev 00038.** It includes:
   - **#65 round 5:** always 3 options with caveats (single and 2-city), the Plan page stay fact sheet, horizontal flight lines, and short rows for the other plans;
   - phase 2: AI-picked questions and pref chips (rev 00037).

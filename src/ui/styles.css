@@ -1258,3 +1258,29 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mcmpact .btn{width:100%;justify-content:center;white-space:normal}
   .frow .mcmp{grid-column:2 / -1;grid-row:auto;justify-self:end}
 }
+
+/* Trip calendar (Kamal round 10): the trip's days on a month grid, beside Day by day. */
+.tdwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-5)}
+@media (min-width:900px){.tdwrap{grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start}}
+.tcal{display:flex;flex-direction:column;gap:var(--s-4)}
+.tcm{width:100%;max-width:340px;border-collapse:separate;border-spacing:0 16px;table-layout:fixed;margin-top:-12px}
+.tcm caption{text-align:left;font-size:var(--fs-ui);font-weight:500;padding-bottom:var(--s-1)}
+.tcm th{font-size:var(--fs-micro);font-weight:400;color:var(--ash);padding:0 0 var(--s-1)}
+.tcm td{position:relative;height:36px;text-align:center;font-size:var(--fs-meta);color:var(--ash)}
+.tcm td.tcs,.tcm td.tcf{color:var(--ink)}
+.tcm td.tcs0{background:var(--mist)}
+.tcm td.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
+.tcm tr td.tcs:first-child,.tcm td.tc1{border-radius:var(--r-s) 0 0 var(--r-s)}
+.tcm tr td.tcs:last-child,.tcm td.tcz{border-radius:0 var(--r-s) var(--r-s) 0}
+.tcm td.tcf .num{font-weight:500}
+.tcm{overflow:visible}
+.tccity{position:absolute;left:4px;top:-14px;font-size:10px;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
+.tcm tbody{row-gap:0}
+.tcplane{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--terra)}
+.tcleg{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4)}
+.tcleg span{display:inline-flex;align-items:center;gap:var(--s-2)}
+.tcleg i{display:inline-block;width:12px;height:12px;border-radius:3px}
+.tcleg i.tclf{width:6px;height:6px;border-radius:50%;background:var(--terra)}
+.tcleg i.tcs0{background:var(--mist)}
+.tcleg i.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
+@media print{.tdwrap{grid-template-columns:240px 1fr}}

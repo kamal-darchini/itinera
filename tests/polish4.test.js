@@ -43,11 +43,11 @@ test('P4-10: every journey row carries one of the six glyphs, and only the Book 
   assert.deepEqual([...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]).sort(), [...six].sort());
   assert.equal((app.match(/\$\{icon\(/g) || []).length, 2); // the Book step cell and the day-by-day nights row (roadmap #16; decision #71 removed the Journey section)
   assert.doesNotMatch(app, /<h4>Journey<\/h4>/);
-  assert.equal((app.match(/leaveCell\(/g) || []).length, 3); // the leave-home time moved into both summary strips
+  assert.equal((app.match(/leaveCell\(/g) || []).length, 0); // Kamal round 10: no Leave home on the Plan page
 });
 
 test('P4-2, P4-6, P4-9, P4-11: trip strip, 16 px phone gutter, Book title and left links, print view', () => {
-  assert.equal((app.match(/tripStripHtml\(\[\.\.\.(?:multiS|s)tripCells\(/g) || []).length, 2); // decision #71: plus the leave-home cell
+  assert.equal((app.match(/tripStripHtml\((?:multiS|s)tripCells\(/g) || []).length, 2); // Kamal round 10: the leave-home cell removed
   assert.doesNotMatch(app, /<p class="meta/);
   assert.match(css, /\.tripstrip\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
   assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,150px\),1fr\)\)\}/); // decision #71: five cells

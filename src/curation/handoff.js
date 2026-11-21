@@ -219,9 +219,8 @@ export function tripDays(plan, ctx) {
   const [out, back] = plan.flight.directions;
   const s = plan.stay;
   const city = ctx.places && ctx.places.cities[ctx.brief.destination.value] ? ctx.places.cities[ctx.brief.destination.value].name : hoCity(out.to, ctx.airports);
-  const leave = tdLeave(out, ctx);
-  const first = dayOf(1, localDate(leave));
-  first.events.push(tdEvent(first, leave, 'Leave home'));
+  // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
+  const first = dayOf(1, localDate(out.dep));
   tdFlight(first, out, ctx, 'Arrive in');
   tdCheckIn(first, s);
   const days = [first, tdNights(s, city)];
@@ -237,9 +236,8 @@ export function multiTripDays(plan, ctx) {
   const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
   const out = legs[0].flight.directions[0];
   const [s1, s2] = plan.stays;
-  const leave = tdLeave(out, ctx);
-  const first = dayOf(1, localDate(leave));
-  first.events.push(tdEvent(first, leave, 'Leave home'));
+  // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
+  const first = dayOf(1, localDate(out.dep));
   tdFlight(first, out, ctx, 'Arrive in');
   tdCheckIn(first, s1);
   const change = dayOf(0, s1.check_out_date);

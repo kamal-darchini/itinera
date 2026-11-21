@@ -47,6 +47,7 @@ import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
+import { tripMonths, dayLabel } from '../curation/tripcal.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -2822,12 +2823,6 @@ function reviewMix() {
 
 let PHOTO_ROWS = new Map(); // stay id → its row (name, type, photo, description), for the pop-up
 
-/** The leave-home time from the journey rows, as one summary-strip cell ("Leave home 3:20 am"). */
-function leaveCell(rows) {
-  const j = (rows || []).find((x) => x.icon === 'leave');
-  if (!j) return [];
-  return [{ dt: 'Leave home', dd: j.time, small: `${j.day} · ${String(j.text).replace(/^Leave home\.\s*/, '').replace(/\.$/, '')}` }];
-}
 
 /** A photo, or the sample placeholder (a CSS gradient), at a fixed aspect ratio: no layout shift. */
 function photoHtml(row, size) {
@@ -2949,14 +2944,37 @@ function handoffHtml(blocks) {
  * times (local, as the flight line shows them; "+1" when an event falls on a later
  * date); the nights between are one collapsed row.
  */
-function tripDaysHtml(days) {
+/**
+ * Kamal round 10: the trip on a calendar. Flight days carry a plane dot, stay nights a band
+ * (a second city a lighter band), with a legend; every day has a full screen-reader label.
+ */
+function tripCalHtml(plan, cityNames) {
+  const months = tripMonths(plan, cityNames);
+  if (!months.length) return '';
+  let night = 0;
+  const cell = (c) => {
+    if (!c) return '<td class="tce" aria-hidden="true"></td>';
+    const inStay = c.stay !== null;
+    if (inStay) night += 1;
+    const cls = ['tcd', inStay ? `tcs tcs${Math.min(c.stay, 1)}` : '', c.fly.length ? 'tcf' : '', c.first ? 'tc1' : '', c.last ? 'tcz' : ''].filter(Boolean).join(' ');
+    const on = inStay || c.fly.length;
+    return `<td class="${cls}"${on ? ` aria-label="${esc(dayLabel(c, night))}"` : ''}>${c.stayStart && c.city ? `<span class="tccity" aria-hidden="true">${esc(c.city)}</span>` : ''}<span class="num">${c.day}</span>${c.fly.length ? '<span class="tcplane" aria-hidden="true"></span>' : ''}</td>`;
+  };
+  const cities = [...new Set(cityNames.filter(Boolean))];
+  const legend = `<p class="tcleg small ash"><span><i class="tclf" aria-hidden="true"></i>Flight day</span>${(cities.length ? cities : ['Your stay']).map((n, i) => `<span><i class="tcls tcs${Math.min(i, 1)}" aria-hidden="true"></i>${esc(cities.length ? `Nights in ${n}` : n)}</span>`).join('')}</p>`;
+  return `<div class="tcal">${months.map((m) => `<table class="tcm"><caption>${esc(m.title)}</caption>
+    <thead><tr>${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => `<th scope="col" abbr="${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]}">${d}</th>`).join('')}</tr></thead>
+    <tbody>${m.weeks.map((w) => `<tr>${w.map(cell).join('')}</tr>`).join('')}</tbody></table>`).join('')}${legend}</div>`;
+}
+
+function tripDaysHtml(days, cal = '') {
   const ev = (e) => `<li><span class="tdt num">${e.time ? nwText(e.time) : ''}${e.plus > 0 ? ` <span class="tdp"><span aria-hidden="true">+${e.plus}</span><span class="sr">${e.plus === 1 ? 'next day' : `${e.plus} days later`}</span></span>` : ''}</span><span class="tdx">${nwText(e.text)}</span></li>`;
   const item = (d) => (d.kind === 'stay'
     ? `<li class="tdn">${icon('stay')}<div><h5 class="tdh5">${esc(d.heading)}</h5><small>${esc(d.sub)}</small></div></li>`
     : `<li class="tdd"><h5 class="tdh5">${esc(d.heading)}</h5><ul class="tde">${d.events.map(ev).join('')}</ul></li>`);
   return `<div class="sect tdsect">
           <div class="sect-h"><h4>Day by day</h4></div>
-          <ol class="tdays" aria-label="Your trip, day by day">${days.map(item).join('')}</ol>
+          <div class="tdwrap">${cal}<ol class="tdays" aria-label="Your trip, day by day">${days.map(item).join('')}</ol></div>
         </div>`;
 }
 
@@ -3003,12 +3021,12 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
-        ${tripStripHtml([...multiStripCells(plan, b, stays), ...leaveCell(multiJourneyRows(plan, b, S.config, DATA.airports, places))])}
+        ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
-        ${tripDaysHtml(multiTripDays(plan, c))}
+        ${tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value))))}
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
@@ -3100,7 +3118,7 @@ function renderPlan(key) {
   const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
   const planParts = {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places })),
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -3133,7 +3151,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        ${tripStripHtml([...stripCells(plan, b, c), ...leaveCell(journey)])}
+        ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>

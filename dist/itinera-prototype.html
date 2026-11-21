@@ -1269,6 +1269,32 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .frow .mcmp{grid-column:2 / -1;grid-row:auto;justify-self:end}
 }
 
+/* Trip calendar (Kamal round 10): the trip's days on a month grid, beside Day by day. */
+.tdwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-5)}
+@media (min-width:900px){.tdwrap{grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start}}
+.tcal{display:flex;flex-direction:column;gap:var(--s-4)}
+.tcm{width:100%;max-width:340px;border-collapse:separate;border-spacing:0 16px;table-layout:fixed;margin-top:-12px}
+.tcm caption{text-align:left;font-size:var(--fs-ui);font-weight:500;padding-bottom:var(--s-1)}
+.tcm th{font-size:var(--fs-micro);font-weight:400;color:var(--ash);padding:0 0 var(--s-1)}
+.tcm td{position:relative;height:36px;text-align:center;font-size:var(--fs-meta);color:var(--ash)}
+.tcm td.tcs,.tcm td.tcf{color:var(--ink)}
+.tcm td.tcs0{background:var(--mist)}
+.tcm td.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
+.tcm tr td.tcs:first-child,.tcm td.tc1{border-radius:var(--r-s) 0 0 var(--r-s)}
+.tcm tr td.tcs:last-child,.tcm td.tcz{border-radius:0 var(--r-s) var(--r-s) 0}
+.tcm td.tcf .num{font-weight:500}
+.tcm{overflow:visible}
+.tccity{position:absolute;left:4px;top:-14px;font-size:10px;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
+.tcm tbody{row-gap:0}
+.tcplane{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--terra)}
+.tcleg{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4)}
+.tcleg span{display:inline-flex;align-items:center;gap:var(--s-2)}
+.tcleg i{display:inline-block;width:12px;height:12px;border-radius:3px}
+.tcleg i.tclf{width:6px;height:6px;border-radius:50%;background:var(--terra)}
+.tcleg i.tcs0{background:var(--mist)}
+.tcleg i.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
+@media print{.tdwrap{grid-template-columns:240px 1fr}}
+
 </style>
 </head>
 <body>
@@ -5120,9 +5146,8 @@ function tripDays(plan, ctx) {
   const [out, back] = plan.flight.directions;
   const s = plan.stay;
   const city = ctx.places && ctx.places.cities[ctx.brief.destination.value] ? ctx.places.cities[ctx.brief.destination.value].name : hoCity(out.to, ctx.airports);
-  const leave = tdLeave(out, ctx);
-  const first = dayOf(1, localDate(leave));
-  first.events.push(tdEvent(first, leave, 'Leave home'));
+  // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
+  const first = dayOf(1, localDate(out.dep));
   tdFlight(first, out, ctx, 'Arrive in');
   tdCheckIn(first, s);
   const days = [first, tdNights(s, city)];
@@ -5138,9 +5163,8 @@ function multiTripDays(plan, ctx) {
   const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
   const out = legs[0].flight.directions[0];
   const [s1, s2] = plan.stays;
-  const leave = tdLeave(out, ctx);
-  const first = dayOf(1, localDate(leave));
-  first.events.push(tdEvent(first, leave, 'Leave home'));
+  // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
+  const first = dayOf(1, localDate(out.dep));
   tdFlight(first, out, ctx, 'Arrive in');
   tdCheckIn(first, s1);
   const change = dayOf(0, s1.check_out_date);
@@ -5157,6 +5181,87 @@ function multiTripDays(plan, ctx) {
   tdCheckOut(last, s2, home, ctx);
   if (home) tdFlight(last, home, ctx, 'Arrive home in');
   return tdNumber([first, tdNights(s1, cities[0].name), change, tdNights(s2, cities[1].name), last], first.date);
+}
+
+// ---- src/curation/tripcal.js -----------------------------------------------
+// ============================================================================
+// TRIP CALENDAR (Kamal round 10): "in the final Your plan page, show dates on a
+// calendar, helps travelers visualize when they are going."
+//
+// Plain code from the plan's own dates: flight days (departure and arrival,
+// local), and the nights at each stay (check-in to the night before check-out).
+// Returns month grids (Sunday first, like the date panel) with marks per day.
+// ============================================================================
+
+
+const TC_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const tcDate = (iso) => new Date(`${iso}T00:00:00Z`);
+const tcIso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+
+/**
+ * The trip's days. plan: a 1-city plan ({ flight, stay }) or a 2-city plan ({ flights, stays }).
+ * Returns { days: Map(iso → { fly: ['out'|'back'|'between'], stay: index|null, city }), start, end }.
+ */
+function tripDates(plan, cityNames = []) {
+  const flights = plan.flights || (plan.flight ? [plan.flight] : []);
+  const stays = plan.stays || (plan.stay ? [plan.stay] : []);
+  const days = new Map();
+  const day = (iso) => { if (!days.has(iso)) days.set(iso, { fly: [], stay: null, city: '', stayStart: false }); return days.get(iso); };
+  const dirs = flights.flatMap((f) => f.directions || []);
+  dirs.forEach((d, i) => {
+    const kind = i === 0 ? 'out' : i === dirs.length - 1 ? 'back' : 'between';
+    for (const iso of [localDate(d.dep), localDate(d.arr)]) if (iso && !day(iso).fly.includes(kind)) day(iso).fly.push(kind);
+  });
+  stays.forEach((s, i) => {
+    if (!s || !s.check_in_date || !s.check_out_date) return;
+    for (let iso = s.check_in_date; iso < s.check_out_date; iso = addDays(iso, 1)) {
+      const d = day(iso);
+      d.stay = i;
+      d.city = cityNames[i] || '';
+      d.stayStart = iso === s.check_in_date;
+    }
+  });
+  const all = [...days.keys()].sort();
+  return { days, start: all[0] || null, end: all[all.length - 1] || null };
+}
+
+/** Month grids covering the trip: [{ title, weeks: [[cell|null ×7]] }], cell = { date, day, fly, stay, city, first, last }. */
+function tripMonths(plan, cityNames = []) {
+  const t = tripDates(plan, cityNames);
+  if (!t.start) return [];
+  const months = [];
+  let [y, m] = t.start.split('-').map(Number);
+  const [ey, em] = t.end.split('-').map(Number);
+  m -= 1;
+  while (y < ey || (y === ey && m <= em - 1)) {
+    const lead = tcDate(tcIso(y, m, 1)).getUTCDay();
+    const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const cells = Array(lead).fill(null);
+    for (let d = 1; d <= last; d++) {
+      const date = tcIso(y, m, d);
+      const info = t.days.get(date);
+      cells.push({ date, day: d, fly: info ? info.fly : [], stay: info ? info.stay : null, city: info ? info.city : '', stayStart: Boolean(info && info.stayStart), first: date === t.start, last: date === t.end });
+    }
+    while (cells.length % 7) cells.push(null);
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    months.push({ title: `${TC_MONTHS[m]} ${y}`, weeks });
+    m += 1;
+    if (m === 12) { m = 0; y += 1; }
+  }
+  return months;
+}
+
+/** A screen-reader label for one day: "Wed, Feb 24: flight out; night 1 in Lisbon". */
+function dayLabel(cell, nightNo) {
+  const parts = [];
+  if (cell.fly.includes('out')) parts.push('flight out');
+  if (cell.fly.includes('between')) parts.push('flight between cities');
+  if (cell.fly.includes('back')) parts.push('flight home');
+  if (cell.stay !== null) parts.push(`night ${nightNo}${cell.city ? ` in ${cell.city}` : ''}`);
+  const d = tcDate(cell.date);
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()];
+  return `${wd}, ${TC_MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCDate()}${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }
 
 // ---- src/curation/layout.js ------------------------------------------------
@@ -12195,12 +12300,6 @@ function reviewMix() {
 
 let PHOTO_ROWS = new Map(); // stay id → its row (name, type, photo, description), for the pop-up
 
-/** The leave-home time from the journey rows, as one summary-strip cell ("Leave home 3:20 am"). */
-function leaveCell(rows) {
-  const j = (rows || []).find((x) => x.icon === 'leave');
-  if (!j) return [];
-  return [{ dt: 'Leave home', dd: j.time, small: `${j.day} · ${String(j.text).replace(/^Leave home\.\s*/, '').replace(/\.$/, '')}` }];
-}
 
 /** A photo, or the sample placeholder (a CSS gradient), at a fixed aspect ratio: no layout shift. */
 function photoHtml(row, size) {
@@ -12322,14 +12421,37 @@ function handoffHtml(blocks) {
  * times (local, as the flight line shows them; "+1" when an event falls on a later
  * date); the nights between are one collapsed row.
  */
-function tripDaysHtml(days) {
+/**
+ * Kamal round 10: the trip on a calendar. Flight days carry a plane dot, stay nights a band
+ * (a second city a lighter band), with a legend; every day has a full screen-reader label.
+ */
+function tripCalHtml(plan, cityNames) {
+  const months = tripMonths(plan, cityNames);
+  if (!months.length) return '';
+  let night = 0;
+  const cell = (c) => {
+    if (!c) return '<td class="tce" aria-hidden="true"></td>';
+    const inStay = c.stay !== null;
+    if (inStay) night += 1;
+    const cls = ['tcd', inStay ? `tcs tcs${Math.min(c.stay, 1)}` : '', c.fly.length ? 'tcf' : '', c.first ? 'tc1' : '', c.last ? 'tcz' : ''].filter(Boolean).join(' ');
+    const on = inStay || c.fly.length;
+    return `<td class="${cls}"${on ? ` aria-label="${esc(dayLabel(c, night))}"` : ''}>${c.stayStart && c.city ? `<span class="tccity" aria-hidden="true">${esc(c.city)}</span>` : ''}<span class="num">${c.day}</span>${c.fly.length ? '<span class="tcplane" aria-hidden="true"></span>' : ''}</td>`;
+  };
+  const cities = [...new Set(cityNames.filter(Boolean))];
+  const legend = `<p class="tcleg small ash"><span><i class="tclf" aria-hidden="true"></i>Flight day</span>${(cities.length ? cities : ['Your stay']).map((n, i) => `<span><i class="tcls tcs${Math.min(i, 1)}" aria-hidden="true"></i>${esc(cities.length ? `Nights in ${n}` : n)}</span>`).join('')}</p>`;
+  return `<div class="tcal">${months.map((m) => `<table class="tcm"><caption>${esc(m.title)}</caption>
+    <thead><tr>${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => `<th scope="col" abbr="${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][i]}">${d}</th>`).join('')}</tr></thead>
+    <tbody>${m.weeks.map((w) => `<tr>${w.map(cell).join('')}</tr>`).join('')}</tbody></table>`).join('')}${legend}</div>`;
+}
+
+function tripDaysHtml(days, cal = '') {
   const ev = (e) => `<li><span class="tdt num">${e.time ? nwText(e.time) : ''}${e.plus > 0 ? ` <span class="tdp"><span aria-hidden="true">+${e.plus}</span><span class="sr">${e.plus === 1 ? 'next day' : `${e.plus} days later`}</span></span>` : ''}</span><span class="tdx">${nwText(e.text)}</span></li>`;
   const item = (d) => (d.kind === 'stay'
     ? `<li class="tdn">${icon('stay')}<div><h5 class="tdh5">${esc(d.heading)}</h5><small>${esc(d.sub)}</small></div></li>`
     : `<li class="tdd"><h5 class="tdh5">${esc(d.heading)}</h5><ul class="tde">${d.events.map(ev).join('')}</ul></li>`);
   return `<div class="sect tdsect">
           <div class="sect-h"><h4>Day by day</h4></div>
-          <ol class="tdays" aria-label="Your trip, day by day">${days.map(item).join('')}</ol>
+          <div class="tdwrap">${cal}<ol class="tdays" aria-label="Your trip, day by day">${days.map(item).join('')}</ol></div>
         </div>`;
 }
 
@@ -12376,12 +12498,12 @@ function renderMultiPlan(key) {
       <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
-        ${tripStripHtml([...multiStripCells(plan, b, stays), ...leaveCell(multiJourneyRows(plan, b, S.config, DATA.airports, places))])}
+        ${tripStripHtml(multiStripCells(plan, b, stays))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
-        ${tripDaysHtml(multiTripDays(plan, c))}
+        ${tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value))))}
 
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
@@ -12473,7 +12595,7 @@ function renderPlan(key) {
   const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
   const planParts = {
     // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places })),
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)])),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -12506,7 +12628,7 @@ function renderPlan(key) {
       <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, ${esc(fmtDateRange(b.dates.start, b.dates.end))}</h3>
-        ${tripStripHtml([...stripCells(plan, b, c), ...leaveCell(journey)])}
+        ${tripStripHtml(stripCells(plan, b, c))}
         <span class="r13">${esc(R13_LABEL)}</span>${planStaleHtml()}
         ${layoutSections(L, 'plan_page').filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
       </div>

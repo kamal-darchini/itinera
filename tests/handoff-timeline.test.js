@@ -121,10 +121,10 @@ test('#16: 1 city: Day 1 leave → depart → arrive (+1) → check in; the nigh
   assert.deepEqual(days.map((d) => d.kind), ['day', 'stay', 'day']);
   const [d1, mid, last] = days;
   assert.equal(d1.heading, 'Day 1 · Mon Oct 4');
-  assert.deepEqual(d1.events.map((e) => e.text.split(' ')[0]), ['Leave', 'Depart', 'Arrive', 'Check']);
-  const arrive = d1.events[2];
+  assert.deepEqual(d1.events.map((e) => e.text.split(' ')[0]), ['Depart', 'Arrive', 'Check'] /* Kamal round 10: no Leave home */);
+  const arrive = d1.events[1];
   assert.equal(arrive.plus, 1); // SEA 7:05 am → LIS 8:15 am the next day
-  assert.equal(d1.events[3].plus, 1); // check-in is on the landing day
+  assert.equal(d1.events[2].plus, 1); // check-in is on the landing day
   assert.equal(mid.heading, `${plan.stay.nights} nights in Lisbon · ${plan.stay.name}`);
   assert.equal(mid.sub, 'Tue Oct 5 to Mon Oct 11');
   assert.equal(last.date, plan.stay.check_out_date); // check-out on the hotel's own day
@@ -162,7 +162,7 @@ test('#16: 2 cities: both stays, the change day with the between flight (or on y
 });
 
 test('#16: the page: a list with headings, the AI layout\'s "journey" slot (after the summary), tokens only, prints on one page', () => {
-  assert.match(app, /journey: tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\)\)/);
+  assert.match(app, /journey: tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)/);
   assert.match(app, /tripDaysHtml\(multiTripDays\(/);
   assert.match(app, /<ol class="tdays"/);
   assert.match(app, /<h5 class="tdh5">/);

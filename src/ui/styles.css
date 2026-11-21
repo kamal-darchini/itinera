@@ -2002,7 +2002,7 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 /* #3 one slim strip pinned at the top: the steps, and the summary in one short line beside them. */
 .opsum{position:static;border-bottom:0;padding:var(--s-2) 0 0}
 .opprogw{top:0}
-.opprogrow{display:flex;align-items:center;gap:var(--s-4);border-bottom:1px solid var(--mist)}
+.opprogrow{display:flex;align-items:center;gap:var(--s-4);border-bottom:1px solid var(--mist);min-height:2.75rem;box-sizing:border-box}
 .opprogw .opprog{flex:0 0 auto;border-bottom:0;padding:var(--s-1) 0}
 .opmini{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-meta);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
 @media (max-width:1099px){.opmini{display:none}}
@@ -2012,7 +2012,7 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 /* #7 one left edge: the plan head flush with the column; sections without an inset edge (the focus rule is drawn outside). */
 .op .ph{padding:var(--s-6) 0 0}
 .op #sec-plans > h3{font-size:var(--fs-h2);font-weight:300;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:var(--s-4) 0 0}
-.opsec{border-left:0;padding-left:0;margin-left:0;position:relative}
+.opsec{border-left:0;padding-left:0;margin-left:0;position:relative;display:flow-root}
 .opsec::before{content:"";position:absolute;left:calc(-1 * var(--s-3));top:0;bottom:0;width:2px;background:transparent;transition:background-color var(--dur-hover) var(--ease)}
 .opsec.ophl::before,.opsec.ophls::before{background:var(--terra)}
 /* #14 type on the scale. */

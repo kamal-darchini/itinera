@@ -741,7 +741,7 @@ test('Polish #2, #3, #7, #9: the total bar is pinned on desktop; one slim pinned
   assert.match(desk, /\.opsum\{position:static/, 'the full summary scrolls away');
   assert.match(desk, /\.opmini\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
   assert.match(desk, /\.op \.ph\{padding:var\(--s-6\) 0 0\}/);
-  assert.match(desk, /\.opsec\{border-left:0;padding-left:0;margin-left:0;position:relative\}/);
+  assert.match(desk, /\.opsec\{border-left:0;padding-left:0;margin-left:0;position:relative;display:flow-root\}/);
   assert.match(desk, /\.oppb\{border-radius:var\(--r-s\) var\(--r-s\) 0 0/);
   const { dom } = onResults();
   try {

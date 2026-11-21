@@ -1258,3 +1258,31 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mcmpact .btn{width:100%;justify-content:center;white-space:normal}
   .frow .mcmp{grid-column:2 / -1;grid-row:auto;justify-self:end}
 }
+/* ===== Decision #75 (Kamal round 10): hotel category shelves. One block, tokens only. ===== */
+.mrech{margin-top:var(--s-5)}
+.mrech + .mhotels{margin-top:var(--s-3)}
+.mshelf{min-width:0;max-width:100%;margin-top:var(--s-6)}
+.mshhd{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s-4)}
+.mshh{margin:0;font-size:var(--fs-body);font-weight:500;letter-spacing:var(--track-body)}
+.mshn{font-weight:400}
+.mshall{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.mshnav{display:inline-flex;gap:var(--s-2);margin-left:auto}
+.mshbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:var(--mist);color:var(--ink);cursor:pointer;transition:background var(--dur-hover) var(--ease),opacity var(--dur-hover) var(--ease)}
+.mshbtn:hover{background:var(--line-strong)}
+.mshbtn[aria-disabled="true"]{opacity:.4;cursor:default}
+.mshbtn[aria-disabled="true"]:hover{background:var(--mist)}
+.mshall:focus-visible,.mshbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mshsub{margin:0}
+/* The row scrolls sideways inside itself (the page never does); 6 px inset so the selected ring and focus outline show. */
+.mshtrack{display:grid;grid-auto-flow:column;grid-auto-columns:260px;gap:var(--s-4);margin:var(--s-2) -6px 0;padding:6px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:6px;scroll-behavior:smooth;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.mshtrack > .mcard{scroll-snap-align:start;min-width:0}
+.mshchip{display:inline-flex;align-items:center;gap:2px}
+@media (hover:none),(pointer:coarse){.mshnav{display:none}}
+@media (prefers-reduced-motion:reduce){.mshtrack{scroll-behavior:auto}.mshbtn{transition:none}}
+@media (max-width:640px){
+  /* Phones: a card is most of the screen wide, the next one peeking; photo on top, as on desktop. */
+  .mshtrack{grid-auto-columns:min(82%,300px);gap:var(--s-3)}
+  .mshelf .hcard .hsel{display:flex;flex-direction:column;padding:0 var(--s-3) var(--s-2)}
+  .mshelf .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
+  .mshelf .hcard .hph .pimg{aspect-ratio:3 / 2;border-radius:0}
+}

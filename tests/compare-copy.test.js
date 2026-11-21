@@ -134,7 +134,7 @@ test('#17 calm, keyboard and phone: tokens only, 44 px taps, stacked rows at 400
   assert.match(block, /\.mcmpact \.btn\{min-height:44px\}/);
   assert.match(block, /@media \(max-width:640px\)\{[\s\S]*\.mcmpt tr\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
   assert.match(block, /overflow-wrap:anywhere/);
-  assert.match(app, /'data-cmp', 'data-cmpuse', 'data-cmpclear', 'id'\]/, 'a redraw keeps focus on the toggle, Choose or Clear');
+  assert.match(app, /'data-cmp', 'data-cmpuse', 'data-cmpclear', (?:'data-[a-z]+', )*'id'\]/, 'a redraw keeps focus on the toggle, Choose or Clear');
   assert.match(app, /You can compare two \$\{kind\} at a time\. Clear one first\./);
 });
 

@@ -111,6 +111,7 @@ export function askRequest(c, turns, message, changes, today, page) {
     ...(page ? { page } : {}),
     // One page: the trip check as it stands (open questions, answered fields), so nothing answered is asked again.
     ...(c.tripCheck ? { trip_check: c.tripCheck } : {}),
+    ...(c.searching ? { searching: true } : {}),
     changes: (changes || []).slice(-6).map((x) => ({ when: x.when, what: x.what, kind: x.kind, run_id: x.run_id || '', from_run: x.from_run || '' })),
     turns: turns.slice(-ASK_SEND).map((t) => ({ role: t.role, text: askTurnText(t).slice(0, 600) })),
     // Only the previous reply's proposal can be run (the server checks it).

@@ -225,3 +225,15 @@ test('Round 2: the theme is kept per user (the session\'s username; "local" with
   assert.deepEqual(await readPrefs(store, 'kamal'), { theme: 'desert' });
   assert.equal(await readPrefs(store, 'ana'), null);
 });
+
+test('Round 2 (A): while the first search runs, a trip change is a proposal (paid, after a typed yes), not applied at once; the snapshot says the search is running', async () => {
+  const settings = liveSettings({});
+  const run = await storedRun();
+  const { budget } = budgetFor(settings, run.store);
+  const m = model([{ tools: [{ name: 'propose_brief_change', input: { nights: 5 } }] }, { reply: 'Search again with 5 nights?', said: 'trip' }]);
+  const r = await askItinera({ screen: 'trip', message: 'make it 5 nights', brief: run.brief, searching: true, today: '2026-11-16' },
+    { settings, budget, store: run.store, fetch: m.fn as any, sources: { sample: false }, data, env: ON, now: () => NOW });
+  assert.deepEqual(r.body.actions, [], 'nothing applied');
+  assert.ok(r.body.proposal && r.body.proposal.id, 'a proposal for the typed yes');
+  assert.match(m.reqs[0].messages[0].content[0].text, /"search_running":true/);
+});

@@ -62,6 +62,8 @@ export type ToolCtx = {
   /** ITINERA_ONE_PAGE: the one page's tools, and its sections as the page sent them. */
   onePage?: boolean;
   arrangement?: Arrangement | null;
+  /** One page: the first search is running; a trip change is a proposal (a typed yes restarts it). */
+  searching?: boolean;
 };
 
 export type ToolOut = { content: any; is_error?: boolean; label: string };
@@ -472,7 +474,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   if ('error' in r) return err(r.error, label);
   if (!r.ops.length) return err('That is already the trip: nothing would change.', label);
   // On Check your trip nothing has been searched yet: the change applies at once; Find plans then searches as usual.
-  if (c.screen === 'trip' || c.screen === 'home') {
+  if ((c.screen === 'trip' || c.screen === 'home') && !c.searching) {
     c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops, ...(c.onePage && input.guessed === true ? { guessed: true } : {}) });
     return { label, content: { changes: r.chips, applied: true, note: 'Applied to the trip on the page now (free). Say so in one sentence.' } };
   }

@@ -672,3 +672,56 @@ test('AC-N1: flag off, the page is today\'s: Home\'s box and Plan it; nothing of
   const page = fs.readFileSync(path.join(ROOT, 'app/page.tsx'), 'utf8');
   assert.match(page, /\{onePage \? null : <nav aria-label="Site"><a href="#\/trips">Your trips<\/a><a href="#\/how">How we pick<\/a><a href="#\/about">About<\/a><\/nav>\}/);
 });
+
+// ---- Round 2 (A) and (B), Kamal's acceptance points ----------------------------------------------
+
+test('Round 2 (A): the chat stays live while the search runs: a question is answered, a change is only proposed, and the typed yes restarts the search (the running one is dropped)', async () => {
+  const PROP = '44444444-2222-4333-8444-555555555555';
+  const script = (body) => {
+    if (body.message === 'is Lisbon walkable?') return { text: 'Yes, central Lisbon is compact but hilly.', source: 'general' };
+    if (body.message === 'make it 5 nights') return { text: 'Search again with 5 nights?', proposal: { id: PROP, chips: ['7 → 5 nights'] } };
+    if (body.message === 'yes') return { text: 'Starting again.', actions: [{ type: 'search', what: '7 → 5 nights', proposal_id: PROP, ops: [{ field: 'dates', value: { start: '2027-10-04', end: '2027-10-09' } }] }] };
+    return { text: 'Noted.' };
+  };
+  const { dom, searches, asks, S } = start('#/', { script });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'searching', 'the search runs');
+    const box = document.getElementById('askIn');
+    assert.ok(!box.disabled && !box.hasAttribute('disabled'), 'the input is never disabled during a search');
+    send('is Lisbon walkable?');
+    await until(() => asks.length === 1, 'answered');
+    assert.equal(asks[0].searching, true, 'the model is told the search is running');
+    assert.equal(state(), 'searching', 'a question changes nothing');
+    send('make it 5 nights');
+    await until(() => asks.length === 2 && /Search again/.test(lastTurn()), 'a proposal');
+    assert.equal(searches.length, 1, 'no search without the yes');
+    send('yes');
+    await until(() => searches.length === 2, 'the yes restarts the search');
+    await until(() => state() === 'results', 'results');
+    assert.equal(S.brief.dates.end, '2027-10-09', 'the results are the new search\'s');
+  } finally { dom.restore(); }
+});
+
+test('Round 2 (B): the steps bar is its own sticky strip at the top of the page column, outside the sections, in every step and on the plan', async () => {
+  const { dom } = onResults(`#/trip/${RUN}`, { script: [{ text: 'Moved.', actions: [{ type: 'show', what: 'Moved', steps: [step('expand', 'checks')] }] }] });
+  try {
+    const bar = document.getElementById('opProg');
+    assert.equal(bar.parentNode.id, 'op', 'a strip of the page itself');
+    assert.ok(!bar.hidden && bar.querySelector('.opprog'));
+    assert.equal(document.querySelector('#opSecs .opprog'), null, 'not inside a section the AI can move');
+    click(document.querySelector('#mixWrap [data-step="hotel"]'));
+    assert.ok(!document.getElementById('opProg').hidden && nowStep() === 'Lisbon hotel');
+    send('what did you check?');
+    await until(() => document.getElementById('sec-checks'), 'an arrangement');
+    assert.equal(document.getElementById('opProg').parentNode.id, 'op', 'unmoved by show');
+    click(document.getElementById('mixReview'));
+    assert.equal(state(), 'plan');
+    assert.ok(!document.getElementById('opProg').hidden && nowStep() === 'Your plan');
+  } finally { dom.restore(); }
+  const pre = start('#/');
+  try { assert.ok(document.getElementById('opProg').hidden, 'no steps before the results'); } finally { pre.dom.restore(); }
+  assert.match(css, /\.opprogw\{position:sticky;top:var\(--op-sum-h,0px\);z-index:5;background:var\(--bg\)/);
+  assert.match(css, /\.opsum\{position:sticky;top:0;z-index:6/, 'the summary above it on wide screens');
+  assert.match(css, /@media \(max-width:640px\)\{\.opsum\{position:static\}/, 'phones pin only the steps bar');
+});

@@ -1989,3 +1989,9 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 .opmix .msteps{display:none}
 @media (max-width:640px){.oppk{display:none}.opprog{gap:var(--s-1)}}
 @media (max-width:980px),(pointer:coarse){.oppb{min-height:44px}}
+/* Round 2 (B): the steps bar stays at the top of the page column the whole time (under the pinned summary on wide screens). */
+:root{--op-sum-h:0px}
+.opprogw{position:sticky;top:var(--op-sum-h,0px);z-index:5;background:var(--bg);margin-top:var(--s-4)}
+.opprogw[hidden]{display:none}
+.opprogw .opprog{margin:0;padding:var(--s-2) 0}
+.opprogw + .opchatslot + .opsecs > .opsec:first-child{margin-top:var(--s-5)}

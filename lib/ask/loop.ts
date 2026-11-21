@@ -160,13 +160,13 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const changes = cleanChanges(input.changes);
   const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
   const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck: cleanTripCheck(input.trip_check) } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck: cleanTripCheck(input.trip_check), searching: input.searching === true } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
-    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null } : {}),
+    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching: input.searching === true && !result } : {}),
   };
   const toolResults: any[] = [];
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];

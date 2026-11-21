@@ -4891,6 +4891,7 @@ function opShell() {
     </section>
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
+    <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
     <div class="opsecs" id="opSecs"></div>
     <div class="opbook" id="opBook" hidden></div>
@@ -4929,6 +4930,7 @@ function opDrawSummary() {
   box.hidden = false;
   const qs = S.result ? [] : opOpenQuestions(S.brief);
   opById('opSumLine').innerHTML = summaryHtml(summaryItems(briefChips(S.brief), qs));
+  opPinOffset();
 }
 
 /** The status line's contents (one quiet line, or the search's steps while it runs). */
@@ -5287,6 +5289,8 @@ function opDropPlanSections() {
   const book = opById('opBook');
   if (book) { book.hidden = true; book.innerHTML = ''; }
   document.body.classList.remove('opbooked');
+  const bar = opById('opProg');
+  if (bar && !S.result) { bar.hidden = true; bar.innerHTML = ''; }
 }
 
 // ---- Results and the chosen plan ---------------------------------------------------------------
@@ -5493,9 +5497,31 @@ function opGoToStep(step) {
 function opDrawSteps() {
   const r = S.result;
   if (!r.plans.length) { opPlansSection(opPlansTableHtml(null)); return; }
-  const el = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2>${opProgressHtml()}<div id="mixWrap">${mixHtml()}</div>`);
+  opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2><div id="mixWrap">${mixHtml()}</div>`);
   wireMix();
-  opWireProgress(el);
+  opShowProgress();
+}
+
+/**
+ * Kamal, round 2 (B): the steps bar is its own strip at the top of the page column, sticky the whole
+ * time (under the summary line where that is pinned), outside the sections, so neither scrolling nor
+ * the AI's arrangement moves it; it never covers the chat (the chat has its own column or bar).
+ */
+function opShowProgress() {
+  const bar = opById('opProg');
+  if (!bar) return;
+  const on = Boolean(S.result && S.result.plans.length);
+  bar.hidden = !on;
+  bar.innerHTML = on ? opProgressHtml() : '';
+  if (on) opWireProgress(bar);
+  opPinOffset();
+}
+/** Where the steps bar pins: right under the summary line when the summary is pinned (wide screens), else at the top. */
+function opPinOffset() {
+  const sum = opById('sec-summary');
+  let h = 0;
+  try { h = sum && !sum.hidden && getComputedStyle(sum).position === 'sticky' ? Math.round(sum.getBoundingClientRect().height) : 0; } catch { h = 0; }
+  document.documentElement.style.setProperty('--op-sum-h', `${h}px`);
 }
 
 function opDrawResults() {
@@ -5543,8 +5569,8 @@ function opDrawPlan(key) {
   const panel = scratch.querySelector('.panel');
   const ph = scratch.querySelector('.ph');
   opDropPlanSections();
-  const plans = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your plan</h2>${opProgressHtml()}`);
-  opWireProgress(plans);
+  const plans = opPlansSection('<h2 class="oph sr" tabindex="-1">Your plan</h2>');
+  opShowProgress();
   if (ph) plans.appendChild(ph);
   const box = opById('opSecs');
   OP.present = ['plans'];
@@ -5928,7 +5954,10 @@ export function opAskHooks() {
       if (OP.filters) Object.assign(picked, { flight_filters: OP.filters.flight_filters, hotel_filters: OP.filters.hotel_filters, hotel_sort: OP.filters.hotel_sort });
       // The trip check as it stands, so the model sees what is answered and never asks it again.
       const tripCheck = !S.result && S.brief ? { open: opOpenQuestions(S.brief).map((q) => ({ id: q.id, text: opQuestionText(q) })), answered: [...OP.answered] } : null;
-      return { screen, runId: S.result ? S.runId || null : null, brief: S.brief, picked, ...(tripCheck ? { tripCheck } : {}) };
+      // Round 2 (A): while the first search runs, the chat stays live; a trip change there is a
+      // proposal, and the typed yes restarts the search (the running one is cancelled cleanly).
+      const searching = st === 'searching';
+      return { screen, runId: S.result ? S.runId || null : null, brief: S.brief, picked, ...(tripCheck && !searching ? { tripCheck } : {}), ...(searching ? { searching: true } : {}) };
     },
     arrangement() {
       if (!OP.arr || !S.result) return null;
@@ -6009,6 +6038,7 @@ function startOnePage() {
   document.documentElement.dataset.onePage = 'true';
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);
+  window.addEventListener('resize', opPinOffset);
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
   wireShareMenu();
   opShell();

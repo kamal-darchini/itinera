@@ -240,7 +240,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null }) {
+export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -276,6 +276,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       changes_this_trip: o.changes,
       pending_proposal: o.pendingProposal || null,
       trip_check: o.tripCheck || null,
+      search_running: o.searching ? true : null,
       recent_turns: turns,
     });
   };

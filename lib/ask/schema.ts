@@ -203,7 +203,7 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
   if (o.onePage === true) {
     lines.splice(lines.length - 2, 0,
       '7. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
-      '8. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, and the fields already answered; never ask an answered field again): read their words and settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts by itself once nothing is left to settle.',
+      '8. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, and the fields already answered; never ask an answered field again): read their words and settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts by itself once nothing is left to settle. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
       '9. "Change theme" is pick_theme. "Share this" is share_link. Choosing a plan by words ("the middle one") is choose_option with kind plan.');
   }
   return lines.join('\n');

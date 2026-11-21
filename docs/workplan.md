@@ -3,6 +3,17 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **Backlog order (Kamal, 2026-11-21, #82):**
+  - **Now:** #27 shift a night; #21 keyboard and contrast.
+  - **Next:**
+    - horizontal trip timeline (Plan hero);
+    - #23 follow-ups.
+  - **Later, in order:**
+    1. #30 family access: ask Kamal for the emails.
+    2. #29 Ask Itinera chat.
+    3. Trains between cities.
+    4. Rating card decision.
+  - Dropped: stacking the suggested-plans table on phones.
 - **2026-11-21 (night): live = rev 00075.**
   - **New since 00068:**
     - hotel category chips (#80);

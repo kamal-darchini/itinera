@@ -160,7 +160,7 @@ test('audit 7: one "Checked" line per section (providers in the tooltip), no per
   assert.equal(sectionChecked([], c).text, '');
   // The subtitle no longer repeats the trip (the chips say it) or "lowest price first".
   assert.match(app, /return `Each plan is one flight and one stay\.\$\{r\.closest \? ' Closest first\.' : ''\}`;/);
-  assert.match(css, /\.studio\{width:100%;max-width:1120px;margin-inline:auto;padding-inline:var\(--gutter\)\}/);
+  assert.match(css, /\.studio\{width:100%;max-width:1520px;margin-inline:auto;padding-inline:var\(--gutter\)\}/);
   assert.match(css, /@media \(max-width:600px\)\{:root\{--gutter:16px\}\}/);
   assert.match(css, /\.rail \.edit,\.copylink\{align-items:center;min-height:44px\}/);
   // Radios: 22 px, a 1.5 px ring; selected an ink dot in a 2 px ink ring; on photos a 32 px scrim.

@@ -1393,6 +1393,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .mcatp .mhotels{grid-template-columns:minmax(0,1fr)}
 @container (min-width:26.25rem){.mcatp .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (min-width:40rem){.mcatp .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (min-width:62rem){.mcatp .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}} /* wide laptops: 4 hotels a row */
 @media (max-width:640px){
   /* Phones: only the chip row scrolls sideways (the page never does), with a fade at its edge. */
   .mcats{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:calc(-1 * var(--gutter));padding-inline:var(--gutter);-webkit-mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent);mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent)}
@@ -1500,7 +1501,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media (prefers-reduced-motion:reduce){.mcat{transition:none}}
 /* ===== Designer audit (Plans): one naming system, shorter cards, steady lists, calm radios. Tokens only. ===== */
 /* One content container for the trip strip (rail), Plans main and the skeletons. */
-.studio{width:100%;max-width:1120px;margin-inline:auto;padding-inline:var(--gutter)}
+.studio{width:100%;max-width:1520px;margin-inline:auto;padding-inline:var(--gutter)} /* Kamal: use the laptop's width (was 1120px) */
 .studio > .rail{padding-left:0}
 .studio > .stage{padding-right:0}
 @media (max-width:980px){:root{--gutter:24px}.studio > .rail,.studio > .stage{padding-left:0;padding-right:0}}

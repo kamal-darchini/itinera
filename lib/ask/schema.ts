@@ -123,8 +123,11 @@ export function askTools(o: { onePage?: boolean } = {}) {
       input_schema: obj({ proposal_id: str('The proposal_id from your previous reply (pending_proposal in the snapshot).') }),
     },
   ];
-  if (one) tools.push(...onePageTools());
-  return tools.map((t) => ({ ...t, strict: true }));
+  const out = tools.map((t) => ({ ...t, strict: true }));
+  // The one page's two tools are not strict: twelve strict tools made the API's compiled grammar
+  // too large (live, HTTP 400). Their input is checked in code anyway (showApply, step by step).
+  if (one) out.push(...onePageTools().map((t) => ({ ...t, strict: false })));
+  return out;
 }
 export const ASK_TOOL_NAMES = askTools().map((t) => t.name);
 export const ASK_TOOL_NAMES_ONE_PAGE = askTools({ onePage: true }).map((t) => t.name);

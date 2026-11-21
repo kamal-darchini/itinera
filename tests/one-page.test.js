@@ -338,13 +338,15 @@ test('AC-N9: on the page, show changes the view only: brief, filters, picks and 
 
 test('AC-N10: an unknown id, a fixed section, mixed kinds and > 3 steps are refused and change nothing', () => {
   const d = defaultArrangement(PAGE_CTX.present);
-  for (const steps of [[step('hide', 'hotels-in-rome')], [step('hide', 'summary')], [step('reorder', '', [], ['status', 'plans'])], [step('compare', '', ['flight:f1', 'hotel:h1'])], [step('compare', '', ['flight:f1', 'flight:nope'])],
+  for (const steps of [[step('hide', 'hotels-in-rome')], [step('hide', 'summary')], [step('reorder', '', [], ['status', 'summary'])], [step('reorder', '', [], ['stay', 'nowhere'])], [step('compare', '', ['flight:f1', 'hotel:h1'])], [step('compare', '', ['flight:f1', 'flight:nope'])],
     [step('focus', 'journey'), step('focus', 'costs')], [step('hide', 'costs'), step('hide', 'journey'), step('hide', 'stay'), step('hide', 'flight')], [step('collapse', 'book')], [step('dance', 'plans')]]) {
     const r = showApply(d, steps, PAGE_CTX);
     assert.equal(r.ok, false, JSON.stringify(steps));
     assert.ok(r.error && !/undefined/.test(r.error), r.error);
   }
   assert.match(showApply(d, [step('hide', 'hotels-all-rome')], PAGE_CTX).error, /There is no All hotels in Rome on this page/);
+  // Live: the model named the whole page, fixed lines included; they simply stay first.
+  assert.deepEqual(showApply(d, [step('reorder', '', [], ['summary', 'status', 'stay', 'plans'])], PAGE_CTX).arr.order.slice(0, 2), ['stay', 'plans']);
 });
 
 test('AC-N11/N12: "undo" restores the previous arrangement exactly; "reset the page" restores the default; filters survive reset; every change is said and marked', async () => {

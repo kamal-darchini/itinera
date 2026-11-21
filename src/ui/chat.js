@@ -652,3 +652,11 @@ function askOnKeyOne(e) {
     if ((e.shiftKey && at <= 0) || (!e.shiftKey && at === items.length - 1) || at < 0) { e.preventDefault(); items[next].focus(); }
   }
 }
+
+/** One page: a quiet waiting line while the page itself reads ("Reading your trip…"); '' ends it. */
+export function askWaiting(text) {
+  if (!ASK.started || !ASK.one) return;
+  ASK.pending = Boolean(text);
+  ASK.waiting = text || '';
+  askDraw();
+}

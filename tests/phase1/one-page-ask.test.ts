@@ -80,7 +80,7 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, true);
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; show is checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {

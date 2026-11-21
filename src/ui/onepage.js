@@ -151,8 +151,12 @@ export function showApply(arr0, steps, page) {
       continue;
     }
     if (op === 'reorder') {
-      if (!order.length) return bad('Say the new order of the sections.');
-      for (const x of order) if (isFixed(x) || x === 'book' || !onPage(x)) return bad(nope(x));
+      // The summary and status lines always lead (§6), so naming them in the order changes nothing
+      // (live: the model listed the whole page, fixed lines included).
+      const movable = order.filter((x) => !isFixed(x) && x !== 'book');
+      if (!movable.length) return bad('Say the new order of the sections that can move.');
+      for (const x of movable) if (!onPage(x)) return bad(nope(x));
+      order.splice(0, order.length, ...movable);
       const rest = arr.order.filter((x) => !order.includes(x));
       const next = [...order.filter((x, i) => order.indexOf(x) === i), ...rest];
       const moved = next.filter((x, i) => arr.order.indexOf(x) !== i);

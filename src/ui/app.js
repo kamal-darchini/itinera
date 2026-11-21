@@ -56,7 +56,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../cu
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askRouteOne } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askRouteOne, askWaiting } from './chat.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
@@ -4929,6 +4929,7 @@ async function opStartTrip(text) {
   OP.reading = true;
   OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = '';
   opDraw();
+  askWaiting(OP_COPY.reading);
   try {
     const read = await BACKEND.read(S.text, todayLocal());
     S.brief = read.brief;
@@ -4940,6 +4941,7 @@ async function opStartTrip(text) {
     S.readText = null;
   }
   OP.reading = false;
+  askWaiting('');
   S.config = DATA.config;
   S.relaxed = [];
   S.undo = [];
@@ -4989,7 +4991,9 @@ async function opFallbackAnswer(message) {
   if (q && q.ai) OP.aiDone.push(q.ai);
   const text = `${S.text}\n${OP.answers.join('\n')}`;
   let next = null;
+  askWaiting(OP_COPY.reading);
   try { next = (await BACKEND.read(text, todayLocal())).brief; } catch { next = parseTrip(text, DATA.places, todayLocal()); }
+  askWaiting('');
   S.brief = reapplySet(next, S.brief, DATA.places);
   opAfterBrief();
 }

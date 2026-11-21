@@ -1934,7 +1934,7 @@ body.opdock .page{margin-right:var(--ask-w)}
 body.opphone .page{padding-bottom:var(--op-dock,0px)}
 body.opphone .foot{margin-bottom:var(--s-4)}
 @media (max-width:1099px){body.opdock .page{margin-right:auto}}
-@media (max-width:640px){.op{padding:var(--s-5) var(--gutter) var(--s-7)}.op[data-state="empty"]{padding-top:var(--s-6)}.opsecs > .opsec{margin-top:var(--s-6)}.opsumline{font-size:var(--fs-body)}}
+@media (max-width:640px){.opsum{position:static}.op{padding:var(--s-5) var(--gutter) var(--s-7)}.op[data-state="empty"]{padding-top:var(--s-6)}.opsecs > .opsec{margin-top:var(--s-6)}.opsumline{font-size:var(--fs-body)}}
 @media print{.opchat,.opstrip{display:none!important}body.opdock .page{margin-right:0}}
 .opstrip{display:none}
 .askp.opbar .opstrip:not([hidden]){display:-webkit-box}

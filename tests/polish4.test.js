@@ -41,7 +41,7 @@ test('P4-10: every journey row carries one of the six glyphs, and only the Book 
   assert.equal(rows[0].icon, 'leave');
   const block = app.match(/const ICONS = \{([\s\S]*?)\n\};/)[1];
   assert.deepEqual([...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]).sort(), [...six].sort());
-  assert.equal((app.match(/\$\{icon\(/g) || []).length, 1); // the Book step cell (decision #71 removed the Journey section)
+  assert.equal((app.match(/\$\{icon\(/g) || []).length, 2); // the Book step cell and the day-by-day nights row (roadmap #16; decision #71 removed the Journey section)
   assert.doesNotMatch(app, /<h4>Journey<\/h4>/);
   assert.equal((app.match(/leaveCell\(/g) || []).length, 3); // the leave-home time moved into both summary strips
 });

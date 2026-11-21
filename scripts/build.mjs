@@ -29,6 +29,7 @@ const MODULES = [
   'src/curation/present.js',
   'src/curation/journey.js',
   'src/curation/present-multi.js',
+  'src/curation/handoff.js',
   'src/curation/layout.js',
   'src/curation/engine.js',
   'src/curation/multi.js',

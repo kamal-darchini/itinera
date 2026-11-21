@@ -60,9 +60,9 @@ test('L4-D3: an estimated price reads "Our estimate, not a live price"; a test-m
   assert.match(p.rows[1].what.subs.at(-1), /^Ask Casa Graça about pets before you book\.$/);
   assert.equal(p.rows[1].link, null);
   assert.equal(p.rows[1].no_link, 'No booking link (test mode)');
-  // The page renders the panel as a 4-column stacked table, the "Book →" label unchanged.
-  assert.match(app, /<th scope="col">Step<\/th><th scope="col">What<\/th><th scope="col">We saw<\/th><th scope="col" class="r">Link<\/th>/);
-  assert.match(app, /data-l="What"/);
+  // Roadmap #15: the page renders one hand-off block per part (it replaced the 4-column table), the "Book →" label unchanged.
+  assert.match(app, /<section class="hoff">/);
+  assert.match(app, /esc\(NO_LINK_TEST_TEXT\)/);
   assert.match(app, /'Close' : 'Book →'/);
 });
 
@@ -136,7 +136,8 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   assert.equal(panel(st({ room: { ...base.stay.room, rooms: 2 } })).rows[1].hint2, "Choose 2 rooms on the site; the link doesn't set the room count.");
   assert.equal(panel(st({ room: { ...base.stay.room, rooms: 3 } })).rows[1].hint2, "Choose 3 rooms on the site; the link doesn't set the room count.");
   assert.equal(panel(base).rows[1].hint2, '');
-  assert.match(app, /\$\{sub\(x\.hint\)\}\$\{sub\(x\.hint2\)\}/);
+  // Roadmap #15: the hand-off block shows the link's hint under it; the room count sits on the Room line (tests/handoff-timeline.test.js).
+  assert.match(app, /\$\{link\(x\.button\)\}\$\{x\.hint \? `<small>\$\{esc\(x\.hint\)\}<\/small>` : ''\}/);
   const all = [result.plans[1], base, st({ price_type: 'estimate' }), st({ unconfirmed: ['pets'] })].map((x) => JSON.stringify(panel(x)));
   for (const [i, j] of all.entries()) {
     assert.equal(/Book on/.test(j), i === 0, `"Book on" only in (a): ${i}`);
@@ -144,10 +145,8 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   }
 });
 
-test('AC86: the Book panel stacks on phones with What / We saw / Link labels and is never cut off', () => {
-  assert.match(app, /data-l="What"/);
-  assert.match(app, /data-l="We saw"/);
-  assert.match(app, /data-l="Link"/);
+test('AC86: the Book panel stacks on phones (roadmap #15: labelled hand-off rows, one column ≤ 640 px) and is never cut off', () => {
+  assert.match(app, /<dl class="hol">/);
   const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
   assert.match(css, /\.book\.open\{max-height:640px;overflow:auto\}/);
   assert.match(css, /\.book\.open\{max-height:900px\}/); // ≤ 640 px: the stacked table (about 700 px) shows whole

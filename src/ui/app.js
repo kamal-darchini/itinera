@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts,
+  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts, NO_LINK_TEST_TEXT,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -44,6 +44,7 @@ import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
+import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -2589,6 +2590,38 @@ function stayAltHtml(row, anchorLabel, priceLabel) {
 }
 
 /**
+ * Roadmap #15: the Book drawer's hand-off, one block per flight and per stay: what to
+ * pick on the other site, the price we saw (source and age), and a button that says
+ * where it opens (new tab, rel=noopener, ↗). Lines come from src/curation/handoff.js.
+ */
+function handoffHtml(blocks) {
+  const line = (x) => `<div><dt>${esc(x.label)}</dt><dd>${nwText(x.text)}${x.sub ? `<small>${nwText(x.sub)}</small>` : ''}</dd></div>`;
+  return `<div class="hoffs">${blocks.map((x) => `<section class="hoff">
+    <h4 class="hoh">${bookStepHtml(x.title)}</h4>
+    <dl class="hol">${x.lines.map(line).join('')}</dl>
+    <p class="hop"><span class="strong num">${esc(x.price.main)}</span>${x.price.subs.map((t) => `<small>${esc(t)}</small>`).join('')}</p>
+    <p class="hoa">${x.button ? `${link(x.button)}${x.hint ? `<small>${esc(x.hint)}</small>` : ''}` : `<span class="small ash">${esc(NO_LINK_TEST_TEXT)}</span>`}</p>
+    <p class="hon">${esc(x.note)}</p>
+  </section>`).join('')}</div>`;
+}
+
+/**
+ * Roadmap #16: the trip day by day, a calm vertical list. A day has its heading and its
+ * times (local, as the flight line shows them; "+1" when an event falls on a later
+ * date); the nights between are one collapsed row.
+ */
+function tripDaysHtml(days) {
+  const ev = (e) => `<li><span class="tdt num">${e.time ? nwText(e.time) : ''}${e.plus > 0 ? ` <span class="tdp"><span aria-hidden="true">+${e.plus}</span><span class="sr">${e.plus === 1 ? 'next day' : `${e.plus} days later`}</span></span>` : ''}</span><span class="tdx">${nwText(e.text)}</span></li>`;
+  const item = (d) => (d.kind === 'stay'
+    ? `<li class="tdn">${icon('stay')}<div><h5 class="tdh5">${esc(d.heading)}</h5><small>${esc(d.sub)}</small></div></li>`
+    : `<li class="tdd"><h5 class="tdh5">${esc(d.heading)}</h5><ul class="tde">${d.events.map(ev).join('')}</ul></li>`);
+  return `<div class="sect tdsect">
+          <div class="sect-h"><h4>Day by day</h4></div>
+          <ol class="tdays" aria-label="Your trip, day by day">${days.map(item).join('')}</ol>
+        </div>`;
+}
+
+/**
  * Loop 8 (R57, R58; Designer L8-D4, L8-D5): the plan page for a 2-city trip.
  * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
  * Phase 2 shows Lowest price only, so there are no swaps here yet (L9).
@@ -2636,6 +2669,8 @@ function renderMultiPlan(key) {
         <p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}
         ${notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join('')}
 
+        ${tripDaysHtml(multiTripDays(plan, c))}
+
         <div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
           <div class="tl">${flights.map(flightGroup).join('')}</div>
@@ -2656,10 +2691,7 @@ function renderMultiPlan(key) {
       <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
         <h3 class="bookh">Book in ${book.rows.length} steps</h3>
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
-        <table class="tbl stack"><caption class="sr">Book each part, flights first</caption>
-          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${bookStepHtml(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
-        </table>
+        ${handoffHtml(multiHandoffBlocks(plan, c))}
         ${book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
@@ -2728,6 +2760,8 @@ function renderPlan(key) {
   // Roadmap #2 (c): an alternative leads with its code-built trade-off; the AI line shows only when it agrees.
   const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
   const planParts = {
+    // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
+    journey: tripDaysHtml(tripDays(plan, { ...c, places: DATA.places })),
     why: `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`,
     flight_timeline: `<div class="sect">
           <div class="sect-h"><h4>Flight</h4></div>
@@ -2768,10 +2802,7 @@ function renderPlan(key) {
       <div class="book${S.bookOpen ? ' open' : ''}" id="book"><div class="in">
         <h3 class="bookh">Book in ${book.rows.length} steps</h3>
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
-        <table class="tbl stack"><caption class="sr">Book each part, flight first</caption>
-          <thead><tr><th scope="col">Step</th><th scope="col">What</th><th scope="col">We saw</th><th scope="col" class="r">Link</th></tr></thead>
-          <tbody>${book.rows.map((x) => `<tr><td class="head strong">${bookStepHtml(x.step)}</td><td data-l="What">${esc(x.what.main)}${x.what.subs.map(sub).join('')}</td><td data-l="We saw">${esc(x.saw.main)}${x.saw.subs.map(sub).join('')}</td><td class="r" data-l="Link">${x.link ? `${link(x.link)}${sub(x.hint)}${sub(x.hint2)}` : `<span class="small ash">${esc(x.no_link)}</span>`}</td></tr>`).join('')}</tbody>
-        </table>
+        ${handoffHtml(handoffBlocks(plan, { ...c, places: DATA.places }))}
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">

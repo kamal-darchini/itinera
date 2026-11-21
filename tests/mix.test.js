@@ -71,7 +71,7 @@ test('#72: the page: suggested chips, radio groups, a sticky bar with Review pla
   assert.match(app, /<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:<\/span>/);
   // Decision #74: one radio group per step, its heading the label (the flight step's is mfH).
   assert.match(app, /role="radiogroup" aria-labelledby="\$\{hid\}">/);
-  assert.match(app, /flightBlock\(all, flight, 'mixf', 'mfH', flabels\)/);
+  assert.match(app, /flightBlock\(all, flight, 'mixf', 'mfH', flabels, 'trip'\)/);
   assert.match(app, /<h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel<\/h3>/);
   assert.match(app, /<div class="mixbar" role="region" aria-label="Your selection">/);
   assert.match(app, /id="mixReview"\$\{pick\.total === null \? ' disabled' : ''\}>Review plan →<\/button>/);

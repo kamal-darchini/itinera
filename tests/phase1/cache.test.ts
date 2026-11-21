@@ -144,7 +144,7 @@ test('Cache: sample data, the switch at 0 and a run with a failed part are never
     await runSearch(brief, {}, { settings: s, budget, store, sources: chooseSources(s, {}), fetch: (() => { throw new Error('no'); }) as any, data, now: () => NOW, newId: () => id }, () => {});
     assert.equal((await store.getRun(id))!.cache, undefined);
   }
-  assert.equal(store.briefCache.size, 0);
+  assert.equal([...store.briefCache.values()].filter((e: any) => !e.picks).length, 0);
   // ITINERA_RESULT_CACHE_MIN=0: off.
   const off = harness({ ITINERA_RESULT_CACHE_MIN: '0' });
   await off.run(brief);
@@ -154,7 +154,7 @@ test('Cache: sample data, the switch at 0 and a run with a failed part are never
   const h = harness({}, failing);
   const first = await h.run(brief);
   assert.ok(first.result, 'the search still shows plans');
-  assert.equal(h.store.briefCache.size, 0);
+  assert.equal([...h.store.briefCache.values()].filter((e: any) => !e.picks).length, 0);
   assert.equal((await h.run(brief)).run!.cache, 'miss');
 });
 

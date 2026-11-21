@@ -28,6 +28,8 @@ import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
 
 const BASE = 'https://api.liteapi.travel/v3.0';
+/** The fewest hotels the list call asks for (one call either way; only the priced pool is capped). */
+const LIST_MIN = 200;
 const TYPES_TTL_MS = 24 * 3600 * 1000;
 
 // Hotel types rarely change: one call per server instance per day. The type
@@ -356,7 +358,10 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     const usable = (body: any) => (body?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
 
     // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
-    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, 'hotels');
+    // The list asks for at least 200 hotels even when fewer are priced (2-city: 100): which hotels LiteAPI
+    // sends for a smaller limit is its own order, so the nearest `limit` of a wider list keeps the pool
+    // the same from run to run (Kamal: "ensure the hotels are consistent"). Same one call; no rates added.
+    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${Math.max(limit, LIST_MIN)}`, { headers }, 'hotels');
     stats.hotels = (content?.data || []).length;
     // Nearest first, so the first rates batches cover the hotels most likely to pass S1.
     const dist = (h: any) => (h.latitude - anchor.lat) ** 2 + ((h.longitude - anchor.lng) * Math.cos((anchor.lat * Math.PI) / 180)) ** 2;
@@ -366,7 +371,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     //    the anchor. Used only when the radius query gave nothing usable.
     if (!hotels.length) {
       stats.query = 'city';
-      content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, 'hotels');
+      content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, LIST_MIN)}`, { headers }, 'hotels');
       stats.hotels += (content?.data || []).length;
       hotels = usable(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
     }

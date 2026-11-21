@@ -7874,6 +7874,260 @@ function cabinErrorText(cabin) {
   return `Couldn't load ${CABIN_TEXT[cabin] || cabin} prices. Try again`;
 }
 
+// ---- src/curation/price-watch.js -------------------------------------------
+// ============================================================================
+// PRICES CHANGED SINCE YOU LOOKED (roadmap #23).
+//
+//   pwRecord(result, meta)                     → the small price record kept with a run
+//   pwEntryForPick(result, pick)               → the traveler's kept pair as a record entry
+//   pwCompare(prev, newResult, meta)           → { change, pick, history } or { refused }
+//   pwHeadline(change, opts) / pwAgesLine(change, nowMs, opts) / pwHistoryRows(change)
+//
+// Plain code over stored numbers: no call, no model. "Check prices again" is the one
+// normal search it reuses; the compare reads the earlier run's record and adds 0 calls.
+// A part is matched by the same flight (its id, or the same airline, cabin and times)
+// and the same hotel (hotel_id, else the stay id, with the same check-in and check-out).
+// Sample prices are never compared, with each other or with live ones.
+// ============================================================================
+
+
+const PW_VERSION = 1;
+/** How many checks of one pair the record keeps (newest last). */
+const PW_HISTORY_MAX = 12;
+/** The history list shows from this many checks (the first, a re-check, and one more). */
+const PW_HISTORY_MIN = 3;
+
+const pwNum = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : null);
+const pwKnown = (v) => typeof v === 'string' && v && v !== 'missing';
+
+/** A flight's match key: the airline, the cabin and every direction's departure and arrival. */
+function pwFlightSig(f) {
+  const dirs = (f && f.directions) || [];
+  if (!dirs.length) return null;
+  const airline = f.airline || (dirs[0] && dirs[0].airline) || '';
+  return [airline, f.cabin || '', ...dirs.map((d) => `${d.dep || ''}>${d.arr || ''}`)].join('|');
+}
+
+/** A stay's match key: the hotel (hotel_id, else the stay id) and its dates. */
+function pwStaySig(s) {
+  if (!s) return null;
+  const hotel = pwKnown(s.hotel_id) ? `h:${s.hotel_id}` : `id:${s.id}`;
+  return `${hotel}|${s.check_in_date || ''}|${s.check_out_date || ''}`;
+}
+
+const pwFlightPart = (f) => ({ id: f.id, sig: pwFlightSig(f), total: pwNum(f.total) });
+const pwStayPart = (s) => ({ id: s.id, sig: pwStaySig(s), total: pwNum(s.total), name: typeof s.name === 'string' ? s.name.slice(0, 80) : '' });
+
+/** Every flight and stay offer in a result (one city or two), each id once. */
+function pwOffers(result) {
+  const flights = new Map();
+  const stays = new Map();
+  const seen = new Set();
+  const walk = (v, depth) => {
+    if (!v || typeof v !== 'object' || depth > 8 || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    if (v.kind === 'flight' && typeof v.id === 'string') { if (!flights.has(v.id)) flights.set(v.id, v); return; }
+    if (v.kind === 'stay' && typeof v.id === 'string') { if (!stays.has(v.id)) stays.set(v.id, v); return; }
+    for (const k of Object.keys(v)) walk(v[k], depth + 1);
+  };
+  walk(result, 0);
+  return { flights: [...flights.values()], stays: [...stays.values()] };
+}
+
+const pwList = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+
+/** A plan (one city: flight + stay; two cities: flights + stays) as a record entry. */
+function pwPlanEntry(p) {
+  const fl = pwList(p.flights || p.flight).filter(Boolean);
+  const st = pwList(p.stays || p.stay).filter(Boolean);
+  if (!fl.length || !st.length) return null;
+  return { key: p.key || null, f: fl.map(pwFlightPart), s: st.map(pwStayPart), total: pwNum(p.total) };
+}
+
+/** The pair the traveler kept (#18 pick ids), looked up in that run's own offers; null when unknown. */
+function pwEntryForPick(result, pick) {
+  if (!result || !pick) return null;
+  const { flights, stays } = pwOffers(result);
+  const fIds = pwList(pick.f);
+  const sIds = pwList(pick.s);
+  if (!fIds.length || !sIds.length) return null;
+  const fl = fIds.map((id) => flights.find((f) => f.id === id));
+  const st = sIds.map((id) => stays.find((s) => s.id === id));
+  if (fl.some((x) => !x) || st.some((x) => !x)) return null;
+  const f = fl.map(pwFlightPart);
+  const s = st.map(pwStayPart);
+  return { key: 'pick', f, s, total: pwSum([...f, ...s]) };
+}
+
+function pwSum(parts) {
+  if (parts.some((p) => !Number.isFinite(p.total))) return null;
+  return pwNum(parts.reduce((n, p) => n + p.total, 0));
+}
+
+/**
+ * The record a finished run keeps with its snapshot: each suggested plan's parts and
+ * totals, when they were checked and whether they were sample prices.
+ * meta = { runId, checkedAt (ISO), sample, briefSig }.
+ */
+function pwRecord(result, meta) {
+  const plans = ((result && result.plans) || []).map(pwPlanEntry).filter(Boolean).slice(0, 6);
+  return { v: PW_VERSION, run_id: meta.runId, checked_at: meta.checkedAt, sample: Boolean(meta.sample), brief_sig: meta.briefSig || '', plans, pick: null, history: [], change: null };
+}
+
+/** The offer in `list` that matches a stored part, or null: the same id first, then the same key (cheapest when several). */
+function pwFind(list, part, sigOf) {
+  const byId = list.find((x) => x.id === part.id && (!part.sig || sigOf(x) === part.sig));
+  if (byId) return byId;
+  if (!part.sig) return null;
+  const same = list.filter((x) => sigOf(x) === part.sig && Number.isFinite(x.total));
+  return same.reduce((best, x) => (!best || x.total < best.total ? x : best), null);
+}
+
+const pwPairSig = (e) => [...e.f.map((p) => p.sig || p.id), ...e.s.map((p) => p.sig || p.id)].join('#');
+
+/**
+ * Compare the earlier run's record with a new result of the same brief.
+ *   prev = { record, pick? }   the earlier record and, when the traveler kept one, their pair
+ *   meta = { checkedAt (ISO), sample, briefSig }
+ * → { refused: 'sample'|'other_trip'|'no_record'|'nothing_to_compare' }
+ *   or { change, pick, history }: `pick` is the same pair in the new result (ids may differ), or null.
+ */
+function pwCompare(prev, result, meta) {
+  const rec = prev && prev.record;
+  if (!rec || rec.v !== PW_VERSION) return { refused: 'no_record' };
+  if (rec.sample || meta.sample) return { refused: 'sample' };
+  if (!rec.brief_sig || rec.brief_sig !== meta.briefSig) return { refused: 'other_trip' };
+  const then = prev.pick || rec.pick || rec.plans[0] || null;
+  if (!then) return { refused: 'nothing_to_compare' };
+  const tracked = prev.pick ? 'pick' : rec.pick ? 'pick' : 'plan';
+  const { flights, stays } = pwOffers(result);
+  const fNow = then.f.map((p) => pwFind(flights, p, pwFlightSig));
+  const sNow = then.s.map((p) => pwFind(stays, p, pwStaySig));
+  const part = (kind, was, now) => {
+    const nowTotal = now ? pwNum(now.total) : null;
+    return { part: kind, then: was.total, now: nowTotal, delta: now && Number.isFinite(was.total) && Number.isFinite(nowTotal) ? pwNum(nowTotal - was.total) : null, gone: !now };
+  };
+  // Two cities: one row per flight leg and per city, in order.
+  const parts = [
+    ...then.f.map((p, i) => part('flight', p, fNow[i])),
+    ...then.s.map((p, i) => part('hotel', p, sNow[i])),
+  ];
+  const thenTotal = pwSum(then.f.concat(then.s));
+  const allHere = parts.every((p) => !p.gone && Number.isFinite(p.now));
+  const nowTotal = allHere ? pwNum(parts.reduce((n, p) => n + p.now, 0)) : null;
+  const change = {
+    since: rec.checked_at, at: meta.checkedAt, of_run: rec.run_id, tracked, plan_key: tracked === 'plan' ? then.key : null,
+    then_total: thenTotal, now_total: nowTotal,
+    delta: Number.isFinite(thenTotal) && Number.isFinite(nowTotal) ? pwNum(nowTotal - thenTotal) : null,
+    parts,
+  };
+  const pickNow = allHere ? { key: 'pick', f: fNow.map(pwFlightPart), s: sNow.map(pwStayPart), total: nowTotal } : null;
+  // The same pair in the new result, as #18 pick ids, so the page opens on it.
+  const one = (ids) => (ids.length === 1 ? ids[0] : ids);
+  change.now_ids = pickNow ? { f: one(pickNow.f.map((p) => p.id)), s: one(pickNow.s.map((p) => p.id)) } : null;
+  // The history of this pair: the earlier run's own rows when they are of the same pair, else its one row.
+  const sig = pwPairSig(then);
+  const row = (at, total, ps) => ({ at, total, flight: pwSum(ps.filter((p) => p.part === 'flight').map((p) => ({ total: p.v }))), hotel: pwSum(ps.filter((p) => p.part === 'hotel').map((p) => ({ total: p.v }))), gone: ps.some((p) => p.v === null) });
+  const prevRows = Array.isArray(rec.history) && rec.history.length && rec.history_sig === sig ? rec.history : [row(rec.checked_at, thenTotal, parts.map((p) => ({ part: p.part, v: p.then })))];
+  const history = [...prevRows, row(meta.checkedAt, nowTotal, parts.map((p) => ({ part: p.part, v: p.now })))].slice(-PW_HISTORY_MAX);
+  change.history = history;
+  return { change, pick: pickNow, history, history_sig: sig };
+}
+
+// ---- Wording (the page) -----------------------------------------------------------
+
+const pwMinus = '−';
+/** "+$40", "−$26", "$0". */
+function pwSigned(n) {
+  if (!Number.isFinite(n) || Math.round(n) === 0) return '$0';
+  return `${n > 0 ? '+' : pwMinus}${fmtMoney(Math.abs(n))}`;
+}
+
+/** "Tue 3:40 pm" within the last 6 days, else "Nov 12, 3:40 pm" (the viewer's zone; opts.timeZone for tests). */
+function pwWhen(iso, nowMs, opts = {}) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const tz = opts.timeZone ? { timeZone: opts.timeZone } : {};
+  const parts = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, ...tz }).formatToParts(t);
+  const get = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+  const time = `${get('hour')}:${get('minute')} ${get('dayPeriod').toLowerCase()}`;
+  const near = Math.abs(nowMs - t) < 6 * 86400000;
+  const day = new Intl.DateTimeFormat('en-US', near ? { weekday: 'short', ...tz } : { month: 'short', day: 'numeric', ...tz }).format(t);
+  return `${day}${near ? '' : ','} ${time}`;
+}
+
+/** "4 min ago", "3 h ago", "2 days ago", "just now". */
+function pwAgo(iso, nowMs) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const min = (nowMs - t) / 60000;
+  if (min < 1) return 'just now';
+  if (min < 60) return `${Math.round(min)} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  const days = Math.max(1, Math.round(min / 1440));
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+const pwPartName = (p, all) => {
+  const same = all.filter((x) => x.part === p.part);
+  if (same.length < 2) return p.part;
+  return `${p.part} ${same.indexOf(p) + 1}`;
+};
+
+/**
+ * The one calm line: "Total $2,140, down $86 since Tue 3:40 pm · flight −$60, hotel −$26",
+ * "No change since Tue 3:40 pm · Total $2,140", or, per part, "That flight is no longer offered".
+ * Up and down are words; the parts carry signs. opts = { nowMs, timeZone }.
+ */
+function pwHeadline(change, opts = {}) {
+  if (!change) return '';
+  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.parse(change.at);
+  const since = `since ${pwWhen(change.since, nowMs, opts)}`;
+  const parts = change.parts || [];
+  const gone = parts.filter((p) => p.gone);
+  const partText = (p) => (p.gone ? `${pwPartName(p, parts)} no longer offered` : `${pwPartName(p, parts)} ${Number.isFinite(p.delta) && Math.round(p.delta) !== 0 ? pwSigned(p.delta) : 'unchanged'}`);
+  if (gone.length) {
+    const names = gone.map((p) => `that ${pwPartName(p, parts)}`);
+    const head = `${names.join(' and ')} ${gone.length === 1 ? 'is' : 'are'} no longer offered`;
+    const rest = parts.filter((p) => !p.gone).map(partText);
+    return `Since ${pwWhen(change.since, nowMs, opts)}: ${head}${rest.length ? ` · ${rest.join(', ')}` : ''}`;
+  }
+  const d = change.delta;
+  if (!Number.isFinite(d) || !Number.isFinite(change.now_total)) return '';
+  if (Math.round(d) === 0 && parts.every((p) => Math.round(p.delta || 0) === 0)) return `No change ${since} · Total ${fmtMoney(change.now_total)}`;
+  const move = Math.round(d) === 0 ? 'the same' : `${d > 0 ? 'up' : 'down'} ${fmtMoney(Math.abs(d))}`;
+  return `Total ${fmtMoney(change.now_total)}, ${move} ${since} · ${parts.map(partText).join(', ')}`;
+}
+
+/** Both ages: "Prices checked Thu 9:12 am (just now), compared with Tue 3:40 pm (2 days ago)." */
+function pwAgesLine(change, nowMs, opts = {}) {
+  if (!change) return '';
+  return `Prices checked ${pwWhen(change.at, nowMs, opts)} (${pwAgo(change.at, nowMs)}), compared with ${pwWhen(change.since, nowMs, opts)} (${pwAgo(change.since, nowMs)}).`;
+}
+
+/** Whose total the line is about. */
+function pwTrackedLine(change) {
+  if (!change) return '';
+  return change.tracked === 'pick' ? 'For the flight and hotel you chose.' : 'For the suggested flight and hotel.';
+}
+
+/**
+ * The "Price history" rows, newest first, or [] under PW_HISTORY_MIN checks.
+ * Each { when, total, flight, hotel, change } as text; the change is against the check before it.
+ */
+function pwHistoryRows(change, nowMs, opts = {}) {
+  const h = (change && change.history) || [];
+  if (h.length < PW_HISTORY_MIN) return [];
+  const money = (n) => (Number.isFinite(n) ? fmtMoney(n) : 'No longer offered');
+  return h.map((r, i) => {
+    const before = i > 0 ? h[i - 1] : null;
+    const diff = before && Number.isFinite(r.total) && Number.isFinite(before.total) ? r.total - before.total : null;
+    const words = !before ? 'First check' : diff === null ? '—' : Math.round(diff) === 0 ? 'No change' : `${diff > 0 ? 'Up' : 'Down'} ${fmtMoney(Math.abs(diff))}`;
+    return { when: `${pwWhen(r.at, nowMs, opts)} (${pwAgo(r.at, nowMs)})`, total: money(r.total), flight: money(r.flight), hotel: money(r.hotel), change: words };
+  }).reverse();
+}
+
 // ---- src/curation/rank.js --------------------------------------------------
 // ============================================================================
 // PICKS AND LISTS (decision #74, Kamal round 9): "keep the fastest, the
@@ -7917,6 +8171,11 @@ const RANK_DEFAULTS = {
   red_eye_from: 21, red_eye_to: 5, // a departure from 9 pm to 5 am is a red-eye
   good_times_from: 8, // "Best times": every leg departs at 8 am or later, none a red-eye
   morning_to: 12, // "Morning departures": the outbound leaves before noon
+  // Kamal: "is there a way to ensure the hotels are consistent?" A repeat of the same brief keeps
+  // the last search's Recommended flight / hotel while it is still offered and passes every check,
+  // unless a new one beats it clearly: its score is lower by more than this share of the kept
+  // option's price. A default (#57); 0 turns stickiness off.
+  sticky_margin: 0.08,
 };
 
 const LIST_STEP = 10; // rows shown, then "Show 10 more"
@@ -7931,6 +8190,39 @@ const journeyOf = (f) => (finite(f.journey_total_min) ? f.journey_total_min : (f
 const rkRating = (s) => (s.review && finite(s.review.score10) ? s.review.score10 : null);
 const walkOf = (s) => (finite(s.walk_min) ? s.walk_min : finite(s.minutes_to_anchor) ? s.minutes_to_anchor : null);
 const rkStars = (s) => (finite(s.stars) ? s.stars : null);
+
+/** A flight's identity across runs (Ignav ids change each search): airline, cabin and times. */
+const flightKey = (f) => pwFlightSig(f) || String(f.id);
+/** A hotel's identity across runs: the source's hotel id, else the offer id. */
+const hotelKey = (s) => (s.hotel_id && s.hotel_id !== 'missing' ? String(s.hotel_id) : String(s.id));
+const byKey = (keyOf) => (a, b) => keyOf(a).localeCompare(keyOf(b));
+
+/**
+ * Stickiness: the option to label Recommended. `ranked` is sorted best first; `prior` the key the
+ * last search of this brief recommended. The prior keeps the slot while it is in the pool and the
+ * best is not ahead by more than sticky_margin × the prior's price. Same input → same answer.
+ */
+function stickyBest(ranked, sc, keyOf, prior, margin = RANK_DEFAULTS.sticky_margin) {
+  const best = ranked[0];
+  if (!best || !prior || !(margin > 0)) return { offer: best, held: false };
+  const kept = ranked.find((o) => keyOf(o) === prior);
+  if (!kept) return { offer: best, held: false };
+  if (kept === best) return { offer: best, held: true };
+  const ahead = sc(kept) - sc(best);
+  return ahead <= margin * Math.abs(kept.total) ? { offer: kept, held: true } : { offer: best, held: false };
+}
+
+/** The fits the Recommended score reads, from the result and the brief (the page and the server use the same). */
+function rankOptsFor(result, brief, config) {
+  const cfg = (result && result.effective_config) || config;
+  const emph = (result && result.layout && result.layout.emphasis) || [];
+  return {
+    walkMax: config ? walkLimit(brief, config) : undefined,
+    minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
+    walkStressed: emph.includes('walk'),
+    emphasis: emph, // decision #75: the shelves' order reads the layout's emphasis too
+  };
+}
 
 /** Same hotel across stay windows: the offer id, else the source's hotel id. */
 function sameHotel(a, b) {
@@ -8047,10 +8339,13 @@ function flightPicks(flights, brief, opts = {}) {
   if (!pool.length) return { picks: [], closest, weights: w };
   const fastestJ = Math.min(...pool.map(journeyOf));
   const sc = (f) => flightScore(f, w, fastestJ);
-  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total);
-  const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b))[0];
-  const fast = [...pool].sort((a, b) => journeyOf(a) - journeyOf(b) || a.total - b.total)[0];
-  const rec = byScore[0];
+  // Ties broken by the flight's identity (airline and times), never by the order the source sent.
+  const tie = byKey(flightKey);
+  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total || tie(a, b));
+  const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b) || tie(a, b))[0];
+  const fast = [...pool].sort((a, b) => journeyOf(a) - journeyOf(b) || a.total - b.total || tie(a, b))[0];
+  const sticky = stickyBest(byScore, sc, flightKey, opts.prior, opts.margin);
+  const rec = sticky.offer;
   const cards = [];
   const add = (f, label) => {
     const c = cards.find((x) => x.offer.id === f.id);
@@ -8070,7 +8365,7 @@ function flightPicks(flights, brief, opts = {}) {
     if (best) add(best, 'Best times');
   }
   for (const c of cards) c.reason = flightReason(c, cheap, fast, w);
-  return { picks: cards, closest, weights: w, score: sc };
+  return { picks: cards, closest, weights: w, score: sc, held: sticky.held, key: flightKey(rec) };
 }
 
 function flightReason(c, cheap, fast, w) {
@@ -8122,17 +8417,20 @@ function hotelPicks(stays, brief, opts = {}) {
   if (!pool.length) return { picks: [], weights: w };
   const o = { ...opts, brief, unit: median(pool.map((s) => s.total)) * w.hotel.fit_share };
   const sc = (s) => hotelScore(s, w, o);
-  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total);
-  const value = [...pool].sort((a, b) => a.total - b.total || (rkRating(b) || 0) - (rkRating(a) || 0))[0];
-  const rated = pool.filter((s) => rkRating(s) !== null && s.review.count >= w.hotel.min_reviews_top).sort((a, b) => rkRating(b) - rkRating(a) || a.total - b.total)[0];
-  const close = pool.filter((s) => walkOf(s) !== null).sort((a, b) => walkOf(a) - walkOf(b) || a.total - b.total)[0];
+  // Ties broken by hotel id, never by the order LiteAPI sent.
+  const tie = byKey(hotelKey);
+  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total || tie(a, b));
+  const value = [...pool].sort((a, b) => a.total - b.total || (rkRating(b) || 0) - (rkRating(a) || 0) || tie(a, b))[0];
+  const rated = pool.filter((s) => rkRating(s) !== null && s.review.count >= w.hotel.min_reviews_top).sort((a, b) => rkRating(b) - rkRating(a) || a.total - b.total || tie(a, b))[0];
+  const close = pool.filter((s) => walkOf(s) !== null).sort((a, b) => walkOf(a) - walkOf(b) || a.total - b.total || tie(a, b))[0];
+  const sticky = stickyBest(byScore, sc, hotelKey, opts.prior, opts.margin);
   const cards = [];
   const add = (s, label) => {
     if (!s) return;
     const c = cards.find((x) => x.offer.id === s.id);
     if (c) c.labels.push(label); else cards.push({ offer: s, labels: [label] });
   };
-  add(byScore[0], 'Recommended');
+  add(sticky.offer, 'Recommended');
   add(value, 'Best value');
   const third = w.walkStressed ? [[close, 'Closest'], [rated, 'Top rated']] : [[rated, 'Top rated'], [close, 'Closest']];
   add(third[0][0], third[0][1]);
@@ -8140,7 +8438,7 @@ function hotelPicks(stays, brief, opts = {}) {
   const other = third[1][0];
   if (other && (cards.some((c) => c.offer.id === other.id) || cards.length < 3)) add(other, third[1][1]);
   for (const c of cards) c.reason = hotelReason(c, value, w, o);
-  return { picks: cards, weights: w, score: sc };
+  return { picks: cards, weights: w, score: sc, held: sticky.held, key: hotelKey(sticky.offer) };
 }
 
 /**
@@ -8242,6 +8540,142 @@ function listView(all, { sort = 'rec', filters = [], shown = LIST_STEP } = {}, k
   const rows = [...main, ...missed].slice(0, shown);
   return { main: rows.filter((o) => main.includes(o)), missed: rows.filter((o) => missed.includes(o)), count: all.length, matching: main.length + missed.length, more: Math.max(0, main.length + missed.length - shown) };
 }
+
+// ---- src/curation/sticky.js ------------------------------------------------
+// ============================================================================
+// SAME PICKS ON A REPEAT SEARCH (Kamal: "porto hotels in Recommended list changed. is
+// there a way to ensure the hotels are consistent?").
+//
+//   stickyParts(result, brief)               → each part's pools as the Plans page reads them
+//   picksRecord(result, brief, config)       → the small record a run keeps (Recommended per part)
+//   applySticky(result, brief, config, rec)  → result.sticky: the last search's picks, whether
+//                                              they held, and the flights that didn't come back
+//
+// A part is the trip's flight ('trip') or a leg ('out' / 'between' / 'home'), and a city's
+// hotels ('0' / '1'; one city: '0'). Recommended is chosen by rank.js with `prior`: the last
+// search's Recommended keeps its slot while it is still offered and stPasses every check,
+// unless a new option is clearly better (RANK_DEFAULTS.sticky_margin). Best value, Top rated,
+// Closest and Lowest price stay facts of this search and are never carried forward.
+// Plain code over offers already found: no call, no model. Same input → same answer.
+// ============================================================================
+
+
+const STICKY_VERSION = 1;
+/** Flights per part a record remembers for "didn't come back" (Recommended + the plans' flights). */
+const ST_KEPT_MAX = 4;
+
+const stPasses = (o) => o && Number.isFinite(o.total) && !(o.failures || []).length;
+const stBaseCabin = (brief) => (brief && brief.cabin && brief.cabin.value) || 'economy';
+
+/** The stay window a 2-city part needs (as mix.js cityWindowFor). */
+function stCityWindow(i, flights, result) {
+  const land = (f) => localDate(f.directions[f.directions.length - 1].arr);
+  const between = flights.length === 3;
+  const c = result.cities[i];
+  const out = (c.windows || [])[0];
+  if (i === 0) return { check_in: land(flights[0]), check_out: out ? out.check_out : null };
+  return { check_in: between ? land(flights[1]) : (out ? out.check_in : null), check_out: out ? out.check_out : null };
+}
+
+/**
+ * The pools the Plans page picks from, for the preselected pair (plans[0]); [] with no plan.
+ * [{ kind: 'flight', part, pool }, { kind: 'hotel', part, pool }]. `result` is the serialized one.
+ */
+function stickyParts(result, brief) {
+  const plans = (result && result.plans) || [];
+  if (!plans.length) return [];
+  const base = plans[0];
+  if (!result.multi) {
+    const cab = stBaseCabin(brief);
+    const flights = (result.flights || []).filter((f) => !f.cabin || f.cabin === cab);
+    const w = base.flight && base.flight.stay_window;
+    const win = (w && result.stays_by_window && result.stays_by_window[w.key]) || [];
+    return [
+      { kind: 'flight', part: 'trip', pool: flights, planIds: plans.map((p) => p.flight && p.flight.id) },
+      { kind: 'hotel', part: '0', pool: onePerHotel(win, win.find((s) => s.id === base.stay.id) || null) },
+    ];
+  }
+  const out = (result.legs || []).map((l, i) => ({ kind: 'flight', part: l.key, pool: l.flights || [], planIds: plans.map((p) => p.flights[i] && p.flights[i].id) }));
+  (result.cities || []).forEach((c, i) => {
+    const w = stCityWindow(i, base.flights, result);
+    const win = (c.stays || []).filter((s) => s.check_in_date === w.check_in && (!w.check_out || s.check_out_date === w.check_out));
+    const sel = base.stays[i];
+    out.push({ kind: 'hotel', part: String(i), pool: onePerHotel(win, win.find((s) => s.id === sel.id) || null) });
+  });
+  return out;
+}
+
+/** "United 12:35 pm (1 stop via EWR)"; a round trip names the outbound. Facts of the offer only. */
+function flightLine(f) {
+  const d = f.directions[0];
+  const air = offerAirline(f);
+  const via = (d.layovers || []).map((l) => l && l.airport).filter(Boolean);
+  const stops = d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}${via.length ? ` via ${via.join(', ')}` : ''}`;
+  return `${air.charAt(0).toUpperCase()}${air.slice(1)} ${fmtTime(d.dep)}${f.directions.length > 1 ? ' out' : ''} (${stops})`;
+}
+
+/** The prior key for one part, or undefined. */
+const stPriorOf = (rec, kind, part) => (rec && rec[kind === 'flight' ? 'flights' : 'hotels'] && rec[kind === 'flight' ? 'flights' : 'hotels'][part] ? rec[kind === 'flight' ? 'flights' : 'hotels'][part].rec : undefined);
+
+/** Recommended per part with the last search's picks applied: [{ kind, part, key, held, offer }]. */
+function stChoose(result, brief, config, prior) {
+  const ro = rankOptsFor(result, brief, config);
+  return stickyParts(result, brief).map((p) => {
+    const pr = stPriorOf(prior, p.kind, p.part);
+    const r = p.kind === 'flight' ? flightPicks(p.pool, brief, { ...ro, prior: pr }) : hotelPicks(p.pool, brief, { ...ro, prior: pr });
+    const rec = r.picks.find((c) => c.labels.includes('Recommended'));
+    return { ...p, prior: pr, key: rec ? (p.kind === 'flight' ? flightKey(rec.offer) : hotelKey(rec.offer)) : null, held: Boolean(pr && r.held), offer: rec ? rec.offer : null };
+  });
+}
+
+/**
+ * The record this run keeps (small: keys and short lines). Recommended per part, after the
+ * last search's picks were applied, and per flight part the passing flights it offered
+ * (Recommended and the plans'), for "didn't come back" on the next repeat.
+ */
+/** @param {any} result @param {any} brief @param {any} config @param {any} [prior] */
+function picksRecord(result, brief, config, prior = null) {
+  const rec = { v: STICKY_VERSION, flights: {}, hotels: {} };
+  for (const c of stChoose(result, brief, config, prior)) {
+    if (!c.key) continue;
+    if (c.kind === 'hotel') { rec.hotels[c.part] = { rec: c.key, name: typeof c.offer.name === 'string' ? c.offer.name.slice(0, 80) : '' }; continue; }
+    const offered = [c.offer, ...c.planIds.map((id) => c.pool.find((f) => f.id === id))].filter(stPasses)
+      .filter((f, i, a) => a.findIndex((x) => flightKey(x) === flightKey(f)) === i).slice(0, ST_KEPT_MAX);
+    rec.flights[c.part] = { rec: c.key, offered: offered.map((f) => ({ key: flightKey(f), line: flightLine(f) })) };
+  }
+  return rec;
+}
+
+/**
+ * result.sticky for the page, or null when there is no earlier record:
+ *   { flights: { part: key }, hotels: { part: key }, held, gone: { part: [line] }, from_run, checked_at }
+ * `held`: every part that had a pick kept it ("Same picks as your last search"). `gone`: flights the
+ * last search offered as a pick or a plan that this search didn't get back at all (no price guessed).
+ */
+function applySticky(result, brief, config, prior, meta = {}) {
+  if (!prior || prior.v !== STICKY_VERSION) return null;
+  const chosen = stChoose(result, brief, config, prior);
+  const flights = {};
+  const hotels = {};
+  const gone = {};
+  for (const c of chosen) {
+    if (!c.prior) continue;
+    (c.kind === 'flight' ? flights : hotels)[c.part] = c.prior;
+    if (c.kind !== 'flight') continue;
+    const here = new Set(c.pool.map(flightKey));
+    const lost = ((prior.flights[c.part] || {}).offered || []).filter((o) => o && !here.has(o.key)).map((o) => o.line);
+    if (lost.length) gone[c.part] = lost;
+  }
+  const withPrior = chosen.filter((c) => c.prior);
+  return {
+    flights, hotels, gone,
+    held: withPrior.length > 0 && withPrior.every((c) => c.held),
+    from_run: meta.fromRun || null, checked_at: meta.checkedAt || null,
+  };
+}
+
+/** The calm line for a flight the last search offered that didn't come back (Kamal's United OPO→SEA). */
+const goneText = (line) => `${line}, offered in your last search, didn't come back this time. It may be sold out or not listed right now.`;
 
 // ---- src/curation/shelves.js -----------------------------------------------
 // ============================================================================
@@ -8656,260 +9090,6 @@ function compareHotels(s1, s2, o = {}) {
     diff,
     price_delta: dp,
   };
-}
-
-// ---- src/curation/price-watch.js -------------------------------------------
-// ============================================================================
-// PRICES CHANGED SINCE YOU LOOKED (roadmap #23).
-//
-//   pwRecord(result, meta)                     → the small price record kept with a run
-//   pwEntryForPick(result, pick)               → the traveler's kept pair as a record entry
-//   pwCompare(prev, newResult, meta)           → { change, pick, history } or { refused }
-//   pwHeadline(change, opts) / pwAgesLine(change, nowMs, opts) / pwHistoryRows(change)
-//
-// Plain code over stored numbers: no call, no model. "Check prices again" is the one
-// normal search it reuses; the compare reads the earlier run's record and adds 0 calls.
-// A part is matched by the same flight (its id, or the same airline, cabin and times)
-// and the same hotel (hotel_id, else the stay id, with the same check-in and check-out).
-// Sample prices are never compared, with each other or with live ones.
-// ============================================================================
-
-
-const PW_VERSION = 1;
-/** How many checks of one pair the record keeps (newest last). */
-const PW_HISTORY_MAX = 12;
-/** The history list shows from this many checks (the first, a re-check, and one more). */
-const PW_HISTORY_MIN = 3;
-
-const pwNum = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : null);
-const pwKnown = (v) => typeof v === 'string' && v && v !== 'missing';
-
-/** A flight's match key: the airline, the cabin and every direction's departure and arrival. */
-function pwFlightSig(f) {
-  const dirs = (f && f.directions) || [];
-  if (!dirs.length) return null;
-  const airline = f.airline || (dirs[0] && dirs[0].airline) || '';
-  return [airline, f.cabin || '', ...dirs.map((d) => `${d.dep || ''}>${d.arr || ''}`)].join('|');
-}
-
-/** A stay's match key: the hotel (hotel_id, else the stay id) and its dates. */
-function pwStaySig(s) {
-  if (!s) return null;
-  const hotel = pwKnown(s.hotel_id) ? `h:${s.hotel_id}` : `id:${s.id}`;
-  return `${hotel}|${s.check_in_date || ''}|${s.check_out_date || ''}`;
-}
-
-const pwFlightPart = (f) => ({ id: f.id, sig: pwFlightSig(f), total: pwNum(f.total) });
-const pwStayPart = (s) => ({ id: s.id, sig: pwStaySig(s), total: pwNum(s.total), name: typeof s.name === 'string' ? s.name.slice(0, 80) : '' });
-
-/** Every flight and stay offer in a result (one city or two), each id once. */
-function pwOffers(result) {
-  const flights = new Map();
-  const stays = new Map();
-  const seen = new Set();
-  const walk = (v, depth) => {
-    if (!v || typeof v !== 'object' || depth > 8 || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
-    if (v.kind === 'flight' && typeof v.id === 'string') { if (!flights.has(v.id)) flights.set(v.id, v); return; }
-    if (v.kind === 'stay' && typeof v.id === 'string') { if (!stays.has(v.id)) stays.set(v.id, v); return; }
-    for (const k of Object.keys(v)) walk(v[k], depth + 1);
-  };
-  walk(result, 0);
-  return { flights: [...flights.values()], stays: [...stays.values()] };
-}
-
-const pwList = (x) => (Array.isArray(x) ? x : x ? [x] : []);
-
-/** A plan (one city: flight + stay; two cities: flights + stays) as a record entry. */
-function pwPlanEntry(p) {
-  const fl = pwList(p.flights || p.flight).filter(Boolean);
-  const st = pwList(p.stays || p.stay).filter(Boolean);
-  if (!fl.length || !st.length) return null;
-  return { key: p.key || null, f: fl.map(pwFlightPart), s: st.map(pwStayPart), total: pwNum(p.total) };
-}
-
-/** The pair the traveler kept (#18 pick ids), looked up in that run's own offers; null when unknown. */
-function pwEntryForPick(result, pick) {
-  if (!result || !pick) return null;
-  const { flights, stays } = pwOffers(result);
-  const fIds = pwList(pick.f);
-  const sIds = pwList(pick.s);
-  if (!fIds.length || !sIds.length) return null;
-  const fl = fIds.map((id) => flights.find((f) => f.id === id));
-  const st = sIds.map((id) => stays.find((s) => s.id === id));
-  if (fl.some((x) => !x) || st.some((x) => !x)) return null;
-  const f = fl.map(pwFlightPart);
-  const s = st.map(pwStayPart);
-  return { key: 'pick', f, s, total: pwSum([...f, ...s]) };
-}
-
-function pwSum(parts) {
-  if (parts.some((p) => !Number.isFinite(p.total))) return null;
-  return pwNum(parts.reduce((n, p) => n + p.total, 0));
-}
-
-/**
- * The record a finished run keeps with its snapshot: each suggested plan's parts and
- * totals, when they were checked and whether they were sample prices.
- * meta = { runId, checkedAt (ISO), sample, briefSig }.
- */
-function pwRecord(result, meta) {
-  const plans = ((result && result.plans) || []).map(pwPlanEntry).filter(Boolean).slice(0, 6);
-  return { v: PW_VERSION, run_id: meta.runId, checked_at: meta.checkedAt, sample: Boolean(meta.sample), brief_sig: meta.briefSig || '', plans, pick: null, history: [], change: null };
-}
-
-/** The offer in `list` that matches a stored part, or null: the same id first, then the same key (cheapest when several). */
-function pwFind(list, part, sigOf) {
-  const byId = list.find((x) => x.id === part.id && (!part.sig || sigOf(x) === part.sig));
-  if (byId) return byId;
-  if (!part.sig) return null;
-  const same = list.filter((x) => sigOf(x) === part.sig && Number.isFinite(x.total));
-  return same.reduce((best, x) => (!best || x.total < best.total ? x : best), null);
-}
-
-const pwPairSig = (e) => [...e.f.map((p) => p.sig || p.id), ...e.s.map((p) => p.sig || p.id)].join('#');
-
-/**
- * Compare the earlier run's record with a new result of the same brief.
- *   prev = { record, pick? }   the earlier record and, when the traveler kept one, their pair
- *   meta = { checkedAt (ISO), sample, briefSig }
- * → { refused: 'sample'|'other_trip'|'no_record'|'nothing_to_compare' }
- *   or { change, pick, history }: `pick` is the same pair in the new result (ids may differ), or null.
- */
-function pwCompare(prev, result, meta) {
-  const rec = prev && prev.record;
-  if (!rec || rec.v !== PW_VERSION) return { refused: 'no_record' };
-  if (rec.sample || meta.sample) return { refused: 'sample' };
-  if (!rec.brief_sig || rec.brief_sig !== meta.briefSig) return { refused: 'other_trip' };
-  const then = prev.pick || rec.pick || rec.plans[0] || null;
-  if (!then) return { refused: 'nothing_to_compare' };
-  const tracked = prev.pick ? 'pick' : rec.pick ? 'pick' : 'plan';
-  const { flights, stays } = pwOffers(result);
-  const fNow = then.f.map((p) => pwFind(flights, p, pwFlightSig));
-  const sNow = then.s.map((p) => pwFind(stays, p, pwStaySig));
-  const part = (kind, was, now) => {
-    const nowTotal = now ? pwNum(now.total) : null;
-    return { part: kind, then: was.total, now: nowTotal, delta: now && Number.isFinite(was.total) && Number.isFinite(nowTotal) ? pwNum(nowTotal - was.total) : null, gone: !now };
-  };
-  // Two cities: one row per flight leg and per city, in order.
-  const parts = [
-    ...then.f.map((p, i) => part('flight', p, fNow[i])),
-    ...then.s.map((p, i) => part('hotel', p, sNow[i])),
-  ];
-  const thenTotal = pwSum(then.f.concat(then.s));
-  const allHere = parts.every((p) => !p.gone && Number.isFinite(p.now));
-  const nowTotal = allHere ? pwNum(parts.reduce((n, p) => n + p.now, 0)) : null;
-  const change = {
-    since: rec.checked_at, at: meta.checkedAt, of_run: rec.run_id, tracked, plan_key: tracked === 'plan' ? then.key : null,
-    then_total: thenTotal, now_total: nowTotal,
-    delta: Number.isFinite(thenTotal) && Number.isFinite(nowTotal) ? pwNum(nowTotal - thenTotal) : null,
-    parts,
-  };
-  const pickNow = allHere ? { key: 'pick', f: fNow.map(pwFlightPart), s: sNow.map(pwStayPart), total: nowTotal } : null;
-  // The same pair in the new result, as #18 pick ids, so the page opens on it.
-  const one = (ids) => (ids.length === 1 ? ids[0] : ids);
-  change.now_ids = pickNow ? { f: one(pickNow.f.map((p) => p.id)), s: one(pickNow.s.map((p) => p.id)) } : null;
-  // The history of this pair: the earlier run's own rows when they are of the same pair, else its one row.
-  const sig = pwPairSig(then);
-  const row = (at, total, ps) => ({ at, total, flight: pwSum(ps.filter((p) => p.part === 'flight').map((p) => ({ total: p.v }))), hotel: pwSum(ps.filter((p) => p.part === 'hotel').map((p) => ({ total: p.v }))), gone: ps.some((p) => p.v === null) });
-  const prevRows = Array.isArray(rec.history) && rec.history.length && rec.history_sig === sig ? rec.history : [row(rec.checked_at, thenTotal, parts.map((p) => ({ part: p.part, v: p.then })))];
-  const history = [...prevRows, row(meta.checkedAt, nowTotal, parts.map((p) => ({ part: p.part, v: p.now })))].slice(-PW_HISTORY_MAX);
-  change.history = history;
-  return { change, pick: pickNow, history, history_sig: sig };
-}
-
-// ---- Wording (the page) -----------------------------------------------------------
-
-const pwMinus = '−';
-/** "+$40", "−$26", "$0". */
-function pwSigned(n) {
-  if (!Number.isFinite(n) || Math.round(n) === 0) return '$0';
-  return `${n > 0 ? '+' : pwMinus}${fmtMoney(Math.abs(n))}`;
-}
-
-/** "Tue 3:40 pm" within the last 6 days, else "Nov 12, 3:40 pm" (the viewer's zone; opts.timeZone for tests). */
-function pwWhen(iso, nowMs, opts = {}) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const tz = opts.timeZone ? { timeZone: opts.timeZone } : {};
-  const parts = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, ...tz }).formatToParts(t);
-  const get = (type) => (parts.find((p) => p.type === type) || {}).value || '';
-  const time = `${get('hour')}:${get('minute')} ${get('dayPeriod').toLowerCase()}`;
-  const near = Math.abs(nowMs - t) < 6 * 86400000;
-  const day = new Intl.DateTimeFormat('en-US', near ? { weekday: 'short', ...tz } : { month: 'short', day: 'numeric', ...tz }).format(t);
-  return `${day}${near ? '' : ','} ${time}`;
-}
-
-/** "4 min ago", "3 h ago", "2 days ago", "just now". */
-function pwAgo(iso, nowMs) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const min = (nowMs - t) / 60000;
-  if (min < 1) return 'just now';
-  if (min < 60) return `${Math.round(min)} min ago`;
-  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
-  const days = Math.max(1, Math.round(min / 1440));
-  return `${days} day${days === 1 ? '' : 's'} ago`;
-}
-
-const pwPartName = (p, all) => {
-  const same = all.filter((x) => x.part === p.part);
-  if (same.length < 2) return p.part;
-  return `${p.part} ${same.indexOf(p) + 1}`;
-};
-
-/**
- * The one calm line: "Total $2,140, down $86 since Tue 3:40 pm · flight −$60, hotel −$26",
- * "No change since Tue 3:40 pm · Total $2,140", or, per part, "That flight is no longer offered".
- * Up and down are words; the parts carry signs. opts = { nowMs, timeZone }.
- */
-function pwHeadline(change, opts = {}) {
-  if (!change) return '';
-  const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.parse(change.at);
-  const since = `since ${pwWhen(change.since, nowMs, opts)}`;
-  const parts = change.parts || [];
-  const gone = parts.filter((p) => p.gone);
-  const partText = (p) => (p.gone ? `${pwPartName(p, parts)} no longer offered` : `${pwPartName(p, parts)} ${Number.isFinite(p.delta) && Math.round(p.delta) !== 0 ? pwSigned(p.delta) : 'unchanged'}`);
-  if (gone.length) {
-    const names = gone.map((p) => `that ${pwPartName(p, parts)}`);
-    const head = `${names.join(' and ')} ${gone.length === 1 ? 'is' : 'are'} no longer offered`;
-    const rest = parts.filter((p) => !p.gone).map(partText);
-    return `Since ${pwWhen(change.since, nowMs, opts)}: ${head}${rest.length ? ` · ${rest.join(', ')}` : ''}`;
-  }
-  const d = change.delta;
-  if (!Number.isFinite(d) || !Number.isFinite(change.now_total)) return '';
-  if (Math.round(d) === 0 && parts.every((p) => Math.round(p.delta || 0) === 0)) return `No change ${since} · Total ${fmtMoney(change.now_total)}`;
-  const move = Math.round(d) === 0 ? 'the same' : `${d > 0 ? 'up' : 'down'} ${fmtMoney(Math.abs(d))}`;
-  return `Total ${fmtMoney(change.now_total)}, ${move} ${since} · ${parts.map(partText).join(', ')}`;
-}
-
-/** Both ages: "Prices checked Thu 9:12 am (just now), compared with Tue 3:40 pm (2 days ago)." */
-function pwAgesLine(change, nowMs, opts = {}) {
-  if (!change) return '';
-  return `Prices checked ${pwWhen(change.at, nowMs, opts)} (${pwAgo(change.at, nowMs)}), compared with ${pwWhen(change.since, nowMs, opts)} (${pwAgo(change.since, nowMs)}).`;
-}
-
-/** Whose total the line is about. */
-function pwTrackedLine(change) {
-  if (!change) return '';
-  return change.tracked === 'pick' ? 'For the flight and hotel you chose.' : 'For the suggested flight and hotel.';
-}
-
-/**
- * The "Price history" rows, newest first, or [] under PW_HISTORY_MIN checks.
- * Each { when, total, flight, hotel, change } as text; the change is against the check before it.
- */
-function pwHistoryRows(change, nowMs, opts = {}) {
-  const h = (change && change.history) || [];
-  if (h.length < PW_HISTORY_MIN) return [];
-  const money = (n) => (Number.isFinite(n) ? fmtMoney(n) : 'No longer offered');
-  return h.map((r, i) => {
-    const before = i > 0 ? h[i - 1] : null;
-    const diff = before && Number.isFinite(r.total) && Number.isFinite(before.total) ? r.total - before.total : null;
-    const words = !before ? 'First check' : diff === null ? '—' : Math.round(diff) === 0 ? 'No change' : `${diff > 0 ? 'Up' : 'Down'} ${fmtMoney(Math.abs(diff))}`;
-    return { when: `${pwWhen(r.at, nowMs, opts)} (${pwAgo(r.at, nowMs)})`, total: money(r.total), flight: money(r.flight), hotel: money(r.hotel), change: words };
-  }).reverse();
 }
 
 // ---- src/intake/parse.js ---------------------------------------------------
@@ -14248,14 +14428,26 @@ function cabinAll(st) {
 
 /** The fits the Recommended score reads: the trip's walk limit and minimum rating (#57: from the reading). */
 function rankOpts() {
-  const cfg = (S.result && S.result.effective_config) || S.config;
-  const emph = (S.result && S.result.layout && S.result.layout.emphasis) || [];
-  return {
-    walkMax: walkLimit(S.brief, S.config),
-    minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
-    walkStressed: emph.includes('walk'),
-    emphasis: emph, // decision #75: the shelves' order reads the layout's emphasis too
-  };
+  return rankOptsFor(S.result, S.brief, S.config); // the server reads the same for the picks it keeps (src/curation/sticky.js)
+}
+
+/**
+ * Same picks on a repeat search: the last search's Recommended for one part ('trip', a leg key,
+ * or a city index), so it keeps its slot unless a new option is clearly better (rank.js stickyBest).
+ * Only for the search's own cabin: another cabin's list has its own Recommended.
+ */
+function stickyPrior(kind, part, st) {
+  const sk = S.result && S.result.sticky;
+  if (!sk || (kind === 'flight' && st && st.cabin && st.cabin !== baseCabin(S.brief))) return undefined;
+  const m = kind === 'flight' ? sk.flights : sk.hotels;
+  return m ? m[part] : undefined;
+}
+
+/** "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" */
+function goneHtml(part) {
+  const sk = S.result && S.result.sticky;
+  const lines = (sk && sk.gone && sk.gone[part]) || [];
+  return lines.map((l) => `<p class="small ash mgone">${esc(goneText(l))}</p>`).join('');
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
@@ -14702,10 +14894,10 @@ function mixHtml() {
     return card;
   };
   /** One step's flight picks and list. all: every flight; selId; name; head id; labels(f). */
-  const flightBlock = (all, sel, name, hid, labels) => {
+  const flightBlock = (all, sel, name, hid, labels, part) => {
     // Roadmap #13: while a cabin loads (#73), quiet card shapes stand where its picks will be.
     if (name === 'mixf' && st.pending) return `<div class="mgrid mflights skcards" id="${hid}_wait" aria-busy="true" aria-label="${esc(`Loading ${(CABIN_TEXT[st.pending] || st.pending).toLowerCase()} prices`)}">${skeletonCard('flight').repeat(3)}</div>`;
-    const fp = flightPicks(all, S.brief, ro);
+    const fp = flightPicks(all, S.brief, { ...ro, prior: stickyPrior('flight', part, st) });
     const picks = [...fp.picks];
     if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
     const pickOfF = (f) => { const p = fp.picks.find((x) => x.offer.id === f.id); return p ? { labels: p.labels, reason: '' } : null; };
@@ -14724,7 +14916,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${checked}${seatP}`;
+    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -14735,7 +14927,7 @@ function mixHtml() {
   const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard, sh = {}) => {
     allOffers.forEach((s) => seeStay(st, s));
     const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
-    const hp = hotelPicks(all, S.brief, ro);
+    const hp = hotelPicks(all, S.brief, { ...ro, prior: stickyPrior('hotel', sh.part) });
     // The categories come from the same hotels (no call); which and in what order follow the reading (#57).
     const budget = S.brief.budget && Number.isFinite(S.brief.budget.amount) ? S.brief.budget.amount : null;
     const so = {
@@ -14809,7 +15001,7 @@ function mixHtml() {
     if (st.step === 'flight') {
       body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
       ${cabinsHtml(st)}
-      ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      ${flightBlock(all, flight, 'mixf', 'mfH', flabels, 'trip')}
       ${nearbyHtml(st)}
       <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
     } else {
@@ -14819,7 +15011,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total });
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0' });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
@@ -14839,7 +15031,7 @@ function mixHtml() {
       m.legs.forEach((l, i) => {
         const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
         body += `<section class="msec mstep" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}" tabindex="-1">${esc(head)}</h3>
-        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i))}</section>`;
+        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i), l.key)}</section>`;
       });
       body += '<p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotels</button></p>';
     } else {
@@ -14865,7 +15057,7 @@ function mixHtml() {
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
       const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
-        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0) });
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (st.step === 'hotel') {
@@ -14893,7 +15085,9 @@ function mixHtml() {
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
-  return `<div class="mix" id="mix">${note}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  // Same picks on a repeat search: one quiet line when every earlier Recommended kept its place.
+  const same = r.sticky && r.sticky.held ? '<p class="small ash msame">Same picks as your last search.</p>' : '';
+  return `<div class="mix" id="mix">${note}${same}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**

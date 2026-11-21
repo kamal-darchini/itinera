@@ -84,10 +84,10 @@ test('Pool: one content call for 200 hotels, then rates in batches of 50, neares
 
 test('ITINERA_HOTELS_PER_SEARCH sets the pool (and the batch count); never below one batch', async () => {
   const r = await search({ ITINERA_HOTELS_PER_SEARCH: '60' }, 180);
-  assert.match(r.urls[0], /limit=60$/);
+  assert.match(r.urls[0], /limit=200$/); // the list asks for 200; only 60 are priced
   assert.deepEqual(r.seen.map((ids) => ids.length), [50, 10]);
   const small = await search({ ITINERA_HOTELS_PER_SEARCH: '10' }, 180);
-  assert.match(small.urls[0], /limit=50$/);
+  assert.match(small.urls[0], /limit=200$/);
   assert.deepEqual(small.seen.map((ids) => ids.length), [50]);
 });
 

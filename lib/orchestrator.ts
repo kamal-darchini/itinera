@@ -158,7 +158,8 @@ async function nearbyAfterResult(result: any, brief: any, d: { sources: Sources;
 }
 
 // Roadmap #23: compareTo / pick, sent with fresh ("Check prices again"): the run on screen and the pair kept on it.
-type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any };
+// onRun (north-star #6): told the run id once the run is in the store, so the page can resume by id.
+type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any; onRun?: (runId: string) => void };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
 export function sourcesTag(s: Sources): string {
@@ -255,6 +256,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const intake = await linkedIntake(store, opts.intakeId);
   store = withRunCost(deps.store, meter, intake, () => now() - started);
   await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
+  try { opts.onRun?.(runId); } catch { /* the stream is only told; the run goes on */ }
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall, hotelsPerSearch: settings.limits.hotelsPerSearch } as any,

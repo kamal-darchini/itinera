@@ -2,6 +2,15 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## North-star 1–4: one page, one conversation (2026-11-21, `next` tag rev 00151, no traffic)
+- **Where:** https://next---itinera-1040045265193.us-west1.run.app (sign-in as usual). Live traffic is unchanged (rev 00100). Promote: `--to-tags next=100`; roll back: `--to-tags stable=100` (or `--to-revisions itinera-00100-lhg=100` until `stable` exists).
+- **One page:** a headline and a box; after the first Send the page builds in place: summary line (guesses outlined, open items "to settle"), a quiet status line, the three plans (one radio group), then the chosen plan below with the table folded to one line, and the total bar with Book. No step pages; the URL becomes the trip's link after the search.
+- **The chat asks:** the trip check's questions come one per chat turn; answers are read in words (several at once, or "you pick", marked as our guess). The first search starts by itself; any later one waits for a typed yes.
+- **The AI arranges the page (`show`):** focus, open (all flights, all hotels, what we checked, nearby dates, a city guide, compare), fold, hide, reorder, reset. View only, checked by the same code on the server and the page; each change is said, marked "· from the chat", and undone by asking.
+- **Fewer controls:** at most 3 in any state (the mark, the composer, and Stop / the plan choice / Book). Header links moved to the footer.
+- **PL's calls for Kamal (the designer's 4 choices):** links in the footer; first search on its own; share by asking; one-tap plan choice kept.
+- **Spend:** ≈ $0.02 (2 readings, 1 search, 8 chat messages).
+
 ## Ask Itinera fixes: undo, G2b, 2-city filters (2026-11-21, canary rev 00102, not switched)
 - **Undo:** the chat's changes are a stack in the tab. Each entry keeps what was there before it, so "undo that" puts it back, also after a reload, and only on that run.
 - **Said only when done (G2b):** the reply says what it changed (`change_said`). With no tool behind it, the model gets one more round to call the tool, then an honest "Nothing on the page has changed yet" line.

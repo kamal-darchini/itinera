@@ -2,6 +2,13 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## North-star #9, part 1: entry rules for any country (2026-11-21, on main, not deployed)
+- **Any destination:** Before you go now links an official visa and entry page for every country we plan for. The 5 hand-checked pages (Portugal, France, Japan, Mexico, the U.S.) stay as they are.
+- **How a new country gets its page:** when Claude learns a city in a new country, one more Haiku call names that country's government page (template: name, address, who runs it; never a rule). Code keeps it only if it is https and on that country's government domain (.gov.tr, .gov.uk, .gc.ca, .gouv.fr, .go.jp, .gob.mx, .gov for the U.S., europa.eu for EU/Schengen) or a short list of known official hosts tied to their country.
+- **Otherwise:** a neutral line with no link: "Check your country's travel advice for Türkiye."
+- **Labelled:** "found by AI, checked to be a government site". Kept in Firestore with the learned cities: one call per country, ever. Cities learned before this ask once from the Plan page (GET /api/entry/<CC>).
+- **Cost:** the same Budget and caps; the kill switch makes 0 calls. Spend: $0 (stubbed replies).
+
 ## North-star #6, reliability: the search stream keeps alive and resumes (2026-11-21, on main, not deployed)
 - **Keep-alive:** while a search works, the stream sends a small ping every 10 s, so it is never quiet for long stretches (a 2-city run can go 30 s or more between steps).
 - **Resume by run id:** the stream names the run as soon as it is stored. If the stream drops, or goes quiet for 30 s, the page reads the run every 2 s until it is done and then opens its saved result. The plans, layout and price compare are the same, and no second search runs.

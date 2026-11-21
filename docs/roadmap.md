@@ -120,7 +120,7 @@ _Owner: PM. 2026-11-20. Queue for decision #70 (never idle). Goal #67: a profess
 
 _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev after 00054), the map snapshot and cabin buttons (#73)._
 
-**13 · Calm loading and empty states.** Plans, Plan, share-link open and trips list open with quiet placeholder shapes in the real layout, then fade in. No layout jump.
+**13 · ✅ Live rev 00064. Calm loading and empty states.** Plans, Plan, share-link open and trips list open with quiet placeholder shapes in the real layout, then fade in. No layout jump.
 - Size S · Calls: none · Kamal: no. Checks: (a) layout shift under 0.02; (b) a slow share link shows placeholders, never blank; (c) no animation with reduced motion.
 
 **14 · One type and spacing scale.** A 4 px grid, 5 text sizes, 2 weights, tabular numerals on every price, one set of radii and elevations.
@@ -135,7 +135,7 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **17 · Compare two picks side by side.** Pin any two options, with only the differing rows marked and the price difference at the top.
 - Size M · Calls: none · Kamal: no. Checks: (a) the total difference equals the sum of the row differences; (b) it works at 400 px and by keyboard; (c) a mixed pick can be compared with a suggested plan.
 
-**18 · Keep my place.** Back, forward and refresh keep the scroll, the cabin and the mixed picks, and the share link carries the mix.
+**18 · ✅ Live rev 00064. Keep my place.** Back, forward and refresh keep the scroll, the cabin and the mixed picks, and the share link carries the mix.
 - Size S · Calls: none · Kamal: no. Checks: (a) Plan → back restores the same place; (b) an invalid shared pick falls back with a calm note; (c) no personal data in the link.
 
 **19 · Honest wording and errors.** One voice ("We checked 40 hotels", never "No results"), a designed message for every odd state, and a one-line "what we did not check" under the totals.

@@ -2,6 +2,11 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Roadmap #13 and #18 (2026-11-20, live rev 00064)
+- **Keep my place:** Back from a plan, or a refresh, brings back the same flight and hotel, open step, list settings, cabin and scroll. The link carries the pick (`?f=…&s=…`), so a shared link opens on it. An unknown pick falls back with one calm line. A cabin is never loaded by itself (no surprise cost).
+- **Calm loading:** a share link, a plan and a cabin load open on quiet placeholder shapes, then fade in. Late area notes update in place without moving the page.
+- Live check (no API cost): pick a flight → refresh → the same flight, the same scroll.
+
 ## Roadmap #15 and #16 (2026-11-20, live rev 00063)
 - **Book hand-off:** one card per flight and stay saying exactly what to pick on the other site: flight numbers, times, cabin, room, dates, cancellation, the price we saw with its source and age, and "Prices may differ there". Each button names where it opens.
 - **Day by day:** the Plan page shows each day: leave home, depart (with flight numbers), arrive (+1 next day), check in, the nights collapsed into one line, then check out → fly home. 2-city trips include the change day.

@@ -3,6 +3,7 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21: live = rev 00064** (#13 calm loading, #18 keep my place). In build: #17 compare two picks and #19 wording. Then #14 type scale and #20 hotel facts.
 - **2026-11-20 (late night): live = rev 00063** (Book hand-off #15 and day-by-day #16 added). Next: #13 calm loading, #18 keep my place, #19 wording.
 - **2026-11-20 (night): live = grouped options (#74) on top of #73.**
   - **Built:** cabin buttons (price on tap), map snapshots, the AI area line, layover waits, 3-step Plans with picks and See all lists.

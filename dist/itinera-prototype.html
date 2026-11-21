@@ -1315,6 +1315,34 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* Kamal round 10: Back to plans is a clear button at the top of the Plan page. */
 .backbtn{margin:0 0 var(--s-4);gap:var(--s-2);font-weight:500;min-height:44px}
+/* ===== Decision #75 (Kamal round 10): hotel category shelves. One block, tokens only. ===== */
+.mrech{margin-top:var(--s-5)}
+.mrech + .mhotels{margin-top:var(--s-3)}
+.mshelf{min-width:0;max-width:100%;margin-top:var(--s-6)}
+.mshhd{display:flex;align-items:center;flex-wrap:wrap;gap:0 var(--s-4)}
+.mshh{margin:0;font-size:var(--fs-body);font-weight:500;letter-spacing:var(--track-body)}
+.mshn{font-weight:400}
+.mshall{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.mshnav{display:inline-flex;gap:var(--s-2);margin-left:auto}
+.mshbtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);cursor:pointer;transition:background var(--dur-hover) var(--ease),opacity var(--dur-hover) var(--ease)}
+.mshbtn:hover{background:var(--line-strong)}
+.mshbtn[aria-disabled="true"]{opacity:.4;cursor:default}
+.mshbtn[aria-disabled="true"]:hover{background:var(--mist)}
+.mshall:focus-visible,.mshbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mshsub{margin:0}
+/* The row scrolls sideways inside itself (the page never does); 6 px inset so the selected ring and focus outline show. */
+.mshtrack{display:grid;grid-auto-flow:column;grid-auto-columns:260px;gap:var(--s-4);margin:var(--s-2) calc(-1 * var(--s-2)) 0;padding:var(--s-2);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scroll-padding-inline:6px;scroll-behavior:smooth;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.mshtrack > .mcard{scroll-snap-align:start;min-width:0}
+.mshchip{display:inline-flex;align-items:center;gap:var(--s-1)}
+@media (hover:none),(pointer:coarse){.mshnav{display:none}}
+@media (prefers-reduced-motion:reduce){.mshtrack{scroll-behavior:auto}.mshbtn{transition:none}}
+@media (max-width:640px){
+  /* Phones: a card is most of the screen wide, the next one peeking; photo on top, as on desktop. */
+  .mshtrack{grid-auto-columns:min(82%,300px);gap:var(--s-3)}
+  .mshelf .hcard .hsel{display:flex;flex-direction:column;padding:0 var(--s-3) var(--s-2)}
+  .mshelf .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
+  .mshelf .hcard .hph .pimg{aspect-ratio:3 / 2;border-radius:0}
+}
 
 </style>
 </head>
@@ -7209,6 +7237,231 @@ function listView(all, { sort = 'rec', filters = [], shown = LIST_STEP } = {}, k
   return { main: rows.filter((o) => main.includes(o)), missed: rows.filter((o) => missed.includes(o)), count: all.length, matching: main.length + missed.length, more: Math.max(0, main.length + missed.length - shown) };
 }
 
+// ---- src/curation/shelves.js -----------------------------------------------
+// ============================================================================
+// HOTEL SHELVES (decision #75, Kamal round 10): "if you receive all hotels with
+// one API call, why show only 3 options? Show more, but organized and
+// categorized so the user is not overwhelmed."
+//
+//   readingSignals(brief, opts)        → how strongly the reading asks for each theme (0..1)
+//   hotelShelves(pool, brief, opts)    → 3–5 shelves: { key, label, sub, count, cards, sort }
+//   shelfTest(key, pool, opts)         → the shelf's membership test, for "See all" pre-filtered
+//   shelfLabel(key, opts)              → the shelf's name ("5★ luxury", "Closest to Baixa")
+//
+// Plain code over the stays already priced for one window (onePerHotel of the window's
+// stays): no call, no model. Every label and number is built here from the offers
+// (stars, ratings, review counts, minutes, totals) or the brief (the budget figure).
+//
+// #57 (no hard rules): WHICH shelves show and in WHAT ORDER follows the traveler's
+// reading: the structured fields the Claude intake already filled (toggles, prefs,
+// party, budget) and the AI layout's emphasis. Nothing here reads the traveler's raw
+// words. The weights in SHELF_TABLE are defaults; the reading moves them.
+// ============================================================================
+
+
+/** Cards per shelf, shelves per city, the fewest hotels a shelf needs, shelves one hotel may sit on. */
+const SHELF_MAX_CARDS = 6;
+const SHELF_MAX = 5;
+const SHELF_MIN_CARDS = 3;
+const SHELF_MAX_PER_HOTEL = 2;
+/** "Top rated": at least this score out of 10 (or the trip's own minimum, when higher) from this many reviews. */
+const SHELF_TOP_SCORE = 9;
+const SHELF_TOP_REVIEWS = 100;
+
+/**
+ * The shelves and how the reading moves them. A shelf's weight = base + Σ (signal × w[signal]);
+ * the shelves are shown highest weight first. Signals (readingSignals) run 0..1:
+ *   walk     the walk toggle or limit, a named area, a "stay near" limit, or the layout's 'walk' emphasis
+ *   luxury   a 5★ ask (1), or a premium cabin / upgrade interest (0.5)
+ *   cls      a hotel class was asked (any), or the layout's 'class' emphasis
+ *   reviews  a minimum rating was set, or the layout's 'reviews' emphasis
+ *   budget   a budget stay (1), or a trip budget figure / the layout's 'total' emphasis (0.5)
+ *   family   children in the party (1), or separate beds, a crib or a kitchen asked (0.5)
+ *   cancel   the layout's 'cancel' emphasis
+ * Examples (see tests): luxury + walkable → Closest, 5★, Top rated, Best value, Free cancellation;
+ * a budget trip → Best value, Within your budget, Closest …; a family → Family rooms, Best value,
+ * Free cancellation … With nothing said: Closest, Best value, Top rated, 5★, Free cancellation.
+ */
+const SHELF_TABLE = [
+  { key: 'closest', base: 3, w: { walk: 4, luxury: 1 }, sort: 'walk' },
+  { key: 'five', base: 2, w: { luxury: 4, cls: 1, budget: -3 }, sort: 'rec' },
+  { key: 'four', base: 1.5, w: { cls: 2, luxury: -2, budget: -1 }, sort: 'rec' },
+  { key: 'toprated', base: 2.5, w: { reviews: 3, luxury: 2 }, sort: 'rating' },
+  { key: 'value', base: 2.6, w: { budget: 5, family: 2 }, sort: 'price' },
+  { key: 'freecancel', base: 1.8, w: { cancel: 3, family: 1.5, luxury: 0.5 }, sort: 'rec' },
+  { key: 'family', base: 0, w: { family: 6 }, sort: 'rec' },
+  { key: 'underbudget', base: 1, w: { budget: 4 }, sort: 'price' },
+];
+const SHELF_KEYS = SHELF_TABLE.map((r) => r.key);
+
+const shFinite = (n) => Number.isFinite(n);
+const shRating = (s) => (s.review && shFinite(s.review.score10) ? s.review.score10 : null);
+const shReviews = (s) => (s.review && shFinite(s.review.count) ? s.review.count : 0);
+/** Minutes to the anchor, on foot or by transit (the quicker, as the stay check reads it). */
+const shMinutes = (s) => (shFinite(s.minutes_to_anchor) ? s.minutes_to_anchor : shFinite(s.walk_min) ? s.walk_min : null);
+const shMedian = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
+const shParty = (b) => (b && b.travelers ? (b.travelers.adults || 0) + (b.travelers.children || []).length : 0) || 1;
+
+/** How strongly the reading asks for each theme (0..1), from structured fields only (#57, #58). */
+function readingSignals(brief, { emphasis = [], walkStressed = false } = {}) {
+  const b = brief || {};
+  const t = b.toggles || {};
+  const p = b.prefs || {};
+  const hc = t.hotel_class || {};
+  const em = new Set(emphasis || []);
+  const cabin = b.cabin && b.cabin.value;
+  const items = (t.must_haves && t.must_haves.on && t.must_haves.items) || [];
+  const on = (x) => Boolean(x && x.on);
+  return {
+    walk: walkStressed || on(t.walkable) || p.walk_max_min || p.stay_max_min || p.area || em.has('walk') ? 1 : 0,
+    luxury: hc.on && hc.min_stars >= 5 ? 1 : cabin === 'business' || cabin === 'first' || (p.upgrade_interest && p.upgrade_interest.value === true) ? 0.5 : 0,
+    cls: hc.on || em.has('class') ? 1 : 0,
+    reviews: p.min_review || em.has('reviews') ? 1 : 0,
+    budget: hc.budget ? 1 : (b.budget && shFinite(b.budget.amount)) || em.has('total') ? 0.5 : 0,
+    family: (b.travelers && (b.travelers.children || []).length) ? 1 : on(t.separate_beds) || items.some((x) => ['crib', 'kitchen'].includes(x)) ? 0.5 : 0,
+    cancel: em.has('cancel') ? 1 : 0,
+  };
+}
+
+/** Each shelf's weight for this reading, highest first: [{ key, weight }]. Ties keep the table order. */
+function shelfOrder(signals) {
+  return SHELF_TABLE
+    .map((r, i) => ({ key: r.key, i, weight: r.base + Object.entries(r.w).reduce((t, [k, v]) => t + v * (signals[k] || 0), 0) }))
+    .sort((a, b) => b.weight - a.weight || a.i - b.i)
+    .map(({ key, weight }) => ({ key, weight }));
+}
+
+/** A stay the data marks as fit for a family or a longer stay: an apartment or family room type, 2+ rooms, a kitchen, separate beds, or sleeps the party (3+). */
+function shFamily(s, party) {
+  const types = [s.type, s.room && s.room.type].filter((x) => typeof x === 'string').join(' ').toLowerCase();
+  const room = s.room || {};
+  return /apartment|family|suite|loft/.test(types) // the source's own type labels, not the traveler's words
+    || (shFinite(room.rooms) && room.rooms >= 2)
+    || Boolean(room.separate_beds)
+    || (s.wish_states && s.wish_states.kitchen === 'yes')
+    || (party >= 3 && shFinite(room.sleeps) && room.sleeps >= party);
+}
+
+/** The context every test reads: medians of the pool, the walk limit, the budget left. */
+function shContext(pool, opts) {
+  const priced = pool.filter((s) => shFinite(s.total));
+  const near = priced.filter((s) => shMinutes(s) !== null && shMinutes(s) <= (opts.walkMax || 15));
+  return {
+    walkMax: opts.walkMax || 15,
+    // Closest: the hotels within the traveler's walk limit; when fewer than a shelf, every hotel with a known distance, nearest first.
+    closestAll: near.length < SHELF_MIN_CARDS,
+    topMin: Math.max(SHELF_TOP_SCORE, shFinite(opts.minReview) ? opts.minReview : 0),
+    medPrice: shMedian(priced.map((s) => s.total)),
+    medRating: shMedian(priced.map(shRating).filter((r) => r !== null)),
+    budgetLeft: shFinite(opts.budgetLeft) ? opts.budgetLeft : null,
+    party: opts.party || 1,
+  };
+}
+
+function shTestOf(key, cx) {
+  return {
+    closest: (s) => shMinutes(s) !== null && (cx.closestAll || shMinutes(s) <= cx.walkMax),
+    five: (s) => s.stars === 5,
+    four: (s) => s.stars === 4,
+    toprated: (s) => shRating(s) !== null && shRating(s) >= cx.topMin && shReviews(s) >= SHELF_TOP_REVIEWS,
+    // Good rating for the price: rated at or above the middle of these hotels, priced at or below the middle.
+    value: (s) => shFinite(s.total) && shRating(s) !== null && cx.medPrice !== null && cx.medRating !== null && s.total <= cx.medPrice && shRating(s) >= cx.medRating,
+    freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
+    family: (s) => shFamily(s, cx.party),
+    underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,
+  }[key] || (() => false);
+}
+
+/**
+ * The membership test of shelf `key`, for "See all" opened from its header. pool: the window's
+ * priced and passing hotels (the same pool the shelves read), so the counts agree. opts as hotelShelves.
+ */
+function shelfTest(key, pool, opts = {}) {
+  const cx = shContext((pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length), { ...opts, party: opts.party || shParty(opts.brief) });
+  return shTestOf(key, cx);
+}
+
+/** The shelf's name. opts: { anchor } (the place the walk is measured to). */
+function shelfLabel(key, opts = {}) {
+  return {
+    closest: opts.anchor ? `Closest to ${opts.anchor}` : 'Closest',
+    five: '5★ luxury',
+    four: '4★ comfort',
+    toprated: 'Top rated',
+    value: 'Best value',
+    freecancel: 'Free cancellation',
+    family: 'Apartments and family rooms',
+    underbudget: 'Within your budget',
+  }[key] || key;
+}
+
+/** The one quiet line under a shelf's header: what puts a hotel on it (numbers from the offers or the brief). */
+function shSub(key, cx, opts) {
+  if (key === 'closest') return cx.closestAll ? 'Nearest first, on foot or by transit' : `Within ${cx.walkMax} min, nearest first`;
+  if (key === 'toprated') return `${cx.topMin.toFixed(1)}/10 or more from ${SHELF_TOP_REVIEWS}+ reviews`;
+  if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
+  if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
+  if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
+  return '';
+}
+
+/** The order of the cards on one shelf. score: the Recommended score (lower first). */
+function shSorter(key, score) {
+  const tp = (s) => (shFinite(s.total) ? s.total : Infinity);
+  const rec = (a, b) => (score ? score(a) - score(b) : 0) || tp(a) - tp(b);
+  if (key === 'closest') return (a, b) => shMinutes(a) - shMinutes(b) || tp(a) - tp(b);
+  if (key === 'toprated') return (a, b) => shRating(b) - shRating(a) || shReviews(b) - shReviews(a) || tp(a) - tp(b);
+  if (key === 'value') return (a, b) => shRating(b) / b.total - shRating(a) / a.total || tp(a) - tp(b); // rating per dollar
+  return rec;
+}
+
+/**
+ * The shelves of one city's hotel step. pool: the window's hotels (one per hotel); only priced
+ * ones passing every check go on a shelf. opts:
+ *   picks       the Recommended row's offers (shelves after the first avoid repeating them)
+ *   score       the Recommended score (rank.js hotelPicks)
+ *   walkMax, minReview, emphasis, walkStressed   the reading (#57)
+ *   anchor      the place the walk is measured to (for "Closest to …")
+ *   budget      the trip budget (brief), budgetLeft: what is left for this hotel after the flights (and other hotels)
+ *   multi       2 cities (the budget line names "your flights and other hotel")
+ * → [{ key, label, sub, count, cards: [offer], sort }]: 3–5 shelves when the data allows, each with
+ *   3–6 cards; a hotel sits on 2 shelves at most. count: every hotel of the pool on that shelf.
+ */
+function hotelShelves(pool, brief, opts = {}) {
+  const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
+  if (ok.length < SHELF_MIN_CARDS) return [];
+  const cx = shContext(ok, { ...opts, party: shParty(brief) });
+  const signals = readingSignals(brief, opts);
+  const pickIds = new Set((opts.picks || []).map((s) => s.id));
+  const uses = new Map();
+  const out = [];
+  for (const { key } of shelfOrder(signals)) {
+    if (out.length >= SHELF_MAX) break;
+    if (key === 'underbudget' && cx.budgetLeft === null) continue;
+    if (key === 'family' && !signals.family) continue; // shown when the reading names a family or a family's needs
+    const test = shTestOf(key, cx);
+    const members = ok.filter(test).sort(shSorter(key, opts.score));
+    // A filter shelf holding every hotel adds nothing the Recommended row and See all don't.
+    if (key !== 'closest' && key !== 'value' && key !== 'toprated' && members.length === ok.length) continue;
+    const free = members.filter((s) => (uses.get(s.id) || 0) < SHELF_MAX_PER_HOTEL);
+    let cards;
+    if (!out.length) cards = free.slice(0, SHELF_MAX_CARDS);
+    else {
+      // After the first shelf, the Recommended row's hotels step aside; they come back only to reach the minimum.
+      cards = free.filter((s) => !pickIds.has(s.id)).slice(0, SHELF_MAX_CARDS);
+      if (cards.length < SHELF_MIN_CARDS) {
+        const back = free.filter((s) => pickIds.has(s.id)).slice(0, SHELF_MIN_CARDS - cards.length);
+        cards = free.filter((s) => cards.includes(s) || back.includes(s));
+      }
+    }
+    if (cards.length < SHELF_MIN_CARDS) continue;
+    for (const s of cards) uses.set(s.id, (uses.get(s.id) || 0) + 1);
+    const row = SHELF_TABLE.find((r) => r.key === key);
+    out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards, sort: row.sort });
+  }
+  return out;
+}
+
 // ---- src/curation/compare.js -----------------------------------------------
 // ============================================================================
 // COMPARE TWO PICKS (roadmap #17): two flights or two hotels side by side.
@@ -9112,8 +9365,8 @@ function tripUnavailable(reason) {
 // ---- src/ui/place.js -------------------------------------------------------
 // Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
 // The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
-// list (open, sort, filters, rows shown), the picks being compared (#17), the cabin and the
-// scroll position, in sessionStorage.
+// list (open, sort, filters, rows shown), the picks being compared (#17), the cabin, the
+// scroll position and each hotel shelf's sideways scroll (#75), in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
 // dates, prices or anything the traveler typed.
@@ -9127,6 +9380,9 @@ const PLACE_MAX_LISTS = 12;
 const PLACE_MAX_SHOWN = 500;
 const PLACE_MAX_CMP = 2; // roadmap #17: two picks compared per part
 const PLACE_MAX_Y = 200000;
+// Decision #75: each hotel shelf's sideways scroll, by its track ('mixh_sh_five', 'mixh1_sh_closest').
+const PLACE_SHELF_RE = /^mixh\d?_sh_[a-z]{1,16}$/;
+const PLACE_MAX_SHELVES = 12;
 
 /** The tab's sessionStorage, or null when the browser refuses it (reading it can throw). */
 function sessionStore() {
@@ -9138,7 +9394,7 @@ const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE
 
 /**
  * A stored place, checked field by field: anything of the wrong shape is dropped, so a
- * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, y } (each optional) | null.
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, sx, y } (each optional) | null.
  */
 function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -9157,6 +9413,8 @@ function cleanPlace(raw) {
         filters: Array.isArray(ls.filters) ? ls.filters.filter((k) => typeof k === 'string' && PLACE_KEY_RE.test(k)).slice(0, 8) : [],
         shown: Number.isInteger(ls.shown) && ls.shown > 0 ? Math.min(ls.shown, PLACE_MAX_SHOWN) : 0,
       };
+      // Decision #75: a hotel list opened from a shelf's header keeps that shelf's filter.
+      if (typeof ls.shelf === 'string' && PLACE_KEY_RE.test(ls.shelf)) lists[name].shelf = ls.shelf;
     }
     p.lists = lists;
   }
@@ -9168,6 +9426,13 @@ function cleanPlace(raw) {
       cmp[name] = ids.filter(placeIdOk).filter((x, i, a) => a.indexOf(x) === i).slice(0, PLACE_MAX_CMP);
     }
     p.cmp = cmp;
+  }
+  if (raw.sx && typeof raw.sx === 'object' && !Array.isArray(raw.sx)) {
+    const sx = {};
+    for (const [k, v] of Object.entries(raw.sx).slice(0, PLACE_MAX_SHELVES)) {
+      if (PLACE_SHELF_RE.test(k) && Number.isFinite(v) && v >= 0) sx[k] = Math.min(Math.round(v), PLACE_MAX_Y);
+    }
+    p.sx = sx;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
   return p;
@@ -11541,7 +11806,9 @@ function applyView(st, p) {
     to.sort = sorts.includes(ls.sort) ? ls.sort : 'rec';
     to.filters = (ls.filters || []).filter((k) => filters.includes(k));
     to.shown = Math.max(LIST_STEP, Math.ceil((ls.shown || 0) / LIST_STEP) * LIST_STEP);
+    if (!flight && SHELF_KEYS.includes(ls.shelf)) to.shelf = ls.shelf; else delete to.shelf; // decision #75
   }
+  if (p.sx) st.sx = { ...p.sx }; // decision #75: each shelf's sideways scroll (a shelf not drawn is skipped)
 }
 
 /**
@@ -11609,7 +11876,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const st = S.mix;
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
-  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, y };
+  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, sx: st.sx || {}, y };
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -11651,14 +11918,16 @@ const areaNotes = () => (S.result && S.result.layout && S.result.layout.area_not
  * Decision #73: a map snapshot of where the hotel is, from OpenStreetMap tiles (no key, no paid call),
  * with a dot for the place the walk is measured to. Opens Google Maps. 'card' or 'dialog' size.
  */
-function mapSnapHtml(card, size) {
+function mapSnapHtml(card, size, defer = false) {
   const w = size === 'dialog' ? 560 : 320;
   const h = size === 'dialog' ? 220 : 150;
   const mm = minimap({ lat: card.lat, lng: card.lng }, card.anchor_pt, w, h);
   if (!mm) return '';
   const label = `Map: where ${card.name} is${mm.anchor ? `, and ${mm.anchor.name}` : ''}. Opens Google Maps.`;
+  // Decision #75: on a shelf the tiles wait (data-src) until the card scrolls into view (wireShelves).
+  const lazy = defer && !SHELF_TILES_SEEN.has(card.id);
   return `<a class="msnap msnap-${size}" href="${esc(card.maps)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
-    <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
+    <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" ${lazy ? 'data-src' : 'src'}="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
     ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
     <span class="mpin" style="left:${mm.pin.x}px;top:${mm.pin.y}px"></span></span>
     <small class="mattr">© OpenStreetMap</small>
@@ -11831,7 +12100,7 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
   return `<${tag} class="${cls}">${facts.map((f) => `<span class="hfact"><span class="ash">${esc(f.label)}</span> <span${f.key === 'board' ? '' : ' class="num"'}>${esc(f.text)}</span></span>`).join('<span class="ash" aria-hidden="true"> · </span>')}</${tag}>`;
 }
 
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', deferMap = false) {
   const off = Boolean(priced.unpriced);
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
     <label class="hsel">
@@ -11848,7 +12117,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
         : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small><small class="pbadge">${esc(priced.badge)}</small></span>`}
     </label>
-    ${mapSnapHtml(card, 'card')}
+    ${mapSnapHtml(card, 'card', deferMap)}
     <p class="hlinks"><a class="ul ext" href="${esc(card.maps)}" target="_blank" rel="noopener">Open in Google Maps</a><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button>${cmp}</p>
   </div>`;
 }
@@ -11891,6 +12160,7 @@ function rankOpts() {
     walkMax: walkLimit(S.brief, S.config),
     minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
     walkStressed: emph.includes('walk'),
+    emphasis: emph, // decision #75: the shelves' order reads the layout's emphasis too
   };
 }
 
@@ -11967,11 +12237,36 @@ function comparePanelHtml(name, model, selId) {
   </section>`;
 }
 
+// ---- Decision #75: hotel category shelves ----------------------------------------------------
+// After "Recommended for you": 3-5 shelves (src/curation/shelves.js), each a sideways snap row of up to
+// 6 cards with its count and a "See all" that opens the list filtered to it. Each shelf is its own
+// radio group (name mixh_s0 ...); choosing any card chooses that hotel, so its radio is checked on every
+// shelf it sits on. The sideways scroll is kept per shelf (st.sx, with the place).
+
+/** Map tiles of shelf cards already shown, so a redraw doesn't blank them again. */
+const SHELF_TILES_SEEN = new Set();
+
+const SHELF_CHEVRON = { '-1': 'M10 3 5 8l5 5', 1: 'M6 3l5 5-5 5' };
+
+/** One shelf: a region with its header (name, count, See all, previous/next) and a snap row of cards. */
+function shelfRowHtml(x, name, radio, cardHtml) {
+  const tid = `${name}_sh_${x.key}`;
+  const noun = `hotel${x.count === 1 ? '' : 's'}`;
+  const nav = (d) => `<button class="mshbtn" type="button" data-shnav="${esc(`${tid}|${d}`)}" aria-controls="${esc(tid)}" aria-label="${esc(`${d < 0 ? 'Previous' : 'Next'} hotels: ${x.label}`)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="${SHELF_CHEVRON[d]}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  return `<section class="mshelf" role="region" aria-label="${esc(`${x.label}, ${x.count} ${noun}`)}">
+    <div class="mshhd"><h4 class="mshh" id="${esc(tid)}H">${esc(x.label)} <span class="ash mshn num">· ${x.count} ${noun}</span></h4>
+      <button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${x.key}`)}" aria-label="${esc(`See all ${x.count} ${noun}: ${x.label}`)}">See all</button>
+      <span class="mshnav">${nav(-1)}${nav(1)}</span></div>
+    ${x.sub ? `<p class="small ash mshsub">${esc(x.sub)}</p>` : ''}
+    <div class="mshtrack" id="${esc(tid)}" data-radio="${esc(radio)}" role="radiogroup" aria-labelledby="${esc(tid)}H">${x.cards.map(cardHtml).join('')}</div>
+  </section>`;
+}
+
 /**
  * The "See all N" block for one radio name. kind 'flight' | 'hotel'. items: every offer; view: listView's
  * result; rowHtml(o, i): one row. Closed: the button only.
  */
-function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax) {
+function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax, shelfName = '') {
   const ls = listState(st, name);
   const noun = kind === 'flight' ? 'flight' : 'hotel';
   const n = items.length;
@@ -11986,7 +12281,7 @@ function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax) {
     <div class="mlist" id="${esc(name)}_list">
       <div class="mltools">
         <label class="mlsort"><span class="small ash">Sort</span><select data-sort="${esc(name)}">${sorts.map(([k, l]) => `<option value="${k}"${ls.sort === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-        <div class="mchips" role="group" aria-label="Filters">${filters.map(([k, l]) => `<button class="mchip" type="button" data-filt="${esc(name)}:${k}" aria-pressed="${ls.filters.includes(k)}">${esc(l)}</button>`).join('')}</div>
+        <div class="mchips" role="group" aria-label="Filters">${shelfName ? `<button class="mchip mshchip" type="button" data-shelfoff="${esc(name)}" aria-pressed="true" aria-label="${esc(`${shelfName}: remove this filter`)}">${esc(shelfName)}<span aria-hidden="true"> ×</span></button>` : ''}${filters.map(([k, l]) => `<button class="mchip" type="button" data-filt="${esc(name)}:${k}" aria-pressed="${ls.filters.includes(k)}">${esc(l)}</button>`).join('')}</div>
       </div>
       <p class="small ash mlcount" aria-live="polite">${view.matching === n ? `${n} ${noun}${n === 1 ? '' : 's'}` : `${view.matching} of ${n} ${noun}s match`}${view.more ? `, showing ${view.matching - view.more}` : ''}</p>
       ${view.matching ? '' : `<p class="small mlnone">No ${noun}s match these filters. <button class="ul" type="button" data-clearf="${esc(name)}">Clear filters</button></p>`}
@@ -12045,22 +12340,38 @@ function mixHtml() {
     const panel = two.length === COMPARE_MAX ? comparePanelHtml(name, compareFlights(two[0], two[1], c), sel.id) : '';
     return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${panel}`;
   };
-  /** One city's hotel picks and list. all: every stay of the window (passing or not); extra: shown hotels with no price here. */
-  const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard) => {
+  /**
+   * One city's hotel picks, shelves (decision #75) and list. all: every stay of the window (passing or
+   * not); extra: shown hotels with no price here. sh: { anchor, spent, multi }: the walk anchor's name,
+   * and what the flights (and the other city's hotel) already take from the trip budget.
+   */
+  const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard, sh = {}) => {
     allOffers.forEach((s) => seeStay(st, s));
     const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
     const hp = hotelPicks(all, S.brief, ro);
+    // Decision #75: category shelves from the same hotels (no call); which and in what order follow the reading (#57).
+    const budget = S.brief.budget && Number.isFinite(S.brief.budget.amount) ? S.brief.budget.amount : null;
+    const so = {
+      ...ro, brief: S.brief, anchor: sh.anchor, multi: Boolean(sh.multi), score: hp.score, picks: hp.picks.map((p) => p.offer),
+      budget, budgetLeft: budget !== null && Number.isFinite(sh.spent) ? budget - sh.spent : null,
+    };
+    const shelves = hotelShelves(all, S.brief, so);
+    const onShelf = Boolean(sel) && shelves.some((x) => x.cards.some((s) => sameHotel(s, sel)));
     const picks = [...hp.picks];
     const selIn = sel && all.find((s) => sameHotel(s, sel));
-    if (sel && !picks.some((p) => sameHotel(p.offer, sel))) picks.unshift({ offer: selIn || sel, labels: [], reason: '' });
+    // A hotel chosen on a shelf stays checked there; it joins the Recommended row only when no shelf shows it.
+    if (sel && !onShelf && !picks.some((p) => sameHotel(p.offer, sel))) picks.unshift({ offer: selIn || sel, labels: [], reason: '' });
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
     const ls = listState(st, name);
     const ok = (s) => all.includes(s) && Number.isFinite(s.total) && !(s.failures || []).length;
     // Roadmap #17: a Compare toggle on each hotel priced for these dates; the panel once two are chosen.
     const cmpBtn = (s, where) => (!hotelPrice(s, all, c).unpriced ? cmpBtnHtml(st, name, where, s.id, `${s.name}, ${hotelPrice(s, all, c).price}`) : '');
     const cards = picks.map((p) => hotelCardHtml(mkCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
-    const view = listView(items, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
-    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i, ok(s) ? cmpBtn(s, 'row') : ''), ro.walkMax);
+    // "See all" opened from a shelf's header: that shelf's hotels (a chip says so and clears it).
+    const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
+    const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
+    const view = listView(listItems, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
+    const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i, ok(s) ? cmpBtn(s, 'row') : ''), ro.walkMax, shelfOn ? shelfLabel(shelfOn, so) : '');
     const pooled = (id) => { const s = all.find((x) => x.id === id) || stayById(st, id); const p = s && hotelPrice(s, all, c); return p && !p.unpriced ? p.offer : null; };
     const two = cmpOf(st, name).map(pooled).filter((s, i, a) => s && a.findIndex((x) => x && x.id === s.id) === i);
     let panel = '';
@@ -12068,9 +12379,11 @@ function mixHtml() {
       const model = compareHotels(two[0], two[1], { priced: two.map((s) => hotelPrice(s, all, c)), card: mkCard });
       panel = comparePanelHtml(name, model, sel ? (two.find((s) => sameHotel(s, sel)) || {}).id : null);
     }
+    const shelfHtml = shelves.map((x, k) => shelfRowHtml(x, name, `${name}_s${k}`, (s) => hotelCardHtml(mkCard(s), `${name}_s${k}`, sameHotel(s, sel), labels(s), hotelPrice(s, all, c), null, cmpBtn(s, `s${k}`), true))).join('');
+    const recHead = shelves.length && cards ? `<h4 class="mshh mrech" id="${hid}_rec">Recommended for you</h4>` : '';
     // Roadmap #19: hotels priced here, but none passes every check: say so, and where to look.
     const none = all.length && !hp.picks.length ? `<p class="small ash">${esc(NO_HOTEL_PASSES_TEXT)}</p>` : '';
-    return { html: `${none}<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${panel}`, cards: picks };
+    return { html: `${none}${recHead}<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${recHead ? `${hid}_rec` : hid}">${cards}</div>${shelfHtml}${list}${panel}`, cards: picks, shelves };
   };
   let body = '';
   let pick = null;
@@ -12095,7 +12408,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt));
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
@@ -12123,6 +12436,13 @@ function mixHtml() {
     const stays = [];
     let total = flights.reduce((t, f) => t + f.total, 0);
     const hotelRows = [];
+    // Decision #75: each city's "Within your budget" shelf counts the flights and the other city's chosen hotel.
+    const chosen = m.cities.map((city, i) => {
+      const sel = stayById(st, st.s[i]);
+      const pr = sel ? hotelPrice(sel, cityPool(city, cityWindowFor(i, flights, dates, m.between)), c) : { unpriced: 'not_available' };
+      return pr.unpriced ? 0 : pr.total;
+    });
+    const flightsTotal = flights.reduce((t, f) => t + f.total, 0);
     m.cities.forEach((city, i) => {
       const w = cityWindowFor(i, flights, dates, m.between);
       const nights = nightsBetween(w.check_in, w.check_out);
@@ -12132,7 +12452,8 @@ function mixHtml() {
       const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
-      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt));
+      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (st.step === 'hotel') {
@@ -12198,7 +12519,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-shelfall', 'data-shnav', 'data-shelfoff', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -12243,7 +12564,7 @@ function wireMix() {
   // A flight tapped with a pointer moves on to the hotel; arrow keys only move the choice (keyboard users: Continue).
   box.querySelectorAll('.mflights, .frow').forEach((el) => el.addEventListener('pointerdown', () => { st.ptr = Date.now(); }));
   box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
-    const m = /^mix([fh])(\d?)(_all)?$/.exec(inp.name);
+    const m = /^mix([fh])(\d?)(_all|_s\d)?$/.exec(inp.name); // _s0 …: a hotel shelf (decision #75)
     const part = m[1] === 'f' ? 'f' : 's';
     st.note = null; // the traveler chose: a restore note has done its job
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
@@ -12260,6 +12581,7 @@ function wireMix() {
   box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
     const ls = listState(st, b.dataset.all);
     ls.open = !ls.open;
+    if (ls.open) ls.shelf = null; // the full list; a shelf's own "See all" filters it
     redrawMix(`[data-all="${CSS.escape(b.dataset.all)}"]`);
   }));
   box.querySelectorAll('[data-sort]').forEach((sel) => sel.addEventListener('change', () => {
@@ -12285,6 +12607,7 @@ function wireMix() {
     ls.shown += LIST_STEP;
     redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
+  wireShelves(box, st);
   // Roadmap #17: Compare toggles (2 per part), Choose this one, Clear.
   box.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', () => {
     st.ptr = 0;
@@ -12332,6 +12655,65 @@ function wireMix() {
   if (rv) rv.addEventListener('click', reviewMix);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
+}
+
+/**
+ * Decision #75: the shelves. Each keeps its sideways scroll across redraws and with the place (st.sx);
+ * previous/next scroll by about a screen of cards (no smooth scroll with reduced motion); the header's
+ * "See all" opens the list filtered to the shelf; map tiles load as their card comes into view.
+ */
+function wireShelves(box, st) {
+  if (!st.sx) st.sx = {};
+  const tracks = [...box.querySelectorAll('.mshtrack')];
+  if (!tracks.length && !box.querySelector('[data-shelfoff]')) return;
+  const navOf = (t) => [...box.querySelectorAll(`[data-shnav^="${CSS.escape(t.id)}|"]`)];
+  const edges = (t) => {
+    const max = t.scrollWidth - t.clientWidth - 1;
+    for (const b of navOf(t)) b.setAttribute('aria-disabled', String(b.dataset.shnav.endsWith('|-1') ? t.scrollLeft <= 0 : t.scrollLeft >= max));
+  };
+  const load = (card) => {
+    card.querySelectorAll('img.mtile[data-src]').forEach((img) => { img.src = img.dataset.src; img.removeAttribute('data-src'); });
+    const r = card.querySelector('.mradio');
+    if (r) SHELF_TILES_SEEN.add(r.value);
+  };
+  let t0 = 0;
+  for (const t of tracks) {
+    if (st.sx[t.id]) t.scrollLeft = st.sx[t.id];
+    edges(t);
+    t.addEventListener('scroll', () => {
+      st.sx[t.id] = Math.round(t.scrollLeft);
+      edges(t);
+      clearTimeout(t0);
+      t0 = setTimeout(() => savePlace({ scroll: true }), 200);
+    }, { passive: true });
+    const cards = [...t.querySelectorAll('.mcard')];
+    if (typeof IntersectionObserver === 'undefined') { cards.forEach(load); continue; }
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { load(e.target); io.unobserve(e.target); } }), { root: t, rootMargin: '0px 160px' });
+    cards.forEach((cd) => io.observe(cd));
+  }
+  box.querySelectorAll('[data-shnav]').forEach((b) => b.addEventListener('click', () => {
+    const [id, d] = b.dataset.shnav.split('|');
+    const t = document.getElementById(id);
+    if (!t || b.getAttribute('aria-disabled') === 'true') return;
+    const card = t.querySelector('.mcard');
+    const step = card ? Math.max(card.getBoundingClientRect().width, Math.floor(t.clientWidth / card.getBoundingClientRect().width) * card.getBoundingClientRect().width) : t.clientWidth;
+    t.scrollBy({ left: Number(d) * step, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }));
+  box.querySelectorAll('[data-shelfall]').forEach((b) => b.addEventListener('click', () => {
+    const [name, key] = b.dataset.shelfall.split('|');
+    const row = SHELF_TABLE.find((r) => r.key === key);
+    if (!row) return;
+    // The list as the shelf reads: its hotels, in its own order (a list sort: Walk, Rating, Price or Recommended).
+    Object.assign(listState(st, name), { open: true, shelf: key, sort: row.sort, filters: [], shown: LIST_STEP });
+    redrawMix(`[data-shelfoff="${CSS.escape(name)}"]`);
+    const list = document.getElementById(`${name}_list`);
+    if (list) list.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }));
+  box.querySelectorAll('[data-shelfoff]').forEach((b) => b.addEventListener('click', () => {
+    listState(st, b.dataset.shelfoff).shelf = null;
+    redrawMix(`[data-all="${CSS.escape(b.dataset.shelfoff)}"]`);
+    announce('Showing every hotel.');
+  }));
 }
 
 /** "Review plan →": the suggested plan when the pair is one, else the nearest plan with the parts swapped in. */

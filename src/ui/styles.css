@@ -1276,10 +1276,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tdwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s-5)}
 @media (min-width:900px){.tdwrap{grid-template-columns:minmax(260px,320px) minmax(0,1fr);align-items:start}}
 .tcal{display:flex;flex-direction:column;gap:var(--s-4)}
-.tcm{width:100%;max-width:340px;border-collapse:separate;border-spacing:0 16px;table-layout:fixed;margin-top:calc(-1 * var(--s-3))}
+.tcm{width:100%;max-width:340px;border-collapse:separate;border-spacing:0 var(--s-1);table-layout:fixed}
 .tcm caption{text-align:left;font-size:var(--fs-ui);font-weight:500;padding-bottom:var(--s-1)}
 .tcm th{font-size:var(--fs-micro);font-weight:400;color:var(--ash);padding:0 0 var(--s-1)}
-.tcm td{position:relative;height:36px;text-align:center;font-size:var(--fs-meta);color:var(--ash)}
+.tcm td{position:relative;height:calc(var(--s-6) + var(--s-2));text-align:center;vertical-align:bottom;padding-bottom:var(--s-2);font-size:var(--fs-meta);color:var(--ash)}
 .tcm td.tcs,.tcm td.tcf{color:var(--ink)}
 .tcm td.tcs0{background:var(--mist)}
 .tcm td.tcs1{background:color-mix(in srgb,var(--terra) 16%,var(--sheet))}
@@ -1287,7 +1287,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tcm tr td.tcs:last-child,.tcm td.tcz{border-radius:0 var(--r-s) var(--r-s) 0}
 .tcm td.tcf .num{font-weight:500}
 .tcm{overflow:visible}
-.tccity{position:absolute;left:4px;top:-14px;font-size:10px /* scale: city label inside a 36px day cell */;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
+.tccity{position:absolute;left:var(--s-1);top:var(--s-1);font-size:10px /* scale: city label inside a 36px day cell */;line-height:1;color:var(--ink);font-weight:500;white-space:nowrap;z-index:1}
 .tcm tbody{row-gap:0}
 .tcplane{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px /* scale: centres a 5px dot */;border-radius:50% /* scale: a round dot marker */;background:var(--terra)}
 .tcleg{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4)}

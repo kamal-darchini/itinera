@@ -29,7 +29,10 @@ const RUN = '11111111-2222-4333-8444-555555555555';
 const PREV = '22222222-2222-4333-8444-555555555555';
 const PAGE = '<header class="site"><a class="mark" href="#/">Itinera</a><nav aria-label="Site"><a href="#/trips">Your trips</a></nav></header><main id="app"></main><div id="announce" aria-live="polite"></div>';
 const REPLY = { parts: [{ text: 'Not tight: 4 h 15 m at JFK.', source: 'our_data' }, { text: 'JFK is big; allow time to walk.', source: 'general' }], cites: [{ kind: 'flight', id: 'lis-aa-early' }], actions: [], proposal: null };
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// The real timer, kept before fake-dom swaps in its unref'd one: on Node 22 (the image) an
+// await on an unref'd timer lets the event loop end and cancels the test.
+const realSetTimeout = globalThis.setTimeout;
+const tick = () => new Promise((r) => realSetTimeout(r, 0));
 
 function twoCity() {
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', places, TODAY, { multiCity: true });

@@ -5474,7 +5474,7 @@ function opApplyArrangement(o = {}) {
     if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
     if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push('Moved up');
     let from = el.querySelector('.opfrom');
-    if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.after(from); else el.prepend(from); }
+    if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
   }
   // FLIP: the sections that moved glide to their new place; others hold still. None with reduced motion.

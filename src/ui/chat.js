@@ -639,7 +639,7 @@ function askOnKeyOne(e) {
     e.preventDefault();
     if (ASK.sheet) { askSheet(false); const box = askById('askIn'); if (box) box.focus({ preventScroll: true }); return; }
     const el = ASK.hooks.lastShown && ASK.hooks.lastShown();
-    if (el && el.isConnected) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
+    if (el && document.documentElement.contains(el)) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
     return;
   }
   if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'askIn') { e.preventDefault(); askSend(); return; }

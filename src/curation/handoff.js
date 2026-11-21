@@ -303,7 +303,8 @@ export function transferLine(code, s, arr, ctx) {
   const to = xferPoint(s);
   if (!from || !to) return null;
   const area = hoText(s.area);
-  const where = area && area !== 'Address not listed' && area.length <= 40 ? area : hoText(s.name) || 'your stay';
+  // A district reads as a place; a street address (it has numbers) doesn't: then the hotel's name (live, rev 00079).
+  const where = area && area !== 'Address not listed' && area.length <= 40 && !/\d/.test(area) ? area : hoText(s.name) || 'your stay';
   const km = xferKm(from, to);
   const dist = km < 1 ? 'under 1 km' : `about ${Math.round(km)} km`;
   const notes = ctx.transferNotes || {};

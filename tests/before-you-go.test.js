@@ -151,3 +151,11 @@ test('#28: the prototype builds with the card and the official links', () => {
   assert.match(html, /Before you go/);
   for (const s of Object.values(ENTRY_SOURCES)) assert.ok(html.includes(s.url), s.url);
 });
+
+test('live rev 00079: a street address is never the transfer place; the hotel name is used instead', async () => {
+  const { transferLine } = await import('../src/curation/handoff.js');
+  const ctx = { airports: { LIS: { city: 'Lisbon', lat: 38.7742, lng: -9.1342 } } };
+  const s = { name: 'VIP Executive Eden Aparthotel', area: 'Praça dos Restauradores, 24', lat: 38.7155, lng: -9.1424 };
+  const t = transferLine('LIS', s, '2027-04-08T14:10', ctx);
+  assert.match(t.line, /^Lisbon airport \(LIS\) to VIP Executive Eden Aparthotel: about 7 km in a straight line$/);
+});

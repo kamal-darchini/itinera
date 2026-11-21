@@ -39,7 +39,8 @@ import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
-import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
+import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP, rankOptsFor } from '../curation/rank.js';
+import { goneText } from '../curation/sticky.js';
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
@@ -2597,14 +2598,26 @@ function cabinAll(st) {
 
 /** The fits the Recommended score reads: the trip's walk limit and minimum rating (#57: from the reading). */
 function rankOpts() {
-  const cfg = (S.result && S.result.effective_config) || S.config;
-  const emph = (S.result && S.result.layout && S.result.layout.emphasis) || [];
-  return {
-    walkMax: walkLimit(S.brief, S.config),
-    minReview: cfg && cfg.stay_checks ? cfg.stay_checks.S2_min_score_out_of_10 : undefined,
-    walkStressed: emph.includes('walk'),
-    emphasis: emph, // decision #75: the shelves' order reads the layout's emphasis too
-  };
+  return rankOptsFor(S.result, S.brief, S.config); // the server reads the same for the picks it keeps (src/curation/sticky.js)
+}
+
+/**
+ * Same picks on a repeat search: the last search's Recommended for one part ('trip', a leg key,
+ * or a city index), so it keeps its slot unless a new option is clearly better (rank.js stickyBest).
+ * Only for the search's own cabin: another cabin's list has its own Recommended.
+ */
+function stickyPrior(kind, part, st) {
+  const sk = S.result && S.result.sticky;
+  if (!sk || (kind === 'flight' && st && st.cabin && st.cabin !== baseCabin(S.brief))) return undefined;
+  const m = kind === 'flight' ? sk.flights : sk.hotels;
+  return m ? m[part] : undefined;
+}
+
+/** "United 12:35 pm (1 stop via EWR), offered in your last search, didn't come back this time…" */
+function goneHtml(part) {
+  const sk = S.result && S.result.sticky;
+  const lines = (sk && sk.gone && sk.gone[part]) || [];
+  return lines.map((l) => `<p class="small ash mgone">${esc(goneText(l))}</p>`).join('');
 }
 
 /** A flight a list row may choose: priced, and passing or a near miss (the card says what it misses). */
@@ -3051,10 +3064,10 @@ function mixHtml() {
     return card;
   };
   /** One step's flight picks and list. all: every flight; selId; name; head id; labels(f). */
-  const flightBlock = (all, sel, name, hid, labels) => {
+  const flightBlock = (all, sel, name, hid, labels, part) => {
     // Roadmap #13: while a cabin loads (#73), quiet card shapes stand where its picks will be.
     if (name === 'mixf' && st.pending) return `<div class="mgrid mflights skcards" id="${hid}_wait" aria-busy="true" aria-label="${esc(`Loading ${(CABIN_TEXT[st.pending] || st.pending).toLowerCase()} prices`)}">${skeletonCard('flight').repeat(3)}</div>`;
-    const fp = flightPicks(all, S.brief, ro);
+    const fp = flightPicks(all, S.brief, { ...ro, prior: stickyPrior('flight', part, st) });
     const picks = [...fp.picks];
     if (sel && !picks.some((p) => p.offer.id === sel.id)) picks.unshift({ offer: sel, labels: [], reason: '' });
     const pickOfF = (f) => { const p = fp.picks.find((x) => x.offer.id === f.id); return p ? { labels: p.labels, reason: '' } : null; };
@@ -3070,7 +3083,7 @@ function mixHtml() {
     // Audit 7: one freshness line for the step, the providers in its tooltip.
     const chk = sectionChecked(all, c);
     const checked = chk.text ? `<p class="small ash mchk" title="${esc(chk.title)}">${esc(chk.text)}</p>` : '';
-    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${list}${checked}`;
+    return `${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -3081,7 +3094,7 @@ function mixHtml() {
   const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard, sh = {}) => {
     allOffers.forEach((s) => seeStay(st, s));
     const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
-    const hp = hotelPicks(all, S.brief, ro);
+    const hp = hotelPicks(all, S.brief, { ...ro, prior: stickyPrior('hotel', sh.part) });
     // The categories come from the same hotels (no call); which and in what order follow the reading (#57).
     const budget = S.brief.budget && Number.isFinite(S.brief.budget.amount) ? S.brief.budget.amount : null;
     const so = {
@@ -3152,7 +3165,7 @@ function mixHtml() {
     if (st.step === 'flight') {
       body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
       ${cabinsHtml(st)}
-      ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      ${flightBlock(all, flight, 'mixf', 'mfH', flabels, 'trip')}
       ${nearbyHtml(st)}
       <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
     } else {
@@ -3162,7 +3175,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total });
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0' });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
@@ -3182,7 +3195,7 @@ function mixHtml() {
       m.legs.forEach((l, i) => {
         const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
         body += `<section class="msec mstep" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}" tabindex="-1">${esc(head)}</h3>
-        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i))}</section>`;
+        ${flightBlock(legAll(l), flights[i], `mixf${i}`, `mfH${i}`, (f) => inPlansLabels(m.suggestions, 'f', f.id, i), l.key)}</section>`;
       });
       body += '<p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotels</button></p>';
     } else {
@@ -3208,7 +3221,7 @@ function mixHtml() {
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
       const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
-        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0) });
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (st.step === 'hotel') {
@@ -3236,7 +3249,9 @@ function mixHtml() {
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
-  return `<div class="mix" id="mix">${note}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
+  // Same picks on a repeat search: one quiet line when every earlier Recommended kept its place.
+  const same = r.sticky && r.sticky.held ? '<p class="small ash msame">Same picks as your last search.</p>' : '';
+  return `<div class="mix" id="mix">${note}${same}${r.multi ? splitHtml(st) : ''}${sugs}${stepsHtml(st, r.multi)}${body}</div>${bar}`;
 }
 
 /**

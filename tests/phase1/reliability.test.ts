@@ -88,7 +88,7 @@ test('Ignav fails twice with a Travelpayouts token: the cached fares stand in, l
   assert.ok(r.result.plans.every((p: any) => p.flight.source === 'Aviasales' && p.flight.price_type === 'cached'));
   const live = r.result.notes.find((n: any) => n.code === 'live_failed');
   assert.equal(noteText(live, r.result.brief || {}), "Built from saved prices; Ignav didn't respond.");
-  assert.equal(r.store.briefCache.size, 0, 'a run with a failed part is never saved for reuse');
+  assert.equal([...r.store.briefCache.values()].filter((e: any) => !e.picks).length, 0, 'a run with a failed part is never saved for reuse');
   assert.match(lastFailures().Ignav.message, /HTTP 500 from ignav\.com/);
 
   // The real recording (only 1-stop cached fares): no plan, but the reason is the unknown connections, not "no trips".
@@ -129,7 +129,7 @@ test('1-city: LiteAPI fails for every stay window → the city is named, with Tr
   const f = searchFailure({ message: r.last.message });
   assert.deepEqual([f.kind, f.retry], ['provider', true]);
   assert.equal(r.run!.status, 'failed');
-  assert.equal(r.store.briefCache.size, 0);
+  assert.equal([...r.store.briefCache.values()].filter((e: any) => !e.picks).length, 0);
   assert.match(lastFailures().LiteAPI.message, /HTTP 500 from api\.liteapi\.travel/);
 });
 

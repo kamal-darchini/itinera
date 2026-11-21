@@ -43,6 +43,7 @@ import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
+import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -113,7 +114,7 @@ export function serializeResult(result: any) {
  * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
  * for (AP1). Never throws: a layout failure leaves the plans as sent.
  */
-async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean }, runId: string, emit: (e: SearchEvent) => void) {
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void }, runId: string, emit: (e: SearchEvent) => void) {
   const s = d.settings;
   if (!((s.aiLayout || opts.layout === 'ai') && s.searchEnabled && !d.sample && result.plans.length)) return null;
   try {
@@ -121,6 +122,7 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' 
     if (l.layout) {
       result.layout = l.layout;
       applyLayoutChoice(result, l.layout, brief);
+      d.onLayout?.(); // the picks again: the layout may reorder the plans or stress the walk
       emit({ type: 'layout', run_id: runId, layout: l.layout, result: serializeResult(result) });
     }
     console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
@@ -157,6 +159,23 @@ type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fr
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
 export function sourcesTag(s: Sources): string {
   return [s.sample ? 'sample' : 'live', s.flights.name, s.liveCheck?.name || '-', s.stays.name, s.upgrade?.name || '-'].join('|');
+}
+
+/**
+ * Same picks on a repeat search (lib/sticky.ts): the earlier picks go on the result as
+ * `sticky` (before it is sent, and again after the layout). 0 provider calls.
+ */
+function stickTo(result: any, brief: any, config: any, prior: PriorPicks) {
+  if (!prior) return;
+  const s = stickOn(serializeResult(result), brief, config, prior);
+  if (s) result.sticky = s; else delete result.sticky;
+}
+
+/** Keep this run's picks with its snapshot and point the brief at them. */
+async function keepPicks(store: Store, kept: any, brief: any, config: any, prior: PriorPicks, runId: string, checkedAt: number, sample: boolean) {
+  const picks = recordPicks(kept, brief, config, prior);
+  await rememberPicks(store, brief, runId, checkedAt, sample, picks);
+  return picks;
 }
 
 /**
@@ -254,8 +273,10 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   };
   // Roadmap #23: "Check prices again" reads the earlier run's stored record while this one searches (0 calls).
   const previous = opts.fresh && opts.compareTo && opts.compareTo !== runId ? loadPrevious(deps.store, opts.compareTo, opts.pick || null) : Promise.resolve(null);
+  // Same picks on a repeat search: the last search of this brief's picks, read while this one searches (0 calls).
+  const priorPicks = loadPicks(deps.store, brief, { sample: sources.sample, compareTo: opts.fresh ? opts.compareTo : null, runId });
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous });
+  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks });
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -427,6 +448,8 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
+    const prior = await priorPicks;
+    stickTo(result, brief, config, prior);
     const shown = serializeResult(result);
     const compared = compareWith(await previous, shown, brief, { checkedAt, sample: sources.sample });
     // Polish 3: the plans go out first, in the default layout; the AI layout follows.
@@ -434,12 +457,13 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     const resultMs = checkedAt - started;
     // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
     const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
     await nearbyDone;
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
     const kept = serializeResult(result);
     const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
-    await keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices }));
+    const picks = await keepPicks(deps.store, kept, brief, config, prior, runId, checkedAt, sources.sample);
+    await keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
@@ -463,7 +487,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
 // ============================================================================
 async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
-  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -568,16 +592,19 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   try {
     const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
+    const prior = await (reuse.priorPicks || Promise.resolve(null));
+    stickTo(result, brief, config, prior);
     const shown = serializeResult(result);
     const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
     const resultMs = checkedAt - started;
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
     const kept = serializeResult(result);
     const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
-    await reuse.keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices }));
+    const picks = await keepPicks(store, kept, brief, config, prior, runId, checkedAt, sources.sample);
+    await reuse.keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
     await store.finishRun(runId, {
       status: 'done', ms: now() - started, result_ms: resultMs,
       plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),

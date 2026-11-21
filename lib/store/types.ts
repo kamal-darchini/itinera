@@ -69,7 +69,17 @@ export type RunRecord = {
  * the Plans page with no new search. Kept apart from the run record (Firestore
  * caps a document at 1 MiB, and the trace reads stay small).
  */
-export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string; prices?: PriceRecord };
+export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string; prices?: PriceRecord; picks?: PicksRecord };
+
+/**
+ * Same picks on a repeat search (lib/sticky.ts): each part's Recommended flight (airline + times)
+ * and hotel (hotel_id), and the flights it offered, as short lines for "didn't come back".
+ */
+export type PicksRecord = {
+  v: number;
+  flights: Record<string, { rec: string; offered: { key: string; line: string }[] }>;
+  hotels: Record<string, { rec: string; name: string }>;
+};
 
 /** One flight or stay of a stored plan: its id, its match key and its total. */
 export type PricePart = { id: string; sig: string | null; total: number | null; name?: string };
@@ -91,7 +101,7 @@ export type PriceRecord = {
  * Roadmap #1 (lib/result-cache.ts): the same brief within 3 h reuses a run's
  * snapshot. Kept in `run_results` as `brief_<key>`, pointing at the run.
  */
-export type BriefCacheEntry = { key: string; run_id: string; checked_at: string };
+export type BriefCacheEntry = { key: string; run_id: string; checked_at: string; picks?: PicksRecord };
 
 export type CounterResult = { ok: boolean; value: number };
 

@@ -8,7 +8,7 @@
 // should stop returning the brief's raw text.
 
 import { gzipSync, gunzipSync } from 'node:zlib';
-import type { Store, ResultSnapshot, PriceRecord } from './store/types.ts';
+import type { Store, ResultSnapshot, PriceRecord, PicksRecord } from './store/types.ts';
 
 /** Firestore caps a document at 1 MiB; leave room for the other fields. Checked on the stored (compressed) text. */
 export const MAX_SNAPSHOT_BYTES = 900_000;
@@ -29,7 +29,7 @@ export function snapshotResult(snap: { json: string }): any {
  * Keep the result of a finished run. Never throws: a run whose result can't be
  * kept still worked, its link just says it can't be reopened.
  */
-export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[]; prices?: PriceRecord | null }): Promise<boolean> {
+export async function saveSnapshot(store: Store, runId: string, result: unknown, o: { checkedAt: number; sample: boolean; relaxations?: string[]; prices?: PriceRecord | null; picks?: PicksRecord | null }): Promise<boolean> {
   try {
     const json = packJson(JSON.stringify(result));
     const bytes = Buffer.byteLength(json, 'utf8');
@@ -37,7 +37,7 @@ export async function saveSnapshot(store: Store, runId: string, result: unknown,
       console.warn(`[run ${runId}] result not kept for the share link: ${bytes} bytes`);
       return false;
     }
-    const snap: ResultSnapshot = { run_id: runId, checked_at: new Date(o.checkedAt).toISOString(), sample: o.sample, relaxations: o.relaxations || [], json, ...(o.prices ? { prices: o.prices } : {}) };
+    const snap: ResultSnapshot = { run_id: runId, checked_at: new Date(o.checkedAt).toISOString(), sample: o.sample, relaxations: o.relaxations || [], json, ...(o.prices ? { prices: o.prices } : {}), ...(o.picks ? { picks: o.picks } : {}) };
     await store.saveResult(snap);
     return true;
   } catch (e: any) {

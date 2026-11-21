@@ -41,6 +41,7 @@ import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, ru
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
+import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -49,6 +50,8 @@ export type SearchEvent =
   | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string } }
   // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
   | { type: 'layout'; run_id: string; layout: any; result: any }
+  // Roadmap #3: cheaper nearby dates (cached fares), after the plans; sent only when there is one.
+  | { type: 'nearby'; run_id: string; nearby: NearbyResult }
   | { type: 'error'; run_id: string; message: string };
 
 export type SearchDeps = {
@@ -127,6 +130,26 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' 
   }
 }
 
+/**
+ * Roadmap #3 (lib/nearby-dates.ts): after the plans were sent, cheaper dates ±2 days
+ * from Aviasales' cached month fares, as one {type:"nearby"} event. 1 call (2 when
+ * the range crosses a month), each through the Travelpayouts daily cap. Skipped
+ * steps are not logged; a run step records calls and what was found. Never throws.
+ */
+async function nearbyAfterResult(result: any, brief: any, d: { sources: Sources; ctx: SourceContext; data: SearchDeps['data']; now: () => number }, runId: string, emit: (e: SearchEvent) => void, log: (s: Omit<RunStep, 'at'>) => Promise<void>) {
+  const t0 = d.now();
+  try {
+    const r = await findNearbyDates(brief, result, { source: d.sources.nearby, sample: d.sources.sample, ctx: d.ctx, config: d.data.config, places: d.data.places, now: d.now() });
+    if (r.nearby) emit({ type: 'nearby', run_id: runId, nearby: r.nearby });
+    if (r.calls || (r.reason && r.reason.startsWith('paused'))) {
+      await log({ step: 'nearby_dates', status: r.reason === 'error' ? 'failed' : 'done', ms: d.now() - t0, source: d.sources.nearby?.name || 'Aviasales', calls: r.calls, looked: r.looked, passed: r.nearby ? r.nearby.options.length : 0,
+        ...(r.reason ? { note: r.reason } : {}), ...(r.nearby ? { details: { options: r.nearby.options.map((o) => ({ start: o.start, end: o.end, saving: o.saving })) } } : {}) });
+    }
+  } catch (e: any) {
+    console.warn(`[run ${runId}] nearby dates failed: ${e?.message || e}`);
+  }
+}
+
 type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
@@ -150,6 +173,7 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
   await store.addStep(runId, { step: 'cache', status: 'done', ms: now() - started, calls: 0, note: `Same search as run ${of}, ${ageMin} min ago: its result is shown.`, details: { of_run: of, checked_at: hit.entry.checked_at, age_min: ageMin }, at: new Date(now()).toISOString() });
   emit({ type: 'result', run_id: of, sample: false, result: hit.result, cached: { checked_at: hit.entry.checked_at, of_run: of } });
   console.log(`[run ${runId}] cache hit: run ${of}, ${ageMin} min old`);
+  // Roadmap #3: no nearby dates on a saved answer: a cache hit makes 0 provider calls (roadmap #1).
   await store.finishRun(runId, {
     status: 'done', ms: now() - started, result_ms: now() - started,
     plans: (hit.result.plans || []).map((p: any) => ({ key: p.key, total: p.total })),
@@ -401,7 +425,10 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: serializeResult(result) });
     const checkedAt = now();
     const resultMs = checkedAt - started;
+    // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
+    const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample }, runId, emit);
+    await nearbyDone;
     // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
     await keep(checkedAt, await saveSnapshot(store, runId, serializeResult(result), { checkedAt, sample: sources.sample, relaxations: opts.relaxations }));
     await store.finishRun(runId, {

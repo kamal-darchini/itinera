@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts, NO_LINK_TEST_TEXT,
+  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts, NO_LINK_TEST_TEXT, nearbyLines,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -82,6 +82,7 @@ const S = {
   rate: null, // roadmap #7: the rating card's state for S.runId (src/ui/rating.js)
   cabins: { runId: null, map: {} }, // decision #73: cabins loaded on tap for S.runId (cabin → entry)
   routeName: null, // roadmap #18: the screen drawn, so leaving Plans can keep its place
+  nearby: null, // roadmap #3: cheaper dates ±2 days for this search (cached fares), from its {type:"nearby"} event
 };
 
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
@@ -1124,9 +1125,11 @@ function startSearch(o = {}) {
   S.bookOpen = false;
   S.runId = null;
   S.reopened = false;
+  S.nearby = null;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, fresh: Boolean(o.fresh) }, (ev) => {
+  const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh) }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
@@ -1203,6 +1206,30 @@ function applyLateLayout(ev) {
     next.classList.add('fade-in');
     requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove('fade-in')));
   }, 90);
+}
+
+/**
+ * Roadmap #3: cheaper nearby dates arrive after the plans. Kept for this search;
+ * drawn into the flight step in place (no jump, focus kept) if Plans is showing.
+ * It may come before the plans are drawn: renderPlans reads S.nearby too.
+ */
+function applyNearby(n) {
+  if (!n || !Array.isArray(n.options) || !n.options.length) return;
+  S.nearby = n;
+  if (!S.result || !onPlansRoute() || !document.getElementById('mixWrap')) return;
+  const a = readingAnchor();
+  const f = document.activeElement;
+  const sel = f && f.closest && f.closest('#mixWrap') ? mixFocusSelector(f) : null;
+  redrawMix(sel);
+  keepReadingAnchor(a);
+}
+
+/** Roadmap #3: "Search these dates": the same trip on the suggested dates, a normal (new) search. */
+function searchNearby(start, end) {
+  if (!S.brief || !start || !end) return;
+  S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places); // keeps the window; reads as "set"
+  S.undo = [];
+  startSearch();
 }
 
 const onPlansRoute = () => parseRoute(location.hash).name === 'plans';
@@ -2621,6 +2648,7 @@ function mixHtml() {
       body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
       ${cabinsHtml(st)}
       ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      ${nearbyHtml(st)}
       <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
     } else {
       const d0 = flight.directions[0];
@@ -2717,6 +2745,25 @@ export function mixTestHtml(data, brief, result, setup) {
   return mixHtml();
 }
 
+/**
+ * Roadmap #3: at most 2 calm lines under the flights: cheaper dates ±2 days (cached
+ * fares, never a plan total). Economy shown, 1 city, and only for this search.
+ */
+function nearbyHtml(st) {
+  if (!S.nearby || !S.result || S.result.multi) return '';
+  const lines = nearbyLines(S.nearby, S.brief, st.cabin || baseCabin(S.brief));
+  if (!lines.length) return '';
+  const rows = lines.map((l) => `<li class="mnear"><p class="mneart">${esc(l.text)}</p><p class="small ash">${esc(l.sub)}</p>
+    <button class="btn sm ghost" type="button" data-nearby="${esc(`${l.start}|${l.end}`)}" aria-label="${esc(l.aria)}">Search these dates</button></li>`).join('');
+  return `<section class="mnears" aria-labelledby="mnH"><h4 class="mshh" id="mnH">Nearby dates</h4><ul class="mnearl">${rows}</ul></section>`;
+}
+
+/** Mix-and-match markup with nearby dates already in (tests: the "nearby" event's copy and wiring). */
+export function mixTestHtmlNearby(data, brief, result, nearby, setup) {
+  S.nearby = nearby;
+  try { return mixTestHtml(data, brief, result, setup); } finally { S.nearby = null; }
+}
+
 /** 2 cities: every flight a leg found (the cards' list first). */
 function legAll(l) {
   const all = [...l.flights, ...(l.all || [])];
@@ -2799,6 +2846,11 @@ function wireMix() {
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
   }));
   box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  // Roadmap #3: a new (paid) search only on this tap.
+  box.querySelectorAll('[data-nearby]').forEach((b) => b.addEventListener('click', () => {
+    const [start, end] = b.dataset.nearby.split('|');
+    searchNearby(start, end);
+  }));
   box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
     const ls = listState(st, b.dataset.all);
     ls.open = !ls.open;

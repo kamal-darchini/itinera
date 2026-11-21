@@ -1377,6 +1377,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
   /* Designer audit #14: "Plan it" stays above the fold on phones. */
   .home .sheetbox textarea{min-height:120px}
 }
+/* Roadmap #3: nearby dates under the flights: calm lines, a ghost button each, never a total. */
+.mnears{margin-top:var(--s-5);padding-top:var(--s-4);border-top:1px solid var(--mist)}
+.mnearl{list-style:none;margin:var(--s-3) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-4)}
+.mnear p{margin:0}
+.mneart{font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.mnear .small{margin-top:var(--s-1)}
+.mnear .btn{margin-top:var(--s-2);min-height:44px}
 
 </style>
 </head>
@@ -4522,6 +4529,42 @@ function titleFor(count, closest = false) {
   // Designer loop-1 §3.4 titles; closest plans (none passes every check) get an honest title.
   if (closest && count) return count === 1 ? 'The closest option.' : `The ${['', 'one', 'two', 'three'][count]} closest options.`;
   return ['No plan passes every check.', 'One plan passed every check.', 'Two ways to go.', 'Three ways to go.'][count];
+}
+
+// ---- Roadmap #3: nearby dates (±2 days) --------------------------------------
+
+/** Below this, a nearby date is not worth a suggestion (the server drops it too: lib/nearby-dates.ts). */
+const NEARBY_MIN_SAVING = 50;
+
+/**
+ * The nearby-date suggestions as plain lines for the flight step: at most 2, never
+ * for another cabin or a 2-city trip. The saving is rounded down to $10 ("about");
+ * the fare is cached and per adult, multiplied for the party, and the copy says so.
+ * nearby: the {type:"nearby"} event's payload; cabin: the cabin shown.
+ * → [{ start, end, text, sub, aria }]
+ */
+function nearbyLines(nearby, brief, cabin = 'economy') {
+  if (!nearby || !Array.isArray(nearby.options) || !brief || !brief.dates) return [];
+  if (cabin !== 'economy' || (brief.cabin && brief.cabin.value !== 'economy')) return [];
+  if (Array.isArray(brief.cities) && brief.cities.length > 1) return [];
+  const age = Number.isFinite(nearby.age_max_h) ? nearby.age_max_h : 48;
+  const n = Number.isInteger(nearby.travelers) && nearby.travelers > 0 ? nearby.travelers : partySize(brief);
+  const kids = Number.isInteger(nearby.children) ? nearby.children : 0;
+  const who = n === 1 ? 'For 1 traveler' : `For ${n} travelers${kids ? ', children at the adult fare' : ''}`;
+  return nearby.options
+    .filter((o) => o && o.start && o.end && Number.isFinite(o.saving) && o.saving >= NEARBY_MIN_SAVING && o.start !== brief.dates.start)
+    .slice(0, 2)
+    .map((o) => {
+      const about = fmtMoney(Math.floor(o.saving / 10) * 10);
+      const when = `${fmtDay(o.start)} – ${fmtDay(o.end)}`;
+      return {
+        start: o.start,
+        end: o.end,
+        text: `Fly ${when} instead: about ${about} less (cached fare, up to ${age} h old)`,
+        sub: `${who}, flights only, before bags. Search these dates to see live prices and hotels.`,
+        aria: `Search ${when}, about ${about} less on flights`,
+      };
+    });
 }
 
 // ---- src/curation/journey.js -----------------------------------------------
@@ -9920,6 +9963,7 @@ const S = {
   rate: null, // roadmap #7: the rating card's state for S.runId (src/ui/rating.js)
   cabins: { runId: null, map: {} }, // decision #73: cabins loaded on tap for S.runId (cabin → entry)
   routeName: null, // roadmap #18: the screen drawn, so leaving Plans can keep its place
+  nearby: null, // roadmap #3: cheaper dates ±2 days for this search (cached fares), from its {type:"nearby"} event
 };
 
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
@@ -10962,9 +11006,11 @@ function startSearch(o = {}) {
   S.bookOpen = false;
   S.runId = null;
   S.reopened = false;
+  S.nearby = null;
   if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, fresh: Boolean(o.fresh) }, (ev) => {
+  const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh) }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
@@ -11041,6 +11087,30 @@ function applyLateLayout(ev) {
     next.classList.add('fade-in');
     requestAnimationFrame(() => requestAnimationFrame(() => next.classList.remove('fade-in')));
   }, 90);
+}
+
+/**
+ * Roadmap #3: cheaper nearby dates arrive after the plans. Kept for this search;
+ * drawn into the flight step in place (no jump, focus kept) if Plans is showing.
+ * It may come before the plans are drawn: renderPlans reads S.nearby too.
+ */
+function applyNearby(n) {
+  if (!n || !Array.isArray(n.options) || !n.options.length) return;
+  S.nearby = n;
+  if (!S.result || !onPlansRoute() || !document.getElementById('mixWrap')) return;
+  const a = readingAnchor();
+  const f = document.activeElement;
+  const sel = f && f.closest && f.closest('#mixWrap') ? mixFocusSelector(f) : null;
+  redrawMix(sel);
+  keepReadingAnchor(a);
+}
+
+/** Roadmap #3: "Search these dates": the same trip on the suggested dates, a normal (new) search. */
+function searchNearby(start, end) {
+  if (!S.brief || !start || !end) return;
+  S.brief = setBriefField(S.brief, 'dates', { start, end }, DATA.places); // keeps the window; reads as "set"
+  S.undo = [];
+  startSearch();
 }
 
 const onPlansRoute = () => parseRoute(location.hash).name === 'plans';
@@ -12459,6 +12529,7 @@ function mixHtml() {
       body += `<section class="msec mstep" aria-labelledby="mfH"><h3 class="mixh" id="mfH" tabindex="-1">Choose your flight</h3>
       ${cabinsHtml(st)}
       ${flightBlock(all, flight, 'mixf', 'mfH', flabels)}
+      ${nearbyHtml(st)}
       <p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotel</button></p></section>`;
     } else {
       const d0 = flight.directions[0];
@@ -12555,6 +12626,25 @@ function mixTestHtml(data, brief, result, setup) {
   return mixHtml();
 }
 
+/**
+ * Roadmap #3: at most 2 calm lines under the flights: cheaper dates ±2 days (cached
+ * fares, never a plan total). Economy shown, 1 city, and only for this search.
+ */
+function nearbyHtml(st) {
+  if (!S.nearby || !S.result || S.result.multi) return '';
+  const lines = nearbyLines(S.nearby, S.brief, st.cabin || baseCabin(S.brief));
+  if (!lines.length) return '';
+  const rows = lines.map((l) => `<li class="mnear"><p class="mneart">${esc(l.text)}</p><p class="small ash">${esc(l.sub)}</p>
+    <button class="btn sm ghost" type="button" data-nearby="${esc(`${l.start}|${l.end}`)}" aria-label="${esc(l.aria)}">Search these dates</button></li>`).join('');
+  return `<section class="mnears" aria-labelledby="mnH"><h4 class="mshh" id="mnH">Nearby dates</h4><ul class="mnearl">${rows}</ul></section>`;
+}
+
+/** Mix-and-match markup with nearby dates already in (tests: the "nearby" event's copy and wiring). */
+function mixTestHtmlNearby(data, brief, result, nearby, setup) {
+  S.nearby = nearby;
+  try { return mixTestHtml(data, brief, result, setup); } finally { S.nearby = null; }
+}
+
 /** 2 cities: every flight a leg found (the cards' list first). */
 function legAll(l) {
   const all = [...l.flights, ...(l.all || [])];
@@ -12637,6 +12727,11 @@ function wireMix() {
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
   }));
   box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  // Roadmap #3: a new (paid) search only on this tap.
+  box.querySelectorAll('[data-nearby]').forEach((b) => b.addEventListener('click', () => {
+    const [start, end] = b.dataset.nearby.split('|');
+    searchNearby(start, end);
+  }));
   box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
     const ls = listState(st, b.dataset.all);
     ls.open = !ls.open;

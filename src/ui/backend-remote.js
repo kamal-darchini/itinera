@@ -19,8 +19,11 @@ function withStaysFor(result) {
   return result;
 }
 
-/** Polish 3: after the plans, the stream may carry one {type:"layout"} event. Never throws. */
-export async function readLayout(reader, decoder, buf, onLayout) {
+/**
+ * Polish 3: after the plans, the stream may carry one {type:"layout"} event, and
+ * (roadmap #3) one {type:"nearby"} event with cheaper dates. Never throws.
+ */
+export async function readLayout(reader, decoder, buf, onLayout, onNearby) {
   try {
     for (;;) {
       let nl;
@@ -29,7 +32,8 @@ export async function readLayout(reader, decoder, buf, onLayout) {
         buf = buf.slice(nl + 1);
         if (!line) continue;
         const ev = JSON.parse(line);
-        if (ev.type === 'layout' && ev.result) onLayout({ layout: ev.layout, result: withStaysFor(ev.result) });
+        if (ev.type === 'layout' && ev.result && onLayout) onLayout({ layout: ev.layout, result: withStaysFor(ev.result) });
+        else if (ev.type === 'nearby' && ev.nearby && onNearby) onNearby(ev.nearby);
       }
       const { value, done } = await reader.read();
       if (value) buf += decoder.decode(value, { stream: true });
@@ -80,7 +84,7 @@ export function remoteBackend({ sample, data }) {
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
-            if (opts.onLayout) readLayout(reader, decoder, buf, opts.onLayout);
+            if (opts.onLayout || opts.onNearby) readLayout(reader, decoder, buf, opts.onLayout, opts.onNearby);
             return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, ratingOpen: ev.rating_open === true };
           }
         }

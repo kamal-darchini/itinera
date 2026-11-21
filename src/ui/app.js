@@ -5103,7 +5103,7 @@ function opAfterBrief() {
     if (!OP.asked.includes(q.id)) OP.asked.push(q.id);
     opDraw();
     askEndWidget('question');
-    askSay(same ? `${ONE_MORE_TEXT} ${q.text}` : q.text, { widget: 'question' });
+    askSay(same ? `${ONE_MORE_TEXT} ${q.text}` : q.text, { widget: 'question', ctx: opQuestionText(q) });
     return;
   }
   OP.asking = null;
@@ -5902,7 +5902,7 @@ export function opAskHooks() {
       }
       if (OP.filters) Object.assign(picked, { flight_filters: OP.filters.flight_filters, hotel_filters: OP.filters.hotel_filters, hotel_sort: OP.filters.hotel_sort });
       // The trip check as it stands, so the model sees what is answered and never asks it again.
-      const tripCheck = !S.result && S.brief ? { open: opOpenQuestions(S.brief).map((q) => ({ id: q.id, text: q.text })), answered: [...OP.answered] } : null;
+      const tripCheck = !S.result && S.brief ? { open: opOpenQuestions(S.brief).map((q) => ({ id: q.id, text: opQuestionText(q) })), answered: [...OP.answered] } : null;
       return { screen, runId: S.result ? S.runId || null : null, brief: S.brief, picked, ...(tripCheck ? { tripCheck } : {}) };
     },
     arrangement() {
@@ -5996,7 +5996,7 @@ function startOnePage() {
     const q = opOpenQuestions(S.brief)[0] || null;
     OP.asking = q;
     if (q) askEndWidget('question');
-    if (q) askSay(q.text, { widget: 'question' }); else opAfterBrief();
+    if (q) askSay(q.text, { widget: 'question', ctx: opQuestionText(q) }); else opAfterBrief();
   }
   opLoadTheme();
 }

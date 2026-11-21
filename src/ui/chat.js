@@ -93,7 +93,8 @@ export function askPanelHtml(state, { live = true } = {}) {
 /** What one turn is, as text, for the history sent with the next message. */
 export function askTurnText(t) {
   if (t.role === 'traveler') return t.text;
-  const parts = (t.parts || []).map((p) => p.text).join(' ');
+  // One page: a question's turn carries its options in words for the model (the page shows them as a component).
+  const parts = t.ctx || (t.parts || []).map((p) => p.text).join(' ');
   const did = (t.actions || []).map((a) => a.what).filter(Boolean);
   return `${parts}${did.length ? ` [done: ${did.join('; ')}]` : ''}${t.proposal ? ` [proposed a new search: ${(t.proposal.chips || []).join('; ')}]` : ''}`;
 }
@@ -520,7 +521,7 @@ export function askSay(text, o = {}) {
   // The same line again (a reload of a draft): no second copy.
   if (last && last.role === 'itinera' && (last.parts || []).length === 1 && last.parts[0].text === String(text)) {
     if (o.widget) last.widget = o.widget;
-  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(o.widget ? { widget: o.widget } : {}) });
+  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}) });
   askSaveNow();
   askDraw();
 }

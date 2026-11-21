@@ -39,6 +39,7 @@ const LIST_TO_FIELDS: Record<string, [string, string, (v: string) => any]> = {
   any_hour: ['any_hour', 'times_said', (v) => v === 'true'], reviews: ['min_review', 'review_said', num],
   checked_bag: ['checked_bag', 'bags_said', (v) => v || null], short_connections: ['short_connections', 'short_connections_said', () => null],
   upgrade: ['upgrade_interest', 'upgrade_said', (v) => v === 'true'],
+  seats: ['seats', 'seats_said', (v) => (v === 'choose' || v === 'any' ? v : null)], // Kamal: seat choice with the fare
 };
 export function prefsFromList(list: any[]): any {
   const out: any = {};

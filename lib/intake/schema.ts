@@ -62,7 +62,7 @@ export const MULTI_CITY_RULES = [
 // fromWire() (lib/intake/index.ts) turns it back into the object the code reads.
 // Only prefs the traveler spoke to are listed; value is text ("10", "1.25",
 // "true", "alfama", "no"), parsed and bounded on the server.
-export const PREF_NAMES = ['walk', 'stay', 'area', 'stops', 'journey', 'layover', 'any_hour', 'reviews', 'checked_bag', 'short_connections', 'upgrade'];
+export const PREF_NAMES = ['walk', 'stay', 'area', 'stops', 'journey', 'layover', 'any_hour', 'reviews', 'checked_bag', 'short_connections', 'upgrade', 'seats'];
 const PREFS_SCHEMA = {
   type: 'array',
   items: {
@@ -71,7 +71,7 @@ const PREFS_SCHEMA = {
   },
 };
 export const PREFS_RULES = [
-  '- prefs: one item per limit the traveler spoke to, {name, value, said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value ""). upgrade: "true" when their words or budget suggest they would pay more for a better flight seat (e.g. "luxury", "premium", "comfortable flight", "business if worth it", a generous budget for a long flight); not when they want the cheapest.',
+  '- prefs: one item per limit the traveler spoke to, {name, value, said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value ""). upgrade: "true" when their words or budget suggest they would pay more for a better flight seat (e.g. "luxury", "premium", "comfortable flight", "business if worth it", a generous budget for a long flight); not when they want the cheapest. seats: "choose" when they want to pick their seats (to sit together, a window or aisle), "any" when any seat is fine.',
   '- walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.',
   '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps.',
 ];
@@ -79,10 +79,14 @@ export const PREFS_RULES = [
 // ---- AI pages phase 2 (AQ1–AQ6): the questions worth asking --------------------
 // The model picks up to 3 question types and words them; the answers are our
 // fixed answer sets per type (src/intake/parse.js aiQuestions), so the code can apply them.
-export const QUESTION_IDS = ['dates', 'travelers', 'children_ages', 'nights_split', 'between', 'budget', 'walk', 'connections', 'cabin', 'hotel_class'];
+export const QUESTION_IDS = ['dates', 'travelers', 'children_ages', 'nights_split', 'between', 'budget', 'walk', 'connections', 'cabin', 'hotel_class', 'seats'];
+// Kamal: "ask if user wants the price of the fare with seat selection". When to ask is Claude's call (#57, #58).
 const QUESTIONS_SCHEMA = {
   type: 'array',
-  items: { type: 'object', additionalProperties: false, required: ['id', 'ask'], properties: { id: { type: 'string', enum: QUESTION_IDS }, ask: { type: 'string' } } },
+  items: { type: 'object', additionalProperties: false, required: ['id', 'ask'], properties: {
+    id: { type: 'string', enum: QUESTION_IDS, description: 'seats: whether they want to choose seats (often extra on basic fares); ask when it matters, e.g. a couple or family who will want to sit together, or a long flight, and seats are not in prefs.' },
+    ask: { type: 'string' },
+  } },
 };
 export const QUESTIONS_RULES = [
   '- questions: up to 3 things worth asking this traveler before we search: only what matters for this trip and is not clear from the text; [] when nothing is. id = the type; ask = the question in their terms, ≤ 90 chars, no numbers they did not write. children_ages when children are named without ages. We ask for missing places and dates ourselves.',

@@ -85,6 +85,29 @@ export function flightTrack(d) {
   return parts;
 }
 
+// ---- Kamal: "ask if user wants the price of the fare with seat selection" -------------------
+// Only facts from the fare data: a fare that says it includes seat choice gets a badge, a fare that
+// says it doesn't gets a calm caveat. No guessed seat price is ever added. When no flight carries seat
+// data (Ignav today), the flight step says once that the airline sets seat fees.
+export const SEAT_INCLUDED_TEXT = 'Includes seat choice';
+export const SEAT_NOT_INCLUDED_TEXT = 'Seat choice not included (Basic fare); the airline charges for it';
+export const SEAT_FEES_TEXT = 'Seat fees are set by the airline.';
+const wantsSeats = (brief) => Boolean(brief && brief.prefs && brief.prefs.seats && brief.prefs.seats.value === 'choose');
+
+/** One flight's seat line for a traveler who wants seat choice: { kind: 'included' | 'caveat', text } or null. */
+export function seatLine(f, brief) {
+  if (!wantsSeats(brief) || !f) return null;
+  if (f.seat_choice === 'included') return { kind: 'included', text: f.fare_brand ? `${SEAT_INCLUDED_TEXT} · ${f.fare_brand}` : SEAT_INCLUDED_TEXT };
+  if (f.seat_choice === 'not_included') return { kind: 'caveat', text: SEAT_NOT_INCLUDED_TEXT };
+  return null;
+}
+
+/** The flight step's one note when the traveler wants seat choice and no flight says anything about seats. */
+export function seatStepNote(flights, brief) {
+  if (!wantsSeats(brief)) return null;
+  return (flights || []).some((f) => f && (f.seat_choice === 'included' || f.seat_choice === 'not_included')) ? null : SEAT_FEES_TEXT;
+}
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 export function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -115,6 +138,7 @@ export function flightCard(f, ctx) {
     badge: priceBadge(f, ctx),
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
+    seat: seatLine(f, ctx.brief),
   };
 }
 

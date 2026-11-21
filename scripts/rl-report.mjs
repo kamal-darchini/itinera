@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Roadmap #8: critic score against the traveler's rating, from run records.
+// Roadmap #7: also "Which would you book?" (chosen_plan) per run and in total.
 //
 //   npm run rl:report                         runs from the configured store (memory → none)
 //   ITINERA_STORE=firestore GOOGLE_CLOUD_PROJECT=itinera-514907 npm run rl:report
@@ -63,6 +64,8 @@ export function formatReport(rep, source) {
   const lines = [];
   lines.push(`Critic against rating (${CRITIC_VERSION}) · ${source}`);
   lines.push(`Runs ${rep.runs} · finished ${rep.finished} · with a critic score ${rep.scored} · rated ${rep.rated}${rep.sample_rated ? ` (${rep.sample_rated} on sample data, left out)` : ''}`);
+  const ch = Object.entries(rep.chosen || {});
+  if (ch.length) lines.push(`Which would you book: ${ch.map(([k, n]) => `${k === 'none' ? 'none of these' : k} ${n}`).join(' · ')}`);
   if (!rep.pairs.length) {
     lines.push('No live run has both a critic score and a rating yet.');
     return lines.join('\n');
@@ -73,10 +76,10 @@ export function formatReport(rep, source) {
   lines.push('');
   lines.push(`Pearson ${num(rep.pearson)} · Spearman ${num(rep.spearman)} (n = ${rep.pairs.length}${rep.pairs.length < 20 ? ', too few to trust' : ''})`);
   lines.push('');
-  lines.push(`${pad('run', 38)}${pad('critic', 8)}${pad('rating', 8)}checks honesty caveats spread intake`);
+  lines.push(`${pad('run', 38)}${pad('critic', 8)}${pad('rating', 8)}${pad('would book', 13)}checks honesty caveats spread intake`);
   for (const p of rep.pairs) {
     const q = p.parts || {};
-    lines.push(`${pad(p.id, 38)}${pad(p.critic, 8)}${pad(p.rating, 8)}${[q.checks, q.honesty, q.caveats, q.spread, q.intake].map((x) => pad(num(x), 7)).join('')}`.trimEnd());
+    lines.push(`${pad(p.id, 38)}${pad(p.critic, 8)}${pad(p.rating, 8)}${pad(p.chosen_plan || '-', 13)}${[q.checks, q.honesty, q.caveats, q.spread, q.intake].map((x) => pad(num(x), 7)).join('')}`.trimEnd());
   }
   return lines.join('\n');
 }

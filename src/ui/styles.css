@@ -794,6 +794,25 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .copied{font-size:var(--fs-meta);color:var(--ash);opacity:0;transition:opacity var(--dur-hover) var(--ease);white-space:nowrap}
 .copied.on{opacity:1}
 .copied:empty{display:none}
+/* Roadmap #7: the rating card after Plans. Quiet: sheet, hairline, no shadow; 44 px targets. */
+.ratecard{max-width:560px;margin-top:var(--s-6,32px);padding:var(--s-4) var(--s-5);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist)}
+.ratecard h3{font-size:var(--fs-body,16px);font-weight:500;margin:0}
+.ratecard h4{font-size:var(--fs-meta);font-weight:500;color:var(--ash);margin:var(--s-4) 0 var(--s-2)}
+.ratecard .rch{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3)}
+.ratecard .rclose{font-size:var(--fs-meta);min-height:44px}
+.rscale{display:flex;gap:var(--s-2);margin-top:var(--s-3)}
+.rpill{flex:1 1 0;min-width:44px;min-height:44px;border-radius:var(--r-m,10px);border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--mist);color:var(--ink);font:inherit;font-variant-numeric:tabular-nums;cursor:pointer;transition:background var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
+.rpill:hover,.rchip:hover{box-shadow:inset 0 0 0 1px var(--ash)}
+.rpill.on,.rchip.on{background:var(--ink);color:var(--sheet);box-shadow:none}
+.rends{display:flex;justify-content:space-between;margin:var(--s-1,4px) 0 0;font-size:var(--fs-meta);color:var(--ash)}
+.rchoose{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.rchip{min-height:44px;padding:0 var(--s-4);border-radius:var(--r-pill);border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--mist);color:var(--ink);font:inherit;font-size:var(--fs-meta);cursor:pointer;transition:background var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
+.rpill:focus-visible,.rchip:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.rstatus{min-height:1.4em;margin:var(--s-3) 0 0;font-size:var(--fs-meta);color:var(--ash)}
+.rstatus.err{color:var(--terra)}
+.ratecard.done{padding:var(--s-3) var(--s-5)}
+.ratecard.done p{margin:0}
+@media (prefers-reduced-motion:reduce){.rpill,.rchip{transition:none}}
 .phacts{display:flex;align-items:center;gap:var(--s-5)}
 .pstale{margin-top:var(--s-3)}
 .pstale .ul{margin-left:var(--s-2)}
@@ -845,7 +864,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 @media print{
   :root,:root[data-theme="dark"],[data-theme="dark"]{--bg:white;--sheet:white;--sheet-2:white;--ink:black;--ash:dimgray;--mist:lightgray;--line-strong:silver}
   body{background:white;color:black}
-  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.printlink,.takelink,.copyrow,.pstale .ul,.foot{display:none!important}
+  .site nav,.rail,.ghostrail,.pbar .btn,[data-alts],.fother,.salts,.backlink,.printlink,.takelink,.ratecard,.copyrow,.pstale .ul,.foot{display:none!important}
   .planview{display:block}
   .pbar{position:static;border-top:1px solid black}
   .book,.book.open,.book.multi.open{position:static;max-height:none!important;overflow:visible;display:block;box-shadow:none;border:0}

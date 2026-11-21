@@ -39,6 +39,7 @@ import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
+import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -68,6 +69,8 @@ const S = {
   swaps: {}, // plan key → plan after "Change flight / stay"
   bookOpen: false,
   timers: [],
+  ratingOpen: false, // roadmap #7: the server allows rating from the page (ITINERA_RATING_OPEN)
+  rate: null, // roadmap #7: the rating card's state for S.runId (src/ui/rating.js)
 };
 
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
@@ -1108,6 +1111,7 @@ function startSearch(o = {}) {
     S.sample = res.sample;
     S.now = res.now;
     S.runId = res.runId || null;
+    S.ratingOpen = res.ratingOpen === true;
     S.checkedAt = new Date(res.now || Date.now()).toISOString();
     // Roadmap #1: a saved result of the same search shows when its prices were checked, and Check prices again.
     if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
@@ -1472,10 +1476,56 @@ function wireShare() {
       return;
     }
     if (t && t.closest('[data-recheck]')) { S.undo = []; startSearch({ fresh: true }); return; }
+    const rate = t && t.closest('#rateCard [data-rate],#rateCard [data-choose],#rateCard [data-rate-close],#rateCard [data-rate-edit]');
+    if (rate) { await onRateTap(rate); return; }
     const take = t && t.closest('[data-ics],[data-send]');
     if (take) { await takeAway(take); return; }
     if (t && t.closest('[data-print]')) window.print(); // Polish 4 (P4-11): the print styles keep the plan, drop the chrome
   });
+}
+
+// ---- Rating card (roadmap #7) ------------------------------------------------------------
+// After Plans: "How good were these options?" and "Which would you book?". Quiet,
+// dismissible, never blocking; each tap saves on its own. Only for a stored run while
+// the server allows rating from the page (src/ui/rating.js holds the markup and state).
+
+function rateState() {
+  if (!S.rate || S.rate.runId !== S.runId) S.rate = rateStart(S.runId);
+  return S.rate;
+}
+
+function rateCardSlot() {
+  const plans = (S.result && S.result.plans) || [];
+  const st = rateState();
+  if (!rateVisible(st, { runId: S.runId, ratingOpen: S.ratingOpen, canRate: Boolean(BACKEND && BACKEND.rate), plans })) return '';
+  return rateCardHtml(st, plans.map((p) => ({ key: p.key, label: p.label })));
+}
+
+/** Redraw the card alone (nothing above it moves); keep focus on what was tapped. */
+function redrawRateCard(focusSel) {
+  const el = document.getElementById('rateCard');
+  if (!el) return;
+  const html = rateCardSlot();
+  if (!html) { el.remove(); return; }
+  el.outerHTML = html;
+  const next = focusSel && document.querySelector(`#rateCard ${focusSel}`);
+  if (next) next.focus({ preventScroll: true });
+}
+
+async function onRateTap(btn) {
+  const runId = S.runId;
+  const before = rateState();
+  const tap = btn.dataset.rate ? { rate: btn.dataset.rate } : btn.dataset.choose ? { choose: btn.dataset.choose }
+    : btn.hasAttribute('data-rate-close') ? { close: true } : { edit: true };
+  const sel = tap.rate ? `[data-rate="${tap.rate}"]` : tap.choose ? `[data-choose="${CSS.escape(tap.choose)}"]` : tap.edit ? '[data-rate="1"]' : null;
+  const { st, send } = rateTap(before, tap);
+  S.rate = st;
+  redrawRateCard(sel);
+  if (!send) return;
+  const res = await BACKEND.rate(runId, send);
+  if (S.runId !== runId) return; // another trip is on the page now
+  S.rate = rateSaved(S.rate, res && res.ok, before);
+  redrawRateCard(document.activeElement && document.activeElement.closest('#rateCard') ? sel : null);
 }
 
 /** Roadmap #5: "Add to calendar" saves an .ics; "Send to my partner" shares or copies the summary. */
@@ -1507,6 +1557,8 @@ function useStoredRun(run) {
   S.now = Date.now(); // price ages are told from now, honestly
   S.runId = run.id;
   S.checkedAt = run.checked_at;
+  S.ratingOpen = run.rating_open === true;
+  S.rate = { ...rateStart(run.id), value: (run.rated && run.rated.value) || null, chosen: (run.rated && run.rated.chosen) || null };
   S.reopened = true;
   S.plansTouched = true; // a reopened page never re-arranges itself
   S.searchState = 'idle';
@@ -1616,6 +1668,7 @@ function renderPlans() {
     <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
     ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
+    ${rateCardSlot()}
   </div></div>`;
   updateSwipeHint();
   const see = document.getElementById('seeChecks');

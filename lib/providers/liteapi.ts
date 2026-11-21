@@ -305,8 +305,11 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       const ok = await ctx.budget.allowCall('liteapi');
       if (!ok.ok) throw new BudgetRefused('LiteAPI', ok.reason!);
     };
-    const limit = ctx.data.hotelsPerCall || 50;
-    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0, retries: 0 };
+    // Kamal #72: a wider pool (default 200 hotels within 4 km), priced in batches of
+    // hotelsPerCall (50), so a city isn't the same 50 hotels every time.
+    const batch = ctx.data.hotelsPerCall || 50;
+    const limit = Math.max(batch, ctx.data.hotelsPerSearch || batch);
+    const stats: StayStats = { source: 'LiteAPI', check_in: win.check_in, check_out: win.check_out, query: 'radius', hotels: 0, with_coords: 0, rate_hotels: 0, rate_entries: 0, stays: 0, retries: 0, pool: limit, rate_calls: 0 };
     // PM-11: one automatic retry for a call that times out, inside this window's
     // time budget (two provider timeouts). Each try goes through the cost guard.
     // If the retry fails too, the error names LiteAPI.
@@ -335,7 +338,9 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
     let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${limit}`, { headers }, 'hotels');
     stats.hotels = (content?.data || []).length;
-    let hotels: any[] = usable(content);
+    // Nearest first, so the first rates batches cover the hotels most likely to pass S1.
+    const dist = (h: any) => (h.latitude - anchor.lat) ** 2 + ((h.longitude - anchor.lng) * Math.cos((anchor.lat * Math.PI) / 180)) ** 2;
+    let hotels: any[] = usable(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
     // 2. Fallback, one more capped call: the city-wide query that Kamal's direct
     //    test proved works (countryCode + cityName), keeping the hotels nearest
     //    the anchor. Used only when the radius query gave nothing usable.
@@ -343,8 +348,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       stats.query = 'city';
       content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, 200)}`, { headers }, 'hotels');
       stats.hotels += (content?.data || []).length;
-      const d = (h: any) => (h.latitude - anchor.lat) ** 2 + (h.longitude - anchor.lng) ** 2;
-      hotels = usable(content).sort((a: any, b: any) => d(a) - d(b)).slice(0, limit);
+      hotels = usable(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
     }
     stats.with_coords = hotels.length;
     if (!hotels.length) { report(); return []; }
@@ -353,20 +357,33 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     const names = needTypes ? await hotelTypeNames(headers, ctx, ask) : new Map<number, string>();
     for (const h of hotels) h.typeName = hotelTypeName(h, names);
 
-    const rates = await call(`${BASE}/hotels/rates`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        hotelIds: hotels.map((h) => h.id).slice(0, ctx.data.hotelsPerCall || 50),
-        occupancies: liteapiOccupancies(brief), // R26: one per room, ceil(adults ÷ 2) rooms
-        currency: 'USD',
-        guestNationality: 'US',
-        checkin: win.check_in,
-        checkout: win.check_out,
-        timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
-      }),
-    }, 'rates');
-    const byHotel = new Map<string, any>((rates?.data || []).map((d: any) => [d.hotelId, d]));
+    // Kamal #72: rates in batches of `batch` hotels, one call at a time (parallel hotel
+    // searches made the LiteAPI sandbox fail, #66). Every batch goes through the cost
+    // guard; if the daily cap refuses a later batch, the batches already priced are kept.
+    const byHotel = new Map<string, any>();
+    for (let i = 0; i < hotels.length; i += batch) {
+      let rates;
+      try {
+        rates = await call(`${BASE}/hotels/rates`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            hotelIds: hotels.slice(i, i + batch).map((h) => h.id),
+            occupancies: liteapiOccupancies(brief), // R26: one per room, ceil(adults ÷ 2) rooms
+            currency: 'USD',
+            guestNationality: 'US',
+            checkin: win.check_in,
+            checkout: win.check_out,
+            timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
+          }),
+        }, 'rates');
+      } catch (e) {
+        if (i > 0 && e instanceof BudgetRefused) { stats.rates_capped = true; break; }
+        throw e;
+      }
+      stats.rate_calls = (stats.rate_calls || 0) + 1;
+      for (const d of rates?.data || []) if (!byHotel.has(d.hotelId)) byHotel.set(d.hotelId, d);
+    }
     stats.rate_hotels = byHotel.size;
     stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);
     const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked) : []));

@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (e: unknown) => controller.enqueue(encoder.encode(JSON.stringify(e) + '\n'));
       try {
-        await runSearch(brief, { relaxations, intakeId: body?.intake_id, ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now() } : e));
+        await runSearch(brief, { relaxations, intakeId: body?.intake_id, ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
       } catch (e: any) {
         send({ type: 'error', run_id: null, message: 'The search failed unexpectedly.' });
         console.error('search failed', e?.message);

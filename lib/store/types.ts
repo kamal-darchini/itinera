@@ -45,6 +45,8 @@ export type RunRecord = {
   /** Roadmap #8: every part of the critic score (src/curation/critic.js), so it can be checked and re-weighted later. */
   critic?: { version: string; score: number; parts: Record<string, { value: number; weight: number; [k: string]: unknown }> } | null;
   rating?: RunRating | null;
+  /** Roadmap #7: "Which would you book?": a plan key of this run, 'none' (None of these), or null (not answered). */
+  chosen_plan?: string | null;
   thresholds?: unknown;
   summary?: unknown;
   intake?: IntakeRecord | null;

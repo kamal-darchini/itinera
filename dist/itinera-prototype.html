@@ -967,6 +967,9 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pdfig .pimg{border-radius:var(--r-m)}
 .pdfig figcaption{margin-top:var(--s-2);color:var(--ash)}
 .pddesc{margin-top:var(--s-5);max-width:40em}
+/* Decision #78: the hotel's check-in/out times and beds, a quiet line or two under the photo */
+.pdinfo{margin-top:var(--s-4)}
+.pdinfo p{margin:var(--s-1) 0 0}
 .pdtext p{margin:var(--s-2) 0 0;font-size:var(--fs-ui);line-height:1.55}
 .pddesc .ul{margin-top:var(--s-3);font-size:var(--fs-ui)}
 @media (max-width:980px),(pointer:coarse){.shopen,.pdclose,.pddesc .ul{display:inline-flex;align-items:center;min-height:44px}}
@@ -5116,6 +5119,9 @@ function stayHandoff(s, ctx, title) {
   if (name) lines.push({ label: 'Hotel', text: name, sub: '' });
   const room = hoText(s.room && s.room.type);
   if (room) lines.push({ label: 'Room', text: room, sub: s.room && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '' });
+  // Decision #78: the room's beds from the hotel's details ("Double bed"), else what its rooms have ("Rooms have: …").
+  const beds = hoText(s.room && s.room.beds);
+  if (beds) lines.push({ label: 'Beds', text: beds, sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   const inAt = hoClock(s.check_in);
   const outAt = hoClock(s.check_out);
   if (hoText(s.check_in_date)) lines.push({ label: 'Check-in', text: fmtDay(s.check_in_date), sub: inAt ? `From ${inAt}` : '' });
@@ -5271,6 +5277,90 @@ function multiTripDays(plan, ctx) {
   tdCheckOut(last, s2, home, ctx);
   if (home) tdFlight(last, home, ctx, 'Arrive home in');
   return tdNumber([first, tdNights(s1, cities[0].name), change, tdNights(s2, cities[1].name), last], first.date);
+}
+
+// ---- src/curation/hotel-details.js -----------------------------------------
+// Decision #78: a hotel's details from GET /api/hotel/<run>/<hotel> (LiteAPI /data/hotel),
+// merged into the page's stays. View logic only (no calls, no HTML).
+//
+// details = { hotel_id, check_in?: "15:00", check_out?: "12:00", rooms?: [{ name, beds }], bed_types?: [..] }
+// Every field is optional; one that is missing drops its line (never "unknown").
+
+
+/** Every stay offer in a result (any list, any window, any city, the plans), by walking it. */
+function eachStay(root, fn) {
+  const seen = new Set();
+  const walk = (v, depth) => {
+    if (!v || typeof v !== 'object' || depth > 10 || seen.has(v)) return;
+    seen.add(v);
+    if (!Array.isArray(v) && v.kind === 'stay' && typeof v.id === 'string') fn(v);
+    for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, depth + 1);
+  };
+  walk(root, 0);
+}
+
+/** The stay offer with this id in a result, or null. */
+function findStay(root, id) {
+  let hit = null;
+  eachStay(root, (s) => { if (!hit && s.id === id) hit = s; });
+  return hit;
+}
+
+/** May this stay ask for details (a LiteAPI stay with its hotel id)? */
+const detailsHotelId = (s) => (s && s.source === 'LiteAPI' && known(s.hotel_id) && /^[A-Za-z0-9-]{1,40}$/.test(String(s.hotel_id)) ? String(s.hotel_id) : '');
+
+const roomKey = (t) => String(t || '').replace(/^\d+\s+rooms\s+·\s+/i, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The beds for a booked room: that room's beds when its name matches one of the hotel's
+ * rooms ({ text: "Double bed", matched: true }), else the hotel's bed types
+ * ({ text: "Rooms have: Double bed, Single bed", matched: false }), else null.
+ */
+function bedsForRoom(details, roomType) {
+  if (!details) return null;
+  const k = roomKey(roomType);
+  const room = k && (details.rooms || []).find((r) => roomKey(r.name) === k);
+  if (room && room.beds) return { text: room.beds, matched: true };
+  const types = (details.bed_types || []).filter(Boolean);
+  return types.length ? { text: `Rooms have: ${types.join(', ')}`, matched: false } : null;
+}
+
+/** "Check-in from 3:00 pm · Check-out by 12:00 pm" (either part alone when only one is given), or ''. */
+function timesLine(details) {
+  const inAt = hotelClock(details && details.check_in);
+  const outAt = hotelClock(details && details.check_out);
+  return [inAt ? `Check-in from ${inAt}` : '', outAt ? `Check-out by ${outAt}` : ''].filter(Boolean).join(' · ');
+}
+
+/** The pop-up's lines for one stay: [{ key, label, text }]; [] when the hotel gave nothing we show. */
+function detailsLines(details, roomType) {
+  if (!details) return [];
+  const out = [];
+  const t = timesLine(details);
+  if (t) out.push({ key: 'times', label: '', text: t });
+  const beds = bedsForRoom(details, roomType);
+  if (beds) out.push({ key: 'beds', label: beds.matched ? 'Beds' : '', text: beds.text });
+  return out;
+}
+
+/**
+ * Merge one hotel's details into every stay of that hotel in `root` (the result, the swaps):
+ * check-in and check-out times where the stay has none, and the room's beds where the
+ * stay lists none. Returns how many stays changed (0: nothing to redraw).
+ */
+function applyHotelDetails(root, details) {
+  if (!details || !details.hotel_id) return 0;
+  let changed = 0;
+  eachStay(root, (s) => {
+    if (detailsHotelId(s) !== details.hotel_id) return;
+    let c = false;
+    if (!hotelClock(s.check_in) && hotelClock(details.check_in)) { s.check_in = details.check_in; c = true; }
+    if (!hotelClock(s.check_out) && hotelClock(details.check_out)) { s.check_out = details.check_out; c = true; }
+    const beds = bedsForRoom(details, s.room && s.room.type);
+    if (beds && s.room && !known(s.room.beds)) { s.room.beds = beds.text; c = true; }
+    if (c) changed += 1;
+  });
+  return changed;
 }
 
 // ---- src/curation/tripcal.js -----------------------------------------------
@@ -12799,10 +12889,96 @@ function thumbHtml(row) {
   return row.photo && (row.photo.thumb || row.photo.main || row.photo.sample) ? `<span class="sthumb">${photoHtml(row, 'thumb')}</span>` : '';
 }
 
+// ---- Decision #78: check-in/check-out times and bed types, on demand ---------------------
+
+/** In-tab cache: hotel id → { status: 'loading' | 'ready' | 'error', promise, details }. */
+const HOTEL_INFO = new Map();
+
+/** May the page ask for this stay's details (a live run, a LiteAPI stay, a backend that can)? */
+const canLoadHotelInfo = (s) => Boolean(BACKEND && BACKEND.hotelDetails && S.runId && !S.sample && detailsHotelId(s));
+
+/**
+ * The hotel's details for a stay: one GET /api/hotel/<run>/<hotel> per hotel per tab (two
+ * taps at once share it; a failure is not retried in this tab). Merged into every stay of
+ * that hotel on the page. → Promise<details | null>. Never throws.
+ */
+function loadHotelInfo(s) {
+  if (!canLoadHotelInfo(s)) return Promise.resolve(null);
+  const id = detailsHotelId(s);
+  const had = HOTEL_INFO.get(id);
+  if (had) return had.promise;
+  const entry = { status: 'loading', details: null, promise: null };
+  entry.promise = Promise.resolve().then(() => BACKEND.hotelDetails(S.runId, id)).then((res) => {
+    if (!res || !res.ok) { entry.status = 'error'; return null; }
+    entry.status = 'ready';
+    entry.details = res.details;
+    mergeHotelInfo(res.details);
+    return res.details;
+  }, () => { entry.status = 'error'; return null; });
+  HOTEL_INFO.set(id, entry);
+  return entry.promise;
+}
+
+/** Merge what arrived into the trip on screen (the result and any swapped plan). Returns stays changed. */
+function mergeHotelInfo(details) {
+  return details && S.result ? applyHotelDetails({ result: S.result, swaps: S.swaps }, details) : 0;
+}
+
+/** The pop-up's quiet details block: the times, then the beds. Empty when the hotel gave none. */
+function hotelInfoHtml(details, s) {
+  const lines = detailsLines(details, s && s.room && s.room.type);
+  return lines.map((l) => `<p class="small">${l.label ? `<span class="ash">${esc(l.label)}</span> ` : ''}<span${l.key === 'times' ? ' class="num"' : ''}>${esc(l.text)}</span></p>`).join('');
+}
+
+/** Fill the open pop-up's details block: cached at once, else a loading line, then the facts (or nothing). */
+function fillPhotoInfo(dlg, s) {
+  const box = dlg.querySelector('#pdInfo');
+  if (!box) return;
+  const had = HOTEL_INFO.get(detailsHotelId(s));
+  if (had && had.status === 'ready') { box.innerHTML = hotelInfoHtml(had.details, s); if (!box.innerHTML) box.remove(); return; }
+  if (had && had.status === 'error') { box.remove(); return; }
+  box.innerHTML = '<p class="small ash">Loading check-in times and beds…</p>';
+  box.setAttribute('aria-busy', 'true');
+  loadHotelInfo(s).then((details) => {
+    if (!box.isConnected) return;
+    box.removeAttribute('aria-busy');
+    const html = details ? hotelInfoHtml(details, s) : '';
+    if (html) box.innerHTML = html; else box.remove(); // a failure shows nothing extra
+  });
+}
+
+/**
+ * The Plan page asks once for its stays' details; when they add something, the page
+ * redraws in place (same plan, same hash), so the stay sheet and the Book hand-off show them.
+ */
+/** Redraw in place, keeping focus on the same control when it has an id. */
+function keepFocus(redraw) {
+  const id = document.activeElement && document.activeElement.id;
+  redraw();
+  const el = id && document.getElementById(id);
+  if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+}
+
+function planHotelInfo(stays, redraw) {
+  const hash = location.hash;
+  for (const s of stays) {
+    if (!canLoadHotelInfo(s)) continue;
+    const had = HOTEL_INFO.get(detailsHotelId(s));
+    if (had && had.status !== 'loading') { if (had.status === 'ready' && mergeHotelInfo(had.details)) redraw(); continue; }
+    loadHotelInfo(s).then((details) => {
+      // Merged on arrival (loadHotelInfo); redraw only when it gave something we show.
+      if (!details || !detailsLines(details, s.room && s.room.type).length) return;
+      if (location.hash === hash && document.getElementById('book')) keepFocus(redraw);
+    });
+  }
+}
+
 /** The pop-up: a modal <dialog> (focus stays inside, Esc closes), focus back to the opener on close. */
 function openPhotos(id, opener) {
   const row = PHOTO_ROWS.get(id);
   if (!row) return;
+  const offer = S.result ? findStay({ result: S.result, swaps: S.swaps }, id) : null;
+  const withInfo = canLoadHotelInfo(offer);
   const old = document.getElementById('photoDlg');
   if (old) old.remove();
   const d = shortDescription(row.description, 600);
@@ -12814,6 +12990,7 @@ function openPhotos(id, opener) {
   dlg.innerHTML = `<div class="pdin">
     <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
     <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    ${withInfo ? '<section class="pdinfo" id="pdInfo" aria-live="polite" aria-label="Check-in, check-out and beds"></section>' : ''}
     ${row.lat !== undefined ? mapSnapHtml(row, 'dialog') : ''}
     ${row.area_note ? `<p class="small">${esc(row.area_note)} <span class="ash">· AI summary</span></p>` : ''}
     ${row.maps ? `<p class="pdmaps"><a class="ul ext" href="${esc(row.maps)}" target="_blank" rel="noopener">Open in Google Maps</a></p>` : ''}
@@ -12823,6 +13000,7 @@ function openPhotos(id, opener) {
     </section>` : '<p class="small ash">The hotel gives no description.</p>'}
   </div>`;
   document.body.appendChild(dlg);
+  if (withInfo) fillPhotoInfo(dlg, offer);
   const close = () => dlg.close();
   dlg.querySelector('[data-close]').addEventListener('click', close);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); }); // a tap on the backdrop
@@ -13008,6 +13186,7 @@ function renderMultiPlan(key) {
   </div>`;
   wireBook();
   wirePhotos();
+  planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
 }
 
 // Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
@@ -13139,6 +13318,7 @@ function renderPlan(key) {
   wireBook();
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));
   wirePhotos();
+  planHotelInfo([plan.stay], () => renderPlan(key)); // decision #78: once, for the plan's stay
 }
 
 // ---- Static pages ----------------------------------------------------------------------

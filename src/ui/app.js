@@ -48,6 +48,7 @@ import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../curation/handoff.js';
+import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -2991,10 +2992,96 @@ function thumbHtml(row) {
   return row.photo && (row.photo.thumb || row.photo.main || row.photo.sample) ? `<span class="sthumb">${photoHtml(row, 'thumb')}</span>` : '';
 }
 
+// ---- Decision #78: check-in/check-out times and bed types, on demand ---------------------
+
+/** In-tab cache: hotel id → { status: 'loading' | 'ready' | 'error', promise, details }. */
+const HOTEL_INFO = new Map();
+
+/** May the page ask for this stay's details (a live run, a LiteAPI stay, a backend that can)? */
+const canLoadHotelInfo = (s) => Boolean(BACKEND && BACKEND.hotelDetails && S.runId && !S.sample && detailsHotelId(s));
+
+/**
+ * The hotel's details for a stay: one GET /api/hotel/<run>/<hotel> per hotel per tab (two
+ * taps at once share it; a failure is not retried in this tab). Merged into every stay of
+ * that hotel on the page. → Promise<details | null>. Never throws.
+ */
+function loadHotelInfo(s) {
+  if (!canLoadHotelInfo(s)) return Promise.resolve(null);
+  const id = detailsHotelId(s);
+  const had = HOTEL_INFO.get(id);
+  if (had) return had.promise;
+  const entry = { status: 'loading', details: null, promise: null };
+  entry.promise = Promise.resolve().then(() => BACKEND.hotelDetails(S.runId, id)).then((res) => {
+    if (!res || !res.ok) { entry.status = 'error'; return null; }
+    entry.status = 'ready';
+    entry.details = res.details;
+    mergeHotelInfo(res.details);
+    return res.details;
+  }, () => { entry.status = 'error'; return null; });
+  HOTEL_INFO.set(id, entry);
+  return entry.promise;
+}
+
+/** Merge what arrived into the trip on screen (the result and any swapped plan). Returns stays changed. */
+function mergeHotelInfo(details) {
+  return details && S.result ? applyHotelDetails({ result: S.result, swaps: S.swaps }, details) : 0;
+}
+
+/** The pop-up's quiet details block: the times, then the beds. Empty when the hotel gave none. */
+function hotelInfoHtml(details, s) {
+  const lines = detailsLines(details, s && s.room && s.room.type);
+  return lines.map((l) => `<p class="small">${l.label ? `<span class="ash">${esc(l.label)}</span> ` : ''}<span${l.key === 'times' ? ' class="num"' : ''}>${esc(l.text)}</span></p>`).join('');
+}
+
+/** Fill the open pop-up's details block: cached at once, else a loading line, then the facts (or nothing). */
+function fillPhotoInfo(dlg, s) {
+  const box = dlg.querySelector('#pdInfo');
+  if (!box) return;
+  const had = HOTEL_INFO.get(detailsHotelId(s));
+  if (had && had.status === 'ready') { box.innerHTML = hotelInfoHtml(had.details, s); if (!box.innerHTML) box.remove(); return; }
+  if (had && had.status === 'error') { box.remove(); return; }
+  box.innerHTML = '<p class="small ash">Loading check-in times and beds…</p>';
+  box.setAttribute('aria-busy', 'true');
+  loadHotelInfo(s).then((details) => {
+    if (!box.isConnected) return;
+    box.removeAttribute('aria-busy');
+    const html = details ? hotelInfoHtml(details, s) : '';
+    if (html) box.innerHTML = html; else box.remove(); // a failure shows nothing extra
+  });
+}
+
+/**
+ * The Plan page asks once for its stays' details; when they add something, the page
+ * redraws in place (same plan, same hash), so the stay sheet and the Book hand-off show them.
+ */
+/** Redraw in place, keeping focus on the same control when it has an id. */
+function keepFocus(redraw) {
+  const id = document.activeElement && document.activeElement.id;
+  redraw();
+  const el = id && document.getElementById(id);
+  if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+}
+
+function planHotelInfo(stays, redraw) {
+  const hash = location.hash;
+  for (const s of stays) {
+    if (!canLoadHotelInfo(s)) continue;
+    const had = HOTEL_INFO.get(detailsHotelId(s));
+    if (had && had.status !== 'loading') { if (had.status === 'ready' && mergeHotelInfo(had.details)) redraw(); continue; }
+    loadHotelInfo(s).then((details) => {
+      // Merged on arrival (loadHotelInfo); redraw only when it gave something we show.
+      if (!details || !detailsLines(details, s.room && s.room.type).length) return;
+      if (location.hash === hash && document.getElementById('book')) keepFocus(redraw);
+    });
+  }
+}
+
 /** The pop-up: a modal <dialog> (focus stays inside, Esc closes), focus back to the opener on close. */
 function openPhotos(id, opener) {
   const row = PHOTO_ROWS.get(id);
   if (!row) return;
+  const offer = S.result ? findStay({ result: S.result, swaps: S.swaps }, id) : null;
+  const withInfo = canLoadHotelInfo(offer);
   const old = document.getElementById('photoDlg');
   if (old) old.remove();
   const d = shortDescription(row.description, 600);
@@ -3006,6 +3093,7 @@ function openPhotos(id, opener) {
   dlg.innerHTML = `<div class="pdin">
     <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
     <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    ${withInfo ? '<section class="pdinfo" id="pdInfo" aria-live="polite" aria-label="Check-in, check-out and beds"></section>' : ''}
     ${row.lat !== undefined ? mapSnapHtml(row, 'dialog') : ''}
     ${row.area_note ? `<p class="small">${esc(row.area_note)} <span class="ash">· AI summary</span></p>` : ''}
     ${row.maps ? `<p class="pdmaps"><a class="ul ext" href="${esc(row.maps)}" target="_blank" rel="noopener">Open in Google Maps</a></p>` : ''}
@@ -3015,6 +3103,7 @@ function openPhotos(id, opener) {
     </section>` : '<p class="small ash">The hotel gives no description.</p>'}
   </div>`;
   document.body.appendChild(dlg);
+  if (withInfo) fillPhotoInfo(dlg, offer);
   const close = () => dlg.close();
   dlg.querySelector('[data-close]').addEventListener('click', close);
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); }); // a tap on the backdrop
@@ -3200,6 +3289,7 @@ function renderMultiPlan(key) {
   </div>`;
   wireBook();
   wirePhotos();
+  planHotelInfo(plan.stays || [], () => renderMultiPlan(key)); // decision #78: once per stay
 }
 
 // Polish 1 (P1-1): the Book drawer sticks right above the plan bar, so it opens on
@@ -3331,6 +3421,7 @@ function renderPlan(key) {
   wireBook();
   PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));
   wirePhotos();
+  planHotelInfo([plan.stay], () => renderPlan(key)); // decision #78: once, for the plan's stay
 }
 
 // ---- Static pages ----------------------------------------------------------------------

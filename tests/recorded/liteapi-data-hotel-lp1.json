@@ -1,0 +1,54 @@
+{
+  "_note": "Decision #78: GET /v3.0/data/hotel?hotelId=lp1, shaped from LiteAPI's public docs (docs.nuitee.com/reference/get_data-hotel: times as '04:00 PM', checkin_start/checkin_end, rooms[].bedTypes {quantity, bedType, bedSize, Id}, bedRelation). NOT recorded from a live call; holds no key. Fields we don't show (photos, amenities, facilities, policies) are trimmed to a few entries.",
+  "data": {
+    "id": "lp1",
+    "name": "Hotel Chiado Test",
+    "hotelDescription": "A small hotel in Chiado.",
+    "checkinCheckoutTimes": {
+      "checkout": "12:00 PM",
+      "checkin_start": "03:00 PM",
+      "checkin_end": "12:00 AM",
+      "instructions": [{ "id": 10397, "instruction": "Government-issued photo identification and a credit card may be required at check-in for incidental charges" }],
+      "special_instructions": ""
+    },
+    "hotelFacilities": ["Air conditioning", "Lift / Elevator"],
+    "facilities": [{ "facilityId": 109, "name": "Air conditioning" }, { "facilityId": 48, "name": "Lift / Elevator" }],
+    "rooms": [
+      {
+        "id": 1101,
+        "roomName": "Double Room with Private Bathroom",
+        "description": "A double room.",
+        "roomSizeSquare": 18,
+        "roomSizeUnit": "m2",
+        "hotelId": "lp1",
+        "maxAdults": 2,
+        "maxChildren": 0,
+        "maxOccupancy": 2,
+        "bedTypes": [{ "quantity": 1, "bedType": "Double bed", "bedSize": "131-150 cm wide", "Id": 2 }],
+        "bedRelation": "NONE",
+        "roomAmenities": [{ "amenitiesId": 293, "name": "Safety deposit box", "sort": 17 }],
+        "photos": []
+      },
+      {
+        "id": 1102,
+        "roomName": "Twin Room",
+        "hotelId": "lp1",
+        "maxAdults": 2,
+        "maxOccupancy": 2,
+        "bedTypes": [{ "quantity": 2, "bedType": "Single bed", "bedSize": "90-130 cm wide", "Id": 1 }],
+        "bedRelation": "NONE",
+        "photos": []
+      },
+      {
+        "id": 1103,
+        "roomName": "Superior Room",
+        "hotelId": "lp1",
+        "maxAdults": 2,
+        "bedTypes": [{ "quantity": 1, "bedType": "Large bed (King size)", "bedSize": "151-180cm wide", "Id": 3 }, { "quantity": 2, "bedType": "Single bed", "bedSize": "90-130 cm wide", "Id": 1 }],
+        "bedRelation": "OR",
+        "photos": []
+      },
+      { "id": 1104, "roomName": "Family Suite", "hotelId": "lp1", "bedTypes": [], "photos": [] }
+    ]
+  }
+}

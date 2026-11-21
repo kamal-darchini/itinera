@@ -117,6 +117,22 @@ export function remoteBackend({ sample, data }) {
     },
 
     /**
+     * Decision #78: one hotel's check-in/check-out times and bed types (GET /api/hotel/<run>/<hotel>),
+     * asked for only when "Photos and details" or the Plan page opens. At most 1 LiteAPI call, none
+     * on a 7-day cache hit. → { ok: true, details } | { ok: false }. Never throws.
+     */
+    async hotelDetails(runId, hotelId) {
+      try {
+        const res = await fetch(`/api/hotel/${encodeURIComponent(runId)}/${encodeURIComponent(hotelId)}`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || !body || body.hotel_id !== hotelId) return { ok: false };
+        return { ok: true, details: body };
+      } catch {
+        return { ok: false };
+      }
+    },
+
+    /**
      * Roadmap #7: one answer from the rating card ({ rating } or { chosen_plan }).
      * Same-origin POST; the server allows it only while ITINERA_RATING_OPEN is on.
      * -> { ok: true, rating, chosen_plan } | { ok: false, status }. Never throws.

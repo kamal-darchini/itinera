@@ -101,6 +101,9 @@ export function stayHandoff(s, ctx, title) {
   if (name) lines.push({ label: 'Hotel', text: name, sub: '' });
   const room = hoText(s.room && s.room.type);
   if (room) lines.push({ label: 'Room', text: room, sub: s.room && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '' });
+  // Decision #78: the room's beds from the hotel's details ("Double bed"), else what its rooms have ("Rooms have: …").
+  const beds = hoText(s.room && s.room.beds);
+  if (beds) lines.push({ label: 'Beds', text: beds, sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   const inAt = hoClock(s.check_in);
   const outAt = hoClock(s.check_out);
   if (hoText(s.check_in_date)) lines.push({ label: 'Check-in', text: fmtDay(s.check_in_date), sub: inAt ? `From ${inAt}` : '' });

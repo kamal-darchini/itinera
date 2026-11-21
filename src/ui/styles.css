@@ -72,6 +72,10 @@
   --th-coastal:#3F7F9E; --th-alpine:#4E7A5A; --th-desert:#B07A45; --th-city:#6B5B9A;
   /* The same hues for text, buttons and rings: >= 4.5:1 on bg, sheet, mist and tint (docs/design/themes.md). */
   --th-coastal-ink:#2B6480; --th-alpine-ink:#3A6446; --th-desert-ink:#87592B; --th-city-ink:#5E4E8E;
+  /* Round 5 (Kamal): each theme's page (a soft wash of its hue) and its scene at full strength. Pastels of the
+     same hue picked by luminance, so ink, ash and the theme's ink stay >= 4.5:1 on both (tested). */
+  --th-coastal-bg:#E6F1F6; --th-alpine-bg:#E8F1E9; --th-desert-bg:#F6EEE6; --th-city-bg:#F0EEF7;
+  --th-coastal-scene:#D2EAF6; --th-alpine-scene:#D5EBDA; --th-desert-scene:#F9E2CD; --th-city-scene:#E7E1FF; --th-classic-scene:#E8E6E0;
 }
 [data-theme="dark"]{
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
@@ -80,6 +84,8 @@
   --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
   --th-coastal:#7FB6D1; --th-alpine:#8FBF9A; --th-desert:#D9A774; --th-city:#A797D6;
   --th-coastal-ink:#7FB6D1; --th-alpine-ink:#8FBF9A; --th-desert-ink:#D9A774; --th-city-ink:#A797D6;
+  --th-coastal-bg:#151B1F; --th-alpine-bg:#161B17; --th-desert-bg:#1F1915; --th-city-bg:#1B1920;
+  --th-coastal-scene:#1C2E38; --th-alpine-scene:#202F24; --th-desert-scene:#37291D; --th-city-scene:#2D2A3A; --th-classic-scene:#2D2C28;
   --shadow-1:0 0 0 1px var(--mist);
   --shadow-2:0 0 0 1px var(--mist);
   --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
@@ -2100,3 +2106,24 @@ html[data-op-theme="classic"] body::before{top:0;height:auto;background:var(--li
 /* (4) the plan's small flourish: the theme's emoji and a short rule in its colour. */
 .opflourish{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);font-size:var(--fs-body)}
 .opflourish::after{content:"";width:48px;height:2px;background:var(--op-btn);border-radius:var(--r-pill)}
+
+/* ---- Kamal, round 5: themes you can see, a calm search, long names that fit (desktop first; phones keep working) ---- */
+/* (1) The theme's page colour (--bg, so sticky strips and fills follow) and its scene drawn at full strength in its
+   own pastel. Both are tokens that pass 4.5:1 for ink, ash and the theme's ink, light and dark, so text may sit on
+   them; cards, bars and the chat keep their solid surfaces. */
+html[data-op-theme="coastal"]{--bg:var(--th-coastal-bg);--op-scene-c:var(--th-coastal-scene)}
+html[data-op-theme="alpine"]{--bg:var(--th-alpine-bg);--op-scene-c:var(--th-alpine-scene)}
+html[data-op-theme="desert"]{--bg:var(--th-desert-bg);--op-scene-c:var(--th-desert-scene)}
+html[data-op-theme="city"]{--bg:var(--th-city-bg);--op-scene-c:var(--th-city-scene)}
+html[data-op-theme]:not([data-op-theme="classic"]) body::before{height:44vh;background:var(--op-scene-c);opacity:1}
+html[data-op-theme="classic"] body::before{background:var(--th-classic-scene);opacity:1;-webkit-mask-size:20px 20px;mask-size:20px 20px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E")}
+
+/* (2) While the search runs, only the calm progress: no plans heading or outline; the footer stays below the fold. */
+.op[data-state="searching"] .opsecs:empty{min-height:60vh}
+/* (4) Long names: the Choose button keeps its verb and gives the name one line ending in "…" (full name in its tooltip
+   and aria-label); in the pick bar the hotel gets the most room, and the total and the button never shrink or move. */
+.opchoose{gap:var(--s-1);min-width:0;max-width:100%;overflow:hidden}
+.opchv{flex:none}
+.opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixbar .ibslot[data-slot="hotel"]{flex-grow:1.6}
+.mixbar .mixtot,.mixbar #mixReview{flex:none}

@@ -1082,10 +1082,26 @@ export function deadEndLine(result) {
 
 // ---- Polish 3: the Searching screen and failures --------------------------------
 
-/** The time hint under the Searching title. Honest: a live 1-city search takes ~20 s (run log), 2-city legs run one after another. */
-export function searchTimeHint(sample, multi) {
+/**
+ * Kamal, round 5: how long the server lets one search run (ITINERA_RUN_TIMEOUT_MS, lib/settings.ts), in
+ * seconds, for the words on the page. A test keeps the two the same.
+ */
+export const SEARCH_LIMIT_S = 240;
+
+/** When a search counts as "taking longer than usual": a 1-city run is usually 20–40 s, a 2-city one 1–1.5 min (Cloud Run logs). */
+export function searchSlowAfterMs(multi) {
+  return multi ? 120_000 : 60_000;
+}
+
+/**
+ * The time hint under the Searching title. Honest: a live 1-city search takes ~20–40 s, a 2-city one
+ * a minute or two (its legs and cities run one after another). Past that (elapsedMs), it says the
+ * sites are slow and how long we keep trying (round 5: the limit went from 90 s to 4 minutes).
+ */
+export function searchTimeHint(sample, multi, elapsedMs = 0) {
   if (sample) return 'Sample data, so this takes a few seconds.';
-  return multi ? 'Usually under a minute: we search each flight and each city.' : 'Usually about 20 seconds.';
+  if (elapsedMs >= searchSlowAfterMs(multi)) return `Taking longer than usual: some flight and hotel sites are slow right now. We keep looking for up to ${Math.round(SEARCH_LIMIT_S / 60)} minutes.`;
+  return multi ? 'Usually a minute or two: we search each flight and each city.' : 'Usually under a minute.';
 }
 
 const STEP_NOUN = { flights: ['flight', 'flights'], stays: ['place', 'places'], live_check: ['price', 'prices'] };
@@ -1136,8 +1152,9 @@ export function searchFailure({ blocked = false, reason = '', message = '' } = {
     return { kind: 'paused', title: 'Searches are paused.', message: travelerMessage(msg) || 'Itinera isn\'t running new searches right now.', help: 'Your trip is still here. Edit it now, and search again later.', retry: false };
   }
   if (/took longer than/i.test(msg)) {
-    const secs = (msg.match(/(\d+)\s*s\b/) || [])[1];
-    return { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${secs ? `${secs} seconds` : 'a while'}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
+    const secs = Number((msg.match(/(\d+)\s*s\b/) || [])[1]) || 0;
+    const waited = !secs ? 'a while' : secs >= 120 && secs % 60 === 0 ? `${secs / 60} minutes` : `${secs} seconds`;
+    return { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${waited}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
   }
   if (/didn't (load|respond)|paused|timed out/i.test(msg)) {
     return { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };

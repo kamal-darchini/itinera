@@ -54,7 +54,7 @@ export function localBackend(data, opts = {}) {
         onProgress({ step: 'flights', status: 'running' });
         await pause(600);
         if (kind === 'cap') return { blocked: true, reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." };
-        if (kind === 'timeout') throw new Error('The search took longer than 90 s');
+        if (kind === 'timeout') throw new Error('The search took longer than 240 s');
         if (isMultiCity(brief)) {
           // Like the live 2-city run: each leg searched, Lisbon's stays loaded, Porto's didn't.
           for (const [part, extra] of [['leg:out', { looked: 9 }], ['city:lisbon', { looked: 8 }], ['leg:between', { looked: 4 }], ['leg:home', { looked: 9 }]]) onProgress({ step: 'part', part, status: 'done', ...extra });

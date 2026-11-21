@@ -108,7 +108,9 @@ export function readSettings(env: Env = process.env): Settings {
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),
       llmMs: num(env, 'ITINERA_LLM_TIMEOUT_MS', 20000),
-      runMs: num(env, 'ITINERA_RUN_TIMEOUT_MS', 90000),
+      // Kamal, round 5: 90 s cut off slow 2-city runs (LiteAPI rates timing out, then retried). 4 minutes; the
+      // limit only lets calls already made finish: no provider is polled, so a longer run adds no paid call.
+      runMs: num(env, 'ITINERA_RUN_TIMEOUT_MS', 240000),
     },
     llm: {
       // Claude Haiku 5.5: $0.10 in / $0.50 out per million tokens (prompts ≤ 100K tokens).

@@ -37,9 +37,9 @@ _Owner: Software Engineer · 2026-11-16 · Status: built and tested locally; no 
 | Ignav calls per day | 200 (≤ $0.40/day, ≤ $12/month) | Live check skipped ("Ignav paused"); booking links say the day's limit is reached |
 | Travelpayouts / LiteAPI calls per day | 300 / 300 | That source is skipped and named |
 | Stay windows per search / hotels per rates call | 2 / 50 | Bounds LiteAPI calls per search (≤ 4) |
-| Timeouts | 15 s per provider, 20 s per LLM call, 90 s per run | Run ends with "We couldn't finish this search." |
+| Timeouts | 15 s per provider, 20 s per LLM call, 240 s per run (90 s until round 5, 2026-11-22) | Run ends with "This search took too long. We stopped waiting after 4 minutes." |
 | LLM retries | 1, only on timeout or 5xx, never on 429 | — |
-| Cloud Run | max 1 instance, min 0, concurrency 10, 120 s timeout, **private** (no unauthenticated access) | Idle costs $0; worst case if kept busy 24/7 ≈ $60/month (theoretical; only Kamal can reach it) |
+| Cloud Run | max 1 instance, min 0, concurrency 10, 300 s request timeout (120 s until round 5), **private** (no unauthenticated access) | Idle costs $0; worst case if kept busy 24/7 ≈ $60/month (theoretical; only Kamal can reach it) |
 
 **Kill switch:** `ITINERA_SEARCH_ENABLED`. Paid calls happen only when it is exactly `"true"`. Unset, `false` or any other value means no LLM call and no provider call; the app keeps working on sample data and says so in the banner. On Cloud Run, flipping it is one command and takes effect at once:
 `gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_SEARCH_ENABLED=false`.

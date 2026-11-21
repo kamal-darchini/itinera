@@ -17,7 +17,7 @@ export const OP_COPY = {
   heroPlaceholder: 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…',
   placeholder: 'Say it in your words…',
   reading: 'Reading your trip…',
-  searching: 'Searching now. About 40 seconds.',
+  searching: 'Searching now.', // round 5: the time is in the status line beside Stop (it says so when a search runs long)
   stopped: 'Stopped. Nothing was booked or charged.',
   toSettle: 'to settle',
   hidden: (names) => `Hidden at your request: ${names}.`,
@@ -317,10 +317,10 @@ export function countControls(root) {
 // tint behind the conversation), an avatar beside the AI's turns and a matching loading line. Text
 // stays ink and ash, so contrast (#81) holds in every theme, light and dark.
 export const OP_THEMES = [
-  { id: 'classic', name: 'Classic', emoji: '🧭', feel: 'Quiet ink and paper.', loading: 'Reading your trip…', searching: 'Searching now. About 40 seconds.' },
-  { id: 'coastal', name: 'Coastal', emoji: '🌊', feel: 'Sea air and soft blues.', loading: 'Reading the tides of your trip…', searching: 'Searching now. About 40 seconds, while the tide comes in.' },
-  { id: 'alpine', name: 'Alpine', emoji: '⛰️', feel: 'Crisp light, pine green.', loading: 'Charting the trail…', searching: 'Searching now. About 40 seconds to the top.' },
-  { id: 'desert', name: 'Desert', emoji: '🌵', feel: 'Warm sand, slow afternoons.', loading: 'Following the dunes…', searching: 'Searching now. About 40 seconds, slow and steady.' },
-  { id: 'city', name: 'City lights', emoji: '🌃', feel: 'Late evenings, a touch of violet.', loading: 'Checking the city lights…', searching: 'Searching now. About 40 seconds, as the lights come on.' },
+  { id: 'classic', name: 'Classic', emoji: '🧭', feel: 'Quiet ink and paper.', loading: 'Reading your trip…', searching: 'Searching now.' },
+  { id: 'coastal', name: 'Coastal', emoji: '🌊', feel: 'Sea air and soft blues.', loading: 'Reading the tides of your trip…', searching: 'Searching now, while the tide comes in.' },
+  { id: 'alpine', name: 'Alpine', emoji: '⛰️', feel: 'Crisp light, pine green.', loading: 'Charting the trail…', searching: 'Searching now, on the way to the top.' },
+  { id: 'desert', name: 'Desert', emoji: '🌵', feel: 'Warm sand, slow afternoons.', loading: 'Following the dunes…', searching: 'Searching now, slow and steady.' },
+  { id: 'city', name: 'City lights', emoji: '🌃', feel: 'Late evenings, a touch of violet.', loading: 'Checking the city lights…', searching: 'Searching now, as the lights come on.' },
 ];
 export const themeOf = (id) => OP_THEMES.find((t) => t.id === id) || OP_THEMES[0];

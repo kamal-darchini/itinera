@@ -52,7 +52,7 @@ Screenshots are in the session scratchpad, under `ui-audit/p3/`, named `<case>-<
 | Kind | Title | Message | Actions |
 |---|---|---|---|
 | provider | Part of this search didn't load. | The source's own line, e.g. "Hotels in Porto didn't load from LiteAPI. Please try again in a minute." | **Try again →** (re-runs the same brief) · Edit trip |
-| timeout | This search took too long. | "We stopped waiting after 90 seconds. The flight and hotel sites may be busy." | **Try again →** · Edit trip |
+| timeout | This search took too long. | "We stopped waiting after 90 seconds. The flight and hotel sites may be busy." (since round 5: "after 4 minutes") | **Try again →** · Edit trip |
 | cap | No more searches today. | "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." | **Edit trip →** only (Try again would be refused); no step list |
 | other | We couldn't finish this search. | The error | **Try again →** · Edit trip |
 

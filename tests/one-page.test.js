@@ -21,6 +21,7 @@ import { checkContrast, readTokens, contrastRatio, blend } from '../scripts/cont
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
+const appSrc = fs.readFileSync(path.join(ROOT, 'src/ui/app.js'), 'utf8');
 const DATA = { config, places, airports, offers };
 const realSetTimeout = globalThis.setTimeout;
 const tick = (ms = 0) => new Promise((r) => realSetTimeout(r, ms));
@@ -912,4 +913,120 @@ test('Round 4 (2, 4): the emoji beside the theme\'s name; the searching line in 
     const fl = document.querySelector('#sec-plans .opflourish');
     assert.ok(fl && fl.getAttribute('aria-hidden') === 'true' && /🌊/.test(fl.textContent));
   } finally { dom.restore(); }
+});
+
+// ---- Kamal, round 5: themes you can see, a calm search, long names that fit ----------------------
+
+test('Round 5 (1): each theme paints the page in its own colour and draws its scene at full strength; ink, ash and the theme ink stay >= 4.5:1 on both, light and dark', () => {
+  const tok = readTokens(css);
+  const r5 = css.slice(css.indexOf('/* ---- Kamal, round 5'));
+  assert.doesNotMatch(r5, /#[0-9a-f]{3,6}\b/i, 'tokens only: no raw colour in the rules');
+  for (const id of ['coastal', 'alpine', 'desert', 'city']) {
+    assert.ok(r5.includes(`html[data-op-theme="${id}"]{--bg:var(--th-${id}-bg);--op-scene-c:var(--th-${id}-scene)}`), id);
+  }
+  assert.match(r5, /html\[data-op-theme\]:not\(\[data-op-theme="classic"\]\) body::before\{height:44vh;background:var\(--op-scene-c\);opacity:1\}/);
+  assert.match(r5, /html\[data-op-theme="classic"\] body::before\{background:var\(--th-classic-scene\);opacity:1;/);
+  for (const mode of ['light', 'dark']) {
+    const T = tok[mode];
+    const tk = (k) => T[k];
+    const paper = tk('bg');
+    // How far two colours look apart: OKLab distance (× 100).
+    const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const lab = (h) => { const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(h.slice(i, i + 2), 16) / 255)); const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b); return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s]; };
+    const dist = (a, b) => { const [x, y] = [lab(a), lab(b)]; return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+    for (const id of ['coastal', 'alpine', 'desert', 'city', 'classic']) {
+      const inks = [tk('ink'), tk('ash'), id === 'classic' ? tk('terra') : tk(`th-${id}-ink`)];
+      const page = id === 'classic' ? paper : tk(`th-${id}-bg`);
+      const scene = tk(`th-${id}-scene`);
+      assert.ok(page && scene, `${id} ${mode} tokens`);
+      // The page, the scene at full strength, and the scene's lighter layers (fill-opacity .35–.6) between them.
+      for (const bg of [page, scene, blend(scene, page, 0.35), blend(scene, page, 0.55)]) {
+        for (const fg of inks) assert.ok(contrastRatio(fg, bg) >= 4.5, `${id} ${mode}: ${fg} on ${bg} = ${contrastRatio(fg, bg).toFixed(2)}`);
+      }
+      if (id === 'classic') continue;
+      // Clearly stronger than round 4's 7% (light: at least 1.6× as far from the plain paper, the most 4.5:1 allows;
+      // dark: at least 2.4×), and the page itself carries the theme's colour.
+      const before = blend(tk(`th-${id}`), paper, 0.07);
+      assert.ok(dist(scene, paper) >= (mode === 'light' ? 1.6 : 2.4) * dist(before, paper), `${id} ${mode}: scene ${dist(scene, paper).toFixed(1)} vs round 4 ${dist(before, paper).toFixed(1)}`);
+      assert.notEqual(page, paper, `${id} ${mode}: the page carries the theme's colour`);
+    }
+  }
+});
+
+test('Round 5 (2): while the search runs there is no "The plans" (no heading, outline or steps bar), only the calm progress; it comes with the plans', async () => {
+  const { dom } = start('#/', { theme: 'coastal' });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'searching', 'searching');
+    const noPlans = (when) => {
+      const op = document.getElementById('op');
+      assert.equal(document.getElementById('sec-plans'), null, `${when}: no plans section`);
+      assert.doesNotMatch(op.textContent, /The plans/, `${when}: no "The plans" anywhere on the page`);
+      assert.equal(op.querySelector('.skel'), null, `${when}: no outline of the plans`);
+      assert.ok(document.getElementById('opProg').hidden, `${when}: no steps bar`);
+      assert.ok(document.getElementById('progBody') && document.getElementById('stop'), `${when}: the progress and Stop`);
+    };
+    noPlans('first search');
+    await until(() => state() === 'results', 'results');
+    assert.ok(document.getElementById('sec-plans'), 'the plans come with real plans');
+    assert.ok(!document.getElementById('opProg').hidden, 'and the steps bar with them');
+  } finally { dom.restore(); }
+  // A search started again from the results (the typed yes) drops the old plans until the new ones land.
+  const PROP = '55555555-2222-4333-8444-555555555555';
+  const script = (body) => (body.message === 'make it 5 nights' ? { text: 'Search again with 5 nights?', proposal: { id: PROP, chips: ['7 → 5 nights'] } }
+    : body.message === 'yes' ? { text: 'Starting again.', actions: [{ type: 'search', what: '7 → 5 nights', proposal_id: PROP, ops: [{ field: 'dates', value: { start: '2027-10-04', end: '2027-10-09' } }] }] } : { text: 'Noted.' });
+  const again = start('#/', { theme: 'coastal', script });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'results', 'results');
+    send('make it 5 nights');
+    await until(() => /Search again/.test(lastTurn()), 'a proposal');
+    send('yes');
+    await until(() => state() === 'searching', 'the second search');
+    assert.equal(document.getElementById('sec-plans'), null, 'no old plans under the new search');
+    assert.doesNotMatch(document.getElementById('op').textContent, /The plans/);
+    await until(() => state() === 'results', 'the new results');
+  } finally { again.dom.restore(); }
+});
+
+test('Round 5 (3): the searching line no longer promises 40 seconds; the status line beside Stop carries the time', () => {
+  for (const t of OP_THEMES) assert.doesNotMatch(t.searching, /\d+ seconds/, t.id);
+  assert.match(OP_THEMES.find((t) => t.id === 'coastal').searching, /while the tide comes in/);
+  assert.match(appSrc, /S\.searchStartedAt = Date\.now\(\)/);
+  assert.match(appSrc, /searchTimeHint\(BACKEND\.sample, isMultiCity\(S\.brief\), S\.searchStartedAt \? Date\.now\(\) - S\.searchStartedAt : 0\)/);
+});
+
+test('Round 5 (4): a 90-character hotel name never spills out: the Choose button keeps its verb and gives the name one line with "…", the full name in its label and tooltip; the bar too', () => {
+  const LONG = 'The Grand Riverside Palace Hotel and Residences, Lisbon Historic Centre, Chiado Collection';
+  assert.equal(LONG.length, 90);
+  const { brief, result } = runSample(LISBON_TEXT, LISBON_DATES);
+  const seen = new WeakSet();
+  const rename = (o) => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (o.name === 'Casa Graça') o.name = LONG; for (const v of Object.values(o)) rename(v); };
+  rename(result);
+  const { dom } = start(`#/trip/${RUN}`, { state: { brief, result, runId: RUN, now: NOW, text: LISBON_TEXT, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    click(document.querySelector('#mixWrap [data-step="hotel"]'));
+    const card = [...document.querySelectorAll('#mixWrap .hcard')].find((c) => c.textContent.includes(LONG));
+    assert.ok(card, 'the hotel with the long name');
+    const b = card.querySelector('.opchoose');
+    assert.ok(b);
+    assert.match(b.getAttribute('aria-label'), new RegExp(`^(Choose|Chosen:) ${LONG.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    assert.equal(b.getAttribute('title'), LONG);
+    assert.match(b.querySelector('.opchv').textContent, /^(Choose|Chosen:)$/);
+    assert.equal(b.querySelector('.opchn').textContent, LONG);
+    assert.match(b.textContent, /^(Choose|Chosen:) The Grand/);
+    // Pick it: the bar's hotel slot shows it on one line, the full name as its tooltip and in its label.
+    if (!card.querySelector('.mradio').checked) { const r = card.querySelector('.mradio'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
+    const slot = document.querySelector('.mixbar [data-slot="hotel"]');
+    assert.equal(slot.querySelector('.ibm').getAttribute('title'), LONG);
+    assert.match(slot.getAttribute('aria-label'), new RegExp(`^Hotel: ${LONG.slice(0, 40)}`));
+    assert.equal(slot.querySelector('.ibm').textContent, LONG);
+  } finally { dom.restore(); }
+  // The CSS that keeps it in: the verb never shrinks, the name ends in "…", the total and the button never move.
+  const r5 = css.slice(css.indexOf('/* ---- Kamal, round 5'));
+  assert.ok(r5.includes('.opchoose{gap:var(--s-1);min-width:0;max-width:100%;overflow:hidden}'));
+  assert.ok(r5.includes('.opchv{flex:none}'));
+  assert.ok(r5.includes('.opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'));
+  assert.ok(r5.includes('.mixbar .mixtot,.mixbar #mixReview{flex:none}'));
+  assert.match(css, /\.ibm,\.ibs\{overflow:hidden;white-space:nowrap;text-overflow:ellipsis\}/);
 });

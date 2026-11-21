@@ -60,10 +60,11 @@ export async function readLayout(reader, decoder, buf, onLayout, onNearby) {
 /**
  * North-star #6: how long the page waits on a quiet stream and on a run it resumes.
  * The server pings every 10 s, so 30 s of silence means the stream is gone. A resumed
- * run is read from the store every 2 s for up to 150 s (the run stops at 90 s, Cloud Run
- * cuts a request at 120 s). Reads only: a resume never searches again.
+ * run is read from the store every 2 s for up to 300 s (round 5: the run stops at 240 s, the layout
+ * follows, Cloud Run cuts a request at 300 s). Reads only (Firestore, ≤ 150 per resume): a resume never
+ * searches again and never calls a paid provider.
  */
-export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 150_000 };
+export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 300_000 };
 
 class StreamLost extends Error {}
 

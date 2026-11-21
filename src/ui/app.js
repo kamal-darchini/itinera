@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchStepLine, searchFailure, partyTotalLine, leadParts, nearbyLines,
+  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, leadParts, nearbyLines,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -1170,6 +1170,7 @@ function startSearch(o = {}) {
   S.result = null;
   S.progress = {};
   S.searchState = 'running';
+  S.searchStartedAt = Date.now(); // round 5: the status line says so honestly once a search runs long
   S.searchMessage = '';
   S.searchFail = null;
   S.swaps = {};
@@ -3006,7 +3007,8 @@ const BED_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="fal
 /** One slot: { kind: 'flight'|'hotel', key, empty, main, sub (HTML, already escaped), thumb (HTML), label }. */
 function barSlotHtml(sl) {
   const media = sl.thumb ? `<span class="ibth" aria-hidden="true">${sl.thumb}</span>` : `<span class="ibic" aria-hidden="true">${sl.kind === 'flight' ? PLANE_ICON : BED_ICON}</span>`;
-  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}" aria-label="${esc(sl.label)}">${media}<span class="ibw"><span class="ibm">${esc(sl.main)}</span>${sl.sub ? `<span class="ibs num">${sl.sub}</span>` : ''}</span></button>`;
+  // Round 5 (4): the name is clamped to one line in the bar; its full words are the tooltip (and the button's aria-label).
+  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}" aria-label="${esc(sl.label)}">${media}<span class="ibw"><span class="ibm"${sl.full ? ` title="${esc(sl.full)}"` : ''}>${esc(sl.main)}</span>${sl.sub ? `<span class="ibs num">${sl.sub}</span>` : ''}</span></button>`;
 }
 
 /** The chosen stay's photo row: the one its card drew (PHOTO_ROWS), else a fresh one (only its photo is read). */
@@ -3026,7 +3028,7 @@ function oneCitySlots(flight, fc, cab, sel, hp, mkCard) {
   };
   const priced = sel && !hp.unpriced;
   const ho = priced
-    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), label: `Hotel: ${sel.name}, ${nightsText(hp.nights)}. Change the hotel` }
+    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, full: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), label: `Hotel: ${sel.name}, ${nightsText(hp.nights)}. Change the hotel` }
     : { kind: 'hotel', key: '', empty: true, main: 'Choose a hotel', sub: sel ? esc('Not priced for these dates') : '', label: sel ? `Choose a hotel. ${sel.name} is not priced for these dates` : 'Choose a hotel' };
   return { flight: fl, hotel: ho };
 }
@@ -5264,17 +5266,40 @@ function opDraw() {
   if (st === 'results' || st === 'plan') return;
   opDropPlanSections();
   if (st === 'searching') {
-    const multi = isMultiCity(S.brief);
-    opStatus(`<p class="opline">${esc(searchTimeHint(BACKEND.sample, multi))} <button class="btn sm ghost stop" type="button" id="stop">Stop</button></p><ol class="steps opsteps" id="progBody" aria-label="Search progress"></ol>`);
+    opStatus(`<p class="opline" id="opSearchHint">${esc(opSearchHint())} <button class="btn sm ghost stop" type="button" id="stop">Stop</button></p><ol class="steps opsteps" id="progBody" aria-label="Search progress"></ol>`);
     drawProgress();
     opById('stop').addEventListener('click', opStop);
-    opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
+    // Kamal, round 5 (2): while the search runs the page shows only the calm progress; "The plans" comes with real plans.
+    const plans = opSecEl('plans');
+    if (plans) plans.remove();
+    opWatchSlowSearch();
     return;
   }
   const fail = S.searchState === 'blocked' || S.searchState === 'error' ? (S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage })) : null;
   opStatus(fail ? `<p class="opline" role="alert">${esc(fail.title)} ${esc(fail.message)}</p>` : '');
   const plans = opSecEl('plans');
   if (plans) plans.remove();
+}
+
+/** Kamal, round 5 (3): the status line under the progress: how long it usually takes, and an honest line once it runs long. */
+function opSearchHint() {
+  return searchTimeHint(BACKEND.sample, isMultiCity(S.brief), S.searchStartedAt ? Date.now() - S.searchStartedAt : 0);
+}
+
+/** Once the search passes "usually", the status line says so (same line, no new turn); never after it ended. */
+function opWatchSlowSearch() {
+  if (OP.slowTimer) clearTimeout(OP.slowTimer);
+  OP.slowTimer = null;
+  if (S.searchState !== 'running' || !S.searchStartedAt || BACKEND.sample) return;
+  const left = searchSlowAfterMs(isMultiCity(S.brief)) - (Date.now() - S.searchStartedAt);
+  if (left <= 0) return;
+  const token = S.searchToken;
+  OP.slowTimer = setTimeout(() => {
+    OP.slowTimer = null;
+    if (token !== S.searchToken || S.searchState !== 'running') return;
+    const line = opById('opSearchHint');
+    if (line && line.firstChild && line.firstChild.nodeType === 3) line.firstChild.textContent = `${opSearchHint()} `;
+  }, left + 50);
 }
 
 function opStop() {
@@ -5602,7 +5627,10 @@ function opFoldText(step) {
  * (on a 2-city flight step, where each leg is picked, the Continue button moves on).
  */
 function opChooseHtml(name, id, label, chosen) {
-  return `<button type="button" class="btn opchoose${chosen ? ' ghost' : ''}" data-opchoose="${esc(`${name}|${id}`)}"${chosen ? ' aria-pressed="true"' : ''}>${esc(chosen ? `Chosen: ${label}` : `Choose ${label}`)}</button>`;
+  // Kamal, round 5 (4): a long name never spills out of the button: the verb stays, the name takes one line
+  // and ends in "…" (CSS), the full words are the button's name and its tooltip.
+  const full = chosen ? `Chosen: ${label}` : `Choose ${label}`;
+  return `<button type="button" class="btn opchoose${chosen ? ' ghost' : ''}" data-opchoose="${esc(`${name}|${id}`)}" aria-label="${esc(full)}" title="${esc(label)}"${chosen ? ' aria-pressed="true"' : ''}><span class="opchv">${chosen ? 'Chosen:' : 'Choose'}</span> <span class="opchn">${esc(label)}</span></button>`;
 }
 function opOnChoose(e) {
   const b = e.target && e.target.closest ? e.target.closest('[data-opchoose]') : null;
@@ -6035,7 +6063,9 @@ function opOpenTrip(runId, hash) {
   if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = '<span class="opsi op-open">Opening your trip…</span>'; }
   const prog = opById('opProg');
   if (prog) { prog.hidden = false; prog.innerHTML = '<div class="opprogrow" aria-hidden="true"><ol class="opprog"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>'; }
-  opPlansSection(`<h2 class="oph" tabindex="-1">The plans</h2>${plansSkeleton()}`);
+  // Round 5 (2): the outline holds the page's height while the trip loads (a blank line where a heading sits, so
+  // nothing jumps), with no "The plans" heading before there are plans.
+  opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
   return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
     if (token !== S.tripToken || location.hash !== hash) return;

@@ -12,7 +12,7 @@
 #   4. Artifact Registry repo + image built by Cloud Build
 #   5. Cloud Run service: created private (no public access); a redeploy keeps
 #      its access as set (decision #90: open URL, sign-in page), min 0 / max 1 instance,
-#      120 s timeout, concurrency 10, 1 vCPU / 512 MiB. On first creation
+#      300 s request timeout (a search may run 4 minutes, round 5), concurrency 10, 1 vCPU / 512 MiB. On first creation
 #      paid calls are OFF (ITINERA_SEARCH_ENABLED=false); the app runs on
 #      sample data until the separate step 6 flips that switch. A redeploy
 #      keeps the switches Kamal set (ITINERA_SEARCH_ENABLED,
@@ -146,7 +146,7 @@ gcloud run deploy "$SERVICE" \
   --image "$IMAGE" --region "$REGION" --service-account "$SA" \
   ${ACCESS_FLAG[@]+"${ACCESS_FLAG[@]}"} \
   --min-instances 0 --max-instances 1 --concurrency 10 \
-  --cpu 1 --memory 512Mi --timeout 120 \
+  --cpu 1 --memory 512Mi --timeout 300 \
   ${TRAFFIC_FLAG[@]+"${TRAFFIC_FLAG[@]}"} \
   "${ENV_FLAG[@]}" \
   ${SECRET_FLAG[@]+"${SECRET_FLAG[@]}"}

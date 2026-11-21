@@ -117,7 +117,7 @@ The layout of each screen is in v3. States not drawn in v3 are specified here.
 - **Running:** the progress table (§5.1). Each row moves from not started (hollow dot) to now (terra pulsing dot) to done (ink dot). Counts update live. A critic note appears under its step as one terra line.
 - **Source failed (R5, AC24):** the step stays visible; a note under it reads "<Source> didn't respond. Using saved prices from <other source>." The search continues.
 - **Cancel:** a "Stop" text link sits under the table. Stopping returns to Your trip with the brief intact.
-- **Slow (> 90 s):** add the line "Taking longer than usual. Still working."
+- **Slow (> 1 min for one city, > 2 min for two; round 5):** the status line beside Stop becomes "Taking longer than usual: some flight and hotel sites are slow right now. We keep looking for up to 4 minutes."
 - **Error (all sources fail, or the run crashes):** the title becomes "We couldn't finish this search." with the buttons "Try again" and "Edit trip". Show nothing partial.
 
 ### 4.4 Plans

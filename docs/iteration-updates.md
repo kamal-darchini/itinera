@@ -2,6 +2,14 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## #23 follow-ups (2026-11-21, live rev 00099)
+- **Clearer price-change lines:** on 2-city trips each part is named (flight to Lisbon, Lisbon hotel, flight home) in trip order; with 3+ parts only the moved ones are listed. A pick equal to the suggested plan's pair is told as "suggested", not "you chose". Whole-dollar words; "unchanged" instead of "the same".
+- **When a pick is gone:** the line names the next step ("Choose another flight below.").
+- **Plan page** shows the change line on the compared pair; **Your trips** keeps one row per trip after a re-check, with "down $86 since the earlier check" when both totals exist.
+- **Live check (canary 00099, 1 paid search):** Home; saved Istanbul trip (hotel step, Compare two hotels, Plan); one "Check prices again" on the saved Lisbon trip → "Since Fri 10:40 pm: that flight is no longer offered · hotel unchanged / Choose another flight below."; Continue to hotel, Plan, and Your trips kept one Lisbon row. No console errors from the app.
+- **Watch:** during that search the browser's stream dropped at about 50 s (ERR_INCOMPLETE_CHUNKED_ENCODING, "network error" on the page) while the server finished and saved the run (the AI layout hit its 15 s limit). The search route is unchanged by #23; it looks like the local proxy. Watch for it on the next live search.
+- **Family access (#30) not turned on:** see the workplan. Nothing was changed in IAM or IAP.
+
 ## Horizontal trip timeline (2026-11-21, live rev 00098)
 - **Trip bar on the Plan page:** under the title, the whole trip in one calm line: home → flight → each stay (sized by its nights) → the hop (2 cities) → flight home, a date under each point. It comes from the chosen flight and stay only, so a swap redraws it. On phones it stacks as a short vertical line.
 - **Tap to jump:** each flight or stay part is a button; a tap moves to its card (16 px of air) and puts focus on the card's heading.

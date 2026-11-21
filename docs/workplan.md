@@ -3,6 +3,12 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (night) — live = rev 00099: #23 follow-ups.** main `e001a8d`+ pushed.
+  - Price-change lines: 2-city parts named, "suggested" vs "you chose", next step when a pick is gone, the line on the Plan page, one Your trips row per re-check. Seen live on the Lisbon re-check ("that flight is no longer offered · hotel unchanged / Choose another flight below.").
+  - Watch: on that re-check the browser stream dropped at ~50 s through the local proxy; the server saved the run (opening it worked). The search route didn't change; check on the next live search.
+  - **#30 family access: stopped, needs Kamal.** The project has no Google Cloud organization and both accounts are personal Gmail. Google's docs say the built-in (Google-managed) OAuth client only serves users inside an organization; outside one, IAP needs a **custom OAuth client with an External consent screen** (made once in the Console: APIs & Services → OAuth consent screen, External, Testing mode with the 2 emails as test users, then a Web client), applied with `gcloud iap settings set`. That was a stop condition, so nothing was changed: the IAP API is not enabled, IAP is off and IAM is unchanged. No load balancer is needed and IAP itself has no charge. Kamal's decision: create the consent screen and OAuth client (in Testing mode, only listed test users can sign in), then the deployer runs steps 1–5.
+  - Also still open for #30 (roadmap): test switches `ITINERA_ALLOW_UNLINKED_STAYS` and `ITINERA_RATING_OPEN` are on.
+  - **Next (#89):** #30 once Kamal decides on the OAuth client → #29 → trains → rating card.
 - **2026-11-21 (evening) — live = rev 00098: horizontal trip timeline.**
   - The Plan page has a trip bar under the title (home → flight → stays sized by nights → flight home, dates under each point; vertical on phones). Tapping a flight or stay lands on its card.
   - The canary caught a scroll bug (the browser's smooth scroll stalled or landed late); 00096 and 00097 never got traffic. Fixed with our own ease-out plus a 700 ms jump.

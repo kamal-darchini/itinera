@@ -126,10 +126,10 @@ _Added 2026-11-20 by the PM (decision #70 refill). Done since: #9 area line (rev
 **14 · One type and spacing scale.** A 4 px grid, 5 text sizes, 2 weights, tabular numerals on every price, one set of radii and elevations.
 - Size M · Calls: none · Kamal: no. Checks: (a) a script finds no off-scale values (or each is justified); (b) prices line up at 375, 768 and 1280 px; (c) before and after screenshots of all screens.
 
-**15 · Book it: a clear hand-off.** Before leaving, one block per flight and stay says what to pick on the other site (flight numbers, room, rate, cancellation), and each button says where it opens.
+**15 · ✅ Live rev 00063. Book it: a clear hand-off.** Before leaving, one block per flight and stay says what to pick on the other site (flight numbers, room, rate, cancellation), and each button says where it opens.
 - Size M · Calls: none · Kamal: no. Checks: (a) every line comes from plan data, and a missing field drops its line; (b) it works for a mixed pick and for 2-city trips; (c) a new tab with `rel="noopener"` and a visible cue.
 
-**16 · Day-by-day trip timeline.** On Plan: Day 1 arrive and check in … Day N check out and fly home, from the chosen flights and stays.
+**16 · ✅ Live rev 00063. Day-by-day trip timeline.** On Plan: Day 1 arrive and check in … Day N check out and fly home, from the chosen flights and stays.
 - Size M · Calls: none · Kamal: no. Checks: (a) overnight arrivals show "+1"; (b) check-in and check-out days match the hotel; 2-city shows both stays; (c) it reads with headings for VoiceOver and prints on one page.
 
 **17 · Compare two picks side by side.** Pin any two options, with only the differing rows marked and the price difference at the top.

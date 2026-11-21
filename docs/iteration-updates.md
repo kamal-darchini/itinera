@@ -2,6 +2,11 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Roadmap #15 and #16 (2026-11-20, live rev 00063)
+- **Book hand-off:** one card per flight and stay saying exactly what to pick on the other site: flight numbers, times, cabin, room, dates, cancellation, the price we saw with its source and age, and "Prices may differ there". Each button names where it opens.
+- **Day by day:** the Plan page shows each day: leave home, depart (with flight numbers), arrive (+1 next day), check in, the nights collapsed into one line, then check out → fly home. 2-city trips include the change day.
+- Live check: the reopened Lisbon trip (no API cost) shows both correctly.
+
 ## Rounds 8 and 9 (2026-11-20, live rev 00060+)
 - **Round 8 (#73):**
   - **Cabin choice on Plans:** Economy / Premium economy / Business, each with its price. A cabin we haven't searched costs 1 flight call, only when tapped, and is cached 3 h.

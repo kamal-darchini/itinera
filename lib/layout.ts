@@ -30,7 +30,7 @@ const list = (ids: string[], description: string) => ({ type: 'array', descripti
 export function layoutSchema() {
   return {
     type: 'object', additionalProperties: false,
-    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines'],
+    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines', 'area_notes'],
     properties: {
       plans_page: list(LAYOUT_LIBRARY.plans_page, 'Sections of the Plans page, most useful to this traveler first. lead = one line on the best fit for them; compare_table = the side-by-side table; notes = notes about the search; how_we_picked = how the plans were chosen.'),
       compare_rows: list(LAYOUT_LIBRARY.compare_rows, 'Rows of the comparison table, in the order this traveler should read them, leading with what they care about most (a stay-led trip: stay, class, reviews; a trip where the flights matter: flight, bags; a budget trip: total, bags). Rows left out move under "More details". total and prices are always shown.'),
@@ -44,6 +44,14 @@ export function layoutSchema() {
           plan: { type: 'string', description: 'The plan key from the summary.' },
           line: { type: 'string' },
           caveat: { type: 'string', description: 'For a plan with caveats: one short plain line (under 100 characters) saying what it misses, from its caveats only. "" when it has none.' },
+        } },
+      },
+      // Roadmap #9: a few words on each hotel's neighbourhood, shown labelled "AI summary".
+      area_notes: {
+        type: 'array', description: 'For each hotel in "hotels": 2 to 5 plain words on the character of its neighbourhood that matter to this traveler (e.g. "quiet, hilly, viewpoints" or "lively, nightlife, flat streets"), from what you know of the area. No numbers, no prices, no hotel facts. Leave a hotel out when you are not sure of its area.',
+        items: { type: 'object', additionalProperties: false, required: ['hotel', 'words'], properties: {
+          hotel: { type: 'string', description: 'The hotel name exactly as in "hotels".' },
+          words: { type: 'string' },
         } },
       },
     },
@@ -91,7 +99,8 @@ export function layoutInput(result: any, brief: any) {
       })),
       caveats: p.caveats || [],
     }));
-    return { trip, plans, multi: true };
+    const hotels = hotelList([...(result.plans || []).flatMap((p: any) => p.stays || []), ...(result.cities || []).flatMap((c: any) => c.hotels || [])], (result.cities || []).map((c: any) => c.city));
+    return { trip, plans, multi: true, hotels };
   }
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
   const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options.filter((o: any) => !o.runner_up)] : (result.plans || []);
@@ -120,7 +129,21 @@ export function layoutInput(result: any, brief: any) {
       caveats: p.caveats || [],
     };
   });
-  return { trip, plans, multi: Boolean(result.multi) };
+  const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], [brief?.destination?.value]);
+  return { trip, plans, multi: Boolean(result.multi), hotels };
+}
+
+/** Roadmap #9: the hotels shown (plan stays and the hotel list), by name, with the district or address we have. At most 12. */
+function hotelList(stays: any[], cities: any[]) {
+  const seen = new Set<string>();
+  const out: any[] = [];
+  for (const h of stays) {
+    if (!h || !h.name || seen.has(h.name) || out.length >= 12) continue;
+    seen.add(h.name);
+    const area = typeof h.area === 'string' && h.area !== 'Address not listed' && h.area !== 'missing' ? h.area : null;
+    out.push({ name: h.name, area, city: cities.filter(Boolean).join(' / ') || null });
+  }
+  return out;
 }
 
 export function buildLayoutRequest(input: any, s: Settings) {

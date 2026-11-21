@@ -112,6 +112,8 @@ function summaryNumbers(summary) {
  * summary = { plans: [{ key, ... }] } (the same summary the model was given).
  * Returns { layout, dropped }; layout is null when the input is not an object.
  */
+export const AREA_MAX_CHARS = 60;
+
 export function checkLayout(raw, summary) {
   const dropped = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { layout: null, dropped: ['not_an_object'] };
@@ -139,12 +141,22 @@ export function checkLayout(raw, summary) {
     if (line.length > WHY_MAX_CHARS || numbersIn(line).some((n) => !allowed.has(n))) { dropped.push(`caveat:${key}`); continue; }
     caveats[key] = line;
   }
+  // Roadmap #9: area notes, only for hotels in the summary; any number, or a long line, is dropped.
+  const names = new Set(((summary && summary.hotels) || []).map((h) => h.name));
+  const area = {};
+  for (const a of Array.isArray(raw.area_notes) ? raw.area_notes : []) {
+    const name = a && a.hotel;
+    const words = a && typeof a.words === 'string' ? a.words.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '') : '';
+    if (!names.has(name) || !words || name in area) continue;
+    if (words.length > AREA_MAX_CHARS || /\d/.test(words)) { dropped.push(`area:${String(name).slice(0, 30)}`); continue; }
+    area[name] = words.charAt(0).toUpperCase() + words.slice(1);
+  }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area },
     dropped,
   };
 }

@@ -231,7 +231,10 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   const { calls } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
   const req = JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body);
   const input = JSON.parse(req.messages[0].content);
-  assert.deepEqual(Object.keys(input), ['trip', 'plans', 'multi']);
+  assert.deepEqual(Object.keys(input), ['trip', 'plans', 'multi', 'hotels']);
+  // Roadmap #9: the hotels shown, by name, with only the district or address and the city.
+  assert.ok(input.hotels.length >= 1 && input.hotels.length <= 12);
+  assert.ok(input.hotels.every((h: any) => Object.keys(h).join() === 'name,area,city'));
   // Decision #65: Lowest price plus every candidate alternative, with its caveats, for the model to choose 2.
   assert.deepEqual(input.plans.map((p: any) => [p.key, p.total]), [['cheapest', '$3,008'], ['fastest', '$3,090'], ['free_cancel', '$3,060']], 'totals are pre-formatted so the model copies them');
   assert.ok(input.plans.every((p: any) => Array.isArray(p.caveats)));

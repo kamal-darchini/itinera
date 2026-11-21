@@ -1,0 +1,89 @@
+// Round 8 (decision #73) and roadmap #9: the hotel map snapshot, the area line,
+// and the plan badges from in_plans.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { minimap, worldPx, MAP_W, MAP_H } from '../src/curation/minimap.js';
+import { checkLayout } from '../src/curation/layout.js';
+import { districtOf, hotelCard } from '../src/curation/mix.js';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const app = fs.readFileSync(path.join(ROOT, 'src/ui/app.js'), 'utf8');
+const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
+
+const HOTEL = { lat: 38.7107, lng: -9.1421 }; // Chiado-ish
+const CHIADO = { name: 'Chiado', lat: 38.7105, lng: -9.1426 };
+
+test('#73 map: the hotel pin and the anchor dot both sit inside the box, and the tiles cover it', () => {
+  const mm = minimap(HOTEL, CHIADO);
+  assert.ok(mm.zoom >= 13 && mm.zoom <= 16);
+  for (const p of [mm.pin, mm.anchor]) assert.ok(p.x >= 0 && p.x <= MAP_W && p.y >= 0 && p.y <= MAP_H, JSON.stringify(p));
+  assert.equal(mm.anchor.name, 'Chiado');
+  assert.ok(mm.tiles.length >= 1 && mm.tiles.length <= 4);
+  assert.ok(mm.tiles.every((t) => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(t.url)));
+  // Every box pixel is under a tile.
+  const covers = (x, y) => mm.tiles.some((t) => x >= t.left && x < t.left + 256 && y >= t.top && y < t.top + 256);
+  for (const [x, y] of [[0, 0], [MAP_W - 1, 0], [0, MAP_H - 1], [MAP_W - 1, MAP_H - 1]]) assert.ok(covers(x, y), `${x},${y}`);
+});
+
+test('#73 map: a far anchor is left out (the hotel alone at zoom 15); no coordinates → no map', () => {
+  const far = minimap(HOTEL, { name: 'Sintra', lat: 38.8, lng: -9.39 });
+  assert.equal(far.zoom, 15);
+  assert.equal(far.anchor, null);
+  assert.deepEqual(far.pin, { x: MAP_W / 2, y: MAP_H / 2 });
+  assert.equal(minimap({ lat: null, lng: null }, CHIADO), null);
+  assert.equal(minimap(HOTEL, null).anchor, null);
+});
+
+test('#73 map: Web Mercator matches a known tile (Lisbon, zoom 15)', () => {
+  const p = worldPx(38.7107, -9.1421, 15);
+  assert.equal(Math.floor(p.x / 256), 15551);
+  assert.equal(Math.floor(p.y / 256), 12557);
+});
+
+test('#73 map: shown on the hotel card and in the pop-up, links to Google Maps, credits OpenStreetMap, calm greys in both themes', () => {
+  assert.match(app, /\$\{mapSnapHtml\(card, 'card'\)\}/);
+  assert.match(app, /mapSnapHtml\(row, 'dialog'\)/);
+  assert.match(app, /<small class="mattr">© OpenStreetMap<\/small>/);
+  assert.match(app, /class="msnap msnap-\$\{size\}" href="\$\{esc\(card\.maps\)\}" target="_blank" rel="noopener" aria-label=/);
+  assert.match(css, /\.mtile\{[^}]*filter:grayscale\(1\)/);
+  assert.match(css, /:root\[data-theme="dark"\] \.mtile\{filter:invert\(1\)/);
+});
+
+test('#9 area notes: only for hotels in the summary; numbers, long lines and duplicates are dropped', () => {
+  const summary = { plans: [{ key: 'cheapest' }], hotels: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] };
+  const { layout, dropped } = checkLayout({
+    area_notes: [
+      { hotel: 'A', words: 'quiet, hilly, viewpoints.' },
+      { hotel: 'B', words: '5 min from the river' },
+      { hotel: 'C', words: 'x'.repeat(80) },
+      { hotel: 'A', words: 'again' },
+      { hotel: 'Z', words: 'not a hotel we showed' },
+    ],
+  }, summary);
+  assert.deepEqual(layout.area_notes, { A: 'Quiet, hilly, viewpoints' });
+  assert.ok(dropped.includes('area:B') && dropped.includes('area:C'));
+});
+
+test('#9 area line: the district only when it reads as a place (no street numbers); the card carries the AI note', () => {
+  assert.equal(districtOf({ area: 'Chiado' }), 'Chiado');
+  assert.equal(districtOf({ area: 'Rua Garrett 12' }), '');
+  assert.equal(districtOf({ area: 'Address not listed' }), '');
+  const card = hotelCard({ id: 's1', name: 'A', area: 'Graça', lat: 38.71, lng: -9.13, minutes_to_anchor: 14, cancellation: { free: false } }, 'Chiado', 'Lisbon', { A: 'Quiet, hilly, viewpoints' });
+  assert.equal(card.district, 'Graça');
+  assert.equal(card.area_note, 'Quiet, hilly, viewpoints');
+  assert.equal(card.lat, 38.71);
+  assert.match(app, /\$\{card\.area_note \? `<span class="hline hnote">\$\{esc\(card\.area_note\)\} <span class="ash">· AI summary<\/span><\/span>` : ''\}/);
+});
+
+test('badges come from in_plans: each card names the suggested plans it is in', () => {
+  assert.match(app, /function inPlansLabels\(sugs, part, id, i\)/);
+  assert.match(app, /inPlansLabels\(m\.suggestions, 's', x\.card\.id\)/);
+  assert.doesNotMatch(app, /'<span class="rec">Recommended<\/span>'/);
+});
+
+test('phones: hotel cards are compact (square photo beside the facts)', () => {
+  assert.match(css, /\.hcard \.hsel\{display:grid;grid-template-columns:96px minmax\(0,1fr\)/);
+});

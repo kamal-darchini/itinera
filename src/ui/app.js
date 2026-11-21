@@ -17,7 +17,7 @@
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
-import { prefChips, prefMenuItems } from '../curation/prefs.js';
+import { prefChips, prefMenuItems, anchorPoint } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
 import {
@@ -37,6 +37,7 @@ import {
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
+import { minimap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT } from '../curation/mix.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
@@ -1137,7 +1138,15 @@ function startSearch(o = {}) {
  */
 function applyLateLayout(ev) {
   if (!ev || !ev.result || !S.result) return;
-  if (S.plansTouched || !onPlansRoute() || Object.keys(S.swaps).length) return;
+  if (S.plansTouched || !onPlansRoute() || Object.keys(S.swaps).length) {
+    // Roadmap #9: keep the order they are reading, but add the area notes to the hotel cards in place.
+    const notes = ev.result.layout && ev.result.layout.area_notes;
+    if (notes && Object.keys(notes).length) {
+      S.result.layout = { ...(S.result.layout || {}), area_notes: notes };
+      if (onPlansRoute()) redrawMix();
+    }
+    return;
+  }
   const swap = () => {
     const hadFocus = document.activeElement && document.activeElement.matches('.stage h2');
     S.result = ev.result;
@@ -1871,12 +1880,39 @@ function mixState() {
   return S.mix;
 }
 
-const recBadge = '<span class="rec">Recommended</span>';
+/** The badge on a mix card: the suggested plans it belongs to ("Lowest price · More comfort"), from in_plans. */
+/** Roadmap #9: the AI layout's area notes (checked: no numbers), by hotel name. */
+const areaNotes = () => (S.result && S.result.layout && S.result.layout.area_notes) || {};
+
+/**
+ * Decision #73: a map snapshot of where the hotel is, from OpenStreetMap tiles (no key, no paid call),
+ * with a dot for the place the walk is measured to. Opens Google Maps. 'card' or 'dialog' size.
+ */
+function mapSnapHtml(card, size) {
+  const w = size === 'dialog' ? 560 : 320;
+  const h = size === 'dialog' ? 220 : 150;
+  const mm = minimap({ lat: card.lat, lng: card.lng }, card.anchor_pt, w, h);
+  if (!mm) return '';
+  const label = `Map: where ${card.name} is${mm.anchor ? `, and ${mm.anchor.name}` : ''}. Opens Google Maps.`;
+  return `<a class="msnap msnap-${size}" href="${esc(card.maps)}" target="_blank" rel="noopener" aria-label="${esc(label)}">
+    <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
+    ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
+    <span class="mpin" style="left:${mm.pin.x}px;top:${mm.pin.y}px"></span></span>
+    <small class="mattr">© OpenStreetMap</small>
+  </a>`;
+}
+
+const recBadge = (labels) => (labels && labels.length ? `<span class="rec">${esc(labels.join(' · '))}</span>` : '');
+/** Labels of the suggestions using offer `id` for part 'f' or 's' (2 cities: at index i). */
+function inPlansLabels(sugs, part, id, i) {
+  const key = part === 'f' ? (i === undefined ? 'flightId' : 'flightIds') : (i === undefined ? 'stayId' : 'stayIds');
+  return [...new Set(sugs.filter((sg) => (i === undefined ? sg[key] : sg[key][i]) === id).map((sg) => sg.label))];
+}
 
 function flightCardHtml(card, name, checked, rec, n) {
   return `<label class="mcard fcard${checked ? ' sel' : ''}">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${rec ? recBadge : ''}</span>
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${recBadge(rec)}</span>
     ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)}</small></span>`).join('')}
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
@@ -1889,13 +1925,15 @@ function hotelCardHtml(card, name, checked, rec, priced) {
     <label class="hsel">
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="hph">${photoHtml(card, 'main')}</span>
-      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${rec ? recBadge : ''}</span>
+      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${recBadge(rec)}</span>
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
-      <span class="hline ash">${esc(card.walk)} · our estimate</span>
+      <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
+      ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
         : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small><small class="pbadge">${esc(priced.badge)}</small></span>`}
     </label>
+    ${mapSnapHtml(card, 'card')}
     <p class="hlinks"><a class="ul ext" href="${esc(card.maps)}" target="_blank" rel="noopener">Open in Google Maps</a><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button></p>
   </div>`;
 }
@@ -1915,19 +1953,18 @@ function mixHtml() {
     const m = st.m;
     const flight = m.flights.find((f) => f.id === st.f) || m.flights[0];
     const pool = m.staysFor(flight) || [];
-    const recF = r.plans[0].flight.id;
-    const recS = r.plans[0].stay.id;
     const w = flight.stay_window;
     body += `<section class="msec" aria-labelledby="mfH"><h3 class="mixh" id="mfH">Choose your flight</h3>
-      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${m.flights.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, f.id === recF, n)).join('')}</div></section>`;
+      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${m.flights.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, inPlansLabels(m.suggestions, 'f', f.id), n)).join('')}</div></section>`;
     const cards = m.hotels.map((h) => {
-      const card = hotelCard(h, m.anchor, m.place);
+      const card = hotelCard(h, m.anchor, m.place, areaNotes());
+      card.anchor_pt = anchorPoint(DATA.places, S.brief);
       PHOTO_ROWS.set(card.id, card);
       return { card, priced: hotelPrice(h, pool, c) };
     });
     body += `<section class="msec" aria-labelledby="mhH"><h3 class="mixh" id="mhH">Choose your hotel</h3>
       <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
-      <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, x.card.id === recS, x.priced)).join('')}</div></section>`;
+      <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, inPlansLabels(m.suggestions, 's', x.card.id), x.priced)).join('')}</div></section>`;
     const hp = cards.find((x) => x.card.id === st.s);
     const fc = flightCard(flight, c);
     pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
@@ -1938,7 +1975,7 @@ function mixHtml() {
     m.legs.forEach((l, i) => {
       const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
       body += `<section class="msec" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}">${esc(head)}</h3>
-        <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH${i}">${l.flights.map((f) => flightCardHtml(flightCard(f, c), `mixf${i}`, f.id === flights[i].id, f.id === r.plans[0].flights[i].id, n)).join('')}</div></section>`;
+        <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH${i}">${l.flights.map((f) => flightCardHtml(flightCard(f, c), `mixf${i}`, f.id === flights[i].id, inPlansLabels(m.suggestions, 'f', f.id, i), n)).join('')}</div></section>`;
     });
     const stays = [];
     let total = flights.reduce((t, f) => t + f.total, 0);
@@ -1949,13 +1986,14 @@ function mixHtml() {
       const pc = DATA.places.cities[city.city] || {};
       const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
       const cards = city.hotels.map((h) => {
-        const card = hotelCard(h, anchor, cityName(city.city));
+        const card = hotelCard(h, anchor, cityName(city.city), areaNotes());
+        card.anchor_pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
         PHOTO_ROWS.set(card.id, card);
         return { card, priced: hotelPrice(h, pool, c) };
       });
       body += `<section class="msec" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}">Choose your hotel in ${esc(cityName(city.city))}</h3>
         <p class="small ash mwin">Priced for ${esc(windowText(w.check_in, w.check_out, nights))}, the dates your flights give.${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)}`}</p>
-        <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH${i}">${cards.map((x) => hotelCardHtml(x.card, `mixh${i}`, x.card.id === st.s[i], x.card.id === r.plans[0].stays[i].id, x.priced)).join('')}</div></section>`;
+        <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH${i}">${cards.map((x) => hotelCardHtml(x.card, `mixh${i}`, x.card.id === st.s[i], inPlansLabels(m.suggestions, 's', x.card.id, i), x.priced)).join('')}</div></section>`;
       const hp = cards.find((x) => x.card.id === st.s[i]);
       stays.push(hp && !hp.priced.unpriced ? hp : null);
       total = hp && !hp.priced.unpriced && total !== null ? total + hp.priced.total : null;
@@ -2096,6 +2134,8 @@ function openPhotos(id, opener) {
   dlg.innerHTML = `<div class="pdin">
     <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
     <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    ${row.lat !== undefined ? mapSnapHtml(row, 'dialog') : ''}
+    ${row.area_note ? `<p class="small">${esc(row.area_note)} <span class="ash">· AI summary</span></p>` : ''}
     ${row.maps ? `<p class="pdmaps"><a class="ul ext" href="${esc(row.maps)}" target="_blank" rel="noopener">Open in Google Maps</a></p>` : ''}
     ${row.description ? `<section class="pddesc" aria-label="From the hotel"><p class="small ash">From the hotel</p>
       <div class="pdtext" id="pdText">${nwParas(d.short)}</div>

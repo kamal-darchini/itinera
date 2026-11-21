@@ -81,7 +81,7 @@ test('P3: after the plans, a layout event on the stream reaches onLayout with st
 
 test('P3: the late layout moves nothing the traveler is reading: only on Plans, untouched, no swap; ≤ 200 ms fade, none with reduced motion', () => {
   // Share link: "on Plans" also covers #/trip/<run_id> (src/ui/share.js parseRoute).
-  assert.match(app, /if \(S\.plansTouched \|\| !onPlansRoute\(\) \|\| Object\.keys\(S\.swaps\)\.length\) return;/);
+  assert.match(app, /if \(S\.plansTouched \|\| !onPlansRoute\(\) \|\| Object\.keys\(S\.swaps\)\.length\) \{\n    \/\/ Roadmap #9: keep the order they are reading, but add the area notes to the hotel cards in place\.[\s\S]*?\n    return;\n  \}/);
   assert.match(app, /const onPlansRoute = \(\) => parseRoute\(location\.hash\)\.name === 'plans';/);
   assert.match(app, /prefers-reduced-motion: reduce/);
   assert.match(app, /\}, 90\);/);

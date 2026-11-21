@@ -1001,6 +1001,19 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .shlinks{display:flex;flex-wrap:wrap;gap:0 var(--s-4);margin-top:var(--s-2);font-size:var(--fs-ui)}
 .shlinks .shopen{margin-top:0}
 .pdmaps{margin-top:var(--s-2);font-size:var(--fs-ui)}
+/* Map snapshot (decision #73): OSM tiles, calm greys, a pin for the hotel and a dot for where the walk is measured to. */
+.msnap{position:relative;display:block;margin:0 var(--s-4) var(--s-1);height:150px;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:inset 0 0 0 1px var(--mist)}
+.msnap-dialog{margin:var(--s-3) 0 0;height:220px}
+.msin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.mtile{position:absolute;width:256px;height:256px;max-width:none;filter:grayscale(1) contrast(.92) brightness(1.04)}
+.mpin,.manc{position:absolute;border-radius:50%;transform:translate(-50%,-50%)}
+.mpin{width:14px;height:14px;background:var(--terra);box-shadow:0 0 0 3px var(--sheet),0 2px 6px rgba(0,0,0,.3)}
+.manc{width:8px;height:8px;background:var(--ink);box-shadow:0 0 0 2px var(--sheet)}
+.manl{position:absolute;transform:translate(8px,-50%);padding:1px 6px;border-radius:var(--r-pill);background:var(--sheet);color:var(--ink);font-size:var(--fs-micro);white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.mattr{position:absolute;right:4px;bottom:3px;padding:0 4px;border-radius:3px;background:var(--sheet);color:var(--ash);font-size:10px;opacity:.9}
+.hnote{font-size:var(--fs-micro)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .mtile{filter:invert(1) grayscale(1) brightness(.78) contrast(.9)}}
+:root[data-theme="dark"] .mtile{filter:invert(1) grayscale(1) brightness(.78) contrast(.9)}
 /* The sticky selection bar: the pair, the total, Review plan. */
 .mixbar{position:sticky;bottom:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-5);margin:var(--s-6) calc(-1 * var(--s-5)) 0;padding:var(--s-4) var(--s-5);background:var(--sheet);border-top:1px solid var(--mist);box-shadow:0 -12px 24px -20px rgba(0,0,0,.25)}
 .mixsel{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;font-size:var(--fs-ui)}
@@ -1015,6 +1028,15 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .mixbar{margin:var(--s-5) calc(-1 * var(--s-4)) 0;padding:var(--s-3) var(--s-4)}
   .mixtot{text-align:left}
   .mixbar .btn{flex:1 1 100%;justify-content:center}
+  /* Compact hotel cards on phones: a square photo beside the facts, so 6 hotels don't run 6 screens. */
+  .hcard .hsel{display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:var(--s-3);row-gap:var(--s-1);padding:var(--s-3) var(--s-3) var(--s-1);align-content:start}
+  .hcard .hsel > :not(.hph):not(.mradio){grid-column:2}
+  .hcard .hph{grid-column:1;grid-row:1 / span 6;margin:0;align-self:start}
+  .hcard .hph .pimg{aspect-ratio:1 / 1;border-radius:var(--r-m)}
+  .hcard .mprice{padding-top:var(--s-1)}
+  .hlinks{padding:0 var(--s-3) var(--s-2);gap:0 var(--s-4)}
+  .msnap{margin:0 var(--s-3) var(--s-1);height:110px}
+  .msnap-dialog{margin:var(--s-3) 0 0;height:200px}
 }
 @media print{.mix,.mixbar,.sugs{display:none!important}.cmpfold{display:block}}
 /* Flight line (decision #72): Arrive → Layover → Depart, top to bottom, in the connection node. */

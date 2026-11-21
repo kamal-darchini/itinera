@@ -71,8 +71,14 @@ export function flightCard(f, ctx) {
   };
 }
 
-/** One hotel as a card (its price filled per flight by hotelPrice). */
-export function hotelCard(s, anchor, place) {
+/** Roadmap #9: the district as written, only when it reads as a place name (a street address has numbers). */
+export function districtOf(s) {
+  const a = known(s.area) ? String(s.area).trim() : '';
+  return a && a !== 'Address not listed' && a.length <= 32 && !/\d/.test(a) ? a : '';
+}
+
+/** One hotel as a card (its price filled per flight by hotelPrice). notes = the AI layout's area_notes by hotel name. */
+export function hotelCard(s, anchor, place, notes = {}) {
   const x = stayExtras(s);
   const cls = classCell(s);
   return {
@@ -87,6 +93,10 @@ export function hotelCard(s, anchor, place) {
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
     walk: stayDistanceText(s, anchor).replace(/^about /, 'About '),
     cancel: cancellationText(s),
+    district: districtOf(s),
+    area_note: (notes && notes[s.name]) || '',
+    lat: Number.isFinite(s.lat) ? s.lat : null,
+    lng: Number.isFinite(s.lng) ? s.lng : null,
     // The street address (roadmap #5) and the city, else the area and the city.
     maps: mapsUrl(s.name, [known(s.address) ? s.address : known(s.area) ? s.area : '', place].filter(Boolean).join(', ')),
   };

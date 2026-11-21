@@ -11,6 +11,7 @@
 
 import { fmtMoney, fmtDateRange, fmtAge, nightsBetween } from '../curation/time.js';
 import { pricesCheckedLine } from './share.js';
+import { pwTripWords } from '../curation/price-watch.js';
 
 export const TRIPS_KEY = 'itinera-trips';
 export const TRIPS_MAX = 10;
@@ -55,6 +56,8 @@ export function cleanTrip(raw) {
     if (tpText(c.stay)) t.chosen.stay = tpShort(c.stay);
     if (tpFinite(c.total) && c.total >= 0) t.chosen.total = Math.round(c.total);
   }
+  // Roadmap #23: after Check prices again, the move since the earlier check (whole dollars).
+  if (raw.change && typeof raw.change === 'object' && tpFinite(raw.change.delta)) t.change = { delta: Math.round(raw.change.delta) };
   return t;
 }
 
@@ -100,16 +103,19 @@ export function writeTrips(storage, list) {
 
 /**
  * Record a trip: it moves to the top (one row per run id, the oldest past 10 drops off).
- * A row already kept keeps its chosen pair unless the new one brings its own. → the new list.
+ * A row already kept keeps its chosen pair unless the new one brings its own.
+ * Roadmap #23: entry.replaces (the run Check prices again compared with) drops that run's
+ * row, so a re-checked trip stays one row; its own link still opens it. → the new list.
  */
 export function recordTrip(storage, entry) {
   const t = cleanTrip(entry);
   const list = readTrips(storage);
   if (!t) return list;
+  const replaces = entry && typeof entry.replaces === 'string' && entry.replaces !== t.run_id ? entry.replaces : null;
   const old = list.find((x) => x.run_id === t.run_id);
   const merged = { ...(old || {}), ...t, chosen: t.chosen || (old && old.chosen) };
   if (!merged.chosen) delete merged.chosen;
-  const next = [merged, ...list.filter((x) => x.run_id !== t.run_id)].slice(0, TRIPS_MAX);
+  const next = [merged, ...list.filter((x) => x.run_id !== t.run_id && x.run_id !== replaces)].slice(0, TRIPS_MAX);
   writeTrips(storage, next);
   return next;
 }
@@ -198,9 +204,14 @@ export function resolvePick(result, chosen) {
   return { flight, stay, total: flight.total + stay.total };
 }
 
-/** The row to keep for a run: { run_id, title, checked_at, cheapest, chosen? }. */
-export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now }) {
+/**
+ * The row to keep for a run: { run_id, title, checked_at, cheapest, chosen?, change?, replaces? }.
+ * Roadmap #23: change = { delta, of_run } from Check prices again (delta in whole dollars, null when a part is gone).
+ */
+export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change }) {
   const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
+  if (change && tpFinite(change.delta)) e.change = { delta: change.delta };
+  if (change && typeof change.of_run === 'string' && TP_RUN_RE.test(change.of_run)) e.replaces = change.of_run;
   const c = cheapestTotal(result);
   if (c !== null) e.cheapest = c;
   const pick = resolvePick(result, chosen);
@@ -217,12 +228,17 @@ export function checkedAgo(checkedAt, nowMs) {
   return `Prices checked ${fmtAge(min)} ago`;
 }
 
-/** The quiet line under a row: "From $2,492 · Your pick: United, Casa Graça · Prices checked 2 days ago". */
+/**
+ * The quiet line under a row: "From $2,492 · Your pick: United, Casa Graça · Prices checked 2 days ago",
+ * and after Check prices again "… · Prices checked just now, down $86 since the earlier check".
+ */
 export function tripMeta(t, nowMs) {
+  const checked = checkedAgo(t.checked_at, nowMs);
+  const moved = t.change ? pwTripWords(t.change.delta) : '';
   return [
     tpFinite(t.cheapest) ? `From ${fmtMoney(t.cheapest)}` : '',
     t.chosen && (t.chosen.flight || t.chosen.stay) ? `Your pick: ${[t.chosen.flight, t.chosen.stay].filter(Boolean).join(', ')}` : '',
-    checkedAgo(t.checked_at, nowMs),
+    checked && moved ? `${checked}, ${moved}` : checked,
   ].filter(Boolean).join(' · ');
 }
 

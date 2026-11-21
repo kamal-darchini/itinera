@@ -50,3 +50,15 @@ test('Price watch UI: the line sits in the Plans trip bar, never for sample pric
   assert.match(css, /\.pwline\{/);
   assert.match(css, /\.pwtab\{[^}]*tabular-nums/);
 });
+
+test('Price watch UI follow-ups: 2-city column names, the next step, no repeated "Prices checked", the Plan page line on the compared pair', () => {
+  assert.match(app, /const \[fCol, hCol\] = pwHistoryCols\(c\);/);
+  assert.match(app, /const next = pwNextStep\(c\);/);
+  // Under the change line the stale bar only says the prices may have changed (both times are above).
+  assert.match(app, /const checked = priceChangeShown\(\) \? 'Prices may have changed since then\.' : pricesCheckedLine\(S\.checkedAt, Date\.now\(\)\);/);
+  // The Plan page: the same line, only when the plan on screen is the pair compared.
+  assert.match(app, /function planStaleHtml\(\) \{\n  return planChangeHtml\(\) \+ planStaleOnly\(\);/);
+  assert.match(app, /if \(!pwIsPlanOf\(c, plan\)\) return '';/);
+  assert.match(app, /if \(!c \|\| S\.sample \|\| !S\.result\) return '';/);
+  assert.match(css, /\.pwplan\{/);
+});

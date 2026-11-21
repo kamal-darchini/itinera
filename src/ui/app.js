@@ -44,7 +44,7 @@ import { goneText, goneLink } from '../curation/sticky.js';
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
-import { pwHeadline, pwAgesLine, pwTrackedLine, pwHistoryRows } from '../curation/price-watch.js';
+import { pwHeadline, pwAgesLine, pwTrackedLine, pwHistoryRows, pwHistoryCols, pwNextStep, pwIsPlanOf, pwMove } from '../curation/price-watch.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable, samePick } from './share.js';
 import { sessionStore, readPlace, writePlace, placeNote } from './place.js';
 import { currentSplit, searchedSplit, stepSplit, sameSplit, validSplit, splitBrief, splitText, splitShort, keptPick } from '../curation/split.js';
@@ -1569,13 +1569,18 @@ function priceChangeHtml() {
   const head = pwHeadline(c, { nowMs: now });
   if (!head) return '';
   const rows = pwHistoryRows(c, now);
+  const [fCol, hCol] = pwHistoryCols(c); // "Flights" / "Hotels" on a 2-city trip
   const hist = rows.length ? `<details class="pwhist"><summary class="ul">Price history</summary>
       <table class="pwtab"><caption class="sr">Each check of these prices, newest first</caption>
-        <thead><tr><th scope="col">Checked</th><th scope="col">Total</th><th scope="col">Flight</th><th scope="col">Hotel</th><th scope="col">Change</th></tr></thead>
+        <thead><tr><th scope="col">Checked</th><th scope="col">Total</th><th scope="col">${fCol}</th><th scope="col">${hCol}</th><th scope="col">Change</th></tr></thead>
         <tbody>${rows.map((r) => `<tr><td>${esc(r.when)}</td><td>${esc(r.total)}</td><td>${esc(r.flight)}</td><td>${esc(r.hotel)}</td><td>${esc(r.change)}</td></tr>`).join('')}</tbody>
       </table></details>` : '';
-  return `<div class="pwline" role="status"><p class="pwhead">${esc(head)}</p><p class="small ash pwmeta">${esc(pwTrackedLine(c))} ${esc(pwAgesLine(c, now))}</p>${hist}</div>`;
+  const next = pwNextStep(c); // a part no longer offered: the next step
+  return `<div class="pwline" role="status"><p class="pwhead">${esc(head)}</p><p class="small ash pwmeta">${next ? `${esc(next)} ` : ''}${esc(pwTrackedLine(c))} ${esc(pwAgesLine(c, now))}</p>${hist}</div>`;
 }
+
+/** Roadmap #23: the change line shows (then the stale bar doesn't repeat when prices were checked). */
+const priceChangeShown = () => Boolean(S.priceChange && !S.sample && pwHeadline(S.priceChange, { nowMs: Date.now() }));
 
 function tripBarHtml() {
   if (!S.runId) return '';
@@ -1587,12 +1592,14 @@ function tripBarOnly() {
   if (!S.reopened) return `<p class="tripbar">${copy}</p>`;
   // Roadmap #4: 24 h or older → the "prices may have changed" bar, a status the screen reader hears.
   const old = staleHead(S.checkedAt, Date.now());
+  // Roadmap #23: under the change line (which gives both checks' times) only "may have changed".
+  const checked = priceChangeShown() ? 'Prices may have changed since then.' : pricesCheckedLine(S.checkedAt, Date.now());
   if (old) return `<div class="tripbar stale old" role="status">
-      <p class="small"><span class="strong">${esc(old)}</span> ${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p>
+      <p class="small"><span class="strong">${esc(old)}</span> ${esc(checked)}</p>
       <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
     </div>`;
   return `<div class="tripbar stale">
-      <p class="small info"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p>
+      <p class="small info"><span class="dotnote"></span>${esc(checked)}</p>
       <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
     </div>`;
 }
@@ -1670,10 +1677,27 @@ function wireShareMenu() {
 }
 
 function planStaleHtml() {
+  return planChangeHtml() + planStaleOnly();
+}
+
+/** Roadmap #23: the Plan page of the re-checked pair carries the same change line (one line, both times). */
+function planChangeHtml() {
+  const c = S.priceChange;
+  if (!c || S.sample || !S.result) return '';
+  const r = parseRoute(location.hash);
+  const plan = r.name === 'plan' && r.key ? currentPlan(r.key) : null;
+  if (!pwIsPlanOf(c, plan)) return '';
+  const now = Date.now();
+  const head = pwHeadline(c, { nowMs: now });
+  return head ? `<p class="small pwplan num" role="status"><span class="strong">${esc(head)}</span> <span class="ash">${esc(pwAgesLine(c, now))}</span></p>` : '';
+}
+
+function planStaleOnly() {
   if (!S.reopened) return '';
   const old = staleHead(S.checkedAt, Date.now()); // roadmap #4: the same bar on the Plan page at 24 h or more
-  if (old) return `<div class="tripbar stale old pstale" role="status"><p class="small"><span class="strong">${esc(old)}</span> ${esc(pricesCheckedLine(S.checkedAt, Date.now()))}</p><p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button></p></div>`;
-  return `<p class="small info pstale"><span class="dotnote"></span>${esc(pricesCheckedLine(S.checkedAt, Date.now()))} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
+  const checked = planChangeHtml() ? 'Prices may have changed since then.' : pricesCheckedLine(S.checkedAt, Date.now()); // #23: the line above gives the times
+  if (old) return `<div class="tripbar stale old pstale" role="status"><p class="small"><span class="strong">${esc(old)}</span> ${esc(checked)}</p><p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button></p></div>`;
+  return `<p class="small info pstale"><span class="dotnote"></span>${esc(checked)} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
 }
 
 /** Roadmap #23: Check prices again sends the run on screen and the pair kept on it (ids only), for the compare. */
@@ -4469,7 +4493,9 @@ const myTripsStore = () => tripsStore(Boolean(BACKEND && BACKEND.runsInTab));
 function noteTrip() {
   if (!S.runId || !S.result || !S.brief) return;
   try {
-    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now() }));
+    // Roadmap #23: a re-checked trip keeps one row (it replaces the run it compared with), with its move.
+    const change = S.priceChange && !S.sample ? { delta: pwMove(S.priceChange), of_run: S.priceChange.of_run } : null;
+    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), change }));
   } catch { /* the list is a convenience: the trip itself is unaffected */ }
 }
 

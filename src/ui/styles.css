@@ -1546,6 +1546,9 @@ p.mchk{margin-top:var(--s-3)}
 .pwline .pwhead{margin:0;font-size:var(--fs-body);font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
 .pwline .pwmeta{margin:var(--s-1) 0 0;font-variant-numeric:tabular-nums}
 .pwline + .tripbar.stale{margin-top:var(--s-3)}
+.pwplan{margin:var(--s-3) 0 0;max-width:720px;font-variant-numeric:tabular-nums}
+.pwplan .ash{display:block;margin-top:var(--s-1)}
+.pwplan + .pstale{margin-top:var(--s-2)}
 .pwhist{margin-top:var(--s-3)}
 .pwhist summary{display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
 .pwhist summary:focus-visible{outline:2px solid var(--terra);outline-offset:2px}

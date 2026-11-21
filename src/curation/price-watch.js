@@ -5,6 +5,7 @@
 //   pwEntryForPick(result, pick)               → the traveler's kept pair as a record entry
 //   pwCompare(prev, newResult, meta)           → { change, pick, history } or { refused }
 //   pwHeadline(change, opts) / pwAgesLine(change, nowMs, opts) / pwHistoryRows(change)
+//   pwMove / pwNextStep / pwTrackedLine / pwHistoryCols / pwIsPlanOf / pwTripWords (the page and Your trips)
 //
 // Plain code over stored numbers: no call, no model. "Check prices again" is the one
 // normal search it reuses; the compare reads the earlier run's record and adds 0 calls.
@@ -108,6 +109,33 @@ function pwFind(list, part, sigOf) {
   return same.reduce((best, x) => (!best || x.total < best.total ? x : best), null);
 }
 
+/**
+ * A 2-city result's names for each flight leg and city stay, or null (one city, or counts
+ * that don't line up). The legs and cities come from result.parts (multi.js), in order.
+ */
+export function pwPartLabels(result, nFlights, nStays) {
+  if (!result || !result.multi || !Array.isArray(result.parts)) return null;
+  const legs = result.parts.filter((x) => x && x.type === 'leg');
+  const cities = result.parts.filter((x) => x && x.type === 'city');
+  if (legs.length !== nFlights || cities.length !== nStays) return null;
+  const f = legs.map((l) => (l.key === 'home' ? 'flight home' : l.toName ? `flight to ${l.toName}` : 'flight'));
+  const s = cities.map((c) => (c.cityName ? `${c.cityName} hotel` : 'hotel'));
+  return { f, s };
+}
+
+/** Flights and stays in trip order: out, the first stay, the next flight, the next stay, then home last. */
+function pwTripOrder(fl, st) {
+  if (fl.length < 2) return [...fl, ...st];
+  const home = fl[fl.length - 1];
+  const before = fl.slice(0, -1);
+  const out = [];
+  for (let i = 0; i < Math.max(before.length, st.length); i++) {
+    if (before[i]) out.push(before[i]);
+    if (st[i]) out.push(st[i]);
+  }
+  return [...out, home];
+}
+
 const pwPairSig = (e) => [...e.f.map((p) => p.sig || p.id), ...e.s.map((p) => p.sig || p.id)].join('#');
 
 /**
@@ -124,7 +152,9 @@ export function pwCompare(prev, result, meta) {
   if (!rec.brief_sig || rec.brief_sig !== meta.briefSig) return { refused: 'other_trip' };
   const then = prev.pick || rec.pick || rec.plans[0] || null;
   if (!then) return { refused: 'nothing_to_compare' };
-  const tracked = prev.pick ? 'pick' : rec.pick ? 'pick' : 'plan';
+  // A pick that is the suggested plan's own pair is told as the suggested one (no "you chose" for a default).
+  const lead = rec.plans[0] || null;
+  const tracked = then !== lead && !(lead && pwPairSig(then) === pwPairSig(lead)) ? 'pick' : 'plan';
   const { flights, stays } = pwOffers(result);
   const fNow = then.f.map((p) => pwFind(flights, p, pwFlightSig));
   const sNow = then.s.map((p) => pwFind(stays, p, pwStaySig));
@@ -132,16 +162,17 @@ export function pwCompare(prev, result, meta) {
     const nowTotal = now ? pwNum(now.total) : null;
     return { part: kind, then: was.total, now: nowTotal, delta: now && Number.isFinite(was.total) && Number.isFinite(nowTotal) ? pwNum(nowTotal - was.total) : null, gone: !now };
   };
-  // Two cities: one row per flight leg and per city, in order.
-  const parts = [
-    ...then.f.map((p, i) => part('flight', p, fNow[i])),
-    ...then.s.map((p, i) => part('hotel', p, sNow[i])),
-  ];
+  // Two cities: one row per flight leg and per city stay, in trip order, each named
+  // ("flight to Lisbon", "Lisbon hotel", "flight home") from the result's own parts.
+  const names = pwPartLabels(result, then.f.length, then.s.length);
+  const fParts = then.f.map((p, i) => ({ ...part('flight', p, fNow[i]), ...(names ? { label: names.f[i] } : {}) }));
+  const sParts = then.s.map((p, i) => ({ ...part('hotel', p, sNow[i]), ...(names ? { label: names.s[i] } : {}) }));
+  const parts = pwTripOrder(fParts, sParts);
   const thenTotal = pwSum(then.f.concat(then.s));
   const allHere = parts.every((p) => !p.gone && Number.isFinite(p.now));
   const nowTotal = allHere ? pwNum(parts.reduce((n, p) => n + p.now, 0)) : null;
   const change = {
-    since: rec.checked_at, at: meta.checkedAt, of_run: rec.run_id, tracked, plan_key: tracked === 'plan' ? then.key : null,
+    since: rec.checked_at, at: meta.checkedAt, of_run: rec.run_id, tracked, plan_key: tracked === 'plan' && lead ? lead.key : null,
     then_total: thenTotal, now_total: nowTotal,
     delta: Number.isFinite(thenTotal) && Number.isFinite(nowTotal) ? pwNum(nowTotal - thenTotal) : null,
     parts,
@@ -193,35 +224,77 @@ export function pwAgo(iso, nowMs) {
   return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
+/** A part's name: its 2-city label ("flight to Porto", "Lisbon hotel"), else "flight" / "hotel" (numbered when several). */
 const pwPartName = (p, all) => {
+  if (p.label) return p.label;
   const same = all.filter((x) => x.part === p.part);
   if (same.length < 2) return p.part;
   return `${p.part} ${same.indexOf(p) + 1}`;
 };
 
+/** A change in whole dollars, as the page shows the prices (so the words and the totals agree). */
+const pwWhole = (now, then) => (Number.isFinite(now) && Number.isFinite(then) ? Math.round(now) - Math.round(then) : null);
+const pwPartMove = (p) => (p.gone ? null : pwWhole(p.now, p.then));
+
+/**
+ * The total's move in whole dollars, the sum of the parts' shown moves (so "down $86" always
+ * equals "−$60, −$26"); null when a part is gone or a price is unknown.
+ */
+export function pwMove(change) {
+  const parts = (change && change.parts) || [];
+  if (!change || !Number.isFinite(change.now_total) || !Number.isFinite(change.then_total)) return null;
+  if (!parts.length) return pwWhole(change.now_total, change.then_total);
+  const moves = parts.map(pwPartMove);
+  return moves.some((m) => m === null) ? null : moves.reduce((n, m) => n + m, 0);
+}
+
+/** "a", "a and b", "a, b and c". */
+function pwJoin(list) {
+  return list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+
 /**
  * The one calm line: "Total $2,140, down $86 since Tue 3:40 pm · flight −$60, hotel −$26",
  * "No change since Tue 3:40 pm · Total $2,140", or, per part, "That flight is no longer offered".
- * Up and down are words; the parts carry signs. opts = { nowMs, timeZone }.
+ * Up and down are words; the parts carry signs. A 2-city line names each leg and city and,
+ * with 3 parts or more, lists only those that moved ("the rest unchanged").
+ * opts = { nowMs, timeZone }.
  */
 export function pwHeadline(change, opts = {}) {
   if (!change) return '';
   const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.parse(change.at);
-  const since = `since ${pwWhen(change.since, nowMs, opts)}`;
+  const when = pwWhen(change.since, nowMs, opts);
   const parts = change.parts || [];
+  const many = parts.length > 2;
+  const moved = (p) => { const m = pwPartMove(p); return m !== null && m !== 0; };
+  const partText = (p) => `${pwPartName(p, parts)} ${moved(p) ? pwSigned(pwPartMove(p)) : 'unchanged'}`;
+  // Few parts: each one. Many: those that moved, then "the rest unchanged".
+  const partsText = (list) => {
+    if (!many) return list.map(partText);
+    const changed = list.filter(moved);
+    if (!changed.length) return list.length ? [`${list.length === 1 ? pwPartName(list[0], parts) : 'the rest'} unchanged`] : [];
+    return [...changed.map(partText), ...(changed.length < list.length ? ['the rest unchanged'] : [])];
+  };
   const gone = parts.filter((p) => p.gone);
-  const partText = (p) => (p.gone ? `${pwPartName(p, parts)} no longer offered` : `${pwPartName(p, parts)} ${Number.isFinite(p.delta) && Math.round(p.delta) !== 0 ? pwSigned(p.delta) : 'unchanged'}`);
   if (gone.length) {
     const names = gone.map((p) => `that ${pwPartName(p, parts)}`);
-    const head = `${names.join(' and ')} ${gone.length === 1 ? 'is' : 'are'} no longer offered`;
-    const rest = parts.filter((p) => !p.gone).map(partText);
-    return `Since ${pwWhen(change.since, nowMs, opts)}: ${head}${rest.length ? ` · ${rest.join(', ')}` : ''}`;
+    const head = `${pwJoin(names)} ${gone.length === 1 ? 'is' : 'are'} no longer offered`;
+    const rest = partsText(parts.filter((p) => !p.gone));
+    return `Since ${when}: ${head}${rest.length ? ` · ${rest.join(', ')}` : ''}`;
   }
-  const d = change.delta;
-  if (!Number.isFinite(d) || !Number.isFinite(change.now_total)) return '';
-  if (Math.round(d) === 0 && parts.every((p) => Math.round(p.delta || 0) === 0)) return `No change ${since} · Total ${fmtMoney(change.now_total)}`;
-  const move = Math.round(d) === 0 ? 'the same' : `${d > 0 ? 'up' : 'down'} ${fmtMoney(Math.abs(d))}`;
-  return `Total ${fmtMoney(change.now_total)}, ${move} ${since} · ${parts.map(partText).join(', ')}`;
+  const d = pwMove(change);
+  if (d === null) return '';
+  if (d === 0 && !parts.some(moved)) return `No change since ${when} · Total ${fmtMoney(change.now_total)}`;
+  const move = d === 0 ? 'unchanged' : `${d > 0 ? 'up' : 'down'} ${fmtMoney(Math.abs(d))}`;
+  return `Total ${fmtMoney(change.now_total)}, ${move} since ${when} · ${partsText(parts).join(', ')}`;
+}
+
+/** The next step when a part is gone: "Choose another flight below." (or hotel, or both); '' otherwise. */
+export function pwNextStep(change) {
+  const gone = ((change && change.parts) || []).filter((p) => p.gone);
+  if (!gone.length) return '';
+  const kinds = [...new Set(gone.map((p) => p.part))];
+  return `Choose another ${kinds.length > 1 ? 'flight and hotel' : kinds[0]} below.`;
 }
 
 /** Both ages: "Prices checked Thu 9:12 am (just now), compared with Tue 3:40 pm (2 days ago)." */
@@ -230,10 +303,18 @@ export function pwAgesLine(change, nowMs, opts = {}) {
   return `Prices checked ${pwWhen(change.at, nowMs, opts)} (${pwAgo(change.at, nowMs)}), compared with ${pwWhen(change.since, nowMs, opts)} (${pwAgo(change.since, nowMs)}).`;
 }
 
-/** Whose total the line is about. */
+const pwSeveral = (change, kind) => ((change && change.parts) || []).filter((p) => p.part === kind).length > 1;
+
+/** Whose total the line is about ("flights and hotels" on a 2-city trip). */
 export function pwTrackedLine(change) {
   if (!change) return '';
-  return change.tracked === 'pick' ? 'For the flight and hotel you chose.' : 'For the suggested flight and hotel.';
+  const pair = `${pwSeveral(change, 'flight') ? 'flights' : 'flight'} and ${pwSeveral(change, 'hotel') ? 'hotels' : 'hotel'}`;
+  return change.tracked === 'pick' ? `For the ${pair} you chose.` : `For the suggested ${pair}.`;
+}
+
+/** The history table's two part columns: "Flight" / "Hotel", or "Flights" / "Hotels" on a 2-city trip. */
+export function pwHistoryCols(change) {
+  return [pwSeveral(change, 'flight') ? 'Flights' : 'Flight', pwSeveral(change, 'hotel') ? 'Hotels' : 'Hotel'];
 }
 
 /**
@@ -246,8 +327,31 @@ export function pwHistoryRows(change, nowMs, opts = {}) {
   const money = (n) => (Number.isFinite(n) ? fmtMoney(n) : 'No longer offered');
   return h.map((r, i) => {
     const before = i > 0 ? h[i - 1] : null;
-    const diff = before && Number.isFinite(r.total) && Number.isFinite(before.total) ? r.total - before.total : null;
-    const words = !before ? 'First check' : diff === null ? '—' : Math.round(diff) === 0 ? 'No change' : `${diff > 0 ? 'Up' : 'Down'} ${fmtMoney(Math.abs(diff))}`;
+    const diff = before ? pwWhole(r.total, before.total) : null;
+    const words = !before ? 'First check' : diff === null ? 'Not compared' : diff === 0 ? 'No change' : `${diff > 0 ? 'Up' : 'Down'} ${fmtMoney(Math.abs(diff))}`;
     return { when: `${pwWhen(r.at, nowMs, opts)} (${pwAgo(r.at, nowMs)})`, total: money(r.total), flight: money(r.flight), hotel: money(r.hotel), change: words };
   }).reverse();
+}
+
+/**
+ * Whether the plan on screen is the pair the change is about (the Plan page shows the line
+ * only then). plan = { flight, stay } or { flights, stays }.
+ */
+export function pwIsPlanOf(change, plan) {
+  const ids = change && change.now_ids;
+  if (!ids || !plan) return false;
+  const fl = pwList(plan.flights || plan.flight).map((f) => f && f.id);
+  const st = pwList(plan.stays || plan.stay).map((s) => s && s.id);
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  return same(fl, pwList(ids.f)) && same(st, pwList(ids.s));
+}
+
+/**
+ * Your trips: the short words for a row kept after Check prices again,
+ * "down $86 since the earlier check"; '' when the change isn't known.
+ */
+export function pwTripWords(delta) {
+  if (!Number.isFinite(delta)) return '';
+  const d = Math.round(delta);
+  return d === 0 ? 'no change since the earlier check' : `${d > 0 ? 'up' : 'down'} ${fmtMoney(Math.abs(d))} since the earlier check`;
 }

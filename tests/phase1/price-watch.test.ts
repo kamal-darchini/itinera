@@ -10,7 +10,7 @@ import { readTrip } from '../../lib/trip.ts';
 import { cleanPick, cleanRunId } from '../../lib/price-watch.ts';
 import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
-import { pwCompare, pwRecord, pwEntryForPick, pwHeadline, pwAgesLine, pwHistoryRows, pwWhen, pwFlightSig, pwStaySig, PW_HISTORY_MAX } from '../../src/curation/price-watch.js';
+import { pwCompare, pwRecord, pwEntryForPick, pwHeadline, pwAgesLine, pwHistoryRows, pwWhen, pwFlightSig, pwStaySig, PW_HISTORY_MAX, pwPartLabels, pwTrackedLine, pwHistoryCols, pwNextStep, pwIsPlanOf, pwTripWords } from '../../src/curation/price-watch.js';
 import { data, NOW, liveSettings, budgetFor, fakeFetch, providerRoutes, lisbonBrief, never } from './helpers.ts';
 
 const H = 3600_000;
@@ -155,7 +155,7 @@ test('Price watch: a live run keeps its price record on the snapshot; Check pric
   assert.deepEqual(compared.calls.map((c: any) => c.url.split('?')[0]), plain.calls.map((c: any) => c.url.split('?')[0]));
   const c = compared.result.price_change;
   assert.equal(c.of_run, first.id);
-  assert.equal(c.tracked, 'pick');
+  assert.equal(c.tracked, 'plan', 'the kept pair is the suggested plan\'s own: told as the suggested one, not "you chose"');
   assert.equal(c.delta, 0);
   assert.ok(pwHeadline(c, { nowMs: NOW + 3 * H }).startsWith('No change since '));
   assert.deepEqual(c.now_ids, { f: p0.flight.id, s: p0.stay.id });
@@ -199,4 +199,94 @@ test('Price watch: a sample run keeps a sample record and is never compared; the
   assert.equal(cleanPick({ f: 'a b', s: 'c' }), null);
   assert.equal(cleanPick({ f: 'a' }), null);
   assert.equal(cleanPick('x'), null);
+});
+
+// ---- #23 follow-ups -----------------------------------------------------------------
+const multiResult = (flights: any[], stays: any[], o: any = {}) => ({
+  multi: true,
+  plans: [{ key: 'cheapest', multi: true, flights, stays, total: [...flights, ...stays].reduce((n, x) => n + x.total, 0) }],
+  parts: [
+    { type: 'leg', key: 'out', toName: 'Lisbon' }, { type: 'leg', key: 'between', toName: 'Porto' }, { type: 'leg', key: 'home', toName: 'Seattle' },
+    { type: 'city', city: 'LIS', cityName: 'Lisbon' }, { type: 'city', city: 'OPO', cityName: 'Porto' },
+  ].filter((p) => !(o.ground && p.key === 'between')),
+  legs: [], cities: [],
+});
+const oneWay = (id: string, total: number, dep: string, arr: string) => ({ kind: 'flight', id, airline: 'TAP', total, directions: [dir(dep, arr)] });
+const mFlights = (a: number, b: number, c: number) => [oneWay('m-out', a, '2027-10-04T07:05', '2027-10-05T08:15'), oneWay('m-btw', b, '2027-10-08T09:00', '2027-10-08T10:00'), oneWay('m-home', c, '2027-10-11T10:40', '2027-10-11T20:10')];
+const mStays = (a: number, b: number) => [stay('m-lis', a, { hotel_id: 'lp-lis', check_out_date: '2027-10-08' }), stay('m-opo', b, { hotel_id: 'lp-opo', check_in_date: '2027-10-08' })];
+
+test('Price watch follow-ups: a 2-city trip has one delta per flight leg and per city stay, named and in trip order', () => {
+  const nowMs = Date.parse(T1);
+  const before = multiResult(mFlights(600, 90, 640), mStays(700, 520));
+  const after = multiResult(mFlights(560, 90, 640), mStays(674, 520));
+  const r: any = pwCompare(prevOf(before), after, meta);
+  assert.deepEqual(r.change.parts.map((p: any) => [p.label, p.delta]), [['flight to Lisbon', -40], ['Lisbon hotel', -26], ['flight to Porto', 0], ['Porto hotel', 0], ['flight home', 0]]);
+  assert.equal(r.change.delta, -66);
+  assert.deepEqual(r.change.now_ids, { f: ['m-out', 'm-btw', 'm-home'], s: ['m-lis', 'm-opo'] });
+  assert.equal(pwHeadline(r.change, { nowMs, ...TZ }), 'Total $2,484, down $66 since Tue 3:40 pm · flight to Lisbon −$40, Lisbon hotel −$26, the rest unchanged');
+  assert.equal(pwTrackedLine(r.change), 'For the suggested flights and hotels.');
+  assert.deepEqual(pwHistoryCols(r.change), ['Flights', 'Hotels']);
+  // Nothing moved: one short line.
+  const same: any = pwCompare(prevOf(before), before, meta);
+  assert.equal(pwHeadline(same.change, { nowMs, ...TZ }), 'No change since Tue 3:40 pm · Total $2,550');
+  // A city stay gone: named, with the next step.
+  const gone: any = pwCompare(prevOf(before), multiResult(mFlights(600, 90, 650), [mStays(700, 520)[0], stay('other', 400, { hotel_id: 'lp-x', check_in_date: '2027-10-08' })]), meta);
+  assert.equal(pwHeadline(gone.change, { nowMs, ...TZ }), 'Since Tue 3:40 pm: that Porto hotel is no longer offered · flight home +$10, the rest unchanged');
+  assert.equal(pwNextStep(gone.change), 'Choose another hotel below.');
+  assert.equal(gone.change.now_ids, null);
+  // Ground between the cities: 2 flights, 2 stays; home still last.
+  const g0 = multiResult([mFlights(600, 0, 640)[0], mFlights(600, 0, 640)[2]], mStays(700, 520), { ground: true });
+  const g: any = pwCompare(prevOf(g0), g0, meta);
+  assert.deepEqual(g.change.parts.map((p: any) => p.label), ['flight to Lisbon', 'Lisbon hotel', 'Porto hotel', 'flight home']);
+  // Labels missing (counts don't line up, or one city): no names rather than wrong ones.
+  assert.equal(pwPartLabels({ multi: true, parts: [] }, 3, 2), null);
+  assert.equal(pwPartLabels(result([flight('f', 1)], [stay('s', 1)]), 1, 1), null);
+});
+
+test('Price watch follow-ups: a swapped pair is compared as chosen; the suggested pair is never called "you chose"', () => {
+  const f2 = flight('f2', 1500, { directions: [dir('2027-10-04T15:00', '2027-10-05T16:00'), dir('2027-10-11T10:40', '2027-10-11T20:10')] });
+  const before = result([flight('f1', 1200), f2], [stay('s1', 940), stay('s2', 1300, { hotel_id: 'lp9' })]);
+  const after = result([flight('f1', 1210), f2], [stay('s1', 940), stay('s2', 1280, { hotel_id: 'lp9' })]);
+  // Swapped hotel only: that pair, its own numbers.
+  const swapped: any = pwCompare({ ...prevOf(before), pick: pwEntryForPick(before, { f: 'f1', s: 's2' }) }, after, meta);
+  assert.equal(swapped.change.tracked, 'pick');
+  assert.deepEqual(swapped.change.parts.map((p: any) => p.delta), [10, -20]);
+  assert.equal(pwTrackedLine(swapped.change), 'For the flight and hotel you chose.');
+  // The same pair as the suggested plan, sent as the page's pick: told as the suggested one.
+  const same: any = pwCompare({ ...prevOf(before), pick: pwEntryForPick(before, { f: 'f1', s: 's1' }) }, after, meta);
+  assert.equal(same.change.tracked, 'plan');
+  assert.equal(same.change.plan_key, 'cheapest');
+  assert.equal(pwTrackedLine(same.change), 'For the suggested flight and hotel.');
+  // A swapped pair starts its own history; the same pair continues the earlier one.
+  assert.notEqual(swapped.history_sig, same.history_sig);
+});
+
+test('Price watch follow-ups: words follow whole dollars; "unchanged" total; a gone part names the next step; Plan page and Your trips words', () => {
+  const nowMs = Date.parse(T1);
+  const before = result([flight('f', 1200.4)], [stay('s', 940.4)]);
+  // −$0.40 and −$0.40: each part shows no change, so the line says no change (not "down $1").
+  const tiny: any = pwCompare(prevOf(before), result([flight('f', 1200)], [stay('s', 940)]), meta);
+  assert.equal(pwHeadline(tiny.change, { nowMs, ...TZ }), 'No change since Tue 3:40 pm · Total $2,140');
+  // Parts move, the total doesn't.
+  const swap: any = pwCompare(prevOf(result([flight('f', 1200)], [stay('s', 940)])), result([flight('f', 1220)], [stay('s', 920)]), meta);
+  const line = pwHeadline(swap.change, { nowMs, ...TZ });
+  assert.equal(line, 'Total $2,140, unchanged since Tue 3:40 pm · flight +$20, hotel −$20');
+  assert.ok(!line.includes('!'));
+  // Gone: the next step.
+  const gone: any = pwCompare(prevOf(before), result([flight('g', 1000, { airline: 'UA' })], [stay('t', 900, { hotel_id: 'other' })]), meta);
+  assert.equal(pwNextStep(gone.change), 'Choose another flight and hotel below.');
+  assert.equal(pwNextStep(swap.change), '');
+  // The Plan page shows the line only on the compared pair.
+  assert.equal(pwIsPlanOf(swap.change, { flight: { id: 'f' }, stay: { id: 's' } }), true);
+  assert.equal(pwIsPlanOf(swap.change, { flight: { id: 'f' }, stay: { id: 'x' } }), false);
+  assert.equal(pwIsPlanOf(gone.change, { flight: { id: 'g' }, stay: { id: 't' } }), false);
+  assert.equal(pwIsPlanOf({ now_ids: { f: ['a', 'b'], s: ['c'] } }, { flights: [{ id: 'a' }, { id: 'b' }], stays: [{ id: 'c' }] }), true);
+  // Your trips.
+  assert.equal(pwTripWords(-86), 'down $86 since the earlier check');
+  assert.equal(pwTripWords(40.2), 'up $40 since the earlier check');
+  assert.equal(pwTripWords(0.3), 'no change since the earlier check');
+  assert.equal(pwTripWords(null as any), '');
+  // A history row with a gone part says so in words.
+  const h = { history: [{ at: T0, total: 2140, flight: 1200, hotel: 940 }, { at: T1, total: 2054, flight: 1140, hotel: 914 }, { at: T1, total: null, flight: null, hotel: 914 }] };
+  assert.deepEqual(pwHistoryRows(h, nowMs, TZ)[0], { when: 'Thu 9:12 am (just now)', total: 'No longer offered', flight: 'No longer offered', hotel: '$914', change: 'Not compared' });
 });

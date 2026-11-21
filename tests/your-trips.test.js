@@ -215,3 +215,23 @@ test('#10 prototype: its runs live in the tab, so its list does too, and compare
   assert.deepEqual(await be.loadRun(id(9)), { ok: false, reason: 'missing' }, 'a trip from another tab reads as missing, calmly');
   assert.match(app, /tripsStore\(Boolean\(BACKEND && BACKEND\.runsInTab\)\)/);
 });
+
+test('Your trips + roadmap #23: Check prices again keeps one row per trip, with its move since the earlier check', () => {
+  const s = memStore();
+  recordTrip(s, row(1));
+  recordTrip(s, row(2));
+  // The re-check (run 3) compared with run 1: run 1's row goes, run 3 carries the move.
+  const next = recordTrip(s, { ...row(3, { checked_at: '2026-11-20T18:00:00Z' }), change: { delta: -86 }, replaces: id(1) });
+  assert.deepEqual(next.map((t) => t.run_id), [id(3), id(2)]);
+  assert.deepEqual(readTrips(s)[0].change, { delta: -86 });
+  assert.equal(tripMeta(readTrips(s)[0], Date.parse('2026-11-20T18:00:30Z')), 'From $1,003 · Prices checked just now, down $86 since the earlier check');
+  assert.equal(tripMeta(cleanTrip(row(4, { change: { delta: 0 } })), Date.parse('2026-11-18T20:00:00Z')), 'From $1,004 · Prices checked 2 h ago, no change since the earlier check');
+  // A part gone (no move) or a foreign value: no words, never a guess.
+  assert.equal(cleanTrip(row(5, { change: { delta: null } })).change, undefined);
+  assert.equal(cleanTrip(row(5, { change: 'x' })).change, undefined);
+  // tripEntry takes the change from the page (delta, of_run); a row never replaces itself.
+  const e = tripEntry({ runId: id(6), brief: null, result: { plans: [] }, checkedAt: '2026-11-20T18:00:00Z', places, change: { delta: 40, of_run: id(2) } });
+  assert.deepEqual([e.change, e.replaces], [{ delta: 40 }, id(2)]);
+  assert.deepEqual(recordTrip(s, { ...row(3), replaces: id(3) }).map((t) => t.run_id), [id(3), id(2)]);
+  assert.match(app, /tripEntry\(\{ runId: S\.runId, brief: S\.brief, result: S\.result, checkedAt: S\.checkedAt, places: DATA\.places, now: Date\.now\(\), change \}\)/);
+});

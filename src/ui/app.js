@@ -29,13 +29,15 @@ import {
 } from '../curation/present.js';
 import { isSoft, softWish } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
-import { fmtMoney, fmtDateRange, addDays, fmtTime } from '../curation/time.js';
+import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween } from '../curation/time.js';
+import { missCaveat } from '../curation/options.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
+import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT } from '../curation/mix.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { parseRoute, plansHash, planHash, shareUrl, pricesCheckedLine, staleHead, copyText, copyFeedback, tripUnavailable } from './share.js';
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
@@ -1611,12 +1613,21 @@ function renderPlans() {
     <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
     how_we_picked: howHtml(r),
   };
+  // Decision #72: the notes, then Choose your flight / Choose your hotel with the sticky bar,
+  // then the suggested plans side by side in a fold (the #15 table, unchanged inside it).
+  const order = layoutSections(L, 'plans_page');
+  const top = order.filter((id) => id === 'lead' || id === 'notes');
+  const rest = order.filter((id) => !top.includes(id)).map((id) => (id === 'compare_table'
+    ? `<details class="cmpfold"><summary class="ul">Compare the suggested plans side by side</summary>${sections[id]}</details>` : sections[id]));
   app().innerHTML = `<div class="studio">${railHtml()}<div class="stage">
     <h2 tabindex="-1">${esc(titleFor(n, S.result.plans.some((p) => p.closest)))}</h2>
     <p class="ash" style="margin-top:12px;font-size:15px">${esc(plansContext(r))}</p>
     ${tripBarHtml()}
-    ${layoutSections(L, 'plans_page').map((id) => sections[id]).join('\n    ')}
+    ${top.map((id) => sections[id]).join('\n    ')}
+    <div id="mixWrap">${mixHtml()}</div>
+    ${rest.join('\n    ')}
   </div></div>`;
+  wireMix();
   updateSwipeHint();
   const see = document.getElementById('seeChecks');
   if (see) see.addEventListener('click', () => {
@@ -1754,7 +1765,8 @@ function flightAltHtml(body, n) {
  * vertical list (one line per node), so nothing scrolls sideways.
  */
 function lineHtml(items, label) {
-  const node = (x) => `<li class="tn"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
+  // Decision #72: a connection airport reads Arrive → Layover → Depart, top to bottom.
+  const node = (x) => `<li class="tn${x.lay ? ' tconn' : ''}"><span class="tnh"><span class="strong">${esc(x.code)}</span> <span class="num">${esc(x.time)}</span></span><small>${esc(x.day)} · ${esc(x.city)}${x.terminal ? ` · ${esc(x.terminal)}` : ''}</small>${x.lay ? lay(x.lay) : ''}${x.dep ? `<small class="tdep">departs <span class="num">${esc(x.dep.time)}</span>${x.dep.day !== x.day ? ` ${esc(x.dep.day)}` : ''}${x.dep.terminal ? ` · ${esc(x.dep.terminal)}` : ''}</small>` : ''}</li>`;
   const seg = (x) => `<li class="ts"><span class="tf">${esc(x.flight)}</span><span class="tar" aria-hidden="true"></span><span class="td num">${x.dur ? `<span class="nw">${esc(x.dur)} flight</span>` : ''}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></li>`;
   const gap = (x) => `<li class="tg${x.notes.length ? ' warn' : ''}"><span>Layover <span class="num nw">${esc(x.dur)}</span></span>${x.notes.length ? `<small>${esc(x.notes.join(' · '))}</small>` : ''}</li>`;
   // Decision #71 (round 6): a layover sits under its connection airport, in the node's column.
@@ -1765,14 +1777,15 @@ function lineHtml(items, label) {
     const prev = items[i - 1];
     if (prev && prev.kind === 'node') prev.lay = x; else out.push(i); // no arrival node before it: keep it as a gap
   });
-  const nodeWithLay = (x) => (x.lay ? node(x).replace(/<\/li>$/, `${lay(x.lay)}</li>`) : node(x));
+  const nodeWithLay = node;
   return `<ol class="tline" aria-label="${esc(label)}">${items.map((x, i) => (x.kind === 'node' ? nodeWithLay(x) : x.kind === 'seg' ? seg(x) : out.includes(i) ? gap(x) : '')).join('')}</ol>`;
 }
 
 /** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
 function timelineHtml(tl) {
-  return `<div class="tl">${tl.directions.map((d) => `<div class="tld">
-    <p class="tlcap"><span class="strong">${esc(d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}</p>
+  return `<div class="tl">${tl.directions.map((d) => `<div class="tld${d.head ? ' tdir' : ''}">
+    ${d.head ? `<p class="tdh">${esc(d.head)}</p>` : ''}
+    <p class="tlcap"><span class="strong">${esc(d.head ? d.sub : d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}</p>
     ${lineHtml(d.line, d.caption)}
   </div>`).join('')}</div>`;
 }
@@ -1784,6 +1797,196 @@ function flightFactsHtml(body, n) {
     <div><dt>Bags</dt><dd>${esc(body.bags.main)}${sub(body.bags.sub)}</dd></div>
     <div><dt>Price checked</dt><dd>${sourceCell(body.source)}</dd></div>
   </dl>`;
+}
+
+
+// ---- Decision #72: mix and match (Kamal round 7) ------------------------------------------
+// Choose your flight, then your hotel; the suggested plans become one-tap pairings; a sticky
+// bar holds the pair, its total and "Review plan →" (the Plan page, with the existing swaps).
+
+/** The mix for the shown result, made once per result; the selection survives re-renders. */
+function mixState() {
+  const r = S.result;
+  if (S.mix && S.mix.for === r) return S.mix;
+  if (r.multi) {
+    const m = mixTwoCity(r, multiCityDates(S.brief));
+    S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds] };
+  } else {
+    const m = mixOneCity(r, ctx(), cityName(S.brief.destination.value));
+    S.mix = { for: r, m, f: m.pick.flightId, s: m.pick.stayId };
+  }
+  return S.mix;
+}
+
+const recBadge = '<span class="rec">Recommended</span>';
+
+function flightCardHtml(card, name, checked, rec, n) {
+  return `<label class="mcard fcard${checked ? ' sel' : ''}">
+    <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${rec ? recBadge : ''}</span>
+    ${card.dirs.map((d) => `<span class="mdir">${d.label ? `<span class="ash mdl">${esc(d.label)}</span>` : ''}<span class="num">${esc(d.times)}</span><small>${esc(d.day)}${d.arrDay ? ` → ${esc(d.arrDay)}` : ''} · ${esc(d.stops)} · ${esc(d.journey)}</small></span>`).join('')}
+    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small><small class="pbadge">${esc(card.badge)}</small></span>
+    ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
+  </label>`;
+}
+
+function hotelCardHtml(card, name, checked, rec, priced) {
+  const off = Boolean(priced.unpriced);
+  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}">
+    <label class="hsel">
+      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
+      <span class="hph">${photoHtml(card, 'main')}</span>
+      <span class="mhead"><span class="strong hname">${esc(card.name)}</span>${rec ? recBadge : ''}</span>
+      <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
+      <span class="hline ash">${esc(card.walk)} · our estimate</span>
+      <span class="hline">${esc(card.cancel)}</span>
+      ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
+        : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small><small class="pbadge">${esc(priced.badge)}</small></span>`}
+    </label>
+    <p class="hlinks"><a class="ul ext" href="${esc(card.maps)}" target="_blank" rel="noopener">Open in Google Maps</a><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog">Photos and details</button></p>
+  </div>`;
+}
+
+/** The mix section and its sticky bar, as HTML (1 or 2 cities). */
+function mixHtml() {
+  const st = mixState();
+  const r = S.result;
+  const n = partyCount(S.brief);
+  const c = ctx();
+  PHOTO_ROWS = new Map();
+  const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
+  const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
+  let body = '';
+  let pick = null;
+  if (!r.multi) {
+    const m = st.m;
+    const flight = m.flights.find((f) => f.id === st.f) || m.flights[0];
+    const pool = m.staysFor(flight) || [];
+    const recF = r.plans[0].flight.id;
+    const recS = r.plans[0].stay.id;
+    const w = flight.stay_window;
+    body += `<section class="msec" aria-labelledby="mfH"><h3 class="mixh" id="mfH">Choose your flight</h3>
+      <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH">${m.flights.map((f) => flightCardHtml(flightCard(f, c), 'mixf', f.id === flight.id, f.id === recF, n)).join('')}</div></section>`;
+    const cards = m.hotels.map((h) => {
+      const card = hotelCard(h, m.anchor, m.place);
+      PHOTO_ROWS.set(card.id, card);
+      return { card, priced: hotelPrice(h, pool, c) };
+    });
+    body += `<section class="msec" aria-labelledby="mhH"><h3 class="mixh" id="mhH">Choose your hotel</h3>
+      <p class="small ash mwin">${w ? `Priced for ${esc(windowText(w.check_in, w.check_out, w.nights))}, the dates this flight gives.` : ''}${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)} Choose another flight or check prices again.`}</p>
+      <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH">${cards.map((x) => hotelCardHtml(x.card, 'mixh', x.card.id === st.s, x.card.id === recS, x.priced)).join('')}</div></section>`;
+    const hp = cards.find((x) => x.card.id === st.s);
+    const fc = flightCard(flight, c);
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}`, stays: [hp ? hp.card.name : ''], total: hp && !hp.priced.unpriced ? flight.total + hp.priced.total : null };
+  } else {
+    const m = st.m;
+    const dates = multiCityDates(S.brief);
+    const flights = m.legs.map((l, i) => l.flights.find((f) => f.id === st.f[i]) || l.flights[0]);
+    m.legs.forEach((l, i) => {
+      const head = l.key === 'home' ? 'Choose your flight home' : `Choose your flight to ${cityName(l.to)}`;
+      body += `<section class="msec" aria-labelledby="mfH${i}"><h3 class="mixh" id="mfH${i}">${esc(head)}</h3>
+        <div class="mgrid mflights" role="radiogroup" aria-labelledby="mfH${i}">${l.flights.map((f) => flightCardHtml(flightCard(f, c), `mixf${i}`, f.id === flights[i].id, f.id === r.plans[0].flights[i].id, n)).join('')}</div></section>`;
+    });
+    const stays = [];
+    let total = flights.reduce((t, f) => t + f.total, 0);
+    m.cities.forEach((city, i) => {
+      const w = cityWindowFor(i, flights, dates, m.between);
+      const nights = nightsBetween(w.check_in, w.check_out);
+      const pool = cityPool(city, w);
+      const pc = DATA.places.cities[city.city] || {};
+      const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
+      const cards = city.hotels.map((h) => {
+        const card = hotelCard(h, anchor, cityName(city.city));
+        PHOTO_ROWS.set(card.id, card);
+        return { card, priced: hotelPrice(h, pool, c) };
+      });
+      body += `<section class="msec" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}">Choose your hotel in ${esc(cityName(city.city))}</h3>
+        <p class="small ash mwin">Priced for ${esc(windowText(w.check_in, w.check_out, nights))}, the dates your flights give.${pool.length ? '' : ` ${esc(UNPRICED_TEXT.not_searched)}`}</p>
+        <div class="mgrid mhotels" role="radiogroup" aria-labelledby="mhH${i}">${cards.map((x) => hotelCardHtml(x.card, `mixh${i}`, x.card.id === st.s[i], x.card.id === r.plans[0].stays[i].id, x.priced)).join('')}</div></section>`;
+      const hp = cards.find((x) => x.card.id === st.s[i]);
+      stays.push(hp && !hp.priced.unpriced ? hp : null);
+      total = hp && !hp.priced.unpriced && total !== null ? total + hp.priced.total : null;
+    });
+    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.card.name : '')), total };
+  }
+  const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
+  const bar = `<div class="mixbar" role="region" aria-label="Your selection">
+    <p class="mixsel"><span class="small ash">Your pick</span><span class="mixwhat">${esc(pick.what)} + ${esc(pick.stays.filter(Boolean).join(' + ') || 'no hotel priced')}</span></p>
+    <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
+    <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
+  </div>`;
+  return `<div class="mix" id="mix">${sugs}${body}</div>${bar}`;
+}
+
+/** Re-draw the mix after a choice; focus stays on the control that changed. */
+function redrawMix(focusSel) {
+  const box = document.getElementById('mixWrap');
+  if (!box) return;
+  box.innerHTML = mixHtml();
+  wireMix();
+  const el = focusSel && box.querySelector(focusSel);
+  if (el) el.focus({ preventScroll: true });
+}
+
+function wireMix() {
+  const box = document.getElementById('mixWrap');
+  if (!box) return;
+  const st = mixState();
+  box.querySelectorAll('.mradio').forEach((inp) => inp.addEventListener('change', () => {
+    const m = /^mix([fh])(\d?)$/.exec(inp.name);
+    const part = m[1] === 'f' ? 'f' : 's';
+    if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
+    redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
+  }));
+  box.querySelectorAll('[data-sug]').forEach((btn) => btn.addEventListener('click', () => {
+    const sg = st.m.suggestions.find((x) => x.key === btn.dataset.sug);
+    if (S.result.multi) { st.f = [...sg.flightIds]; st.s = [...sg.stayIds]; } else { st.f = sg.flightId; st.s = sg.stayId; }
+    redrawMix(`[data-sug="${CSS.escape(sg.key)}"]`);
+    announce(`${sg.label} selected. Total ${fmtMoney(sg.total)}.`);
+  }));
+  const rv = document.getElementById('mixReview');
+  if (rv) rv.addEventListener('click', reviewMix);
+  wirePhotos(box);
+}
+
+/** "Review plan →": the suggested plan when the pair is one, else the nearest plan with the parts swapped in. */
+function reviewMix() {
+  const st = mixState();
+  const r = S.result;
+  const plans = r.plans;
+  const b = S.brief;
+  const go = (key) => { location.hash = planHash(S.runId, key); };
+  if (!r.multi) {
+    const f = st.m.flights.find((x) => x.id === st.f);
+    const pr = hotelPrice(st.m.hotels.find((h) => h.id === st.s), st.m.staysFor(f) || [], ctx());
+    if (!f || pr.unpriced) return;
+    const s = pr.offer;
+    const exact = plans.find((p) => p.flight.id === f.id && p.stay.id === s.id);
+    if (exact) { delete S.swaps[exact.key]; go(exact.key); return; }
+    const base = plans.find((p) => p.flight.id === f.id) || plans.find((p) => p.stay.id === s.id) || plans[0];
+    let next = base;
+    if (next.flight.id !== f.id) next = swapPart(next, 'flight', f, b, plans[0].total, r.staysFor);
+    if (next.stay.id !== s.id) next = swapPart(next, 'stay', s, b, plans[0].total, r.staysFor);
+    S.swaps[base.key] = next;
+    go(base.key);
+    return;
+  }
+  const dates = multiCityDates(b);
+  const flights = st.m.legs.map((l, i) => l.flights.find((x) => x.id === st.f[i]));
+  const stays = st.m.cities.map((city, i) => hotelPrice(city.hotels.find((h) => h.id === st.s[i]), cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer);
+  if (stays.some((x) => !x)) return;
+  const exact = plans.find((p) => p.flights.every((f, i) => f.id === flights[i].id) && p.stays.every((s, i) => s.id === stays[i].id));
+  if (exact) { delete S.swaps[exact.key]; go(exact.key); return; }
+  const base = plans[0];
+  const total = flights.reduce((t, f) => t + f.total, 0) + stays.reduce((t, s) => t + s.total, 0);
+  const delta = total - base.total;
+  const legName = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${cityName(l.to)}`);
+  const caveats = flights.flatMap((f, i) => (f.failures || []).map((id) => `${legName(st.m.legs[i])}: ${missCaveat(id, f, b, S.config).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`));
+  S.swaps[base.key] = {
+    ...base, label: 'Your plan', custom: true, flights, stays, total, per_person: Math.round(total / partyCount(b)), delta, caveats, misses: [], closest: false, gain: null,
+    tradeoff: { line: delta === 0 ? `Your own pairing; the same total as ${base.label}` : `${delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. ${base.label}: your own pairing`, delta, same: null },
+  };
+  go(base.key);
 }
 
 // ---- Decision #71: hotel photo, "Photos and details" pop-up ---------------------------
@@ -1806,11 +2009,17 @@ function photoHtml(row, size) {
 const hasMedia = (row) => Boolean(row.photo && (row.photo.main || row.photo.thumb || row.photo.sample)) || Boolean(row.description);
 
 /** The plan's stay header: the photo (tap to open the pop-up), the name and type, "Photos and details". */
-function stayHeadHtml(row) {
+/** Decision #72: the Google Maps search for a stay row: its address, else its area and city. */
+function mapsFor(row, city) {
+  return mapsUrl(row.name, [row.address || row.area, city].filter((x) => x && x !== 'missing').join(', '));
+}
+
+function stayHeadHtml(row, city) {
   const media = hasMedia(row);
+  const maps = `<a class="ul ext shmaps" href="${esc(mapsFor(row, city))}" target="_blank" rel="noopener">Open in Google Maps</a>`;
   return `<div class="shead">
     ${media ? `<button class="sphoto" type="button" tabindex="-1" data-photo="${esc(row.id)}" aria-haspopup="dialog">${photoHtml(row, 'main')}</button>` : ''}
-    <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type ? `<p class="small ash">${esc(row.type)}</p>` : ''}${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}</div>
+    <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type ? `<p class="small ash">${esc(row.type)}</p>` : ''}<p class="shlinks">${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}${maps}</p></div>
   </div>`;
 }
 
@@ -1834,6 +2043,7 @@ function openPhotos(id, opener) {
   dlg.innerHTML = `<div class="pdin">
     <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
     <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    ${row.maps ? `<p class="pdmaps"><a class="ul ext" href="${esc(row.maps)}" target="_blank" rel="noopener">Open in Google Maps</a></p>` : ''}
     ${row.description ? `<section class="pddesc" aria-label="From the hotel"><p class="small ash">From the hotel</p>
       <div class="pdtext" id="pdText">${nwParas(d.short)}</div>
       ${d.more ? '<button class="ul" type="button" id="pdMore" aria-expanded="false" aria-controls="pdText">Read more</button>' : ''}
@@ -1857,8 +2067,8 @@ function openPhotos(id, opener) {
 }
 const nwParas = (t) => String(t).split('\n').map((p) => `<p>${esc(p)}</p>`).join('');
 
-function wirePhotos() {
-  app().querySelectorAll('[data-photo]').forEach((btn) => btn.addEventListener('click', () => {
+function wirePhotos(root = app()) {
+  root.querySelectorAll('[data-photo]').forEach((btn) => btn.addEventListener('click', () => {
     const opener = btn.classList.contains('sphoto') ? btn.parentElement.querySelector('.shopen') || btn : btn;
     openPhotos(btn.dataset.photo, opener);
   }));
@@ -1895,7 +2105,7 @@ function stayAltHtml(row, anchorLabel, priceLabel) {
 function renderMultiPlan(key) {
   clearTimers();
   const r = S.result;
-  const plan = r.plans.find((p) => p.key === key);
+  const plan = r.plans.find((p) => p.key === key) ? currentPlan(key) : null; // decision #72: a mixed pair is a swap
   if (!plan) { location.hash = plansHash(S.runId); return; }
   const b = S.brief;
   const places = DATA.places;
@@ -1920,14 +2130,14 @@ function renderMultiPlan(key) {
   const stayBlock = (x) => {
     const y = { ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
       to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
+    return `<div class="mstay"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}</div>`;
   };
-  PHOTO_ROWS = new Map(stays.map((x) => [x.id, x]));
+  PHOTO_ROWS = new Map(stays.map((x) => [x.id, { ...x, maps: mapsFor(x, x.city) }]));
   app().innerHTML = `
   <div class="planview">
     <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
     <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
+      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
       <div class="pbody">
         <h3 tabindex="-1">${esc(head.title)}</h3>
         ${tripStripHtml([...multiStripCells(plan, b, stays), ...leaveCell(multiJourneyRows(plan, b, S.config, DATA.airports, places))])}
@@ -2040,7 +2250,7 @@ function renderPlan(key) {
         </div>`,
     stays: `<div class="sect">
           <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
-          ${stayHeadHtml(st.current)}
+          ${stayHeadHtml(st.current, cityName(b.destination.value))}
           ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}
           ${st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
             <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
@@ -2099,7 +2309,7 @@ function renderPlan(key) {
     announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
   }));
   wireBook();
-  PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, x]));
+  PHOTO_ROWS = new Map([st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]));
   wirePhotos();
 }
 

@@ -32,6 +32,7 @@ const MODULES = [
   'src/curation/layout.js',
   'src/curation/engine.js',
   'src/curation/multi.js',
+  'src/curation/mix.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',
   'src/ui/backend-local.js',
@@ -93,7 +94,7 @@ const html = read('src/ui/template.html')
 
 // Guards: Phase 0 makes no network calls and links nowhere real.
 if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|navigator\.sendBeacon|EventSource/.test(script)) fail('the page script makes a network call');
-const ALLOWED = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+const ALLOWED = new Set(['fonts.googleapis.com', 'fonts.gstatic.com', 'www.google.com']); // decision #72: Google Maps search links
 const hosts = new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1].toLowerCase()));
 for (const h of hosts) if (!ALLOWED.has(h) && !h.endsWith('.example')) fail(`unexpected host ${h}`);
 if (/package|bundle/i.test(read('src/ui/app.js').replace(/\/\/.*$/gm, ''))) fail('"package"/"bundle" wording in the UI (D4)');

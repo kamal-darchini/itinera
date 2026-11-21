@@ -936,3 +936,76 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tripbar.stale.old{box-shadow:inset 0 0 0 1px var(--line-strong)}
 .tripbar.stale.old .strong{font-weight:500;color:var(--ink)}
 .pstale.tripbar{margin-top:var(--s-4)}
+
+/* ===== Decision #72 (Kamal round 7): mix and match. Tokens only. ===== */
+/* Hotels are cards now (image room, Kamal); this supersedes #15 tables for hotels. Flights stay compact cards. */
+.mix{margin-top:var(--s-6)}
+.sugs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}
+.sugs .small{margin-right:var(--s-1)}
+.sug{min-height:36px;padding:0 var(--s-4);border:0;border-radius:var(--r-pill);background:var(--mist);color:var(--ink);font:400 var(--fs-ui)/1 var(--f);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
+.sug[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
+.sug:focus-visible,.mcard:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.msec{margin-top:var(--s-7)}
+.mixh{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);margin:0}
+.mwin{margin-top:var(--s-2)}
+.mgrid{display:grid;gap:var(--s-4);margin-top:var(--s-4)}
+.mflights{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.mcard{position:relative;display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-l);background:var(--sheet);box-shadow:inset 0 0 0 1px var(--mist);cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.mcard:hover{box-shadow:inset 0 0 0 1px var(--line-strong)}
+.mcard.sel{box-shadow:0 0 0 2px var(--ink)} /* outside the card, so a hotel photo never covers it */
+.mcard .mradio{position:absolute;top:var(--s-4);right:var(--s-4);width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.mhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding-right:var(--s-6);font-size:var(--fs-body)}
+.mhead .strong{font-weight:500}
+.rec{font-size:var(--fs-micro);font-weight:500;color:var(--terra)}
+.mdir{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);font-size:var(--fs-ui)}
+.mdir .mdl{min-width:2.6em}
+.mdir small{flex-basis:100%;color:var(--ash);font-size:var(--fs-micro);padding-left:calc(2.6em + var(--s-2))}
+.mprice{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-2);margin-top:auto;padding-top:var(--s-2)}
+.mprice .strong{font-size:var(--fs-body);font-weight:500}
+.mprice small{color:var(--ash);font-size:var(--fs-micro)}
+.mprice .pbadge{flex-basis:100%}
+.mcav{color:var(--ash);font-size:var(--fs-micro);border-top:1px solid var(--mist);padding-top:var(--s-1)}
+.hcard{padding:0;overflow:hidden}
+.hcard .hsel{display:flex;flex-direction:column;gap:var(--s-1);padding:0 var(--s-4) var(--s-2);cursor:pointer;flex:1}
+.hcard .hph{display:block;margin:0 calc(-1 * var(--s-4)) var(--s-2)}
+.hcard .hph .pimg{border-radius:0}
+.hcard .mradio{top:var(--s-3);right:var(--s-3);z-index:1}
+.hcard .hname{font-weight:500}
+.hline{font-size:var(--fs-ui)}
+.hline.ash{font-size:var(--fs-micro)}
+.hcard.off{cursor:default}
+.hcard.off .hsel{cursor:default;opacity:.55}
+.hoff{color:var(--ash)}
+.hlinks{display:flex;flex-wrap:wrap;gap:var(--s-1) var(--s-4);padding:0 var(--s-4) var(--s-4);font-size:var(--fs-ui)}
+.hlinks .ul,.shlinks .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.shlinks{display:flex;flex-wrap:wrap;gap:0 var(--s-4);margin-top:var(--s-2);font-size:var(--fs-ui)}
+.shlinks .shopen{margin-top:0}
+.pdmaps{margin-top:var(--s-2);font-size:var(--fs-ui)}
+/* The sticky selection bar: the pair, the total, Review plan. */
+.mixbar{position:sticky;bottom:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-5);margin:var(--s-6) calc(-1 * var(--s-5)) 0;padding:var(--s-4) var(--s-5);background:var(--sheet);border-top:1px solid var(--mist);box-shadow:0 -12px 24px -20px rgba(0,0,0,.25)}
+.mixsel{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;font-size:var(--fs-ui)}
+.mixwhat{overflow-wrap:anywhere}
+.mixtot{display:flex;flex-direction:column;text-align:right}
+.mixtot .strong{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title)}
+.mixtot small{color:var(--ash);font-size:var(--fs-micro)}
+.mixbar .btn[disabled]{opacity:.4;cursor:default}
+.cmpfold{margin-top:var(--s-7)}
+.cmpfold > summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-size:var(--fs-ui)}
+@media (max-width:640px){
+  .mixbar{margin:var(--s-5) calc(-1 * var(--s-4)) 0;padding:var(--s-3) var(--s-4)}
+  .mixtot{text-align:left}
+  .mixbar .btn{flex:1 1 100%;justify-content:center}
+}
+@media print{.mix,.mixbar,.sugs{display:none!important}.cmpfold{display:block}}
+/* Flight line (decision #72): Arrive → Layover → Depart, top to bottom, in the connection node. */
+.tline{align-items:flex-start}
+.ts{padding-top:6px}
+.tline:has(.tlay){padding-bottom:0}
+.tn .tlay{position:static;display:block;margin:var(--s-1) 0;padding:var(--s-1) 0;border-top:1px dashed var(--line-strong);border-bottom:1px dashed var(--line-strong)}
+.tn .tlay small{width:auto;max-width:16em}
+@media (max-width:640px){.tn .tlay{border:0;margin:0;padding:0}.ts{padding-top:var(--s-2)}}
+/* Outbound and return: separate blocks, each with its own head. */
+.tld.tdir{padding-top:var(--s-4);border-top:1px solid var(--mist)}
+.tld.tdir + .tld.tdir{margin-top:var(--s-7)}
+.tdh{font-size:var(--fs-micro);font-weight:500;letter-spacing:.04em;text-transform:uppercase;color:var(--ash);margin:0 0 var(--s-1)}

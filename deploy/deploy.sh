@@ -10,7 +10,8 @@
 #   2. Firestore (Native mode, us-west1): runs, traces and cost counters (free tier)
 #   3. Secret Manager secrets for the four keys (empty until Kamal adds values)
 #   4. Artifact Registry repo + image built by Cloud Build
-#   5. Cloud Run service: private (no public access), min 0 / max 1 instance,
+#   5. Cloud Run service: created private (no public access); a redeploy keeps
+#      its access as set (decision #90: open URL, sign-in page), min 0 / max 1 instance,
 #      120 s timeout, concurrency 10, 1 vCPU / 512 MiB. On first creation
 #      paid calls are OFF (ITINERA_SEARCH_ENABLED=false); the app runs on
 #      sample data until the separate step 6 flips that switch. A redeploy
@@ -32,6 +33,10 @@ SERVICE=itinera
 REPO=itinera
 IMAGE="$REGION-docker.pkg.dev/$PROJECT/$REPO/web:$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
 SECRETS=(ANTHROPIC_API_KEY TRAVELPAYOUTS_TOKEN IGNAV_API_KEY LITEAPI_KEY)
+# Sign-in (decision #90): ENV_NAME=secret-name. Kamal adds itinera-logins himself
+# (scripts/add-login.mjs); itinera-session-key holds a random 32-byte key. Without
+# both the app refuses everything but /api/health (fails closed).
+AUTH_SECRETS=(ITINERA_LOGINS=itinera-logins ITINERA_SESSION_KEY=itinera-session-key)
 
 gcloud config set project "$PROJECT"
 
@@ -61,11 +66,25 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" 
 for s in "${SECRETS[@]}"; do
   gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null
 done
+for pair in "${AUTH_SECRETS[@]}"; do
+  s="${pair#*=}"
+  if gcloud secrets describe "$s" >/dev/null 2>&1; then
+    gcloud secrets add-iam-policy-binding "$s" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor >/dev/null
+  fi
+done
 
 # Mount only the secrets that have a value; a missing key just means sample data.
 MOUNTS=()
 for s in "${SECRETS[@]}"; do
   if [ -n "$(gcloud secrets versions list "$s" --filter=state=enabled --limit=1 --format='value(name)')" ]; then MOUNTS+=("$s=$s:latest"); fi
+done
+for pair in "${AUTH_SECRETS[@]}"; do
+  env_name="${pair%%=*}"; s="${pair#*=}"
+  if [ -n "$(gcloud secrets versions list "$s" --filter=state=enabled --limit=1 --format='value(name)' 2>/dev/null)" ]; then
+    MOUNTS+=("$env_name=$s:latest")
+  else
+    echo "  Note: secret $s has no version yet: the app will refuse everything but /api/health until it does."
+  fi
 done
 # Env vars. Two kinds:
 #   - image-level, always (re)set by this script: store, project, telemetry;
@@ -98,17 +117,21 @@ if gcloud run services describe "$SERVICE" --region "$REGION" >/dev/null 2>&1; t
     ENV_FLAG=(--update-env-vars "$IMAGE_ENV,ITINERA_SEARCH_ENABLED=false")
   fi
   SECRET_MODE=--update-secrets
+  # Who may open the URL is set once with IAM (decision #90: allUsers, behind the
+  # sign-in page) and a redeploy leaves it as it is.
+  ACCESS_FLAG=()
 else
   echo "Creating the service: paid calls OFF (ITINERA_SEARCH_ENABLED=false)."
   ENV_FLAG=(--set-env-vars "$IMAGE_ENV,ITINERA_SEARCH_ENABLED=false")
   SECRET_MODE=--set-secrets
+  ACCESS_FLAG=(--no-allow-unauthenticated)
 fi
 SECRET_FLAG=()
 [ ${#MOUNTS[@]} -gt 0 ] && SECRET_FLAG=("$SECRET_MODE" "$(IFS=,; echo "${MOUNTS[*]}")")
 
 gcloud run deploy "$SERVICE" \
   --image "$IMAGE" --region "$REGION" --service-account "$SA" \
-  --no-allow-unauthenticated \
+  ${ACCESS_FLAG[@]+"${ACCESS_FLAG[@]}"} \
   --min-instances 0 --max-instances 1 --concurrency 10 \
   --cpu 1 --memory 512Mi --timeout 120 \
   "${ENV_FLAG[@]}" \

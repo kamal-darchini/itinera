@@ -26,7 +26,7 @@ export default async function Page() {
       <main id="app" tabIndex={-1} />
       <footer className="foot">
         <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
-        <span>{sources.sample ? 'Sample data' : ''}</span>
+        <span>{sources.sample ? 'Sample data · ' : ''}<form className="signout" method="post" action="/api/logout"><button type="submit">Sign out</button></form></span>
       </footer>
       <div className="srlive" id="announce" aria-live="polite" />
       <ClientApp data={data} sample={sources.sample} />

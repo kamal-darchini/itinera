@@ -1,0 +1,23 @@
+// /login (decision #90): the only page anyone can open without a session.
+import LoginForm from './login-form';
+import { safeNext } from '../../lib/auth.ts';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Sign in · Itinera' };
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await searchParams;
+  const next = safeNext(Array.isArray(sp.next) ? sp.next[0] : sp.next);
+  return (
+    <main className="signin" id="app">
+      <div className="signin-card">
+        <div className="signin-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="40" height="40" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg>
+        </div>
+        <h1 className="signin-title">Itinera</h1>
+        <p className="signin-lede">Sign in to plan your trips.</p>
+        <LoginForm next={next} />
+      </div>
+    </main>
+  );
+}

@@ -4,6 +4,21 @@
 
 import { sampleRouteFor, isMultiCity } from '../intake/parse.js';
 
+/**
+ * Decision #90: every API needs a session. When one ends (30 days, signed out, or the
+ * person was removed), the next call gets 401 and the page goes to sign in, coming back
+ * to the same screen (#/… included) afterwards.
+ */
+export function signInUrl(loc) {
+  const here = `${loc.pathname || '/'}${loc.search || ''}${loc.hash || ''}`;
+  return here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`;
+}
+const fetch = async (url, init) => {
+  const res = await globalThis.fetch(url, init);
+  if (res && res.status === 401 && res.headers?.get?.('x-itinera-auth') === 'sign-in' && typeof location !== 'undefined' && location.assign) location.assign(signInUrl(location));
+  return res;
+};
+
 async function postJson(url, body) {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) {

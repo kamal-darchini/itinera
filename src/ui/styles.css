@@ -1792,3 +1792,25 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 
 /* "Stays with a story" (Kamal): the AI's phrase on a hotel card in that category, quiet like the area note. */
 .hstory{font-size:var(--fs-micro);color:var(--ink)}
+
+/* Sign-in (decision #90): one calm card, centred; the app's tokens only, so light, dark and contrast follow. */
+.signin{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:var(--s-6) var(--s-4)}
+.signin-card{width:100%;max-width:400px;background:var(--sheet);border-radius:var(--r-l);box-shadow:var(--shadow-2);padding:var(--s-7) var(--s-6) var(--s-6);text-align:center}
+.signin-mark{display:flex;justify-content:center;color:var(--ink);margin-bottom:var(--s-4)}
+.signin-title{font-size:var(--fs-h3);font-weight:500;letter-spacing:var(--track-title);line-height:var(--lh-snug)}
+.signin-lede{margin-top:var(--s-2);font-size:var(--fs-ui);color:var(--ash)}
+.signin-form{margin-top:var(--s-6);display:grid;gap:var(--s-4);text-align:left}
+.signin-field{display:grid;gap:var(--s-2)}
+.signin-field span{font-size:var(--fs-meta);font-weight:500;color:var(--ink)}
+.signin-field input{width:100%;min-height:48px;padding:0 var(--s-4);font-size:var(--fs-body);background:var(--sheet);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--r-s);transition:border-color var(--dur-hover) var(--ease)}
+.signin-field input:hover{border-color:var(--ash)}
+.signin-field input:focus-visible{outline:2px solid var(--terra);outline-offset:1px;border-color:var(--ink)}
+.signin-field input[aria-invalid="true"]{border-color:var(--terra)}
+.signin-error{min-height:1.45em;margin:0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--terra)}
+.signin-btn{justify-content:center;min-height:48px;width:100%;font-size:var(--fs-body)}
+.signin-btn:hover{background:var(--ink-hover)}
+.signin-btn:disabled{opacity:.6;cursor:default}
+@media (max-width:480px){.signin{place-items:start center;padding-top:var(--s-8)}.signin-card{padding:var(--s-6) var(--s-5) var(--s-5)}}
+.foot .signout{display:inline}
+.foot .signout button{font-size:var(--fs-micro);color:var(--ash);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;min-height:24px}
+.foot .signout button:hover{color:var(--ink);text-decoration-color:var(--ink)}

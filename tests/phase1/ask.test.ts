@@ -8,10 +8,10 @@ import { chooseSources } from '../../lib/providers/index.ts';
 import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
 import { packJson, snapshotResult } from '../../lib/trip.ts';
-import { askItinera, askRoundUsd, buildAskRequest, readReply, ASK_MAX_TOKENS } from '../../lib/ask/loop.ts';
+import { askItinera, askRoundUsd, buildAskRequest, readReply, changeBacked, NOT_CHANGED_TEXT, ASK_MAX_TOKENS } from '../../lib/ask/loop.ts';
 import { askTools, askReplySchema, askSystemPrompt } from '../../lib/ask/schema.ts';
 import { askSnapshot, estTokens, cleanPage, SNAP_CAP_TOKENS } from '../../lib/ask/snapshot.ts';
-import { briefOps } from '../../lib/ask/tools.ts';
+import { briefOps, runTool } from '../../lib/ask/tools.ts';
 import { buildEvidence, checkParts, unvouched, LEFT_OUT_TEXT } from '../../lib/ask/guard.ts';
 import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json, recorded } from './helpers.ts';
 
@@ -394,7 +394,7 @@ test('AC-C13: the tool schemas and the reply template have no unions, every fiel
   assert.deepEqual(tools.map((t) => t.name), ['get_flight', 'get_hotel', 'city_guide', 'explain_plan', 'compare', 'filter_current_results', 'choose_option', 'undo_last_change', 'propose_brief_change', 'run_search']);
   for (const t of tools) { assert.equal(t.strict, true); assert.ok(t.description.length > 40); walk(t.input_schema); }
   walk(askReplySchema());
-  assert.deepEqual(Object.keys(askReplySchema().properties), ['parts', 'cites']);
+  assert.deepEqual(Object.keys(askReplySchema().properties), ['parts', 'cites', 'change_said']);
   assert.equal(unions, 0);
   assert.equal(optional, 0);
   assert.ok(props <= 50, `${props} properties`);
@@ -422,7 +422,10 @@ test('the reply template is checked in code: sizes, sources and types', () => {
   const r = readReply(JSON.stringify({ parts: [{ text: 'a', source: 'our_data' }, { text: 'b', source: 'made_up' }, { text: 'c', source: 'general' }, { text: 'd', source: 'general' }, { text: 'e', source: 'general' }], cites: [{ kind: 'flight', id: 'x' }, { kind: 'boat', id: 'y' }], follow_ups: ['1'] }))!;
   assert.deepEqual(r.parts.map((p) => p.text), ['a', 'c', 'd']);
   assert.deepEqual(r.cites, [{ kind: 'flight', id: 'x' }]);
-  assert.deepEqual(Object.keys(r), ['parts', 'cites']);
+  assert.deepEqual(Object.keys(r), ['parts', 'cites', 'change_said']);
+  assert.equal(r.change_said, 'none', 'not given reads as none');
+  assert.equal(readReply(JSON.stringify({ parts: [{ text: 'a', source: 'our_data' }], cites: [], change_said: 'undo' }))!.change_said, 'undo');
+  assert.equal(readReply(JSON.stringify({ parts: [{ text: 'a', source: 'our_data' }], cites: [], change_said: 'booked' }))!.change_said, 'none');
 });
 
 
@@ -435,4 +438,91 @@ test('bad requests are refused before any call', async () => {
     assert.equal(r.status, 400);
     assert.equal(f.calls.length, 0);
   }
+});
+
+
+// ---- G2b: a change is said only when a tool made it (live 2026-11-21: "Undo that" → "Undoing…", no tool) ----
+
+const SWAP = { when: '2026-11-21T10:29:26.003Z', what: 'Hotel: Casa Graça', kind: 'swap', run_id: ID, from_run: '' };
+const said = (text: string, change_said: string) => ({ reply: { parts: [{ text, source: 'our_data' }], cites: [], change_said } });
+
+test('G2b: changeBacked compares what the reply says with what the tools did', () => {
+  assert.equal(changeBacked('none', [], false), true);
+  assert.equal(changeBacked('undo', [], false), false);
+  assert.equal(changeBacked('undo', [{ type: 'undo' }], false), true);
+  assert.equal(changeBacked('choose', [{ type: 'filter' }], false), false);
+  assert.equal(changeBacked('trip', [], true), true, 'a proposal is the trip change said');
+  assert.equal(changeBacked('trip', [{ type: 'brief' }], false), true);
+});
+
+test('eval: "use the second hotel instead" → "undo that": the swap, then the undo of that swap (the original hotel comes back)', async () => {
+  const { store } = await storedRun();
+  const sw = await ask({ screen: 'plans', message: 'Use the second hotel instead', script: EVALS[20].script, picked: { flight_id: 'lis-ua', hotel_id: 'lis-miradouro' }, store });
+  assert.deepEqual(sw.r.body.actions, [{ type: 'choose', what: 'Hotel: Casa Graça', kind: 'hotel', id: 'lis-casa-graca' }]);
+  // The tab keeps the swap on its stack and sends it with the next message.
+  const un = await ask({ screen: 'plans', message: 'Undo that', store, picked: { flight_id: 'lis-ua', hotel_id: 'lis-casa-graca' }, changes: [SWAP], script: [
+    said('Undoing the last change, the swap to Casa Graça.', 'undo'), // what Haiku did live: no tool
+    { tools: [{ name: 'undo_last_change', input: {} }] },
+    said('Done: the hotel is back to the one before.', 'undo'),
+  ] });
+  assert.equal(un.r.status, 200);
+  assert.deepEqual(un.r.body.actions, [{ type: 'undo', what: 'Undid: Hotel: Casa Graça' }]);
+  assert.deepEqual(un.r.log.tools, ['undo_last_change']);
+  assert.equal(un.r.log.unbacked, 1, 'one nudge');
+  assert.match(JSON.stringify(un.m.reqs[1].messages.at(-1).content), /no tool made it/);
+  assert.equal(un.r.body.parts[0].text, 'Done: the hotel is back to the one before.');
+});
+
+test('G2b: a reply that keeps saying it changed something with no tool gets the honest line, and the page gets no action', async () => {
+  const { r, m } = await ask({ screen: 'plans', message: 'Use Casa Graça', changes: [], script: [said('I switched the hotel to Casa Graça.', 'choose')] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.actions, []);
+  assert.deepEqual(r.body.parts, [{ text: NOT_CHANGED_TEXT, source: 'our_data' }]);
+  assert.equal(r.log.unbacked, 3);
+  assert.equal(m.reqs.length, 3, 'two nudges, then no more rounds spent');
+  // An answer that changes nothing is left alone (one round).
+  const q = await ask({ screen: 'plans', message: 'Is it walkable?', script: [said('Yes, about 6 minutes on foot.', 'none')] });
+  assert.equal(q.m.reqs.length, 1);
+  assert.equal(q.r.log.unbacked, undefined);
+});
+
+test('2-city: "only nonstop" filters every leg (free); nothing changes when a leg has no nonstop, and the counts say which', async () => {
+  const { parseTrip, setBriefField, multiCityDates } = await import('../../src/intake/parse.js');
+  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/curation/multi.js');
+  const { searchSampleOneWay, sampleCityStays } = await import('../../src/search/sample-adapter.js');
+  const { filterFlights } = await import('../../src/curation/rank.js');
+  let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', data.places, '2026-11-16', { multiCity: true });
+  b = setBriefField(setBriefField(b, 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);
+  const dates = multiCityDates(b);
+  const legs = multiLegs(b, dates).map((l: any) => ({ ...l, raws: searchSampleOneWay(b, l, data.offers, data.airports, NOW) }));
+  const result: any = runMultiCuration({ brief: b, config: data.config, airports: data.airports, places: data.places, now: NOW, dates, legs, cityStays: (city: string, w: any) => sampleCityStays(cityBrief(b, city, data.places), city, w, data.offers, NOW), maxWindows: 2 });
+  const settings = liveSettings();
+  const store = new MemoryStore();
+  const ctx = (res: any): any => ({ screen: 'plans', runId: ID, result: res, brief: b, picked: {}, sample: true, data, settings, budget: budgetFor(settings, store).budget, store, fetch: never, sources: {}, searchesLeft: 9, lastProposalId: '', changes: [], actions: [], proposal: null, log: [] });
+  // Give every leg one nonstop (the sample has connections only), then ask.
+  const withNonstop = JSON.parse(JSON.stringify(result));
+  for (const l of withNonstop.legs) { const f = l.flights[0]; f.stops_max = 0; for (const d of f.directions) { d.stops = 0; d.layovers = []; } }
+  const counts = withNonstop.legs.map((l: any) => filterFlights(l.flights.filter((f: any) => Number.isFinite(f.total)), ['nonstop']).length);
+  assert.ok(counts.every((n: number) => n > 0), `sample made nonstop: ${counts}`);
+  const c1 = ctx(withNonstop);
+  const out: any = await runTool('filter_current_results', { flight_filters: ['nonstop'], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 }, c1);
+  assert.equal(out.is_error, undefined);
+  assert.equal(out.content.applied, true);
+  assert.equal(out.content.legs.length, withNonstop.legs.length);
+  assert.deepEqual(out.content.legs.map((l: any) => l.flights_matching), counts);
+  assert.match(out.content.legs[0].leg, /Seattle → Lisbon/);
+  assert.deepEqual(c1.actions, [{ type: 'filter', what: 'Showing nonstop only on every leg and city', view: { flight_filters: ['nonstop'], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 } }]);
+  // One leg with no nonstop: the page stays as it is.
+  const oneMissing = JSON.parse(JSON.stringify(withNonstop));
+  for (const f of oneMissing.legs[1].flights) { f.stops_max = 1; for (const d of f.directions) d.stops = 1; }
+  const c2 = ctx(oneMissing);
+  const miss: any = await runTool('filter_current_results', { flight_filters: ['nonstop'], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 }, c2);
+  assert.equal(miss.content.applied, false);
+  assert.equal(miss.content.legs[1].flights_matching, 0);
+  assert.deepEqual(c2.actions, []);
+  // Hotels on a 2-city trip: every city's list.
+  const c3 = ctx(result);
+  const h: any = await runTool('filter_current_results', { flight_filters: [], hotel_filters: [], hotel_sort: 'rating', max_total_usd: -1 }, c3);
+  assert.equal(h.content.cities.length, result.cities.length);
+  assert.equal(c3.actions[0].view.hotel_sort, 'rating');
 });

@@ -4864,20 +4864,29 @@ function initTheme() {
 // The chat lives in src/ui/chat.js. These are its only ways into the page: what is on screen,
 // and the changes the traveler asks for in the chat. Every change is the page's own code
 // (applyView for the list filters, the Choose state, setBriefField for the trip, startSearch for a
-// search the traveler said yes to, and the share-link reopen for "go back"). Each returns its undo.
+// search the traveler said yes to, and the share-link reopen for "go back"). Each free change
+// returns what was there before, as plain data the chat keeps in the tab (its undo stack), so
+// revert() can put it back on this run's page, also after a reload.
 
 export function askHooks() {
   const redrawPlans = () => { if (parseRoute(location.hash).name === 'plans') renderPlans(); else location.hash = plansHash(S.runId); };
   const withOps = (ops) => (ops || []).reduce((b, o) => setBriefField(b, o.field, o.value, DATA.places), S.brief);
+  const copy = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+  // Every list of the Plans page: one flight list and one hotel list, or (2-city) one per leg and per city.
+  const listNames = (st) => (S.result && S.result.multi && st.m
+    ? { flights: st.m.legs.map((x, i) => `mixf${i}`), hotels: st.m.cities.map((x, i) => `mixh${i}`) }
+    : { flights: ['mixf'], hotels: ['mixh'] });
   return {
     ctx() {
       const r = parseRoute(location.hash || '#/');
       const onResult = r.name === 'plans' || r.name === 'plan';
       const picked = {};
       try {
-        if (onResult && S.result && S.mix && S.mix.for === S.result && !S.result.multi) {
+        if (onResult && S.result && S.mix && S.mix.for === S.result) {
           const ls = (n) => (S.mix.lists && S.mix.lists[n]) || {};
-          Object.assign(picked, { flight_id: S.mix.f, hotel_id: S.mix.s, open_step: S.mix.step, flight_filters: ls('mixf').filters, hotel_filters: ls('mixh').filters, hotel_sort: ls('mixh').sort });
+          const names = listNames(S.mix);
+          if (!S.result.multi) Object.assign(picked, { flight_id: S.mix.f, hotel_id: S.mix.s });
+          Object.assign(picked, { open_step: S.mix.step, flight_filters: ls(names.flights[0]).filters, hotel_filters: ls(names.hotels[0]).filters, hotel_sort: ls(names.hotels[0]).sort });
         }
         if (r.name === 'plan' && r.key) picked.plan_key = r.key;
       } catch { /* the snapshot goes without the pick */ }
@@ -4885,32 +4894,58 @@ export function askHooks() {
     },
     applyView(v) {
       const st = S.mix;
-      if (!st || !S.result) return () => {};
-      const before = JSON.parse(JSON.stringify(st.lists || {}));
+      if (!st || !S.result) return null;
+      const before = { lists: copy(st.lists || {}) };
       const byPrice = v.max_total_usd > 0;
-      applyView(st, { lists: {
-        mixf: { open: v.flight_filters.length > 0 || byPrice, sort: byPrice ? 'price' : 'rec', filters: v.flight_filters },
-        mixh: { open: v.hotel_filters.length > 0 || v.hotel_sort !== 'rec' || byPrice, sort: byPrice ? 'price' : v.hotel_sort, filters: v.hotel_filters },
-      } });
+      const names = listNames(st);
+      const lists = {};
+      for (const n of names.flights) lists[n] = { open: v.flight_filters.length > 0 || byPrice, sort: byPrice ? 'price' : 'rec', filters: v.flight_filters };
+      for (const n of names.hotels) lists[n] = { open: v.hotel_filters.length > 0 || v.hotel_sort !== 'rec' || byPrice, sort: byPrice ? 'price' : v.hotel_sort, filters: v.hotel_filters };
+      applyView(st, { lists });
       redrawPlans();
-      return () => { if (S.mix === st) { st.lists = before; redrawPlans(); } };
+      return before;
     },
     choose(kind, id) {
       const st = S.mix;
-      if (!st || !S.result) return () => {};
-      const before = JSON.parse(JSON.stringify({ f: st.f, s: st.s }));
+      if (!st || !S.result) return null;
+      const before = copy({ f: st.f, s: st.s });
       if (S.result.multi) {
         const i = kind === 'flight' ? st.m.legs.findIndex((l) => legAll(l).some((x) => x.id === id)) : st.m.cities.findIndex((c) => [...c.hotels, ...c.stays].some((x) => x.id === id));
-        if (i >= 0) (kind === 'flight' ? st.f : st.s)[i] = id;
+        if (i < 0) return null;
+        (kind === 'flight' ? st.f : st.s)[i] = id;
       } else st[kind === 'flight' ? 'f' : 's'] = id;
       redrawPlans();
-      return () => { if (S.mix === st) { st.f = before.f; st.s = before.s; redrawPlans(); } };
+      return before;
     },
     applyOps(ops) {
-      const before = S.brief;
+      const before = { brief: copy(S.brief) };
       S.brief = withOps(ops);
       if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
-      return () => { S.brief = before; if (location.hash === '#/trip') renderTrip(); };
+      return before;
+    },
+    /**
+     * Undo one change from the chat's stack: put back what was there before it, on this run only.
+     * -> true when the page changed back.
+     */
+    revert(change) {
+      const was = change && change.revert;
+      if (!was) return false;
+      if (change.kind === 'trip') {
+        if (!was.brief) return false;
+        S.brief = was.brief;
+        if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
+        return true;
+      }
+      const st = S.mix;
+      if (!st || !S.result || (change.run_id && change.run_id !== S.runId)) return false;
+      if (change.kind === 'swap') {
+        if (Array.isArray(st.f) !== Array.isArray(was.f)) return false;
+        st.f = was.f; st.s = was.s;
+      } else if (change.kind === 'filter') {
+        st.lists = was.lists || {};
+      } else return false;
+      redrawPlans();
+      return true;
     },
     searchWith(ops) {
       // The confirmed brief first: the Searching screen's chips show it before the search runs.

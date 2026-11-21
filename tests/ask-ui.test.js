@@ -318,3 +318,61 @@ test('styles: tokens only (contrast holds in light and dark), docked at 1100 px,
   for (const m of block.matchAll(/(?<![-\w])(?:min-)?width:(\d+)px/g)) assert.ok(Number(m[1]) <= 375, m[0]);
   assert.match(block, /@media print\{\.askp,\.askbtn,\.askhandle\{display:none!important\}\}/);
 });
+
+test('undo after a reload: the swap is kept on the tab\'s stack as data, so "undo that" still puts the hotel back', async () => {
+  const { brief, result } = runSample(LISBON_TEXT, LISBON_DATES);
+  const plan = result.plans[0];
+  let other = null;
+  const sent = [];
+  const answers = () => [
+    { ok: true, body: { ...REPLY, actions: [{ type: 'choose', what: `Hotel: ${other.name}`, kind: 'hotel', id: other.id }] } },
+    { ok: true, body: { ...REPLY, actions: [{ type: 'undo', what: `Undid: Hotel: ${other.name}` }] } },
+  ];
+  const backend = { ...localBackend(DATA), ask: async (b) => { sent.push(b); return answers()[sent.length - 1]; } };
+  const { dom } = page(`#/trip/${RUN}`, { brief, result, runId: RUN, now: NOW, text: LISBON_TEXT, sample: true }, backend);
+  try {
+    const before = askHooks().ctx().picked.hotel_id;
+    other = result.staysFor(plan.flight).find((s) => s.id !== before && Number.isFinite(s.total));
+    const send = async (text) => {
+      if (document.getElementById('askPanel').hidden) document.getElementById('askOpen').click();
+      document.getElementById('askIn').value = text;
+      document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
+      await tick();
+    };
+    await send('Use the second hotel instead');
+    routeTestHtml({ data: DATA, backend }, location.hash, {});
+    assert.equal(askHooks().ctx().picked.hotel_id, other.id);
+    const kept = JSON.parse(sessionStorage.getItem('itinera.ask.changes'));
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].kind, 'swap');
+    assert.equal(kept[0].revert.s, before, 'what was there before, as data');
+    assert.equal(sent[0].changes.length, 0);
+    // A reload: the chat starts again with nothing in memory; the stack is in the tab.
+    askReset();
+    startAsk({ backend, hooks: askHooks() });
+    await send('Undo that');
+    assert.equal(sent[1].changes.at(-1).kind, 'swap', 'the stack goes with the message');
+    assert.equal(sent[1].changes.at(-1).revert, undefined, 'only what the server needs');
+    routeTestHtml({ data: DATA, backend }, location.hash, {});
+    assert.equal(askHooks().ctx().picked.hotel_id, before, 'the original hotel is back');
+    assert.deepEqual(JSON.parse(sessionStorage.getItem('itinera.ask.changes')), []);
+  } finally { dom.restore(); }
+});
+
+test('2-city: a filter from the chat sets every leg\'s and every city\'s list; undo puts the lists back', () => {
+  const { brief, result } = twoCity();
+  const { dom } = page(`#/trip/${RUN}`, { brief, result, runId: RUN, now: NOW, text: brief.text, sample: true });
+  try {
+    const h = askHooks();
+    const was = h.applyView({ flight_filters: ['nonstop'], hotel_filters: [], hotel_sort: 'rating', max_total_usd: -1 });
+    assert.ok(was && was.lists, 'what was there before');
+    const c = h.ctx();
+    assert.deepEqual(c.picked.flight_filters, ['nonstop']);
+    assert.equal(c.picked.hotel_sort, 'rating');
+    const html = document.getElementById('app').innerHTML;
+    assert.doesNotMatch(html, /undefined|\[object/);
+    assert.ok(h.revert({ kind: 'filter', run_id: RUN, revert: was }));
+    assert.deepEqual(h.ctx().picked.flight_filters || [], []);
+    assert.equal(h.revert({ kind: 'filter', run_id: PREV, revert: was }), false, 'another run is left alone');
+  } finally { dom.restore(); }
+});

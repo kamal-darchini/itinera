@@ -16,6 +16,8 @@ export const ASK_TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arr
 export const ASK_PREFS = ['stay_max_min', 'max_stops', 'journey_ratio', 'max_layover_min', 'min_review'] as const;
 export const ASK_SOURCES = ['our_data', 'listing', 'guide', 'general', 'missing'] as const;
 export const ASK_CITE_KINDS = ['flight', 'hotel', 'plan', 'city'] as const;
+// What a reply says was changed (the guardrail checks it against the tools that ran: lib/ask/loop.ts).
+export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'search'] as const;
 
 const obj = (properties: Record<string, any>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 const str = (description: string) => ({ type: 'string', description });
@@ -51,7 +53,7 @@ export function askTools() {
     },
     {
       name: 'filter_current_results',
-      description: 'Narrow or re-order the flights and hotels we already found, with the page\'s own filters, and show that on the page right away (the traveler asked for it). Free, never a new search. Returns the counts and top matches; if nothing matches, nothing changes on the page and you say so (the same route and dates would return the same flights).',
+      description: 'Narrow or re-order the flights and hotels we already found, with the page\'s own filters, and show that on the page right away (the traveler asked for it). Free, never a new search. On a 2-city trip they apply to the flights of every leg and the hotels of every city. Returns the counts and top matches; if nothing matches, nothing changes on the page and you say so (the same route and dates would return the same flights).',
       input_schema: obj({
         flight_filters: { type: 'array', description: 'Flight filters: nonstop = nonstop only; max1 = at most 1 stop; morning = morning departures; noredeye = no overnight flights. [] = none.', items: { type: 'string', enum: [...ASK_FLIGHT_FILTERS] } },
         hotel_filters: { type: 'array', description: 'Hotel filters: five = 5-star only; four = 4-star or more; freecancel = free cancellation; walk = within the traveler\'s walk limit. [] = none.', items: { type: 'string', enum: [...ASK_HOTEL_FILTERS] } },
@@ -127,6 +129,7 @@ export function askReplySchema() {
       type: 'array', description: 'Up to 3 items the answer is about.',
       items: obj({ kind: { type: 'string', enum: [...ASK_CITE_KINDS] }, id: str('The item\'s id (a plan key for kind plan, a city key for kind city).') }),
     },
+    change_said: { type: 'string', enum: [...ASK_CHANGE_SAID], description: 'What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search; none = nothing changed (an answer, a question, or saying you could not).' },
   });
 }
 

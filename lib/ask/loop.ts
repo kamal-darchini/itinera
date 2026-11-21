@@ -12,6 +12,8 @@
 //   G1  only run_search starts a search, and only for the proposal of the previous reply
 //       (made by propose_brief_change, kept in the store, unused, ≤ 30 min, searches left)
 //   G2  actions and proposals exist only as tools made them; their chips come from the preview
+//   G2b a reply that says it changed something (change_said) must have a tool behind it in this
+//       message: one more round asks the model to call it; if it still doesn't, an honest line
 //   G3  the facts check on every part (lib/ask/guard.ts); unknown cites are dropped
 //   G4  40 messages a day, the Anthropic $2/day and $50/month caps (each round reserves its worst
 //       case and settles to usage), the LiteAPI cap inside get_hotel, the kill switch; a refused
@@ -29,7 +31,7 @@ import type { FetchLike } from '../http.ts';
 import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
-import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS } from './schema.ts';
+import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID } from './schema.ts';
 import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, } from './guard.ts';
@@ -47,7 +49,7 @@ export type AskDeps = {
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
 };
-export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; calls: ToolCtx['log'] };
+export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log'] };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -83,7 +85,8 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export function readReply(text: string): { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[] } | null {
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string };
+export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.parts)) return null;
@@ -91,7 +94,23 @@ export function readReply(text: string): { parts: { text: string; source: string
     .slice(0, 3).map((p: any) => ({ text: p.text.replace(/\s+/g, ' ').trim().slice(0, 600), source: p.source }));
   if (!parts.length) return null;
   const cites = (Array.isArray(raw.cites) ? raw.cites : []).filter((c: any) => c && (ASK_CITE_KINDS as readonly string[]).includes(c.kind) && typeof c.id === 'string').slice(0, 3);
-  return { parts, cites };
+  // Not given (or unknown) is read as a change claimed only when it is one of the template's words.
+  const change_said = (ASK_CHANGE_SAID as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
+  return { parts, cites, change_said };
+}
+
+/** The honest line when a reply says it changed something that no tool changed (G2b). */
+export const NOT_CHANGED_TEXT = 'Nothing on the page has changed yet. Please ask once more and I will make the change.';
+
+/**
+ * G2b: a reply may say a change happened only when a tool made it in this message. The template's
+ * change_said is compared with what the tools did (the model never decides what was done).
+ */
+export function changeBacked(said: string, actions: { type: string }[], proposed: boolean): boolean {
+  if (said === 'none' || !said) return true;
+  const types = new Set(actions.map((a) => a.type));
+  if (said === 'trip') return proposed || types.has('brief');
+  return types.has(said);
 }
 
 /** One message. Never throws. */
@@ -208,7 +227,17 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
       const text = content.find((b: any) => b.type === 'text');
       if (body?.stop_reason !== 'end_turn' || !text) { failure = body?.stop_reason === 'max_tokens' ? 'cut_off' : body?.stop_reason === 'refusal' ? 'refusal' : 'invalid_output'; break; }
       reply = readReply(text.text);
-      if (!reply) failure = 'invalid_output';
+      if (!reply) { failure = 'invalid_output'; break; }
+      if (!changeBacked(reply.change_said, ctx.actions, Boolean(ctx.proposal))) {
+        log.unbacked = (log.unbacked || 0) + 1;
+        if (round + 1 < ASK_MAX_ROUNDS && toolCalls < MAX_TOOL_CALLS && now() - started <= totalMs - roundMs) {
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: [{ type: 'text', text: `Your reply says a change was made (${reply.change_said}), but no tool made it in this message, so the page is unchanged. If the traveler asked for it, call the tool now. Otherwise answer without saying anything changed.` }] });
+          reply = null;
+          continue;
+        }
+        reply = { parts: [{ text: NOT_CHANGED_TEXT, source: 'our_data' }], cites: [], change_said: 'none' };
+      }
       break;
     }
   } catch (e: any) {
@@ -246,7 +275,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */
 async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
-  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal} actions=${log.actions.join(',') || '-'}${log.reason ? ` reason=${log.reason}` : ''}`;
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
   if (!runId) return;
   try {

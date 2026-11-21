@@ -2743,6 +2743,124 @@ function foldHtml(step, num, title, what, price) {
 /** Audit 7: " · Checked 2 h ago" after a hotel step's window line, the providers in its tooltip. */
 const checkedHtml = (chk) => (chk && chk.text ? ` <span class="mchk" title="${esc(chk.title)}">· ${esc(chk.text)}</span>` : '');
 
+// ---- Roadmap #26: the living itinerary bar --------------------------------------------------
+// The Plans bar is a two-slot capsule: the flight (airline, outbound times) and the stay (a small
+// photo, the name, the nights). A slot that changes fills in with a soft spring (≤ 240 ms) and the
+// total rolls to its new value (240 ms); neither moves with reduced motion. A slot is a button that
+// opens its step. 2 cities: the legs and the cities fold into "3 flights" / "2 hotels".
+
+const PLANE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 9.2l13-5.2-3.4 9.6-3.3-3.1-2.4 2.3.2-3.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+const BED_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 12.5v-8M1.5 10h13v2.5M14.5 10V8.2c0-1-.8-1.7-1.7-1.7H7v3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.2" cy="8.2" r="1.2" fill="currentColor"/></svg>';
+
+/** One slot: { kind: 'flight'|'hotel', key, empty, main, sub (HTML, already escaped), thumb (HTML), label }. */
+function barSlotHtml(sl) {
+  const media = sl.thumb ? `<span class="ibth" aria-hidden="true">${sl.thumb}</span>` : `<span class="ibic" aria-hidden="true">${sl.kind === 'flight' ? PLANE_ICON : BED_ICON}</span>`;
+  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}" aria-label="${esc(sl.label)}">${media}<span class="ibw"><span class="ibm">${esc(sl.main)}</span>${sl.sub ? `<span class="ibs num">${sl.sub}</span>` : ''}</span></button>`;
+}
+
+/** The chosen stay's photo row: the one its card drew (PHOTO_ROWS), else a fresh one (only its photo is read). */
+const barCard = (s) => PHOTO_ROWS.get(s.id) || hotelCard(s, '', '');
+const nightsText = (k) => `${k} night${k === 1 ? '' : 's'}`;
+const thumbOf = (card) => (card && card.photo && (card.photo.thumb || card.photo.main || card.photo.sample) ? photoHtml(card, 'thumb') : '');
+
+/** 1 city: the chosen flight's outbound ("7:40 am → 8:00 am⁺¹") and the chosen stay. */
+function oneCitySlots(flight, fc, cab, sel, hp, mkCard) {
+  const d = fc.dirs[0];
+  const airline = `${d.airline || fc.airline}${cab && cab !== 'economy' ? ` · ${CABIN_TEXT[cab] || cab}` : ''}`;
+  const later = d.arrPlus ? (d.arrPlus === 1 ? ' the next day' : ` ${d.arrPlus} days later`) : '';
+  const fl = {
+    kind: 'flight', key: flight.id, empty: false, main: airline,
+    sub: `${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}`,
+    label: `Flight: ${airline}, out ${d.dep} to ${d.arr}${later}. Change the flight`,
+  };
+  const priced = sel && !hp.unpriced;
+  const ho = priced
+    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), label: `Hotel: ${sel.name}, ${nightsText(hp.nights)}. Change the hotel` }
+    : { kind: 'hotel', key: '', empty: true, main: 'Choose a hotel', sub: sel ? esc('Not priced for these dates') : '', label: sel ? `Choose a hotel. ${sel.name} is not priced for these dates` : 'Choose a hotel' };
+  return { flight: fl, hotel: ho };
+}
+
+/** 2 cities: "3 flights" (the airlines) and "2 hotels" (the cities, the nights), or what is left to choose. */
+function twoCitySlots(flights, c, rows, mkCard) {
+  const airlines = flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ');
+  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: `${flights.length} flights`, sub: esc(airlines), label: `Flights: ${flights.length} flights, ${airlines}. Change the flights` };
+  const ok = rows.filter((x) => x.sel && !x.pr.unpriced);
+  const left = rows.filter((x) => !(x.sel && !x.pr.unpriced)).map((x) => cityName(x.city.city));
+  const nights = ok.reduce((t, x) => t + (x.pr.nights || 0), 0);
+  if (!ok.length) {
+    const main = rows.length === 1 ? 'Choose a hotel' : `Choose ${rows.length} hotels`;
+    return { flight: fl, hotel: { kind: 'hotel', key: '', empty: true, main, sub: '', label: `${main}: ${left.join(' and ')}` } };
+  }
+  const key = ok.map((x) => x.sel.id).join('|');
+  const thumb = thumbOf(mkCard(ok[0]));
+  if (left.length) {
+    const rest = `Choose a hotel in ${left.join(' and ')}`;
+    return { flight: fl, hotel: { kind: 'hotel', key, empty: true, main: `${ok.length} of ${rows.length} hotels`, sub: esc(rest), thumb, label: `Hotels: ${ok.length} of ${rows.length} chosen. ${rest}` } };
+  }
+  const cities = rows.map((x) => cityName(x.city.city)).join(' + ');
+  return { flight: fl, hotel: { kind: 'hotel', key, empty: false, main: `${rows.length} hotels`, sub: esc(`${cities} · ${nightsText(nights)}`), thumb, label: `Hotels: ${ok.map((x) => x.sel.name).join(' and ')}, ${nightsText(nights)}. Change the hotels` } };
+}
+
+/** The total's roll lasts this long (ms). */
+export const ROLL_MS = 240;
+
+/**
+ * What the bar does after a redraw: which slots fill in (their pick changed to a chosen one) and
+ * whether the total rolls. Nothing on the first draw of a result, nothing with reduced motion.
+ * prev / next: { flight, hotel, total } (slot keys, '' when empty; the total or null).
+ */
+export function barMotion(prev, next, reduce) {
+  if (!prev || reduce) return { fill: [], roll: null };
+  const fill = ['flight', 'hotel'].filter((k) => next[k] && next[k] !== prev[k]);
+  const roll = Number.isFinite(prev.total) && Number.isFinite(next.total) && prev.total !== next.total ? { from: prev.total, to: next.total } : null;
+  return { fill, roll };
+}
+
+/** The rolled total at t (0..1 of ROLL_MS): eased out, whole dollars, exactly `to` at the end. */
+export function rollAt(from, to, t) {
+  const x = Math.min(1, Math.max(0, t));
+  return x >= 1 ? to : Math.round(from + (to - from) * (1 - (1 - x) ** 3));
+}
+
+/** After a redraw: fill the changed slots, roll the total, keep the page padded for the phone bar. */
+function animateBar(st, box) {
+  const bar = box.querySelector('.mixbar');
+  if (!bar) return;
+  const keyOf = (k) => { const el = bar.querySelector(`[data-slot="${k}"]`); return el && !el.classList.contains('ibempty') ? el.dataset.slotkey : ''; };
+  const tot = bar.querySelector('.ibtot');
+  const next = { flight: keyOf('flight'), hotel: keyOf('hotel'), total: tot ? Number(tot.dataset.total) : null };
+  const mo = barMotion(st.bar, next, reducedMotion());
+  st.bar = next;
+  mo.fill.forEach((k) => {
+    const el = bar.querySelector(`[data-slot="${k}"]`);
+    el.classList.add('ibfill');
+    el.addEventListener('animationend', () => el.classList.remove('ibfill'), { once: true });
+  });
+  if (mo.roll && tot) {
+    const t0 = performance.now();
+    const step = (now) => {
+      if (!tot.isConnected) return;
+      const t = (now - t0) / ROLL_MS;
+      tot.textContent = fmtMoney(rollAt(mo.roll.from, mo.roll.to, t));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    tot.textContent = fmtMoney(mo.roll.from);
+    requestAnimationFrame(step);
+  }
+  padForBar(bar);
+}
+
+/** Phones: the bar is fixed to the bottom; the page keeps its height free (--ibar-h) so nothing hides behind it. */
+let BAR_RO = null;
+function padForBar(bar) {
+  const set = () => document.documentElement.style.setProperty('--ibar-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+  set();
+  if (BAR_RO) BAR_RO.disconnect();
+  if (typeof ResizeObserver !== 'function') return;
+  BAR_RO = new ResizeObserver(set);
+  BAR_RO.observe(bar);
+}
+
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
 function mixHtml() {
   const st = mixState();
@@ -2843,6 +2961,7 @@ function mixHtml() {
   };
   let body = '';
   let pick = null;
+  let slots = null; // the itinerary bar's flight and stay slots (roadmap #26)
   if (!r.multi) {
     const m = st.m;
     // Decision #73: the cards are the shown cabin's flights; hotels re-price for the chosen one's window.
@@ -2876,6 +2995,7 @@ function mixHtml() {
     }
     const cab = flight.cabin || baseCabin(S.brief);
     pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null };
+    slots = oneCitySlots(flight, fc, cab, selStay, hp, barCard);
   } else {
     const m = st.m;
     const dates = multiCityDates(S.brief);
@@ -2925,6 +3045,7 @@ function mixHtml() {
       body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
     }
     pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
+    slots = twoCitySlots(flights, c, hotelRows, (x) => barCard(x.sel));
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
   // Audit 3: the parts of the open step that can be compared, for the tray above the bar.
@@ -2932,8 +3053,8 @@ function mixHtml() {
     ? (st.step === 'hotel' ? st.m.cities.map((x, i) => `mixh${i}`) : st.m.legs.map((x, i) => `mixf${i}`))
     : [st.step === 'hotel' ? 'mixh' : 'mixf'];
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
-    <p class="mixsel"><span class="small ash">Your pick</span><span class="mixwhat">${esc(pick.what)} + ${esc(pick.stays.filter(Boolean).join(' + ') || 'no hotel priced')}</span></p>
-    <p class="mixtot num" aria-live="polite">${pick.total !== null ? `<span class="strong">${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
+    <div class="mixsel ibcap" role="group" aria-label="Your itinerary">${barSlotHtml(slots.flight)}${barSlotHtml(slots.hotel)}</div>
+    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
@@ -3136,6 +3257,9 @@ function wireMix() {
   }));
   const rv = document.getElementById('mixReview');
   if (rv) rv.addEventListener('click', reviewMix);
+  // Roadmap #26: a bar slot opens its step and focuses its heading.
+  box.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.slot)));
+  animateBar(st, box);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
 }

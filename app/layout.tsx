@@ -1,7 +1,10 @@
 import '../src/ui/styles.css';
 import type { ReactNode } from 'react';
+import type { Viewport } from 'next';
 
 export const metadata = { title: 'Itinera' };
+// Roadmap #26: viewport-fit=cover makes env(safe-area-inset-*) real on iPhones, so the bottom bars clear the home indicator.
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

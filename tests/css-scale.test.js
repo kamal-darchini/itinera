@@ -49,7 +49,7 @@ test('the scale itself: 4/8 spacing steps, five radii, three elevations and the 
   // Every token a rule uses is defined (a typo would silently drop the value).
   const defined = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
   const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
-  const runtime = new Set(['--pbar-h']); // set from app.js at run time
+  const runtime = new Set(['--pbar-h', '--ibar-h']); // set from app.js at run time
   assert.deepEqual([...used].filter((v) => !defined.has(v) && !runtime.has(v)), []);
 });
 

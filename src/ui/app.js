@@ -37,7 +37,7 @@ import {
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
-import { minimap } from '../curation/minimap.js';
+import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS } from '../curation/mix.js';
 import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP } from '../curation/rank.js';
 import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
@@ -2174,6 +2174,11 @@ function applyView(st, p) {
     to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
     to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
   }
+  // The map-first hotel step: each city's Grid or Map view.
+  for (const [name, v] of Object.entries(p.views || {})) {
+    if (!st.views) st.views = {};
+    st.views[name] = v === 'map' ? 'map' : 'grid';
+  }
 }
 
 /**
@@ -2241,7 +2246,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   const st = S.mix;
   const before = PLACE_MEM.get(S.result);
   const y = scroll ? Math.round(window.scrollY || 0) : before && before.y ? before.y : 0;
-  const place = { step: st.step, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
+  const place = { step: st.step, views: st.views || {}, f: st.f, s: st.s, cabin: st.cabin, lists: st.lists || {}, cmp: st.cmp || {}, cats: st.cats || {}, y };
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
   if (leaving || !S.runId || st.note) return;
@@ -2737,6 +2742,91 @@ function categoryChipsHtml(name, cats, on) {
   }).join('')}</div>`;
 }
 
+// ---- Map-first hotel step (Designer option, decisions #73, #80) -------------------------------
+// A "Grid · Map" toggle above the hotels (kept with the place, st.views). Map: a compact list of the
+// category's hotels beside (≥ 1024 px) or under (narrower) one calm grey OpenStreetMap map with a
+// price pin per hotel (terra for the chosen one) and the walk anchor's dot. Pins that would overlap
+// move aside or merge into "2 hotels · from $480", which opens on tap. No key, no paid call.
+
+/** One city's hotel view: 'grid' (the default) or 'map'. */
+const hotelView = (st, name) => (st.views && st.views[name] === 'map' ? 'map' : 'grid');
+
+/** The segmented "Grid · Map" control. */
+function hotelViewToggleHtml(name, on) {
+  return `<div class="seg hmseg" role="group" aria-label="Show hotels as">${[['grid', 'Grid'], ['map', 'Map']].map(([k, l]) => `<button type="button" data-hview="${esc(`${name}|${k}`)}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>`;
+}
+
+/** "6 min walk" from a card's walk line; '' when unknown. */
+const shortWalk = (card) => (/unknown/i.test(card.walk) ? '' : card.walk.replace(/^about /i, '').replace(/ to .*$/, ''));
+
+/** A pin's spoken label: "Hotel name, $542, 6 min walk". */
+function hotelPinLabel(e) {
+  const walk = shortWalk(e.card);
+  return `${e.card.name}, ${e.priced.unpriced ? 'not priced for these dates' : e.priced.price}${walk ? `, ${walk}` : ''}${e.sel ? ', chosen' : ''}`;
+}
+
+/** One 96 px row of the map view's list: thumbnail, name, class · rating, walk, price, radio. */
+function hotelMapRowHtml(name, e) {
+  const { card, priced } = e;
+  const off = Boolean(priced.unpriced);
+  return `<div class="hmrow${e.sel ? ' sel' : ''}${off ? ' off' : ''}" data-hmrow="${esc(card.id)}">
+    <label class="hmrl">
+      <span class="hmth">${photoHtml(card, 'thumb')}</span>
+      <span class="hmtx"><span class="strong hmname">${esc(card.name)}</span><small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span></small><small class="ash">${esc(off ? UNPRICED_TEXT[priced.unpriced] : shortWalk(card) || card.walk)}</small></span>
+      <span class="hmpr num">${off ? '' : `<span class="strong">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}`)}</small>`}</span>
+      <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${e.sel ? ' checked' : ''}${off ? ' disabled' : ''}>
+    </label>
+  </div>`;
+}
+
+/** One map box ('desk' | 'phone'): tiles, the anchor dot, the pins and groups. '' without coordinates. */
+function hotelMapBoxHtml(name, entries, size) {
+  const byId = new Map(entries.map((e) => [e.card.id, e]));
+  const sel = entries.find((e) => e.sel);
+  const anchor = (entries.find((e) => e.card.anchor_pt) || { card: {} }).card.anchor_pt || null;
+  const pts = entries.filter((e) => Number.isFinite(e.card.lat) && Number.isFinite(e.card.lng))
+    .map((e) => ({ id: e.card.id, lat: e.card.lat, lng: e.card.lng, label: e.priced.unpriced ? '—' : e.priced.price, total: e.priced.unpriced ? NaN : e.priced.total }));
+  const mm = hotelMap(pts, anchor, size, sel ? sel.card.id : null);
+  if (!mm) return '';
+  const pinBtn = (m, cls) => {
+    const e = byId.get(m.id);
+    return `<button type="button" class="${cls}${e.sel ? ' on' : ''}" data-hmpin="${esc(`${name}|${m.id}`)}" aria-label="${esc(hotelPinLabel(e))}">${cls === 'hmgi' ? `<span class="hmgn">${esc(e.card.name)}</span> ` : ''}<span class="num">${esc(m.label)}</span></button>`;
+  };
+  const items = mm.items.map((it, i) => {
+    const on = it.members.some((m) => byId.get(m.id).sel);
+    const ids = it.members.map((m) => m.id).join(' ');
+    const pos = `left:${it.x}px;top:${it.y}px`;
+    const dot = it.at ? `<span class="hmdot" style="left:${it.at.x}px;top:${it.at.y}px"></span>` : '';
+    if (it.members.length === 1) return `${dot}<span class="hmg${on ? ' on' : ''}" data-hmids="${esc(ids)}" style="${pos}">${pinBtn(it.members[0], 'hmpin')}</span>`;
+    const gid = `${name}_hm_${size}_${i}`;
+    const names = it.members.map((m) => byId.get(m.id).card.name).join(', ');
+    return `${dot}<span class="hmg${on ? ' on' : ''}" data-hmids="${esc(ids)}" style="${pos}"><button type="button" class="hmpin hmgrp${on ? ' on' : ''}" data-hmgrp="${esc(gid)}" aria-expanded="false" aria-controls="${esc(gid)}" aria-label="${esc(`${it.label}: ${names}. Show them.`)}"><span class="num">${esc(it.label)}</span></button><span class="hmgl" id="${esc(gid)}" hidden>${it.members.map((m) => pinBtn(m, 'hmgi')).join('')}</span></span>`;
+  }).join('');
+  return `<div class="hmbox hmbox-${size}">
+    <span class="hmin" style="width:${mm.w}px;height:${mm.h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
+      ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
+      ${items}</span>
+    <small class="mattr">© OpenStreetMap</small>
+  </div>`;
+}
+
+/**
+ * The map view of one city's hotels. entries: [{ card, priced, sel }] in the category's order; labId:
+ * what names the radiogroup. The list comes first (so the pins follow it in the tab order). Side by
+ * side when the step is 640 px or wider (a 1180 px window and up beside the Plans rail); narrower,
+ * the map is drawn above the list.
+ */
+function hotelMapViewHtml(name, labId, entries) {
+  const sel = entries.find((e) => e.sel) || entries.find((e) => e.card.maps);
+  const anchor = (entries.find((e) => e.card.anchor_pt) || { card: {} }).card.anchor_pt;
+  const label = `Map of these hotels${anchor && anchor.name ? ` and ${anchor.name}` : ''}. Each price pin chooses its hotel.`;
+  return `<div class="hmcq"><div class="hmv">
+    <div class="hmlist" role="radiogroup" aria-labelledby="${esc(labId)}">${entries.map((e) => hotelMapRowHtml(name, e)).join('')}</div>
+    <div class="hmap" role="group" aria-label="${esc(label)}">${hotelMapBoxHtml(name, entries, 'desk')}${hotelMapBoxHtml(name, entries, 'phone')}
+      ${sel && sel.card.maps ? `<p class="hmfoot"><a class="ext" href="${esc(sel.card.maps)}" target="_blank" rel="noopener">${esc(`Open ${sel.card.name} in Google Maps`)}</a></p>` : ''}</div>
+  </div></div>`;
+}
+
 /**
  * The "See all N" block for one radio name. kind 'flight' | 'hotel'. items: every offer; view: listView's
  * result; rowHtml(o, i): one row. Closed: the button only.
@@ -2873,7 +2963,14 @@ function mixHtml() {
     }
     // Roadmap #19: hotels priced here, but none passes every check: say so, and where to look.
     const none = all.length && !hp.picks.length ? `<p class="small ash">${esc(NO_HOTEL_PASSES_TEXT)}</p>` : '';
-    const grid = `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${cats.length ? `${name}_cat_${cat.key}` : hid}">${cards}</div>`;
+    const gridLab = cats.length ? `${name}_cat_${cat.key}` : hid;
+    // The map-first option (Designer): a Grid · Map toggle when a shown hotel has coordinates; kept with the place.
+    const mapped = shown.some((p) => Number.isFinite(p.offer.lat) && Number.isFinite(p.offer.lng));
+    const asMap = mapped && hotelView(st, name) === 'map';
+    const toggle = mapped ? hotelViewToggleHtml(name, asMap ? 'map' : 'grid') : '';
+    const grid = toggle + (asMap
+      ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
+      : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
     const tools = cats.length && (more > 0 || cat.key !== 'rec')
       ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
     const panel = cats.length
@@ -3046,7 +3143,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -3140,6 +3237,7 @@ function wireMix() {
     redrawMix(`#${CSS.escape(b.dataset.more)}_list [data-i="${from}"] .mradio:not([disabled]), #${CSS.escape(b.dataset.more)}_list .mlmore`);
   }));
   wireCategories(box, st);
+  wireHotelMap(box, st);
   // Roadmap #17 + audit 3: Compare ticks (2 per part); the tray opens the side-by-side; Clear.
   box.querySelectorAll('[data-cmp]').forEach((b) => b.addEventListener('click', (ev) => {
     st.ptr = 0;
@@ -3178,6 +3276,64 @@ function wireMix() {
   if (rv) rv.addEventListener('click', reviewMix);
   if (!S.result.multi && st.step === 'flight') wireCabins(box, st);
   wirePhotos(box);
+}
+
+/**
+ * The map-first hotel step: the Grid · Map toggle; a row hovered or focused lifts its pin; a pin
+ * (or a hotel in an opened group) chooses that hotel and brings its row into view; a group opens
+ * and closes on tap (Escape closes it).
+ */
+function wireHotelMap(box, st) {
+  box.querySelectorAll('[data-hview]').forEach((b) => b.addEventListener('click', () => {
+    const [name, v] = b.dataset.hview.split('|');
+    if (hotelView(st, name) === v) return;
+    if (!st.views) st.views = {};
+    st.views[name] = v;
+    redrawMix(`[data-hview="${CSS.escape(b.dataset.hview)}"]`);
+    announce(v === 'map' ? 'Showing the hotels on a map.' : 'Showing the hotels as a grid.');
+  }));
+  box.querySelectorAll('[data-hmrow]').forEach((row) => {
+    const wrap = row.closest('.hmv');
+    const sel = `.hmg[data-hmids~="${CSS.escape(row.dataset.hmrow)}"]`;
+    const lift = (on) => wrap.querySelectorAll(sel).forEach((g) => g.classList.toggle('lift', on));
+    row.addEventListener('pointerenter', () => lift(true));
+    row.addEventListener('pointerleave', () => lift(row.contains(document.activeElement)));
+    row.addEventListener('focusin', () => lift(true));
+    row.addEventListener('focusout', () => lift(false));
+  });
+  box.querySelectorAll('[data-hmpin]').forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.hmpin;
+    const [name, ...rest] = key.split('|');
+    const id = rest.join('|');
+    const m = /^mixh(\d?)$/.exec(name);
+    const radio = [...b.closest('.hmv').querySelectorAll('.hmlist .mradio')].find((r) => r.value === id);
+    if (m && radio && !radio.disabled && !radio.checked) {
+      st.note = null;
+      if (m[1] === '') st.s = id; else st.s[Number(m[1])] = id;
+      redrawMix(null);
+      // Focus stays on the pin in the box on screen (or on its group, now closed).
+      const seen = (x) => x.offsetParent !== null;
+      const pin = [...document.querySelectorAll(`#mixWrap [data-hmpin="${CSS.escape(key)}"]`)].find(seen)
+        || [...document.querySelectorAll(`#mixWrap .hmg[data-hmids~="${CSS.escape(id)}"] .hmgrp`)].find(seen);
+      if (pin) pin.focus({ preventScroll: true });
+      const nm = radio.closest('.hmrow').querySelector('.hmname');
+      announce(`${nm ? nm.textContent : 'Hotel'} chosen.`);
+    }
+    const row = document.querySelector(`#mixWrap .hmrow[data-hmrow="${CSS.escape(id)}"]`);
+    if (row) row.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  }));
+  box.querySelectorAll('[data-hmgrp]').forEach((b) => {
+    const g = b.closest('.hmg');
+    const panel = g.querySelector('.hmgl');
+    const set = (open) => { b.setAttribute('aria-expanded', String(open)); panel.hidden = !open; g.classList.toggle('open', open); };
+    b.addEventListener('click', () => set(b.getAttribute('aria-expanded') !== 'true'));
+    g.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || b.getAttribute('aria-expanded') !== 'true') return;
+      ev.stopPropagation();
+      set(false);
+      b.focus();
+    });
+  });
 }
 
 /**

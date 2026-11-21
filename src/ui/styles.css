@@ -70,6 +70,8 @@
 
   /* One page themes (Kamal, round 2): decoration only (rings, a faint chat tint); text stays ink and ash. */
   --th-coastal:#3F7F9E; --th-alpine:#4E7A5A; --th-desert:#B07A45; --th-city:#6B5B9A;
+  /* The same hues for text, buttons and rings: >= 4.5:1 on bg, sheet, mist and tint (docs/design/themes.md). */
+  --th-coastal-ink:#2B6480; --th-alpine-ink:#3A6446; --th-desert-ink:#87592B; --th-city-ink:#5E4E8E;
 }
 [data-theme="dark"]{
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
@@ -77,6 +79,7 @@
   --mist:#2A2A28; --line-strong:#3D3C39; --tint:#1E1E1C; --terra:#E08A62;
   --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
   --th-coastal:#7FB6D1; --th-alpine:#8FBF9A; --th-desert:#D9A774; --th-city:#A797D6;
+  --th-coastal-ink:#7FB6D1; --th-alpine-ink:#8FBF9A; --th-desert-ink:#D9A774; --th-city-ink:#A797D6;
   --shadow-1:0 0 0 1px var(--mist);
   --shadow-2:0 0 0 1px var(--mist);
   --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
@@ -2070,3 +2073,30 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   body.opdock .opsite{max-width:none;padding:var(--s-6) var(--gutter)}
   body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 1280px) / 2 + var(--gutter)))}
 }
+
+/* ---- Kamal, round 4: themes through the journey (docs/design/themes.md; desktop first, phones unchanged) ---- */
+/* The ink of each theme: buttons, the chosen ring, focus rings and the accent text (via --terra). Classic keeps ink and terra. */
+:root{--op-btn:var(--ink)}
+[data-op-theme="coastal"]{--op-btn:var(--th-coastal-ink);--terra:var(--th-coastal-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 230C240 190 480 270 720 230S1200 190 1440 230V320H0Z' fill-opacity='.55'/%3E%3Cpath d='M0 270C200 245 420 295 720 268S1180 240 1440 270V320H0Z'/%3E%3Cpath d='M0 190C260 160 520 220 760 190S1220 160 1440 192' fill='none' stroke='black' stroke-width='2' stroke-opacity='.6'/%3E%3C/svg%3E")}
+[data-op-theme="alpine"]{--op-btn:var(--th-alpine-ink);--terra:var(--th-alpine-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200V320H0Z' fill-opacity='.35'/%3E%3Cpath d='M0 290L180 230L330 270L500 200L660 260L820 215L980 275L1150 220L1300 260L1440 235V320H0Z'/%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
+[data-op-theme="desert"]{--op-btn:var(--th-desert-ink);--terra:var(--th-desert-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 240Q300 170 620 235T1440 225V320H0Z' fill-opacity='.45'/%3E%3Cpath d='M0 285Q360 235 760 280T1440 270V320H0Z'/%3E%3C/svg%3E")}
+[data-op-theme="city"]{--op-btn:var(--th-city-ink);--terra:var(--th-city-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 320V262H50V230H90V250H140V190H175V172H200V190H240V240H290V210H330V150H360V138H380V150H410V226H470V250H520V200H560V232H610V176H650V240H700V218H760V160H790V142H815V160H850V236H900V206H950V250H1000V188H1040V228H1090V170H1120V152H1150V170H1190V244H1240V214H1290V246H1340V198H1380V236H1440V320Z'/%3E%3C/svg%3E")}
+/* (1) a faint scene at the bottom of the window, behind the page only (cards, bars and the chat sit on their own surfaces). */
+html[data-op-theme] body::before{content:"";position:fixed;left:0;right:0;bottom:0;height:38vh;z-index:-1;pointer-events:none;background:var(--op-accent);opacity:.07;-webkit-mask:var(--op-scene) bottom / 100% 100% no-repeat;mask:var(--op-scene) bottom / 100% 100% no-repeat}
+html[data-op-theme="classic"] body::before{top:0;height:auto;background:var(--line-strong);opacity:.5;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat}
+@media print{html[data-op-theme] body::before{display:none}}
+/* (3) the theme marks the journey: steps, rows, choices, the total and Book, links, the send button, focus. */
+.op{--ring-sel:0 0 0 2px var(--op-btn);--ring-sel-in:inset 0 0 0 2px var(--op-btn);--ring-op:inset 0 0 0 1px var(--op-btn)}
+.oppi.done .opps{color:var(--op-btn);font-weight:500}
+.oppi.now .oppb{border-bottom-color:var(--op-btn)}
+.opfold{border-left:3px solid var(--op-btn)}
+.op .opchoose:not(.ghost),.op .mixbar .btn:not([disabled]),.opbook #bookBtn,.askp.opchat .opgo{background:var(--op-btn);color:var(--sheet)}
+.op .opchoose:not(.ghost):hover,.op .mixbar .btn:not([disabled]):hover,.opbook #bookBtn:hover,.askp.opchat .opgo:hover{background:var(--op-btn);filter:brightness(1.08)}
+.op .opchoose.ghost{background:var(--sheet);color:var(--op-btn);box-shadow:var(--ring-op)}
+.op .mradio{accent-color:var(--op-btn)}
+.opbook .pbar{border-top:2px solid var(--op-accent)}
+.op .ul,.op a.ul{text-decoration-color:var(--op-accent)}
+.op .s-now .si::before{border-top-color:var(--op-btn)}
+/* (4) the plan's small flourish: the theme's emoji and a short rule in its colour. */
+.opflourish{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);font-size:var(--fs-body)}
+.opflourish::after{content:"";width:48px;height:2px;background:var(--op-btn);border-radius:var(--r-pill)}

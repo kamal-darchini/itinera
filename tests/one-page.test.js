@@ -855,3 +855,61 @@ test('Round 3 (4): beside the docked chat the page uses the width, one left edge
   assert.match(css, /\.op\{max-width:760px;margin:0 auto;padding:var\(--s-6\) var\(--gutter\)/, 'the same gutter on the column');
   assert.match(css, /@container \(min-width:62rem\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/, 'hotels 3–4 a row once wide');
 });
+
+// ---- Kamal, round 4: themes through the journey (docs/design/themes.md) ---------------------------
+
+test('Round 4 (3): each theme\'s ink (buttons, rings, accent text) is >= 4.5:1 on every surface, light and dark, and white/sheet text on it too', () => {
+  const tok = readTokens(css);
+  for (const mode of ['light', 'dark']) {
+    const T = tok[mode];
+    const tk = (k) => T[k] || T[`--${k}`];
+    for (const id of ['coastal', 'alpine', 'desert', 'city']) {
+      const ink = tk(`th-${id}-ink`);
+      assert.ok(ink, `${id} ${mode} ink`);
+      for (const s of ['bg', 'sheet', 'sheet-2', 'mist', 'tint']) assert.ok(contrastRatio(ink, tk(s)) >= 4.5, `${id} ${mode} on ${s}: ${contrastRatio(ink, tk(s)).toFixed(2)}`);
+    }
+  }
+  const r4 = css.slice(css.indexOf('/* ---- Kamal, round 4'));
+  for (const id of ['coastal', 'alpine', 'desert', 'city']) assert.match(r4, new RegExp(`\\[data-op-theme="${id}"\\]\\{--op-btn:var\\(--th-${id}-ink\\);--terra:var\\(--th-${id}-ink\\)`), id);
+  for (const sel of ['.oppi.now .oppb{border-bottom-color:var(--op-btn)}', '.opfold{border-left:3px solid var(--op-btn)}', '.op .mradio{accent-color:var(--op-btn)}', '.opbook .pbar{border-top:2px solid var(--op-accent)}']) assert.ok(r4.includes(sel), sel);
+  assert.match(r4, /\.op \.opchoose:not\(\.ghost\),\.op \.mixbar \.btn:not\(\[disabled\]\),\.opbook #bookBtn,\.askp\.opchat \.opgo\{background:var\(--op-btn\);color:var\(--sheet\)\}/);
+  assert.match(r4, /\.op\{--ring-sel:0 0 0 2px var\(--op-btn\)/, 'the chosen card in the theme');
+});
+
+test('Round 4 (1): a faint scene per theme, an SVG shape masked over the theme\'s colour at 7% (no colour in the shape), fixed behind the page; text keeps its contrast', () => {
+  const r4 = css.slice(css.indexOf('/* ---- Kamal, round 4'));
+  assert.doesNotMatch(r4, /#[0-9a-f]{3,6}\b/i, 'no raw colour: the shapes carry none');
+  for (const id of ['coastal', 'alpine', 'desert', 'city']) assert.match(r4, new RegExp(`\\[data-op-theme="${id}"\\][^\\n]*--op-scene:url\\("data:image/svg\\+xml,`), id);
+  assert.match(r4, /html\[data-op-theme\] body::before\{content:"";position:fixed;left:0;right:0;bottom:0;height:38vh;z-index:-1;pointer-events:none;background:var\(--op-accent\);opacity:\.07;/);
+  assert.match(r4, /html\[data-op-theme="classic"\] body::before\{[^}]*repeat/, 'Classic: a faint paper grid');
+  const tok = readTokens(css);
+  for (const mode of ['light', 'dark']) {
+    const T = tok[mode];
+    const tk = (k) => T[k] || T[`--${k}`];
+    for (const id of ['coastal', 'alpine', 'desert', 'city']) {
+      const bg = blend(tk(`th-${id}`), tk('bg'), 0.07);
+      for (const fg of [tk('ink'), tk('ash')]) assert.ok(contrastRatio(fg, bg) >= 4.5, `${id} ${mode}: ${contrastRatio(fg, bg).toFixed(2)}`);
+    }
+  }
+});
+
+test('Round 4 (2, 4): the emoji beside the theme\'s name; the searching line in the theme\'s words, replaced by the outcome; the plan\'s flourish', async () => {
+  const be = backend(null, { prefs: null });
+  const { dom } = start('#/', { theme: false, backend: be });
+  try {
+    await until(() => document.querySelector('.opthemes'), 'the picker');
+    for (const c of document.querySelectorAll('.opthc')) assert.ok(c.querySelector('.opthe').textContent.trim() && c.querySelector('.opthn').textContent.trim(), 'emoji and name');
+    document.querySelector('input[value="coastal"]').dispatchEvent(new Event('change', { bubbles: true }));
+    assert.match(lastTurn(), /^🌊 Coastal it is\./);
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'searching', 'searching');
+    assert.match(lastTurn(), /while the tide comes in/);
+    await until(() => state() === 'results', 'results');
+    assert.equal(turns().filter((t) => /tide comes in/.test(t)).length, 0, 'the line made way for the outcome');
+    while (document.querySelector('#mixWrap [data-step]')) click(document.querySelector('#mixWrap [data-step]'));
+    click(document.getElementById('mixReview'));
+    assert.equal(state(), 'plan');
+    const fl = document.querySelector('#sec-plans .opflourish');
+    assert.ok(fl && fl.getAttribute('aria-hidden') === 'true' && /🌊/.test(fl.textContent));
+  } finally { dom.restore(); }
+});

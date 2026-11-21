@@ -5076,7 +5076,7 @@ function opPickTheme(id, skipped = false) {
   try { localStorage.setItem(OP_THEME_KEY, t.id); } catch { /* the tab keeps it */ }
   if (BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: t.id })).catch(() => {});
   askEndWidget('theme');
-  askSay(skipped ? 'Classic for now. Say "change theme" any time.' : `${t.name} it is. Say "change theme" any time.`);
+  askSay(skipped ? `${t.emoji} Classic for now. Say "change theme" any time.` : `${t.emoji} ${t.name} it is. Say "change theme" any time.`);
 }
 /** The theme on the first visit: this browser's, else the user's (Firestore), else ask with the picker. */
 async function opLoadTheme() {
@@ -5213,12 +5213,13 @@ function opAfterReply(actions, message) {
 function opSearchStarted() {
   opSaveDraft();
   opDraw();
-  askSay(OP_COPY.searching);
+  OP.searchLine = themeOf(OP.theme).searching || OP_COPY.searching; // round 4: the theme's own words, once
+  askSay(OP.searchLine);
 }
 
 /** Polish #12: the search's outcome takes the place of its "Searching now" line (no stale turn above it). */
 function opSayOutcome(text) {
-  if (!askReplaceNote(OP_COPY.searching, text)) askSay(text);
+  if (!askReplaceNote(OP.searchLine || OP_COPY.searching, text)) askSay(text);
 }
 
 /** The search ended: results in place (the run's link replaces #/), or what stopped it, in words. */
@@ -5692,7 +5693,8 @@ function opDrawPlan(key) {
   const panel = scratch.querySelector('.panel');
   const ph = scratch.querySelector('.ph');
   opDropPlanSections();
-  const plans = opPlansSection('<h2 class="oph sr" tabindex="-1">Your plan</h2>');
+  // Round 4: the plan's one flourish: the theme's emoji and a short rule in its colour (decorative).
+  const plans = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your plan</h2><p class="opflourish" aria-hidden="true">${esc(themeOf(OP.theme).emoji)}</p>`);
   opShowProgress();
   if (ph) plans.appendChild(ph);
   const box = opById('opSecs');

@@ -317,10 +317,10 @@ export function countControls(root) {
 // tint behind the conversation), an avatar beside the AI's turns and a matching loading line. Text
 // stays ink and ash, so contrast (#81) holds in every theme, light and dark.
 export const OP_THEMES = [
-  { id: 'classic', name: 'Classic', emoji: '🧭', feel: 'Quiet ink and paper.', loading: 'Reading your trip…' },
-  { id: 'coastal', name: 'Coastal', emoji: '🌊', feel: 'Sea air and soft blues.', loading: 'Reading the tides of your trip…' },
-  { id: 'alpine', name: 'Alpine', emoji: '⛰️', feel: 'Crisp light, pine green.', loading: 'Charting the trail…' },
-  { id: 'desert', name: 'Desert', emoji: '🌵', feel: 'Warm sand, slow afternoons.', loading: 'Following the dunes…' },
-  { id: 'city', name: 'City lights', emoji: '🌃', feel: 'Late evenings, a touch of violet.', loading: 'Checking the city lights…' },
+  { id: 'classic', name: 'Classic', emoji: '🧭', feel: 'Quiet ink and paper.', loading: 'Reading your trip…', searching: 'Searching now. About 40 seconds.' },
+  { id: 'coastal', name: 'Coastal', emoji: '🌊', feel: 'Sea air and soft blues.', loading: 'Reading the tides of your trip…', searching: 'Searching now. About 40 seconds, while the tide comes in.' },
+  { id: 'alpine', name: 'Alpine', emoji: '⛰️', feel: 'Crisp light, pine green.', loading: 'Charting the trail…', searching: 'Searching now. About 40 seconds to the top.' },
+  { id: 'desert', name: 'Desert', emoji: '🌵', feel: 'Warm sand, slow afternoons.', loading: 'Following the dunes…', searching: 'Searching now. About 40 seconds, slow and steady.' },
+  { id: 'city', name: 'City lights', emoji: '🌃', feel: 'Late evenings, a touch of violet.', loading: 'Checking the city lights…', searching: 'Searching now. About 40 seconds, as the lights come on.' },
 ];
 export const themeOf = (id) => OP_THEMES.find((t) => t.id === id) || OP_THEMES[0];

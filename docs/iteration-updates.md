@@ -2,6 +2,12 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Ask Itinera (#29) merge and canary (2026-11-21, canary rev 00101, not promoted)
+- **What:** the chat panel (Home, trip, Plans, Plan) merged onto sign-in (#90), #23, the timeline, any city and the come-back fix. POST /api/ask is behind the sign-in (401 without a session). No panel on /login.
+- **Image build fix:** the Ask UI tests awaited a timer that fake-dom unrefs. Node 22 then ended the test early, so the build failed until the test kept the real timer.
+- **Live check (local, real keys):** 2-city brief from Kamal's text; 1 search; the chat answered a walkability question from the offers and swapped the Porto hotel. "Undo that" was answered without the undo tool (twice), so nothing was undone: not promoted. "Only nonstop" is not available from the chat on 2-city trips.
+- **Spend:** 1 reading, 1 search (Ignav 2 one-ways, LiteAPI), AI layout, 9 chat messages ≈ $0.008. Anthropic total < $0.02.
+
 ## #23 follow-ups (2026-11-21, live rev 00099)
 - **Clearer price-change lines:** on 2-city trips each part is named (flight to Lisbon, Lisbon hotel, flight home) in trip order; with 3+ parts only the moved ones are listed. A pick equal to the suggested plan's pair is told as "suggested", not "you chose". Whole-dollar words; "unchanged" instead of "the same".
 - **When a pick is gone:** the line names the next step ("Choose another flight below.").

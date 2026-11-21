@@ -3,6 +3,13 @@
 _Owner: PL. Last updated 2026-11-20 (rounds 8–9)._
 
 ## Status (pick up here)
+- **2026-11-21 (night 2) — live = rev 00100 still. Ask Itinera (#29) canary = rev 00101 (`4852a65`), NOT promoted.**
+  - Merged the chat onto sign-in + the come-back hotfix; 816/816 tests (Node 22 and 26), tsc and next build clean. The image build first failed: Ask UI tests awaited fake-dom's unref'd timer, which ends the event loop on Node 22; fixed in the test.
+  - Canary without sign-in: /login renders, /api/ask and /api/trips → 401, /api/health OK.
+  - Local live check (localhost, real keys, memory store): Kamal's Lisbon+Porto text → 2-city brief (Lisbon 3 + Porto 3, no "Come"); 1 search → Plans → Plan; the chat stays in view while scrolling at 1280 and 375 px; no app console errors. A page question was answered well; "use Timbre Virtudes for Porto" swapped the hotel.
+  - **Blocker:** "Undo that" was answered "Undoing the last change…" twice with no `undo_last_change` call, so nothing was undone. A prompt rule ("never say a change is made without calling its tool") is on branch `ask-undo-prompt` (`e7935f1`, tests pass). It didn't help on the retry, which had the bad reply in its history. Not verified, not deployed.
+  - Also: "only nonstop" on the 2-city Plans → "can't filter from chat for 2-city trips yet" (honest, but a gap). "Make it 4 nights in Porto" couldn't be checked: the local server had restarted and lost the run (memory store). The reply to "No" was right, and no search ran.
+  - **Next:** fix undo (tool call guaranteed: code, not the prompt), re-check on a fresh canary, then promote: `--to-revisions <new>=100`, remove the canary tag, `--set-tags stable=<new>`, git tag `stable-2026-11-21`. Rollback afterwards: `gcloud run services update-traffic itinera --region us-west1 --to-tags stable=100`.
 - **2026-11-21 (late) — live = rev 00100: password sign-in (#90), the URL is public behind it.** main `1be4ec7`+.
   - https://itinera-1040045265193.us-west1.run.app → /login; every page and API needs a session (APIs 401 without one); /api/health stays open. Fails closed without the two secrets.
   - Kamal's login is in `itinera-logins` v1. **Kamal to check:** sign in on a phone → Home → a saved trip.

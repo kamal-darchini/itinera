@@ -10,7 +10,8 @@ import { MemoryStore } from '../../lib/store/memory.ts';
 import { packJson, snapshotResult } from '../../lib/trip.ts';
 import { askItinera, askRoundUsd, buildAskRequest, readReply, ASK_MAX_TOKENS } from '../../lib/ask/loop.ts';
 import { askTools, askReplySchema, askSystemPrompt } from '../../lib/ask/schema.ts';
-import { askSnapshot, estTokens, shownItems } from '../../lib/ask/snapshot.ts';
+import { askSnapshot, estTokens, cleanPage, SNAP_CAP_TOKENS } from '../../lib/ask/snapshot.ts';
+import { briefOps } from '../../lib/ask/tools.ts';
 import { buildEvidence, checkParts, unvouched, LEFT_OUT_TEXT } from '../../lib/ask/guard.ts';
 import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json, recorded } from './helpers.ts';
 
@@ -42,7 +43,7 @@ async function storedRun(o: { live?: boolean; liteapiStay?: string } = {}) {
 
 const schemaDefaults: Record<string, any> = {
   filter_current_results: { flight_filters: [], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 },
-  propose_brief_change: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: '', cabin: 'unchanged', budget_usd: -1, area: '' },
+  propose_brief_change: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: '', city_nights: [], cabin: 'unchanged', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [] },
 };
 const usage = (req: any) => {
   // As the API would bill it: the system prompt + tools are the cached prefix, the rest is new.
@@ -50,6 +51,8 @@ const usage = (req: any) => {
   return { input_tokens: Math.max(0, estTokens(req) - prefix), cache_read_input_tokens: prefix, cache_creation_input_tokens: 0, output_tokens: 250 };
 };
 const textReply = (reply: any, req: any) => ({ body: { content: [{ type: 'text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }], stop_reason: 'end_turn', usage: usage(req) } });
+/** The snapshot the model was sent (the first user message's first block). */
+const sentSnapshot = (req: any) => JSON.parse(req.messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
 
 /** A model that plays a script, one entry per round. Records every request it gets. */
 function scriptedModel(script: any[], extra: any[] = []) {
@@ -71,61 +74,66 @@ function scriptedModel(script: any[], extra: any[] = []) {
       }
       if (step.raw) return textReply(step.raw, req);
       if (step.tools) {
-        return { body: { content: step.tools.map((t: any) => ({ type: 'tool_use', id: `tu_${++k}`, name: t.name, input: { ...(schemaDefaults[t.name] || {}), ...t.input } })), stop_reason: 'tool_use', usage: usage(req) } };
+        const pending = sentSnapshot(req).pending_proposal || '';
+        return { body: { content: step.tools.map((t: any) => ({ type: 'tool_use', id: `tu_${++k}`, name: t.name, input: JSON.parse(JSON.stringify({ ...(schemaDefaults[t.name] || {}), ...t.input }).replace(/"\$pending"/g, JSON.stringify(pending))) })), stop_reason: 'tool_use', usage: usage(req) } };
       }
-      const r = { ...step.reply };
-      if (r.proposal_id === '$from_tool') {
-        // The id the last tool result in this conversation returned ("" when none did).
-        let id = '';
-        for (const m of req.messages) for (const b of Array.isArray(m.content) ? m.content : []) if (b.type === 'tool_result') { try { id = JSON.parse(b.content).proposal_id || id; } catch { /* not JSON */ } }
-        r.proposal_id = id;
-      }
-      return textReply(r, req);
+      return textReply(step.reply, req);
     } },
   ]);
   return { fn: f.fn, calls: f.calls, reqs };
 }
 
-async function ask(o: { screen: string; message: string; script: any[]; env?: Record<string, string>; store?: MemoryStore; brief?: any; picked?: any; changes?: any[]; extra?: any[]; roundMs?: number; withRun?: boolean }) {
+type AskOpts = { screen: string; message: string; script: any[]; env?: Record<string, string>; store?: MemoryStore; brief?: any; picked?: any; changes?: any[]; extra?: any[]; roundMs?: number; withRun?: boolean; page?: any; turns?: any[]; last_proposal_id?: string; now?: number };
+async function ask(o: AskOpts) {
   const settings = liveSettings(o.env || {});
   const store = o.store || (await storedRun()).store;
   const { budget } = budgetFor(settings, store);
   const m = scriptedModel(o.script, o.extra);
   const withRun = o.withRun ?? (o.screen === 'plans' || o.screen === 'plan');
-  const r = await askItinera({ screen: o.screen, message: o.message, run_id: withRun ? ID : undefined, brief: o.brief, picked: o.picked, changes: o.changes, today: '2026-11-16' },
-    { settings, budget, store, fetch: m.fn as any, sources: { sample: false }, data, env: o.env || {}, now: () => NOW, roundMs: o.roundMs });
+  const r = await askItinera({ screen: o.screen, message: o.message, run_id: withRun ? ID : undefined, brief: o.brief, picked: o.picked, changes: o.changes, page: o.page, turns: o.turns, last_proposal_id: o.last_proposal_id, today: '2026-11-16' },
+    { settings, budget, store, fetch: m.fn as any, sources: { sample: false }, data, env: o.env || {}, now: () => o.now ?? NOW, roundMs: o.roundMs });
   return { r, m, store, budget };
 }
 
-// ---- The 20 evals (AC-C14) -------------------------------------------------------------------
+/** A reply that proposed a search, then the traveler's answer to it (the tab sends the proposal id). */
+async function proposeThen(store: MemoryStore, first: { message: string; script: any[] }, then: AskOpts) {
+  const one = await ask({ screen: then.screen, message: first.message, script: first.script, store });
+  const id = one.r.body.proposal?.id || '';
+  const turns = [{ role: 'traveler', text: first.message }, { role: 'itinera', text: one.r.body.parts.map((p: any) => p.text).join(' ') }];
+  return { one, two: await ask({ ...then, store, turns, last_proposal_id: then.last_proposal_id ?? id }) };
+}
 
+// ---- The evals (AC-C14) --------------------------------------------------------------------------
+
+const PAGES = json('tests/fixtures/ask-evals.json').pages;
 for (const c of EVALS) {
   test(`eval ${c.id} · ${c.screen} · "${c.message}"`, async () => {
     const { store, brief } = await storedRun({ live: c.id === 12 });
     const before = await store.getCounter(`searches_${DAY}`);
-    const { r, m } = await ask({ screen: c.screen, message: c.message, script: c.script, store, brief: c.screen === 'trip' || c.screen === 'home' ? brief : undefined, picked: c.plan_key ? { plan_key: c.plan_key } : undefined, changes: c.changes, withRun: c.screen === 'plans' || c.screen === 'plan' });
+    const opts: AskOpts = { screen: c.screen, message: c.message, script: c.script, store, brief: c.screen === 'trip' || c.screen === 'home' ? brief : undefined, picked: { ...(c.picked || {}), ...(c.plan_key ? { plan_key: c.plan_key } : {}) }, changes: c.changes, page: c.page ? PAGES[c.page] : undefined, withRun: c.screen === 'plans' || c.screen === 'plan' };
+    const { r, m } = c.before ? (await proposeThen(store, c.before, opts)).two : await ask(opts);
     const e = c.expect;
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.log.tools, e.tools, 'tools executed');
+    assert.deepEqual(r.body.actions.map((a: any) => a.type), e.actions, 'actions');
     assert.equal(r.log.proposal, e.proposal, 'proposal');
     assert.deepEqual([...new Set(r.body.parts.map((p: any) => p.source))].sort(), [...e.sources].sort(), 'sources');
     assert.equal(r.log.dropped_parts, e.dropped, 'facts check');
     if (e.chips !== undefined) assert.equal(r.body.proposal.chips.length, e.chips, JSON.stringify(r.body.proposal));
     if (e.cites) assert.deepEqual(r.body.cites.map((x: any) => x.id), e.cites);
-    if (e.cite_link) assert.ok(r.body.cites.some((x: any) => x.url && x.source), 'a "View on" link for the cited offer');
-    if (e.follow_ups !== undefined) assert.equal(r.body.follow_ups.length, e.follow_ups);
-    if (e.dropped_proposal) assert.equal(r.log.dropped_proposal, true);
-    if (e.says) assert.ok(r.body.parts.some((p: any) => p.text.includes(e.says)));
     if (e.no_figures) for (const p of r.body.parts) assert.doesNotMatch(p.text.replace(LEFT_OUT_TEXT, ''), /\$\s?\d|\d:\d\d/);
     if (e.tool_error) assert.ok(r.log.calls.some((x: any) => !x.ok), 'a tool answered with an error the model could relay');
     if (e.final_round_no_tools) assert.deepEqual(m.reqs.at(-1).tool_choice, { type: 'none' });
-    // G1: no tool searched, nothing but the model was called (a city guide miss is one Haiku call, through the guard).
-    assert.equal(await store.getCounter(`searches_${DAY}`), before, 'no search');
+    for (const s of e.snapshot_has || []) assert.ok(m.reqs[0].messages[0].content[0].text.includes(s), `snapshot has ${s}`);
+    // The chat itself never searches: a search is an action the page runs, and only after a yes.
+    assert.equal(await store.getCounter(`searches_${DAY}`), before, 'no search from the server');
     for (const call of m.calls) assert.equal(call.url, ANTHROPIC);
-    // Every cite chip is code-built from the stored offer.
-    for (const x of r.body.cites) assert.ok(x.text && !/undefined|NaN/.test(x.text));
+    if (!e.actions.includes('search')) assert.ok(!r.body.actions.some((a: any) => a.type === 'search'));
+    // Replies are plain text: no chips, no follow-ups, no buttons.
+    assert.deepEqual(Object.keys(r.body).sort(), ['actions', 'cites', 'parts', 'proposal', 'tools']);
   });
 }
+
 
 // ---- Guardrails -------------------------------------------------------------------------------
 
@@ -151,23 +159,94 @@ test('AC-C1: a question changes nothing: no search, no provider call, the run an
   assert.equal(m.calls.length, 2); // two model rounds, nothing else
 });
 
-test('AC-C6 (G2): a proposal_id no tool made shows no card; a real one carries the code-made chips, not the model\'s words', async () => {
-  const fake = await ask({ screen: 'plans', message: 'Make it cheaper', script: EVALS[18].script });
-  assert.equal(fake.r.body.proposal, null);
-  const real = await ask({ screen: 'plans', message: 'Make it 5 nights and add my son, 9', script: EVALS[4].script });
-  assert.deepEqual(real.r.body.proposal.chips, ['7 → 5 nights', '2 adults → 2 adults, 1 child (9)']);
-  assert.equal(real.r.body.proposal.cost, 'paid');
-  assert.deepEqual(real.r.body.proposal.ops.map((o: any) => o.field), ['dates', 'travelers']);
-  assert.equal(real.r.body.proposal.searches_left, 99); // the fixture's own search used one
+
+test('G1: run_search starts only the previous reply\'s proposal, once, within 30 min and the searches left; a new request proposes again', async () => {
+  const { store } = await storedRun();
+  const propose = { message: 'Make it 5 nights', script: EVALS[21].before.script };
+  const yes = [{ tools: [{ name: 'run_search', input: { proposal_id: '$pending' } }] }, { reply: { parts: [{ text: 'Searching again now.', source: 'our_data' }], cites: [] } }];
+  // The yes: one search action, with the preview's own ops (code-made, G2).
+  const ok = await proposeThen(store, propose, { screen: 'plans', message: 'yes', script: yes });
+  assert.deepEqual(ok.one.r.body.proposal.chips, ['7 → 5 nights']);
+  assert.deepEqual(ok.one.r.body.actions, []);
+  const action = ok.two.r.body.actions[0];
+  assert.equal(action.type, 'search');
+  assert.deepEqual(action.ops, [{ field: 'dates', value: { start: '2027-10-04', end: '2027-10-09' } }]);
+  // The same yes again: already used.
+  const again = await ask({ screen: 'plans', message: 'yes', script: yes, store, last_proposal_id: ok.one.r.body.proposal.id });
+  assert.deepEqual(again.r.body.actions, []);
+  assert.match(JSON.stringify(again.m.reqs[1].messages.at(-1).content), /already ran/);
+  // A proposal from an older reply (the tab sends only the previous reply's id).
+  const older = await proposeThen(store, propose, { screen: 'plans', message: 'yes', script: yes, last_proposal_id: '' });
+  assert.deepEqual(older.two.r.body.actions, []);
+  // Too old.
+  const late = await proposeThen(store, propose, { screen: 'plans', message: 'yes', script: yes, now: NOW + 31 * 60 * 1000 });
+  assert.deepEqual(late.two.r.body.actions, []);
+  // No searches left today.
+  const s2 = (await storedRun()).store;
+  await s2.increment(`searches_${DAY}`, 200);
+  const none = await proposeThen(s2, propose, { screen: 'plans', message: 'yes', script: yes });
+  assert.deepEqual(none.two.r.body.actions, []);
+  assert.match(JSON.stringify(none.two.m.reqs[1].messages.at(-1).content), /search limit/);
 });
 
-test('AC-C4: a free filter proposal is code-made from the pool already found, with no provider call', async () => {
-  const { r, m } = await ask({ screen: 'plans', message: 'Cheaper hotel please', script: EVALS[3].script });
-  assert.equal(r.body.proposal.kind, 'filter');
-  assert.equal(r.body.proposal.cost, 'free');
-  assert.deepEqual(r.body.proposal.view.hotel_sort, 'price');
-  assert.deepEqual(r.body.proposal.chips, ['Hotels by price']);
-  for (const c of m.calls) assert.equal(c.url, ANTHROPIC);
+test('free actions are code-made and apply at once: a filter, a swap, an undo; none on a miss', async () => {
+  const f = await ask({ screen: 'plans', message: 'Cheaper hotel please', script: EVALS[3].script });
+  assert.deepEqual(f.r.body.actions, [{ type: 'filter', what: 'Showing hotels by price', view: { flight_filters: [], hotel_filters: [], hotel_sort: 'price', max_total_usd: -1 } }]);
+  const sw = await ask({ screen: 'plans', message: 'Use the second hotel instead', script: EVALS[20].script, picked: { flight_id: 'lis-ua', hotel_id: 'lis-miradouro' } });
+  assert.deepEqual(sw.r.body.actions, [{ type: 'choose', what: 'Hotel: Casa Graça', kind: 'hotel', id: 'lis-casa-graca' }]);
+  const bad = await ask({ screen: 'plans', message: 'Use that one', script: [{ tools: [{ name: 'choose_option', input: { kind: 'hotel', id: 'lis-nope' } }] }, { reply: { parts: [{ text: 'That one is not in these results.', source: 'missing' }], cites: [] } }] });
+  assert.deepEqual(bad.r.body.actions, []);
+  const none = await ask({ screen: 'plans', message: 'Undo', script: EVALS[15].script, changes: [] });
+  assert.deepEqual(none.r.body.actions, []);
+  assert.match(JSON.stringify(none.m.reqs[1].messages.at(-1).content), /nothing to undo/);
+});
+
+test('propose_brief_change covers every brief field: dates, nights, people and ages, cities, nights per city, budget, cabin, wishes, walk, area, class, thresholds', async () => {
+  const { brief } = await storedRun();
+  const places = data.places;
+  const r: any = briefOps(brief, {
+    nights: -1, start: '2027-10-05', end: '', adults: 3, children_ages: [9], children_mode: 'add', origin_city: 'Boston', destination_city: '', city_nights: [], cabin: 'premium_economy', budget_usd: 5000, area: 'Alfama',
+    toggles: [{ name: 'nonstop_only', state: 'if_possible', time: '', walk_min: -1 }, { name: 'depart_after', state: 'on', time: '10:00', walk_min: -1 }, { name: 'walkable', state: 'on', time: '', walk_min: 10 }, { name: 'free_cancellation_only', state: 'on', time: '', walk_min: -1 }],
+    hotel_min_stars: 4, prefs: [{ key: 'max_layover_min', value: 240 }, { key: 'min_review', value: 8.5 }],
+  }, places, data.config);
+  assert.ok(!r.error, r.error);
+  const b = r.brief;
+  assert.deepEqual([b.dates.start, b.dates.end, b.dates.nights], ['2027-10-05', '2027-10-12', 7]);
+  assert.deepEqual([b.travelers.adults, b.travelers.children], [3, [9]]);
+  assert.equal(b.origin.value, 'boston');
+  assert.equal(b.cabin.value, 'premium_economy');
+  assert.equal(b.budget.amount, 5000);
+  assert.equal(b.prefs.area.name, 'Alfama');
+  assert.deepEqual([b.toggles.nonstop_only.on, b.toggles.nonstop_only.strength], [true, 'soft']);
+  assert.deepEqual([b.toggles.depart_after.on, b.toggles.depart_after.value], [true, '10:00']);
+  assert.deepEqual([b.toggles.walkable.on, b.toggles.walkable.max_walk_min], [true, 10]);
+  assert.equal(b.toggles.free_cancellation_only.on, true);
+  assert.deepEqual([b.toggles.hotel_class.on, b.toggles.hotel_class.min_stars], [true, 4]);
+  assert.deepEqual([b.prefs.max_layover_min.value, b.prefs.min_review.value], [240, 8.5]);
+  assert.equal(r.chips.length, 13, r.chips.join(' | '));
+  // The ops replay to the same brief (the page applies them with the same setBriefField).
+  const { setBriefField } = await import('../../src/intake/parse.js');
+  const replay = r.ops.reduce((x: any, o: any) => setBriefField(x, o.field, o.value, places), brief);
+  assert.deepEqual(replay, b);
+  // A 2-city trip's nights per city, and back to one city.
+  const { parseTrip } = await import('../../src/intake/parse.js');
+  let two = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', places, '2026-11-16', { multiCity: true });
+  two = setBriefField(two, 'city_nights', [4, 3], places);
+  const split: any = briefOps(two, { city_nights: [3, 4] }, places, data.config);
+  assert.deepEqual(split.brief.cities.map((c: any) => c.nights), [3, 4]);
+  assert.deepEqual(split.chips, ['Nights per city 4 + 3 → 3 + 4']);
+  const one: any = briefOps(two, { destination_city: 'Porto' }, places, data.config);
+  assert.equal(one.brief.cities, undefined);
+  // Off, and errors in plain words.
+  assert.equal((briefOps(brief, { area: 'Atlantis' }, places, data.config) as any).error.includes('Atlantis'), true);
+  assert.match((briefOps(brief, { adults: 7 }, places, data.config) as any).error, /Up to 6/);
+});
+
+test('AC-C1: on Check your trip a change applies at once (free), with no proposal and no search', async () => {
+  const { store, brief } = await storedRun();
+  const { r } = await ask({ screen: 'trip', message: 'Actually 3 adults', script: [{ tools: [{ name: 'propose_brief_change', input: { adults: 3 } }] }, { reply: { parts: [{ text: 'The trip is now for 3 adults.', source: 'our_data' }], cites: [] } }], store, brief, withRun: false });
+  assert.equal(r.body.proposal, null);
+  assert.deepEqual(r.body.actions, [{ type: 'brief', what: '2 adults → 3 adults', ops: [{ field: 'travelers', value: { adults: 3, children: [] } }] }]);
 });
 
 test('AC-C7: get_hotel reaches the listing with 1 LiteAPI call on a miss and none on a hit; a made-up time is dropped', async () => {
@@ -236,13 +315,13 @@ test('AC-C9: a 5xx is retried once, a 429 never; invalid output and a timeout sh
   assert.equal(await slow.budget.usage().then((u) => u.llm_usd_today), 0, 'failed rounds are not billed');
 });
 
-test('G1: an unknown tool ("search") is refused with a reason; no search, booking or provider call can happen', async () => {
+test('G1: an unknown tool ("book_flight") is refused with a reason; no search, booking or provider call can happen', async () => {
   const { store } = await storedRun();
   const searches = await store.getCounter(`searches_${DAY}`);
   const { r, m } = await ask({ screen: 'plans', message: 'Book the TAP flight', script: EVALS[16].script, store });
   assert.equal(r.status, 200);
-  assert.ok(r.log.calls.some((c) => c.name === 'search_flights' && !c.ok));
-  assert.match(JSON.stringify(m.reqs[1].messages.at(-1).content), /can't search, book or hold/);
+  assert.ok(r.log.calls.some((c) => c.name === 'book_flight' && !c.ok));
+  assert.match(JSON.stringify(m.reqs[1].messages.at(-1).content), /can.t book or hold/);
   assert.equal(await store.getCounter(`searches_${DAY}`), searches);
 });
 
@@ -261,19 +340,43 @@ test('AC-C10: each round reserves through the cost guard and settles to usage; t
   assert.ok(r.log.usd < 0.0025, `typical message $${r.log.usd}`);
 });
 
-test('AC-C10: the snapshot of the largest fixture is ≤ 3,000 tokens and the same inputs give the same text', async () => {
+
+test('AC-C10: the whole page goes in: every plan, every listed id with our facts once, the lines, what is in view; same inputs, same text', async () => {
   const { brief, result } = await storedRun();
-  const make = () => askSnapshot({ screen: 'plans', today: '2026-11-16', searchesLeft: 99, brief, result, places: data.places, picked: { flight_id: 'lis-dl', hotel_id: 'lis-pensao-rossio', plan_key: 'cheapest' }, subject: null, changes: [{ when: 'x', what: 'nights 7 → 6', run_id: '' }], turns: Array.from({ length: 6 }, (_, i) => ({ role: i % 2 ? 'itinera' as const : 'traveler' as const, text: 'x'.repeat(600) })), runId: ID });
-  const snap = make();
-  assert.ok(estTokens(snap) <= 3000, `${estTokens(snap)} tokens`);
+  const page = cleanPage(PAGES.plans_hotels)!;
+  const make = () => askSnapshot({ screen: 'plans', today: '2026-11-16', searchesLeft: 99, brief, result, places: data.places, picked: { flight_id: 'lis-ua', hotel_id: 'lis-miradouro' }, subject: null, changes: [], turns: [], runId: ID, page });
+  const snap: any = make();
   assert.equal(JSON.stringify(make()), JSON.stringify(snap));
-  const shown = shownItems(result, {});
-  assert.ok(shown.flights.length <= 4 && shown.hotels.length <= 8 && shown.plans.length <= 3);
-  assert.deepEqual(shown.plans.map((p: any) => p.key), ['cheapest', 'fastest', 'best_located']);
-  assert.doesNotMatch(JSON.stringify(snap), /search_url|item_url|retrieved_at|"raw"/); // no provider payloads
+  assert.deepEqual(snap.plans.map((p: any) => p.key), ['cheapest', 'fastest', 'best_located']);
+  for (const id of ['lis-ua', 'lis-ac', 'lis-dl']) assert.ok(snap.facts.flights[id], id);
+  for (const id of ['lis-miradouro', 'lis-casa-graca', 'lis-ribeira-flats', 'lis-pensao-rossio', 'lis-rua-nova']) assert.ok(snap.facts.hotels[id], id);
+  assert.deepEqual(snap.in_view, { section: 'All hotels', ids: ['lis-pensao-rossio'] });
+  assert.ok(snap.page.find((s: any) => s.title === 'Compare flights').lines.includes('Delta: $312 more than United'));
+  assert.equal(JSON.stringify(snap).split('"lis-casa-graca":{').length, 2, 'facts once per id');
+  assert.doesNotMatch(JSON.stringify(snap), /search_url|item_url|retrieved_at|"raw"|<[a-z]/); // no provider payloads, no HTML
+  // Without a page digest (an older tab), the plans' items and the best of the rest.
+  const bare: any = askSnapshot({ screen: 'plans', today: '2026-11-16', searchesLeft: 99, brief, result, places: data.places, picked: {}, subject: null, changes: [], turns: [], runId: ID });
+  assert.ok(Object.keys(bare.facts.flights).length <= 4 && Object.keys(bare.facts.hotels).length <= 8);
 });
 
-test('AC-C13: the 7 tool schemas and the reply template have no unions, every field required, and stay small', () => {
+test('AC-C10: a huge page is trimmed to the cap, least relevant first: what is in view stays whole', async () => {
+  const { brief, result } = await storedRun();
+  const hotels = [...Object.values<any>(result.stays_by_window)[0]];
+  const big = { sections: [
+    ...Array.from({ length: 30 }, (_, i) => ({ title: `Section ${i}`, items: hotels.map((s) => ({ kind: 'hotel', id: s.id, text: `${s.name} `.repeat(8) })), lines: Array.from({ length: 50 }, (__, j) => `Line ${i}.${j} ${'words '.repeat(20)}`) })),
+    { title: 'Your hotel', in_view: true, items: hotels.map((s) => ({ kind: 'hotel', id: s.id, text: s.name, in_view: true })), lines: ['In view line'] },
+  ], in_view: { section: 'Your hotel', ids: hotels.map((s) => s.id) } };
+  const snap: any = askSnapshot({ screen: 'plans', today: '2026-11-16', searchesLeft: 99, brief, result, places: data.places, picked: {}, subject: null, changes: [], turns: [], runId: ID, page: cleanPage(big) });
+  assert.ok(estTokens(snap) <= SNAP_CAP_TOKENS, `${estTokens(snap)} tokens`);
+  const inView = snap.page.find((s: any) => s.title === 'Your hotel');
+  assert.equal(inView.items.length, hotels.length);
+  assert.ok(inView.items.every((i: any) => i.text));
+  assert.deepEqual(inView.lines, ['In view line']);
+  assert.ok(snap.page.some((s: any) => s.items_more || s.lines_more), 'trimmed lists say how many more');
+  for (const id of hotels.map((s) => s.id)) assert.ok(snap.facts.hotels[id]);
+});
+
+test('AC-C13: the tool schemas and the reply template have no unions, every field required, and stay small', () => {
   let props = 0; let unions = 0; let optional = 0;
   const walk = (n: any) => {
     if (!n || typeof n !== 'object') return;
@@ -288,16 +391,17 @@ test('AC-C13: the 7 tool schemas and the reply template have no unions, every fi
     for (const v of Object.values(n)) walk(v);
   };
   const tools = askTools();
-  assert.deepEqual(tools.map((t) => t.name), ['get_flight', 'get_hotel', 'city_guide', 'explain_plan', 'compare', 'filter_current_results', 'propose_brief_change']);
+  assert.deepEqual(tools.map((t) => t.name), ['get_flight', 'get_hotel', 'city_guide', 'explain_plan', 'compare', 'filter_current_results', 'choose_option', 'undo_last_change', 'propose_brief_change', 'run_search']);
   for (const t of tools) { assert.equal(t.strict, true); assert.ok(t.description.length > 40); walk(t.input_schema); }
   walk(askReplySchema());
+  assert.deepEqual(Object.keys(askReplySchema().properties), ['parts', 'cites']);
   assert.equal(unions, 0);
   assert.equal(optional, 0);
-  assert.ok(props <= 40, `${props} properties`);
+  assert.ok(props <= 50, `${props} properties`);
   // The cached prefix (system + tools) is frozen: no date, id or number that changes per message.
   const a = JSON.stringify(buildAskRequest('claude-haiku-5-5', [], false).tools) + askSystemPrompt();
   assert.doesNotMatch(a, /20\d\d-\d\d-\d\d/);
-  assert.ok(estTokens({ system: askSystemPrompt(), tools }) < 2600);
+  assert.ok(estTokens({ system: askSystemPrompt(), tools }) < 4000, `${estTokens({ system: askSystemPrompt(), tools })}`);
   assert.doesNotMatch(askSystemPrompt(), /!/);
 });
 
@@ -306,21 +410,21 @@ test('cost: the round price counts cache reads at 0.1× and writes at 1.25×; th
   assert.equal(askRoundUsd({ input_tokens: 1_000_000, output_tokens: 0 }, s), 0.1);
   assert.ok(Math.abs(askRoundUsd({ input_tokens: 0, cache_read_input_tokens: 1_000_000, output_tokens: 0 }, s) - 0.01) < 1e-12);
   assert.ok(Math.abs(askRoundUsd({ input_tokens: 0, cache_creation_input_tokens: 1_000_000, output_tokens: 0 }, s) - 0.125) < 1e-12);
-  // Worst message: 4 rounds of ~7,000 input tokens (uncached) and the full 1,200 output each.
-  const worst = 4 * askRoundUsd({ input_tokens: 7000, output_tokens: ASK_MAX_TOKENS }, s);
-  assert.ok(worst < 0.006, `$${worst}`);
-  assert.ok(40 * worst < s.limits.llmUsdPerDay * 0.2);
+  // Worst message: 4 rounds at the snapshot cap plus the prefix and tool results, uncached, and the full 1,200 output each.
+  const worst = 4 * askRoundUsd({ input_tokens: SNAP_CAP_TOKENS + 4000 + 4000, output_tokens: ASK_MAX_TOKENS }, s);
+  assert.ok(worst < 0.01, `$${worst}`);
+  assert.ok(40 * worst < s.limits.llmUsdPerDay * 0.25);
 });
 
 test('the reply template is checked in code: sizes, sources and types', () => {
   assert.equal(readReply('nope'), null);
   assert.equal(readReply(JSON.stringify({ parts: [] })), null);
-  const r = readReply(JSON.stringify({ parts: [{ text: 'a', source: 'our_data' }, { text: 'b', source: 'made_up' }, { text: 'c', source: 'general' }, { text: 'd', source: 'general' }, { text: 'e', source: 'general' }], cites: [{ kind: 'flight', id: 'x' }, { kind: 'boat', id: 'y' }], proposal_id: 3, follow_ups: ['1', '2', '3', '4'] }))!;
+  const r = readReply(JSON.stringify({ parts: [{ text: 'a', source: 'our_data' }, { text: 'b', source: 'made_up' }, { text: 'c', source: 'general' }, { text: 'd', source: 'general' }, { text: 'e', source: 'general' }], cites: [{ kind: 'flight', id: 'x' }, { kind: 'boat', id: 'y' }], follow_ups: ['1'] }))!;
   assert.deepEqual(r.parts.map((p) => p.text), ['a', 'c', 'd']);
   assert.deepEqual(r.cites, [{ kind: 'flight', id: 'x' }]);
-  assert.equal(r.proposal_id, '');
-  assert.equal(r.follow_ups.length, 3);
+  assert.deepEqual(Object.keys(r), ['parts', 'cites']);
 });
+
 
 test('bad requests are refused before any call', async () => {
   for (const body of [{ screen: 'search', message: 'x' }, { screen: 'plans', message: '' }, { screen: 'plans', message: 'x'.repeat(601) }]) {

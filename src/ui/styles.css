@@ -1794,7 +1794,7 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
    Desktop ≥ 1100 px: a non-modal panel docked right, card surface, a hairline left edge, no
    shadow; the page takes the margin so no price is covered. Below (phones, 200 % zoom): a modal
    bottom sheet at 88 % height above the keyboard (--ask-kb), safe areas, 44 px targets. */
-:root{--ask-w:400px;--ask-kb:0px}
+:root{--ask-w:400px;--ask-kb:0px;--ask-bar:0px}
 .askbtn{font:inherit;line-height:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px}
 .askbtn:hover{text-decoration-color:var(--ink)}
 .askbtn[aria-expanded="true"]{text-decoration-color:var(--terra)}
@@ -1803,7 +1803,7 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .askp[hidden]{display:none}
 .askp.askdocked{top:0;right:0;bottom:0;width:var(--ask-w);border-left:1px solid var(--mist)}
 body.askdock .page{margin-right:var(--ask-w)}
-.askp.asksheet{left:0;right:0;bottom:var(--ask-kb,0px);height:88vh;height:88dvh;max-height:calc(100vh - var(--ask-kb,0px));background:var(--sheet-2);border-radius:var(--r-l) var(--r-l) 0 0;box-shadow:var(--shadow-3);animation:askup var(--dur-drawer) var(--ease-out)}
+.askp.asksheet{left:0;right:0;bottom:var(--ask-kb,0px);height:88vh;height:88dvh;max-height:calc(100dvh - var(--ask-kb,0px) - var(--s-6));background:var(--sheet-2);border-radius:var(--r-l) var(--r-l) 0 0;box-shadow:var(--shadow-3);animation:askup var(--dur-drawer) var(--ease-out)}
 /* The sheet's input clears the phone's home indicator (a transparent edge, not padding, so the scale holds). */
 .asksheet .askform{border-bottom:env(safe-area-inset-bottom,0px) solid transparent}
 @keyframes askup{from{transform:translateY(var(--s-5));opacity:.6}}
@@ -1821,20 +1821,16 @@ body.askdock .page{margin-right:var(--ask-w)}
 .asklbl{font-size:var(--fs-micro);color:var(--ash);margin-bottom:var(--s-2)}
 .askturn .askpart{font-size:var(--fs-body);line-height:var(--lh-body);margin-bottom:var(--s-3)}
 .asksrc{display:block;font-size:var(--fs-micro);line-height:var(--lh-ui);color:var(--ash);margin-top:var(--s-1)}
-.askcites,.askchips{list-style:none;margin:0 0 var(--s-3);padding:0;display:flex;flex-direction:column;gap:var(--s-2)}
-.askcite{font-size:var(--fs-meta);line-height:var(--lh-ui);padding:var(--s-2) var(--s-3);border-radius:var(--r-s);box-shadow:var(--ring)}
-.askcard{padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);margin-bottom:var(--s-3)}
-.askchips{flex-direction:row;flex-wrap:wrap;margin-bottom:0}
-.askchip{font-size:var(--fs-ui);line-height:var(--lh-ui);padding:var(--s-1) var(--s-3);border-radius:var(--r-pill);background:var(--mist);color:var(--ink)}
-.askturn .asknote,.askintro,.askwait{font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);margin:var(--s-3) 0 0}
+.askturn .asknote,.askintro,.askwait{font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);margin:var(--s-2) 0 0}
 .askintro,.askwait{margin:0}
-.askturn .askacts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin-top:var(--s-3)}
-.askacts .btn.sm,.askacts .ul{min-height:44px}
-.askfups{display:flex;flex-wrap:wrap;gap:var(--s-2)}
 .askstrong{font-weight:500}
+/* Closed: a handle pinned at the bottom, above the page's own bottom bars (--ask-bar, measured in chat.js). */
+.askhandle{position:fixed;z-index:59;right:var(--s-4);bottom:calc(var(--ask-bar,0px) + var(--s-3) + env(safe-area-inset-bottom,0px));min-height:44px;display:inline-flex;align-items:center;gap:var(--s-2);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--ink);color:var(--sheet);font:500 var(--fs-ui)/1 var(--f);box-shadow:var(--shadow-3)}
+.askhandle[hidden]{display:none}
+.askhandle:hover{background:var(--ink-hover)}
 .askform{display:flex;align-items:flex-end;gap:var(--s-3);padding:var(--s-3) var(--s-5) var(--s-4);border-top:1px solid var(--mist)}
 .askin{flex:1;min-width:0;min-height:44px;max-height:8.5em;resize:none;font:400 var(--fs-body)/var(--lh-ui) var(--f);padding:var(--s-2) var(--s-3);border:0;border-radius:var(--r-s);box-shadow:var(--ring-strong);background:var(--sheet);color:var(--ink)}
 .askin::placeholder{color:var(--ash);opacity:.75}
 .askgo{min-height:44px}
 @media (max-width:1099px){body.askdock .page{margin-right:auto}}
-@media print{.askp,.askbtn{display:none!important}}
+@media print{.askp,.askbtn,.askhandle{display:none!important}}

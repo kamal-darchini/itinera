@@ -1,41 +1,55 @@
-// Ask Itinera (b): the 7 tools the model may call; we run them. None can search, book or hold.
+// Ask Itinera (b): the tools the model may call; we run them. None can book or hold, and none
+// searches except run_search, which only starts the change the model proposed in its previous
+// reply after the traveler said yes in words (code checks the proposal exists, is unused and
+// fits today's searches; the page then runs its own search through POST /api/search).
 // They read the stored run and reuse the page's own code: rank.js filters, compare.js, the
 // present.js "why" line, setBriefField for the preview, lib/hotel-details.ts and lib/city-guide.ts
-// (their own kill switch, caps and caches). A proposal exists only as the preview made here (G2):
-// it is kept in this message's `proposals` and the reply may point at it by id.
+// (their own kill switch, caps and caches). Free changes (filter, choose, undo, a trip change on
+// Check your trip) come back as code-made `actions` the page applies right away (no buttons, Kamal).
 
-import { flightFacts, hotelFacts, resultPool, staysForFlight, type AskScreen, type Picked } from './snapshot.ts';
-import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES } from './schema.ts';
+import { randomUUID } from 'node:crypto';
+import { flightFacts, hotelFacts, resultPool, staysForFlight, type AskScreen, type Picked, type Change } from './snapshot.ts';
+import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOGGLES, ASK_PREFS } from './schema.ts';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
 import type { FetchLike } from '../http.ts';
+import { packJson, snapshotResult } from '../trip.ts';
 import { filterFlights, filterHotels, sortHotels, sortFlights } from '../../src/curation/rank.js';
 import { compareFlights } from '../../src/curation/compare.js';
 import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
-import { fmtMoney, fmtDateRange, addDays, fmtDuration, fmtTime } from '../../src/curation/time.js';
+import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit } from '../../src/curation/checks.js';
 
 export const MAX_TOOL_CALLS = 4;
+/** A proposed search waits this long for the traveler's yes. */
+export const PROPOSAL_TTL_MS = 30 * 60 * 1000;
 
-export type Proposal = {
-  id: string; kind: 'filter' | 'brief'; cost: 'free' | 'paid';
-  chips: string[];
-  view?: { flight_filters: string[]; hotel_filters: string[]; hotel_sort: string; max_total_usd: number; flights: number; hotels: number };
-  ops?: { field: string; value: any }[];
-  searches_left?: number;
-};
+/** A change the page applies (code-made; the model only chose to call the tool). */
+export type AskAction =
+  { type: 'filter'; what: string; view: { flight_filters: string[]; hotel_filters: string[]; hotel_sort: string; max_total_usd: number } }
+  | { type: 'choose'; what: string; kind: 'flight' | 'hotel'; id: string }
+  | { type: 'brief'; what: string; ops: { field: string; value: any }[] }
+  | { type: 'search'; what: string; ops: { field: string; value: any }[]; proposal_id: string }
+  | { type: 'undo'; what: string };
+/** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). */
+export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean };
 
 export type ToolCtx = {
   screen: AskScreen; runId: string | null; result: any; brief: any; picked: Picked; sample: boolean;
   data: { places: any; airports: any; config: any; offers?: any };
   settings: Settings; budget: Budget; store: Store; fetch: FetchLike; sources: any; now?: () => number;
   searchesLeft: number;
-  proposals: Map<string, Proposal>;
+  /** The proposal_id of the previous reply, if it proposed a search (from the tab), and the chat's changes. */
+  lastProposalId: string;
+  changes: Change[];
+  /** Made this message: the page's actions, and a new proposal (the latest wins). */
+  actions: AskAction[];
+  proposal: Proposal | null;
   /** Tests and the run log: what the tools reached for this message. */
   log: { name: string; ok: boolean; paid?: string }[];
 };
@@ -47,12 +61,15 @@ const err = (reason: string, label: string): ToolOut => ({ content: { error: rea
 export const TOOL_LABELS: Record<string, string> = {
   get_flight: 'Checking the flight…', get_hotel: "Checking the hotel's listing…", city_guide: 'Reading the city guide…',
   explain_plan: 'Reading how we picked…', compare: 'Comparing them…', filter_current_results: 'Looking through what we found…',
-  propose_brief_change: 'Preparing the change…',
+  choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
 const known = (v: any) => v !== undefined && v !== null && v !== 'missing' && v !== '';
 const ctxFor = (c: ToolCtx) => ({ brief: c.brief, config: c.data.config, now: c.now ? c.now() : Date.now(), airports: c.data.airports, places: c.data.places });
+const planFlights = (p: any) => (Array.isArray(p.flights) ? p.flights : p.flight ? [p.flight] : []).filter(Boolean);
+const planStays = (p: any) => (Array.isArray(p.stays) ? p.stays : p.stay ? [p.stay] : []).filter(Boolean);
+const choosable = (o: any) => Number.isFinite(o && o.total);
 
 function getFlight(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.get_flight;
@@ -143,8 +160,8 @@ function explainPlan(c: ToolCtx, input: any): ToolOut {
     label,
     content: {
       key: p.key, label: p.label, total: p.total, per_person: p.per_person ?? null, delta_vs_lowest: p.delta ?? 0, why,
-      flight: p.flight ? { id: String(p.flight.id), airline: p.flight.airline, price: p.flight.total, checks_missed: misses(p.flight), passed_every_check: !(p.flight.failures || []).length } : null,
-      hotel: p.stay ? { id: String(p.stay.id), name: p.stay.name, price: p.stay.total, checks_missed: misses(p.stay), passed_every_check: !(p.stay.failures || []).length } : null,
+      flights: planFlights(p).map((f: any) => ({ id: String(f.id), airline: f.airline, price: f.total, checks_missed: misses(f), passed_every_check: !(f.failures || []).length })),
+      hotels: planStays(p).map((s: any) => ({ id: String(s.id), name: s.name, price: s.total, checks_missed: misses(s), passed_every_check: !(s.failures || []).length })),
       counts: c.result.counts || null,
       near_misses: nearFlights,
       how_we_rank: 'Up to 3 plans: the lowest total that passes every check, then the fastest and the best located when they differ.',
@@ -182,8 +199,6 @@ function compare(c: ToolCtx, input: any): ToolOut {
   return err('Compare takes ids of one kind: all flights or all hotels from these results.', label);
 }
 
-let seq = 0;
-const newId = (c: ToolCtx) => `p${c.proposals.size + 1}_${(++seq).toString(36)}`;
 
 function filterResults(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.filter_current_results;
@@ -199,7 +214,7 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
   const flights = sortFlights(filterFlights((c.result.flights || []).filter(ok), ff), 'price');
   const pickedF = resultPool(c.result).flights.get(String(c.picked.flight_id || '')) || (c.result.plans?.[0]?.flight) || flights[0];
   const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort === 'rec' ? 'price' : sort);
-  // Flight + hotel under the traveler's total: each flight with the cheapest hotel of its own window.
+  // Flight + hotel under the traveler's total: each flight with the hotels of its own window.
   let pairs: any[] = [];
   if (max > 0) {
     for (const f of flights) {
@@ -208,16 +223,15 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
     }
     pairs = pairs.sort((a, b) => a.total - b.total);
   }
-  const id = newId(c);
-  const chips = [
-    ...ff.map((k: string) => ({ nonstop: 'Nonstop only', max1: 'Max 1 stop', morning: 'Morning departures', noredeye: 'Hide red-eyes' } as any)[k]),
-    ...hf.map((k: string) => ({ five: '5★ only', four: '4★+', freecancel: 'Free cancellation', walk: `Under ${walkMax} min walk` } as any)[k]),
-    ...(sort !== 'rec' ? [`Hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : []),
-    ...(max > 0 ? [`Up to ${fmtMoney(max)} in all`] : []),
+  const words = [
+    ...ff.map((k: string) => ({ nonstop: 'nonstop only', max1: 'max 1 stop', morning: 'morning departures', noredeye: 'no red-eyes' } as any)[k]),
+    ...hf.map((k: string) => ({ five: '5★ only', four: '4★+', freecancel: 'free cancellation', walk: `under ${walkMax} min walk` } as any)[k]),
+    ...(sort !== 'rec' ? [`hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : []),
+    ...(max > 0 ? [`up to ${fmtMoney(max)} in all`] : []),
   ];
   // Something is left for every filter asked for (a flight-only filter with no flight left is nothing to show).
-  const count = (ff.length ? flights.length : 1) && (hf.length || sort !== 'rec' ? stays.length : 1) && (max > 0 ? pairs.length : 1) ? 1 : 0;
-  if (count > 0) c.proposals.set(id, { id, kind: 'filter', cost: 'free', chips, view: { flight_filters: ff, hotel_filters: hf, hotel_sort: sort, max_total_usd: max, flights: flights.length, hotels: stays.length } });
+  const any = (ff.length ? flights.length : 1) && (hf.length || sort !== 'rec' ? stays.length : 1) && (max > 0 ? pairs.length : 1);
+  if (any && words.length) c.actions.push({ type: 'filter', what: `Showing ${words.join(', ')}`, view: { flight_filters: ff, hotel_filters: hf, hotel_sort: sort, max_total_usd: max } });
   return {
     label,
     content: {
@@ -226,16 +240,42 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
       top_flights: flights.slice(0, 3).map((f: any) => flightFacts(f)),
       top_hotels: stays.slice(0, 3).map((s: any) => hotelFacts(s)),
       ...(max > 0 ? { pairs_under_max: pairs.length, top_pairs: pairs.slice(0, 3) } : {}),
-      proposal_id: count > 0 ? id : '',
-      note: count > 0 ? 'Free: these come from the results already found.' : 'Nothing we found matches. The same route and dates would return the same flights, so a new search would not help; a change to the trip might.',
+      applied: Boolean(any && words.length),
+      note: any ? 'Shown on the page now (free: the results already found). Say so in one sentence.' : 'Nothing we found matches, so the page is unchanged. The same route and dates would return the same flights; a change to the trip might help.',
     },
   };
 }
 
-/**
- * A city key from the traveler's words: places' key or name (learned cities are in places too, #88).
- * → { key } or { options } when the words name more than one city ("Portland").
- */
+function chooseOption(c: ToolCtx, input: any): ToolOut {
+  const label = TOOL_LABELS.choose_option;
+  if (!c.result || (c.screen !== 'plans' && c.screen !== 'plan')) return err('Choosing works on the Plans page, once there are results.', label);
+  const pool = resultPool(c.result);
+  const id = String(input.id || '');
+  const kind = input.kind === 'flight' ? 'flight' : 'hotel';
+  const o = kind === 'flight' ? pool.flights.get(id) : pool.hotels.get(id);
+  if (!o) return err(`No ${kind} with id "${id}" in these results.`, label);
+  if (!choosable(o)) return err(`That ${kind} has no price for these dates, so it can't be chosen.`, label);
+  if (kind === 'hotel' && !c.result.multi) {
+    const f = pool.flights.get(String(c.picked.flight_id || '')) || c.result.plans?.[0]?.flight;
+    if (f && !staysForFlight(c.result, f).some((s: any) => String(s.id) === id)) return err('That hotel is for other dates than the chosen flight; choose a matching flight first.', label);
+  }
+  const was = kind === 'flight' ? c.picked.flight_id : c.picked.hotel_id;
+  if (was === id) return err(`That ${kind} is already the one chosen.`, label);
+  const name = kind === 'flight' ? `${o.airline} flight` : o.name;
+  c.actions.push({ type: 'choose', what: `${kind === 'flight' ? 'Flight' : 'Hotel'}: ${name}`, kind, id });
+  return { label, content: { chosen: kind === 'flight' ? flightFacts(o) : hotelFacts(o), note: 'Chosen on the page now (free, can be undone). Say so in one sentence.' } };
+}
+
+function undoLast(c: ToolCtx): ToolOut {
+  const label = TOOL_LABELS.undo_last_change;
+  const last = [...c.changes].reverse().find((x) => x.kind);
+  if (!last) return err('No change has been made from this chat yet, so there is nothing to undo. The page\'s own controls change other things.', label);
+  if (last.kind === 'brief' && !last.from_run) return err('The results before that search are not available to reopen.', label);
+  c.actions.push({ type: 'undo', what: `Undid: ${last.what}` });
+  return { label, content: { undoing: last.what, kind: last.kind, note: last.kind === 'brief' ? 'The results from before that search reopen from the store (no new search).' : 'Undone on the page now.' } };
+}
+
+/** A city key from the traveler's words: places' key or name (learned cities are in places too, #88); several → options. */
 export function cityKey(places: any, words: string): { key?: string; options?: string[] } {
   const w = String(words || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!w) return {};
@@ -253,9 +293,6 @@ export function cityKey(places: any, words: string): { key?: string; options?: s
   return found.length ? { options: found.map((k) => cities[k].name) } : {};
 }
 
-const cityError = (words: string, r: { options?: string[] }, label: string) => err(r.options
-  ? `"${words}" could be ${r.options.join(' or ')}. Ask which one, or use the full name.`
-  : `We don't have "${words}" on our map; the traveler can write it in Edit trip, which can look it up.`, label);
 
 const travelersText = (t: any) => {
   const kids = (t.children || []).filter((a: any) => a !== null);
@@ -263,55 +300,70 @@ const travelersText = (t: any) => {
 };
 const cityName = (places: any, k: string) => places?.cities?.[k]?.name || k || 'not set';
 
-function proposeChange(c: ToolCtx, input: any): ToolOut {
-  const label = TOOL_LABELS.propose_brief_change;
-  const b0 = c.brief;
-  if (!b0 || !b0.destination) return err('There is no trip yet to change. Ask the traveler to write their trip on Home first.', label);
-  const places = c.data.places;
+
+const TOGGLE_NAMES: Record<string, string> = {
+  nonstop_only: 'Nonstop only', no_overnight: 'No overnight flights', depart_after: 'Depart after', arrive_before: 'Arrive before', checked_bags: 'Checked bags',
+  walkable: 'Walkable', free_cancellation_only: 'Free cancellation only', separate_beds: 'Separate beds',
+};
+const PREF_NAMES: Record<string, string> = { stay_max_min: 'Minutes to the centre', max_stops: 'Max stops', journey_ratio: 'Journey vs fastest', max_layover_min: 'Longest layover (min)', min_review: 'Lowest review score' };
+const toggleText = (name: string, t: any) => {
+  if (!t || !t.on) return 'off';
+  const soft = t.strength === 'soft' ? ' if possible' : '';
+  if (name === 'depart_after' || name === 'arrive_before') return `${t.value || ''}${soft}`.trim();
+  if (name === 'walkable') return t.transit_ok ? 'by transit' : `${Number.isFinite(t.max_walk_min) ? t.max_walk_min : 'usual'} min walk${soft}`;
+  return `on${soft}`;
+};
+
+/** Every brief field the traveler can change in words, as setBriefField ops on a copy. → { ops, chips } or an error. */
+export function briefOps(b0: any, input: any, places: any, config: any): { ops: { field: string; value: any }[]; chips: string[]; brief: any } | { error: string } {
   const ops: { field: string; value: any }[] = [];
   const chips: string[] = [];
   let b = b0;
   const apply = (field: string, value: any) => { b = setBriefField(b, field, value, places); ops.push({ field, value }); };
+  const city = (words: string) => {
+    const r = cityKey(places, words);
+    if (r.key) return r.key;
+    throw new Error(r.options ? `"${words}" could be ${r.options.join(' or ')}. Ask which one, or use the full name.` : `We don't have "${words}" on our map; the traveler can write it in Edit trip, which can look it up.`);
+  };
   try {
     if (typeof input.origin_city === 'string' && input.origin_city.trim()) {
-      const r = cityKey(places, input.origin_city);
-      if (!r.key) return cityError(input.origin_city, r, label);
-      const k = r.key;
+      const k = city(input.origin_city);
       if (k !== b.origin?.value) { chips.push(`From ${cityName(places, b.origin?.value)} → ${cityName(places, k)}`); apply('origin', k); }
     }
     if (typeof input.destination_city === 'string' && input.destination_city.trim()) {
-      const r = cityKey(places, input.destination_city);
-      if (!r.key) return cityError(input.destination_city, r, label);
-      const k = r.key;
-      if (k !== b.destination?.value) { chips.push(`To ${cityName(places, b.destination?.value)} → ${cityName(places, k)}`); apply('destination', k); }
+      const k = city(input.destination_city);
+      if (k !== b.destination?.value || Array.isArray(b.cities)) { chips.push(`To ${cityName(places, b.destination?.value)} → ${cityName(places, k)}`); apply('destination', k); }
+    }
+    const nightsList = (input.city_nights || []).filter((n: any) => Number.isInteger(n) && n > 0);
+    if (nightsList.length && Array.isArray(b.cities) && b.cities.length === nightsList.length) {
+      const was = b.cities.map((c: any) => c.nights);
+      if (JSON.stringify(was) !== JSON.stringify(nightsList)) { chips.push(`Nights per city ${was.join(' + ')} → ${nightsList.join(' + ')}`); apply('city_nights', nightsList); }
     }
     const d = b.dates || {};
-    let start = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') ? input.start : d.start;
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') ? input.start : d.start;
     let end = /^\d{4}-\d{2}-\d{2}$/.test(input.end || '') ? input.end : d.end;
     if (Number.isInteger(input.nights) && input.nights > 0) {
-      if (!start) return err('The trip has no start date yet, so nights alone can\'t be set; ask for the dates.', label);
+      if (!start) throw new Error('The trip has no start date yet, so nights alone can\'t be set; ask for the dates.');
       end = addDays(start, input.nights);
-    } else if (input.start && !input.end && d.start && d.end && start !== d.start) {
-      end = addDays(start, d.nights || 1); // a new start keeps the length
-    }
+    } else if (input.start && !input.end && d.start && d.end && start !== d.start) end = addDays(start, d.nights || 1); // a new start keeps the length
     if (start && end && (start !== d.start || end !== d.end)) {
-      if (end <= start) return err('The end date must be after the start date.', label);
+      if (end <= start) throw new Error('The end date must be after the start date.');
       const n = Math.round((Date.parse(end) - Date.parse(start)) / 86400000);
-      if (n > 21) return err('Trips are up to 21 nights.', label);
-      if (start < (b.today || '0000')) return err('That start date has passed.', label);
+      if (n > 21) throw new Error('Trips are up to 21 nights.');
+      if (start < (b.today || '0000')) throw new Error('That start date has passed.');
       const before = d.start ? `${fmtDateRange(d.start, d.end)}, ${d.nights} night${d.nights === 1 ? '' : 's'}` : 'no dates';
       chips.push(d.nights && n !== d.nights && start === d.start ? `${d.nights} → ${n} nights` : `${before} → ${fmtDateRange(start, end)}, ${n} night${n === 1 ? '' : 's'}`);
       apply('dates', { start, end });
     }
     const t0 = b.travelers || { adults: 1, children: [] };
-    let adults = Number.isInteger(input.adults) && input.adults > 0 ? input.adults : t0.adults;
+    const adults = Number.isInteger(input.adults) && input.adults > 0 ? input.adults : t0.adults;
     let kids = [...(t0.children || [])];
     const ages = (input.children_ages || []).filter((a: any) => Number.isInteger(a) && a >= 0 && a <= 17);
     if (input.children_mode === 'set') kids = ages;
     else if (input.children_mode === 'add') kids = [...kids, ...ages];
     else if (input.children_mode === 'none') kids = [];
     if (adults !== t0.adults || JSON.stringify(kids) !== JSON.stringify(t0.children || [])) {
-      if (adults + kids.length > 6) return err('Up to 6 travelers.', label);
+      if (adults + kids.length > 6) throw new Error('Up to 6 travelers.');
       chips.push(`${travelersText(t0)} → ${travelersText({ adults, children: kids })}`);
       apply('travelers', { adults, children: kids });
     }
@@ -327,39 +379,102 @@ function proposeChange(c: ToolCtx, input: any): ToolOut {
     if (typeof input.area === 'string' && input.area.trim()) {
       const before = b.anchor?.value || 'the centre';
       const next = setBriefField(b, 'pref:area', input.area.trim(), places);
-      if (!next.prefs || !next.prefs.area) return err(`We don't know an area called "${input.area}" in ${cityName(places, b.destination?.value)}; the area chips in Edit trip list the ones we know.`, label);
+      if (!next.prefs || !next.prefs.area) throw new Error(`We don't know an area called "${input.area}" in ${cityName(places, b.destination?.value)}; the area chips in Edit trip list the ones we know.`);
       if (next.anchor?.value !== before) { chips.push(`Near ${before} → near ${next.anchor.value}`); b = next; ops.push({ field: 'pref:area', value: input.area.trim() }); }
     }
+    for (const t of Array.isArray(input.toggles) ? input.toggles : []) {
+      if (!t || !(ASK_TOGGLES as readonly string[]).includes(t.name) || !b.toggles?.[t.name]) continue;
+      const v: any = t.state === 'off' ? { on: false } : { on: true, strength: t.state === 'if_possible' ? 'soft' : 'hard' };
+      if (t.state !== 'off' && (t.name === 'depart_after' || t.name === 'arrive_before') && /^\d{2}:\d{2}$/.test(t.time || '')) v.value = t.time;
+      if (t.state !== 'off' && t.name === 'walkable') Object.assign(v, { transit_ok: false, ...(Number.isInteger(t.walk_min) && t.walk_min >= 5 && t.walk_min <= 45 ? { max_walk_min: t.walk_min } : { max_walk_min: config?.toggles?.walkable_max_walk_min ?? 15 }) });
+      if (t.state === 'off' && t.name === 'walkable') v.transit_ok = false;
+      const before = toggleText(t.name, b.toggles[t.name]);
+      const after = toggleText(t.name, { ...b.toggles[t.name], ...v });
+      if (before !== after) { chips.push(`${TOGGLE_NAMES[t.name]}: ${before} → ${after}`); apply(`toggle:${t.name}`, v); }
+    }
+    if (Number.isInteger(input.hotel_min_stars) && input.hotel_min_stars >= 0) {
+      const hc = b.toggles?.hotel_class || {};
+      const v = input.hotel_min_stars >= 2 && input.hotel_min_stars <= 5 ? { on: true, min_stars: input.hotel_min_stars, budget: false, strength: 'hard' } : { on: false, budget: false, strength: 'hard' };
+      const was = hc.on ? `${hc.min_stars}★ or more` : 'any class';
+      const now = v.on ? `${v.min_stars}★ or more` : 'any class';
+      if (was !== now) { chips.push(`Hotel class: ${was} → ${now}`); apply('toggle:hotel_class', v); }
+    }
+    for (const p of Array.isArray(input.prefs) ? input.prefs : []) {
+      if (!p || !(ASK_PREFS as readonly string[]).includes(p.key) || typeof p.value !== 'number') continue;
+      const value = p.value < 0 ? null : p.value;
+      const was = b.prefs?.[p.key]?.value ?? null;
+      if (was !== value) { chips.push(`${PREF_NAMES[p.key]}: ${was ?? 'our usual'} → ${value ?? 'our usual'}`); apply(`pref:${p.key}`, value); }
+    }
   } catch (e: any) {
-    return err('That change could not be previewed; the traveler can make it in Edit trip.', label);
+    return { error: e?.message && !/undefined|null|Cannot/.test(e.message) ? e.message : 'That change could not be previewed; the traveler can make it in Edit trip.' };
   }
-  if (!ops.length) return err('That is already the trip: nothing would change.', label);
-  // On Check your trip nothing has been searched yet, so a change is free (Find plans searches as today).
-  const paid = c.screen === 'plans' || c.screen === 'plan';
-  const id = newId(c);
-  c.proposals.set(id, { id, kind: 'brief', cost: paid ? 'paid' : 'free', chips, ops, searches_left: c.searchesLeft });
+  return { ops, chips, brief: b };
+}
+
+const propId = (id: string) => `askprop_${id}`;
+
+async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.propose_brief_change;
+  if (!c.brief || !c.brief.destination) return err('There is no trip yet to change. Ask the traveler to write their trip on Home first.', label);
+  const r = briefOps(c.brief, input, c.data.places, c.data.config);
+  if ('error' in r) return err(r.error, label);
+  if (!r.ops.length) return err('That is already the trip: nothing would change.', label);
+  // On Check your trip nothing has been searched yet: the change applies at once; Find plans then searches as usual.
+  if (c.screen === 'trip' || c.screen === 'home') {
+    c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops });
+    return { label, content: { changes: r.chips, applied: true, note: 'Applied to the trip on the page now (free). Say so in one sentence.' } };
+  }
+  const id = randomUUID();
+  const at = c.now ? c.now() : Date.now();
+  const p: Proposal = { id, chips: r.chips, ops: r.ops, run_id: c.runId, at, used: false };
+  try {
+    await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
+  } catch {
+    return err('The change could not be kept just now; the traveler can make it in Edit trip.', label);
+  }
+  c.proposal = p;
   return {
     label,
     content: {
-      proposal_id: id, changes: chips, needs_search: paid, searches_left_today: c.searchesLeft,
-      note: paid ? 'This needs a new search; the traveler confirms with one tap (it uses one of today\'s searches). You cannot start it.' : 'Free: the trip on Check your trip changes when the traveler applies it; Find plans then searches as usual.',
+      proposal_id: id, changes: r.chips, needs_search: true, searches_left_today: c.searchesLeft,
+      note: 'Nothing has changed yet. Say the change in words and ask whether to search again (it uses one of today\'s searches). If their next message says yes, call run_search with this proposal_id.',
     },
   };
 }
 
-/** Run one tool call. Unknown tools (e.g. a "search") are refused: no tool can search. Never throws. */
+async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.run_search;
+  const id = String(input.proposal_id || '');
+  // G1: only the proposal of the immediately previous reply, made by propose_brief_change, not used yet.
+  if (!id || id !== c.lastProposalId) return err('There is no search waiting for a yes: propose the change first and ask the traveler.', label);
+  let p: Proposal | null = null;
+  try { const snap = await c.store.getResult(propId(id)); p = snap ? snapshotResult(snap) : null; } catch { p = null; }
+  const now = c.now ? c.now() : Date.now();
+  if (!p || p.id !== id) return err('That proposal is not known; propose the change again.', label);
+  if (p.used) return err('That search already ran.', label);
+  if (now - p.at > PROPOSAL_TTL_MS) return err('That proposal is too old; propose the change again.', label);
+  if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC. The trip is unchanged.", label);
+  try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
+  c.actions.push({ type: 'search', what: p.chips.join('; '), ops: p.ops, proposal_id: id });
+  return { label, content: { started: true, changes: p.chips, note: 'The page now shows the changed trip and runs the search. Say so in one sentence.' } };
+}
+
+/** Run one tool call. Unknown tools are refused. Never throws. */
 export async function runTool(name: string, input: any, c: ToolCtx): Promise<ToolOut> {
   const inp = input && typeof input === 'object' ? input : {};
   let out: ToolOut;
   try {
-    if (!ASK_TOOL_NAMES.includes(name)) out = err(`There is no tool "${name}". Itinera can't search, book or hold from the chat; propose_brief_change lets the traveler confirm a new search.`, 'Thinking…');
+    if (!ASK_TOOL_NAMES.includes(name)) out = err(`There is no tool "${name}". Itinera can't book or hold from the chat; a new search runs only through propose_brief_change and the traveler's yes.`, 'Thinking…');
     else if (name === 'get_flight') out = getFlight(c, inp);
     else if (name === 'get_hotel') out = await getHotel(c, inp);
     else if (name === 'city_guide') out = await getGuide(c, inp);
     else if (name === 'explain_plan') out = explainPlan(c, inp);
     else if (name === 'compare') out = compare(c, inp);
     else if (name === 'filter_current_results') out = filterResults(c, inp);
-    else out = proposeChange(c, inp);
+    else if (name === 'choose_option') out = chooseOption(c, inp);
+    else if (name === 'undo_last_change') out = undoLast(c);
+    else if (name === 'propose_brief_change') out = await proposeChange(c, inp);
+    else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');
   }
@@ -367,33 +482,11 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
   return out;
 }
 
-/** A cited item's chip text, built by code from the stored data ("United · 1 stop · 4 h 15 m at EWR · $1,766"). */
-export function citeChip(c: { result: any; brief: any; places: any }, kind: string, id: string): { kind: string; id: string; text: string; url?: string; source?: string } | null {
+/** Is a cited id one of these results (or a plan / a city of the trip)? Unknown cites are dropped (G3). */
+export function knownCite(c: { result: any; places: any }, kind: string, id: string): boolean {
   const pool = c.result ? resultPool(c.result) : null;
-  if (kind === 'flight' && pool) {
-    const f = pool.flights.get(id);
-    if (!f) return null;
-    const lay = (f.directions || [])[0]?.layovers || [];
-    const longest = lay.reduce((m: any, l: any) => (!m || l.minutes > m.minutes ? l : m), null);
-    const out = (f.directions || [])[0];
-    const text = [f.airline, out ? `${fmtTime(out.dep)} → ${fmtTime(out.arr)}` : '', f.stops_max === 0 ? 'Nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`, longest ? `${fmtDuration(longest.minutes)} at ${longest.airport}` : '', Number.isFinite(f.total) ? fmtMoney(f.total) : ''].filter(Boolean).join(' · ');
-    const url = known(f.item_url) ? f.item_url : known(f.search_url) ? f.search_url : undefined;
-    return { kind, id, text, ...(url ? { url, source: f.source } : {}) };
-  }
-  if (kind === 'hotel' && pool) {
-    const s = pool.hotels.get(id);
-    if (!s) return null;
-    const text = [s.name, known(s.area) ? s.area : '', s.review && Number.isFinite(s.review.score10) ? `${s.review.score10}/10` : '', Number.isFinite(s.walk_min) ? `${s.walk_min} min walk` : '', Number.isFinite(s.total) ? `${fmtMoney(s.total)} for ${s.nights} night${s.nights === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
-    const url = known(s.item_url) ? s.item_url : known(s.search_url) ? s.search_url : undefined;
-    return { kind, id, text, ...(url ? { url, source: s.source } : {}) };
-  }
-  if (kind === 'plan' && c.result) {
-    const p = (c.result.plans || []).find((x: any) => String(x.key) === id);
-    return p ? { kind, id, text: `${p.label} · ${fmtMoney(p.total)}` } : null;
-  }
-  if (kind === 'city') {
-    const name = c.places?.cities?.[id]?.name;
-    return name ? { kind, id, text: name } : null;
-  }
-  return null;
+  if (kind === 'flight') return Boolean(pool && pool.flights.has(id));
+  if (kind === 'hotel') return Boolean(pool && pool.hotels.has(id));
+  if (kind === 'plan') return Boolean(c.result && (c.result.plans || []).some((p: any) => String(p.key) === id));
+  return Boolean(c.places?.cities?.[id]);
 }

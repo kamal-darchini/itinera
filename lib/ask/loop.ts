@@ -1,14 +1,17 @@
 // Ask Itinera: one model-led loop per message (docs/specs/ask-itinera.md, roadmap #29).
 //
-// POST /api/ask { screen, run_id?, brief?, picked?, subject?, changes?, turns?, message, today? }
-//   → 200 { parts[], cites[], proposal|null, follow_ups[], tools[] }
+// POST /api/ask { screen, run_id?, brief?, picked?, page?, changes?, turns?, last_proposal_id?, message, today? }
+//   → 200 { parts[], cites[], actions[], proposal: { id, chips } | null, tools[] }
 //   → 4xx/5xx { reason }   paused | unavailable | ask_limit | llm_cap | bad_request | llm
 //
-// The model gets (a) the snapshot, (b) the 7 tools, (c) the principles prompt and (d) the reply
-// template, and decides what the traveler means and what to look up or propose (#57). Code holds
-// only the guardrails:
-//   G1  no tool can search; only the traveler's tap on Search again does (the page's own search)
-//   G2  a proposal_id the tools didn't make this message is dropped; chips come from the preview
+// The model gets (a) the snapshot (with the page as drawn), (b) the tools, (c) the principles
+// prompt and (d) the reply template, and decides what the traveler means and what to look up,
+// change or propose (#57). The chat is plain text (Kamal): free changes come back as code-made
+// `actions` the page applies; a new search waits for the traveler's typed yes. Code holds only
+// the guardrails:
+//   G1  only run_search starts a search, and only for the proposal of the previous reply
+//       (made by propose_brief_change, kept in the store, unused, ≤ 30 min, searches left)
+//   G2  actions and proposals exist only as tools made them; their chips come from the preview
 //   G3  the facts check on every part (lib/ask/guard.ts); unknown cites are dropped
 //   G4  40 messages a day, the Anthropic $2/day and $50/month caps (each round reserves its worst
 //       case and settles to usage), the LiteAPI cap inside get_hotel, the kill switch; a refused
@@ -27,9 +30,9 @@ import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS } from './schema.ts';
-import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, citeChip, MAX_TOOL_CALLS, type ToolCtx, type Proposal } from './tools.ts';
-import { buildEvidence, checkParts, unvouched } from './guard.ts';
+import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
+import { buildEvidence, checkParts, } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
 export const ASK_MAX_TOKENS = 1200;
@@ -44,7 +47,7 @@ export type AskDeps = {
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
 };
-export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; dropped_proposal: boolean; proposal: 'free' | 'paid' | 'none'; reason?: string; calls: ToolCtx['log'] };
+export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; calls: ToolCtx['log'] };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -80,7 +83,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export function readReply(text: string): { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; proposal_id: string; follow_ups: string[] } | null {
+export function readReply(text: string): { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[] } | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.parts)) return null;
@@ -88,8 +91,7 @@ export function readReply(text: string): { parts: { text: string; source: string
     .slice(0, 3).map((p: any) => ({ text: p.text.replace(/\s+/g, ' ').trim().slice(0, 600), source: p.source }));
   if (!parts.length) return null;
   const cites = (Array.isArray(raw.cites) ? raw.cites : []).filter((c: any) => c && (ASK_CITE_KINDS as readonly string[]).includes(c.kind) && typeof c.id === 'string').slice(0, 3);
-  const follow_ups = (Array.isArray(raw.follow_ups) ? raw.follow_ups : []).filter((f: any) => typeof f === 'string' && f.trim()).map((f: string) => f.trim().slice(0, 80)).slice(0, 3);
-  return { parts, cites, proposal_id: typeof raw.proposal_id === 'string' ? raw.proposal_id : '', follow_ups };
+  return { parts, cites };
 }
 
 /** One message. Never throws. */
@@ -97,7 +99,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const now = deps.now || Date.now;
   const started = now();
   const s = deps.settings;
-  const log: AskLog = { screen: '', rounds: 0, tools: [], ms: 0, usd: 0, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, dropped_parts: 0, dropped_proposal: false, proposal: 'none', calls: [] };
+  const log: AskLog = { screen: '', rounds: 0, tools: [], ms: 0, usd: 0, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, dropped_parts: 0, actions: [], proposal: 'none', calls: [] };
   const screen = input?.screen as AskScreen;
   const message = typeof input?.message === 'string' ? input.message.replace(/\s+/g, ' ').trim() : '';
   if (!(ASK_SCREENS as readonly string[]).includes(screen) || !message || message.length > ASK_MESSAGE_MAX) return refuse(400, 'bad_request', log);
@@ -132,12 +134,15 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const subject = input.subject && typeof input.subject === 'object' && typeof input.subject.id === 'string' && (ASK_CITE_KINDS as readonly string[]).includes(input.subject.kind)
     ? { kind: input.subject.kind, id: input.subject.id.slice(0, 80) } : null;
   const today = typeof input.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.today) ? input.today : day;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes: cleanChanges(input.changes), turns: cleanTurns(input.turns), runId: result ? runId : null });
+  const changes = cleanChanges(input.changes);
+  const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
+  const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
-    searchesLeft, proposals: new Map<string, Proposal>(), log: log.calls,
+    searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
   };
   const toolResults: any[] = [];
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
@@ -227,29 +232,27 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const ev = buildEvidence(snapshot, toolResults, message);
   const checked = checkParts(reply.parts, ev);
   log.dropped_parts = checked.dropped;
-  // G2: only a proposal a tool made this message; its chips are the preview's.
-  const proposal = reply.proposal_id && ctx.proposals.has(reply.proposal_id) ? ctx.proposals.get(reply.proposal_id)! : null;
-  if (reply.proposal_id && !proposal) log.dropped_proposal = true;
-  log.proposal = proposal ? proposal.cost : 'none';
-  const cites = reply.cites.map((c) => citeChip({ result, brief, places: deps.data.places }, c.kind, c.id)).filter(Boolean);
-  const follow_ups = reply.follow_ups.filter((f) => !unvouched(f, ev).length);
+  // G2: the page's actions and the proposal are the tools' own (the model only chose to call them).
+  log.actions = ctx.actions.map((a) => a.type);
+  log.proposal = ctx.proposal ? 'paid' : 'none';
+  const cites = reply.cites.filter((c) => knownCite({ result, places: deps.data.places }, c.kind, c.id));
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, proposal, follow_ups, tools: log.tools },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools },
     log,
   };
 }
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */
 async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
-  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.reason ? ` reason=${log.reason}` : ''}`;
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal} actions=${log.actions.join(',') || '-'}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
   if (!runId) return;
   try {
     await store.addStep(runId, {
       step: 'ask', status, ms: log.ms, source: 'Claude', calls: log.rounds, usd: Math.round(log.usd * 1e6) / 1e6, at: new Date(now()).toISOString(),
-      details: { screen: log.screen, rounds: log.rounds, tools: log.tools, tokens: log.tokens, dropped_parts: log.dropped_parts, proposal: log.proposal },
+      details: { screen: log.screen, rounds: log.rounds, tools: log.tools, tokens: log.tokens, dropped_parts: log.dropped_parts, proposal: log.proposal, actions: log.actions },
       ...(log.reason ? { note: log.reason } : {}),
     });
   } catch { /* best effort */ }

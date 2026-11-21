@@ -4836,8 +4836,9 @@ function initTheme() {
 
 // ---- Ask Itinera hooks (docs/specs/ask-itinera.md) ------------------------------------------
 // The chat lives in src/ui/chat.js. These are its only ways into the page: what is on screen,
-// and the four things a tap on its change card may do. Every change is the page's own code
-// (applyView for the list filters, setBriefField for the trip, startSearch for a search).
+// and the changes the traveler asks for in the chat. Every change is the page's own code
+// (applyView for the list filters, the Choose state, setBriefField for the trip, startSearch for a
+// search the traveler said yes to, and the share-link reopen for "go back"). Each returns its undo.
 
 export function askHooks() {
   const redrawPlans = () => { if (parseRoute(location.hash).name === 'plans') renderPlans(); else location.hash = plansHash(S.runId); };
@@ -4868,6 +4869,17 @@ export function askHooks() {
       redrawPlans();
       return () => { if (S.mix === st) { st.lists = before; redrawPlans(); } };
     },
+    choose(kind, id) {
+      const st = S.mix;
+      if (!st || !S.result) return () => {};
+      const before = JSON.parse(JSON.stringify({ f: st.f, s: st.s }));
+      if (S.result.multi) {
+        const i = kind === 'flight' ? st.m.legs.findIndex((l) => legAll(l).some((x) => x.id === id)) : st.m.cities.findIndex((c) => [...c.hotels, ...c.stays].some((x) => x.id === id));
+        if (i >= 0) (kind === 'flight' ? st.f : st.s)[i] = id;
+      } else st[kind === 'flight' ? 'f' : 's'] = id;
+      redrawPlans();
+      return () => { if (S.mix === st) { st.f = before.f; st.s = before.s; redrawPlans(); } };
+    },
     applyOps(ops) {
       const before = S.brief;
       S.brief = withOps(ops);
@@ -4875,14 +4887,15 @@ export function askHooks() {
       return () => { S.brief = before; if (location.hash === '#/trip') renderTrip(); };
     },
     searchWith(ops) {
+      // The confirmed brief first: the Searching screen's chips show it before the search runs.
       S.brief = withOps(ops);
       S.relaxed = [];
       S.undo = [];
       if (BACKEND.canSearch(S.brief).ok && !S.brief.questions.length) startSearch(); else location.hash = '#/trip';
     },
-    editWith(ops) {
-      S.brief = withOps(ops);
-      if (location.hash === '#/trip') renderTrip(); else location.hash = '#/trip';
+    reopenRun(runId) {
+      // A run kept in the store reopens through its share link: no new search.
+      if (runId) location.hash = plansHash(runId);
     },
   };
 }

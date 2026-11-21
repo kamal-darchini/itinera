@@ -1507,3 +1507,54 @@ button{cursor:pointer;background:none;border:0;padding:0}
 /* Audit 7: one "Checked 2 h ago" per section. */
 .mchk{cursor:help}
 p.mchk{margin-top:var(--s-3)}
+/* Map-first hotel step (Designer option inside decisions #73, #80): a Grid · Map toggle above the hotels;
+   the map view is a compact list beside one calm grey OpenStreetMap map when the step is 640 px or wider
+   (the Plans step is 580 px at a 1024 px window, too narrow for two columns), and the map (260 px tall)
+   above the list below that. Price pins: ink, the chosen one terra. */
+.hmseg{margin:var(--s-3) 0 0}
+.hmseg button{min-height:36px}
+.hmcq{container-type:inline-size}
+.hmv{display:flex;flex-direction:column;gap:var(--s-4);margin-top:var(--s-4)}
+.hmap{order:-1;min-width:0}
+.hmbox{position:relative;display:block;overflow:hidden;border-radius:var(--r-m);background:var(--mist);box-shadow:var(--ring)}
+.hmbox-desk{display:none}
+.hmbox-phone{height:260px}
+.hmin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.hmg{position:absolute;z-index:1;transform:translate(-50%,-50%);transition:transform var(--dur-hover) var(--ease)}
+.hmg.on{z-index:3}
+.hmg.lift,.hmg.open,.hmg:focus-within{z-index:4}
+.hmg.lift{transform:translate(-50%,calc(-50% - var(--s-1)))}
+.hmpin{display:inline-flex;align-items:center;height:24px;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:var(--ink);color:var(--sheet);font:600 var(--fs-micro)/1 var(--f);white-space:nowrap;cursor:pointer;box-shadow:0 0 0 2px var(--sheet),var(--shadow-1) /* scale: map pin halo, sized to the tile */}
+.hmpin.on{background:var(--terra);color:var(--sheet)}
+.hmg.lift .hmpin{box-shadow:0 0 0 2px var(--sheet),var(--shadow-3) /* scale: map pin halo, lifted */}
+.hmpin:focus-visible,.hmgi:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.hmdot{position:absolute;width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink);transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--sheet) /* scale: map pin halo, sized to the tile */}
+.hmgl{position:absolute;left:50%;top:calc(100% + var(--s-2));transform:translateX(-50%);display:flex;flex-direction:column;min-width:220px;padding:var(--s-1);border-radius:var(--r-s);background:var(--sheet-2);box-shadow:var(--shadow-3)}
+.hmgl[hidden]{display:none}
+.hmgi{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);min-height:44px;padding:0 var(--s-3);border:0;border-radius:var(--r-s);background:none;color:var(--ink);font:400 var(--fs-ui)/1.3 var(--f);text-align:left;cursor:pointer}
+.hmgi:hover{background:var(--tint)}
+.hmgi.on .num{color:var(--terra);font-weight:500}
+.hmgn{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hmfoot{margin-top:var(--s-2)}
+.hmlist{display:flex;flex-direction:column;overflow:hidden;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring)}
+.hmrow{border-top:1px solid var(--mist)}
+.hmrow:first-child{border-top:0}
+.hmrl{display:grid;grid-template-columns:56px minmax(0,1fr) auto auto;align-items:center;gap:var(--s-2) var(--s-3);min-height:96px;padding:var(--s-3) var(--s-4);cursor:pointer;transition:background var(--dur-hover) var(--ease)}
+.hmrow:hover .hmrl{background:var(--tint)}
+.hmrow.sel .hmrl{box-shadow:var(--ring-sel-in)}
+.hmrow.off .hmrl{cursor:default;color:var(--ash)}
+.hmth,.hmth .pimg{display:block;width:56px;height:56px}
+.hmth .pimg{aspect-ratio:1 / 1;object-fit:cover;border-radius:var(--r-s)}
+.hmtx{display:flex;flex-direction:column;gap:var(--s-1);min-width:0}
+.hmname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.3}
+.hmtx small{font-size:var(--fs-meta);line-height:1.35}
+.hmpr{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.hmpr small{font-size:var(--fs-micro);color:var(--ash)}
+@container (min-width:640px){
+  .hmv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .hmap{order:0}
+  .hmlist{max-height:520px;overflow-y:auto;overscroll-behavior:contain}
+  .hmbox-desk{display:block;height:520px}
+  .hmbox-phone{display:none}
+}
+@media (prefers-reduced-motion:reduce){.hmg,.hmrl{transition:none}}

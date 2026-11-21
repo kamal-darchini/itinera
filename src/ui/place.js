@@ -1,7 +1,8 @@
 // Roadmap #18 "Keep my place": the pure parts, kept out of app.js so they can be tested in Node.
 // The Plans page remembers, per run, the chosen flight and hotel, the open step, each "See all"
 // list (open, sort, filters, rows shown), the picks being compared (#17), the cabin, the
-// scroll position and each city's hotel category and rows shown (#80), in sessionStorage.
+// scroll position, each city's hotel category and rows shown (#80) and its Grid or Map view,
+// in sessionStorage.
 // Storage can be off, full or throw (private mode, blocked site data): every read and write
 // here is wrapped, and the page works without it. Only ids and view state are kept: no names,
 // dates, prices or anything the traveler typed.
@@ -28,7 +29,7 @@ const placeIdsOk = (v) => (Array.isArray(v) ? v.length >= 1 && v.length <= PLACE
 
 /**
  * A stored place, checked field by field: anything of the wrong shape is dropped, so a
- * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, cats, y } (each optional) | null.
+ * hand-edited or older entry can't break the page. → { step, f, s, cabin, lists, cmp, cats, views, y } (each optional) | null.
  */
 export function cleanPlace(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -68,6 +69,14 @@ export function cleanPlace(raw) {
       cats[name] = { key: c.key, shown: Number.isInteger(c.shown) && c.shown > 0 ? Math.min(c.shown, PLACE_MAX_SHOWN) : 0 };
     }
     p.cats = cats;
+  }
+  // The map-first hotel step (Designer option): each city's hotel view, 'grid' (the default) or 'map'.
+  if (raw.views && typeof raw.views === 'object' && !Array.isArray(raw.views)) {
+    const views = {};
+    for (const [name, v] of Object.entries(raw.views).slice(0, PLACE_MAX_PARTS)) {
+      if (PLACE_CAT_RE.test(name) && (v === 'map' || v === 'grid')) views[name] = v;
+    }
+    p.views = views;
   }
   if (Number.isFinite(raw.y) && raw.y >= 0) p.y = Math.min(Math.round(raw.y), PLACE_MAX_Y);
   return p;

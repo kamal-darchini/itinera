@@ -234,7 +234,7 @@ test('propose_brief_change covers every brief field: dates, nights, people and a
   two = setBriefField(two, 'city_nights', [4, 3], places);
   const split: any = briefOps(two, { city_nights: [3, 4] }, places, data.config);
   assert.deepEqual(split.brief.cities.map((c: any) => c.nights), [3, 4]);
-  assert.deepEqual(split.chips, ['Nights per city 4 + 3 → 3 + 4']);
+  assert.deepEqual(split.chips, ['Nights in Lisbon and Porto: 4 + 3 → 3 + 4']);
   const one: any = briefOps(two, { destination_city: 'Porto' }, places, data.config);
   assert.equal(one.brief.cities, undefined);
   // Off, and errors in plain words.

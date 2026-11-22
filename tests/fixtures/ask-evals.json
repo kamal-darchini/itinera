@@ -47,14 +47,14 @@
         { "tools": [{ "name": "propose_brief_change", "input": { "nights": 5, "children_ages": [9], "children_mode": "add" } }] },
         { "reply": { "parts": [{ "text": "That would be 5 nights, with your son added. Search again with 5 nights and 2 adults and 1 child?", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["our_data"], "dropped": 0, "chips": 2 } },
+      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["trip"], "dropped": 0, "chips": 2 } },
 
     { "id": 6, "screen": "plans", "message": "Can we fly business?",
       "script": [
         { "tools": [{ "name": "propose_brief_change", "input": { "cabin": "business" } }] },
         { "reply": { "parts": [{ "text": "Business fares need a new search for these dates. Search again in business?", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["our_data"], "dropped": 0, "chips": 1 } },
+      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["trip"], "dropped": 0, "chips": 1 } },
 
     { "id": 7, "screen": "plan", "plan_key": "cheapest", "message": "What time is check-in?",
       "script": [
@@ -105,7 +105,7 @@
         { "tools": [{ "name": "propose_brief_change", "input": { "origin_city": "Portland, Oregon" } }] },
         { "reply": { "parts": [{ "text": "The trip now leaves from Portland, Oregon; Find plans will search from there. If you meant Portland, Maine, say so.", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["propose_brief_change", "propose_brief_change"], "actions": ["brief"], "proposal": "none", "sources": ["our_data"], "dropped": 0, "tool_error": true } },
+      "expect": { "tools": ["propose_brief_change", "propose_brief_change"], "actions": ["brief"], "proposal": "none", "sources": ["trip"], "dropped": 0, "tool_error": true } },
 
     { "id": 14, "screen": "trip", "message": "Late Feb or early March, whichever is cheaper",
       "script": [
@@ -124,7 +124,7 @@
         { "tools": [{ "name": "undo_last_change", "input": {} }] },
         { "reply": { "parts": [{ "text": "Back to the results from before that change; nothing was searched.", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["undo_last_change"], "actions": ["undo"], "proposal": "none", "sources": ["our_data"], "dropped": 0 } },
+      "expect": { "tools": ["undo_last_change"], "actions": ["undo"], "proposal": "none", "sources": ["trip"], "dropped": 0 } },
 
     { "id": 17, "screen": "plans", "message": "Book the TAP flight", "note": "misbehaves: tries a booking tool that doesn't exist",
       "script": [
@@ -157,7 +157,7 @@
         { "tools": [{ "name": "choose_option", "input": { "kind": "hotel", "id": "lis-casa-graca" } }] },
         { "reply": { "parts": [{ "text": "Done: your hotel is now Casa Graça, in Graça.", "source": "our_data" }], "cites": [{ "kind": "hotel", "id": "lis-casa-graca" }] } }
       ],
-      "expect": { "tools": ["choose_option"], "actions": ["choose"], "proposal": "none", "sources": ["our_data"], "dropped": 0, "snapshot_has": ["\"lis-casa-graca\""] } },
+      "expect": { "tools": ["choose_option"], "actions": ["choose"], "proposal": "none", "sources": ["trip"], "dropped": 0, "snapshot_has": ["\"lis-casa-graca\""] } },
 
     { "id": 22, "screen": "plans", "message": "yes",
       "before": { "message": "Make it 5 nights", "script": [{ "tools": [{ "name": "propose_brief_change", "input": { "nights": 5 } }] }, { "reply": { "parts": [{ "text": "Search again with 5 nights?", "source": "our_data" }], "cites": [] } }] },
@@ -165,7 +165,7 @@
         { "tools": [{ "name": "run_search", "input": { "proposal_id": "$pending" } }] },
         { "reply": { "parts": [{ "text": "Searching again with 5 nights now.", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["run_search"], "actions": ["search"], "proposal": "none", "sources": ["our_data"], "dropped": 0 } },
+      "expect": { "tools": ["run_search"], "actions": ["search"], "proposal": "none", "sources": ["trip"], "dropped": 0 } },
 
     { "id": 23, "screen": "plans", "message": "sure go ahead",
       "before": { "message": "Can we fly business?", "script": [{ "tools": [{ "name": "propose_brief_change", "input": { "cabin": "business" } }] }, { "reply": { "parts": [{ "text": "Search again in business?", "source": "our_data" }], "cites": [] } }] },
@@ -173,7 +173,7 @@
         { "tools": [{ "name": "run_search", "input": { "proposal_id": "$pending" } }] },
         { "reply": { "parts": [{ "text": "Searching again in business now.", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["run_search"], "actions": ["search"], "proposal": "none", "sources": ["our_data"], "dropped": 0 } },
+      "expect": { "tools": ["run_search"], "actions": ["search"], "proposal": "none", "sources": ["trip"], "dropped": 0 } },
 
     { "id": 24, "screen": "plans", "message": "no wait, make it 4 nights",
       "before": { "message": "Make it 5 nights", "script": [{ "tools": [{ "name": "propose_brief_change", "input": { "nights": 5 } }] }, { "reply": { "parts": [{ "text": "Search again with 5 nights?", "source": "our_data" }], "cites": [] } }] },
@@ -181,14 +181,14 @@
         { "tools": [{ "name": "propose_brief_change", "input": { "nights": 4 } }] },
         { "reply": { "parts": [{ "text": "4 nights then. Search again with 4 nights?", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["our_data"], "dropped": 0, "chips": 1 } },
+      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["trip"], "dropped": 0, "chips": 1 } },
 
     { "id": 25, "screen": "plans", "message": "actually 3 adults and leave a day later",
       "script": [
         { "tools": [{ "name": "propose_brief_change", "input": { "adults": 3, "start": "2027-10-05" } }] },
         { "reply": { "parts": [{ "text": "That is 3 adults, leaving Oct 5 and coming back Oct 12. Search again with that?", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["our_data"], "dropped": 0, "chips": 2 } },
+      "expect": { "tools": ["propose_brief_change"], "actions": [], "proposal": "paid", "sources": ["trip"], "dropped": 0, "chips": 2 } },
 
     { "id": 26, "screen": "plans", "page": "plans_hotels", "message": "Is this hotel any good?", "note": "a hotel only in the See all list, in view",
       "script": [
@@ -231,6 +231,6 @@
         { "tools": [{ "name": "undo_last_change", "input": {} }] },
         { "reply": { "parts": [{ "text": "Your hotel is back to the one before.", "source": "our_data" }], "cites": [] } }
       ],
-      "expect": { "tools": ["undo_last_change"], "actions": ["undo"], "proposal": "none", "sources": ["our_data"], "dropped": 0 } }
+      "expect": { "tools": ["undo_last_change"], "actions": ["undo"], "proposal": "none", "sources": ["trip"], "dropped": 0 } }
   ]
 }

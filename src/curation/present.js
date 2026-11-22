@@ -1245,6 +1245,13 @@ export function briefProblem(why) {
   if (r === 'too many travelers') return fix('party', "That's more travelers than we plan for.", 'Itinera plans for up to 6 travelers on one trip.', 'Edit the travelers, or plan the group as two trips.');
   if (r === 'unknown origin' || r === 'unknown destination' || r === 'origin equals destination' || r === 'bad cities') return fix('place', "We can't search this route yet.", 'Itinera covers a set list of cities, and the trip needs two different ones.', 'Choose a city from the list under Edit trip.');
   if (r.startsWith('not supported')) return fix('place', "We can't plan this kind of trip yet.", 'Itinera plans one or two cities, with flights and hotels.', 'Edit the trip to one or two cities, and we\'ll search again.');
+  // Hotfix (Kamal, live 2026-11-22): the 2-city reasons by name, not the generic line.
+  if (r === 'nights per city missing') return fix('nights', "The nights in each city aren't set.", 'Say how many nights in each city, and we can search.', 'Pick the nights in each city under Edit trip.');
+  if (r === 'nights per city must add up to the trip') return fix('nights', "The nights in each city don't add up to the trip.", 'Say how many nights in each city, or the dates of the whole trip.', 'Fix the nights in each city under Edit trip.');
+  if (r === 'how to get between the cities is not answered') return fix('between', 'How you get between the two cities is still open.', 'Say whether you fly, take the train or bus, or make your own way.', 'Answer how you get between the cities under Edit trip.');
+  if (r === 'answer the questions about the two cities first') return fix('trip', 'A question about the two cities is still open.', 'Answer it, and we can search.', 'Answer the questions about the two cities under Edit trip.');
+  if (r === 'bad adults' || r === 'bad children') return fix('party', "Who's travelling needs a second look.", 'The trip needs at least one adult, and children\'s ages from 0 to 17.', 'Edit the travelers, and we\'ll search again.');
+  if (r === 'bad budget') return fix('trip', "The budget doesn't read as an amount.", 'Say a total in dollars, or no budget.', 'Edit the budget, and we\'ll search again.');
   return fix('trip', "Part of this trip didn't read clearly.", 'Something in the trip details needs a second look before we can search.', 'Open Edit trip, check the chips, and search again.');
 }
 

@@ -23,6 +23,8 @@ export async function POST(req: Request) {
   try {
     brief = validateBrief(body?.brief, deps.data.places, todayFrom(null), { multiCity: deps.settings.multiCity });
   } catch (e) {
+    // Hotfix: the reason is logged (a fixed phrase from validateBrief: no trip details, no personal data).
+    console.warn(`[search] 400 ${e instanceof BadBrief ? e.message : 'bad request'}`);
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }
   const known = new Set(deps.data.config.relaxations.map((r: any) => r.id));

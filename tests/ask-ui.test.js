@@ -52,7 +52,10 @@ test('AC-C3: a reply is plain text under "AI answer", each part with its source 
   assert.match(html, /From the offers/);
   assert.match(html, /General knowledge, check before you rely on it/);
   assert.doesNotMatch(html, /<button|<a |data-ask/);
-  assert.deepEqual(Object.keys(ASK_SOURCE_LINES), ['our_data', 'listing', 'guide', 'general', 'missing']);
+  assert.deepEqual(Object.keys(ASK_SOURCE_LINES), ['our_data', 'listing', 'guide', 'general', 'missing', 'trip']);
+  // Hotfix (Kamal, live): a line about the trip or what was done on the page has no "From the offers".
+  const trip = askReplyHtml({ role: 'itinera', parts: [{ text: 'Lisbon is now 5 nights. Search again with that?', source: 'trip' }] });
+  assert.doesNotMatch(trip, /asksrc|From the offers/);
 });
 
 test('the panel: title, close, the conversation, the input and Send; the states are words only', () => {

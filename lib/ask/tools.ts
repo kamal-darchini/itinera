@@ -27,6 +27,7 @@ import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit } from '../../src/curation/checks.js';
+import { validateBrief, BadBrief } from '../validate.ts';
 
 export const MAX_TOOL_CALLS = 4;
 /** A proposed search waits this long for the traveler's yes. */
@@ -393,18 +394,23 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const k = city(input.destination_city);
       if (k !== b.destination?.value || Array.isArray(b.cities)) { chips.push(`To ${cityName(places, b.destination?.value)} → ${cityName(places, k)}`); apply('destination', k); }
     }
+    // Hotfix (Kamal, live 2026-11-22): the dates and the nights per city change together, dates first, so
+    // the brief stays searchable ("Lisbon one day longer" = 5 + 3, and the trip ends a day later). The model
+    // reads what they meant; code keeps the trip consistent (setBriefField drops a split that doesn't add up).
+    const two = Array.isArray(b.cities) && b.cities.length === 2;
     const nightsList = (input.city_nights || []).filter((n: any) => Number.isInteger(n) && n > 0);
-    if (nightsList.length && Array.isArray(b.cities) && b.cities.length === nightsList.length) {
-      const was = b.cities.map((c: any) => c.nights);
-      if (JSON.stringify(was) !== JSON.stringify(nightsList)) { chips.push(`Nights per city ${was.join(' + ')} → ${nightsList.join(' + ')}`); apply('city_nights', nightsList); }
-    }
+    const split0 = two ? b.cities.map((c: any) => c.nights) : [];
+    const splitNew = two && nightsList.length === 2 && JSON.stringify(split0) !== JSON.stringify(nightsList) ? nightsList : null;
     const d = b.dates || {};
+    const datesAsked = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') || /^\d{4}-\d{2}-\d{2}$/.test(input.end || '') || (Number.isInteger(input.nights) && input.nights > 0);
     const start = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') ? input.start : d.start;
     let end = /^\d{4}-\d{2}-\d{2}$/.test(input.end || '') ? input.end : d.end;
     if (Number.isInteger(input.nights) && input.nights > 0) {
       if (!start) throw new Error('The trip has no start date yet, so nights alone can\'t be set; ask for the dates.');
       end = addDays(start, input.nights);
     } else if (input.start && !input.end && d.start && d.end && start !== d.start) end = addDays(start, d.nights || 1); // a new start keeps the length
+    // A new split alone: the trip keeps its start and takes the split's length (the nights add up).
+    if (splitNew && !datesAsked && start) end = addDays(start, splitNew[0] + splitNew[1]);
     if (start && end && (start !== d.start || end !== d.end)) {
       if (end <= start) throw new Error('The end date must be after the start date.');
       const n = Math.round((Date.parse(end) - Date.parse(start)) / 86400000);
@@ -413,6 +419,18 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const before = d.start ? `${fmtDateRange(d.start, d.end)}, ${d.nights} night${d.nights === 1 ? '' : 's'}` : 'no dates';
       chips.push(d.nights && n !== d.nights && start === d.start ? `${d.nights} → ${n} nights` : `${before} → ${fmtDateRange(start, end)}, ${n} night${n === 1 ? '' : 's'}`);
       apply('dates', { start, end });
+    }
+    if (splitNew) {
+      const n = b.dates?.nights;
+      const sum = splitNew[0] + splitNew[1];
+      if (b.dates?.start && Number.isInteger(n) && sum !== n) throw new Error(`Those nights per city (${splitNew.join(' + ')} = ${sum}) don't add up to the trip's ${n} nights. Ask which they mean: other dates, or another split.`);
+      const names = b.cities.map((c: any) => cityName(places, c.value));
+      const was = split0.every((x: any) => Number.isInteger(x)) ? split0.join(' + ') : 'not set';
+      chips.push(`Nights in ${names.join(' and ')}: ${was} → ${splitNew.join(' + ')}`);
+      apply('city_nights', splitNew);
+    } else if (two && split0.every((x: any) => Number.isInteger(x)) && b.cities.some((c: any) => c.nights === null)) {
+      // New dates of another length on a 2-city trip: the old split no longer adds up, so it is open again.
+      throw new Error(`With ${b.dates?.nights} nights, the split (${split0.join(' + ')} in ${b.cities.map((c: any) => cityName(places, c.value)).join(' and ')}) no longer adds up. Ask how many nights in each city, then propose the dates and city_nights together.`);
     }
     const t0 = b.travelers || { adults: 1, children: [] };
     const adults = Number.isInteger(input.adults) && input.adults > 0 ? input.adults : t0.adults;
@@ -476,6 +494,37 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
 
 const propId = (id: string) => `askprop_${id}`;
 
+/** The server's own reasons a trip can't be searched (lib/validate.ts), in plain words for the model to pass on. */
+const BLOCK_WORDS: Record<string, string> = {
+  'nights per city missing': 'the nights in each city are not set',
+  'nights per city must add up to the trip': 'the nights in each city don\'t add up to the trip\'s length',
+  'how to get between the cities is not answered': 'how they get between the two cities is not answered',
+  'answer the questions about the two cities first': 'a question about the two cities is still open',
+  'bad dates': 'the dates don\'t work (the trip must start after today and end after it starts)',
+  'nights out of range': 'trips are 1 to 21 nights',
+  'too many travelers': 'up to 6 travelers can go on one trip',
+  'bad adults': 'at least one adult must travel',
+  'origin equals destination': 'the trip starts and ends in the same city',
+};
+
+/**
+ * Hotfix (Kamal, live 2026-11-22: a nights change was offered, the yes searched, and the search was refused
+ * with 400): the exact check POST /api/search runs, on the trip a search would use. '' = searchable; else
+ * the reason in plain words. A 2-city run on the page was searched, so 2 cities are on for it.
+ */
+export function searchBlocker(c: ToolCtx, brief: any): string {
+  if (!brief) return 'there is no trip yet';
+  const today = new Date(c.now ? c.now() : Date.now()).toISOString().slice(0, 10);
+  try {
+    validateBrief(brief, c.data.places, today, { multiCity: c.settings.multiCity || Boolean(c.result && c.result.multi) || Array.isArray(brief.cities) });
+    return '';
+  } catch (e: any) {
+    const why = e instanceof BadBrief ? String(e.message) : 'the trip could not be checked';
+    return BLOCK_WORDS[why] || (why.startsWith('not supported') ? 'this kind of trip can\'t be planned yet' : `the trip can't be searched yet (${why})`);
+  }
+}
+const blocked = (why: string) => `That would leave the trip unsearchable: ${why}. Nothing has changed and nothing was searched. Tell the traveler that in plain words and ask only for what is missing; then propose the whole change together.`;
+
 /** Brief fields that change only what the page shows, never what a search finds: they apply at once, also after the search. */
 const FREE_FIELDS = ['pref:seats'];
 
@@ -493,8 +542,13 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const free = r.ops.length > 0 && r.ops.every((o) => FREE_FIELDS.includes(o.field));
   if (((c.screen === 'trip' || c.screen === 'home') && !c.searching) || (c.onePage && free && !recheck)) {
     c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops, ...(c.onePage && input.guessed === true ? { guessed: true } : {}) });
-    return { label, content: { changes: r.chips, applied: true, note: 'Applied to the trip on the page now (free). Say so in one sentence.' } };
+    // Hotfix: what a search would still need (the page asks it); never offer a search the server would refuse.
+    const open = c.onePage && !free ? searchBlocker(c, r.brief) : '';
+    return { label, content: { changes: r.chips, applied: true, ...(open ? { still_needed_before_a_search: open } : {}), note: open ? 'Applied to the trip on the page now (free), but it can\'t be searched yet: say the change, then ask only for what is still needed.' : 'Applied to the trip on the page now (free). Say so in one sentence.' } };
   }
+  // Hotfix: the trip this search would run must pass the server's own check, before the search is offered.
+  const why = searchBlocker(c, r.brief);
+  if (why) return err(blocked(why), label);
   const id = randomUUID();
   const at = c.now ? c.now() : Date.now();
   const chips = r.ops.length ? r.chips : ['Same trip, prices checked again'];
@@ -526,6 +580,13 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
   if (p.used) return err('That search already ran.', label);
   if (now - p.at > PROPOSAL_TTL_MS) return err('That proposal is too old; propose the change again.', label);
   if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC. The trip is unchanged.", label);
+  // Hotfix: the same check POST /api/search runs, on the trip the page will search (its brief + the ops, in order).
+  if (c.brief) {
+    let next: any = c.brief;
+    try { for (const o of p.ops || []) next = setBriefField(next, o.field, o.value, c.data.places); } catch { next = null; }
+    const why = searchBlocker(c, next);
+    if (why) return err(`The search did not start: ${why}. Nothing was searched. Say so in plain words and ask only for what is missing.`, label);
+  }
   try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
   c.actions.push({ type: 'search', what: p.chips.join('; '), ops: p.ops, proposal_id: id, ...(p.recheck ? { recheck: true } : {}) });
   return { label, content: { started: true, changes: p.chips, note: 'The page now shows the changed trip and runs the search. Say so in one sentence.' } };

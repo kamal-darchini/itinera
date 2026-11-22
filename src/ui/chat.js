@@ -26,6 +26,7 @@ export const ASK_SOURCE_LINES = {
   guide: 'AI summary',
   general: 'General knowledge, check before you rely on it',
   missing: 'Not in what we found',
+  trip: '', // hotfix: a line about their trip or what was done on the page carries no source line
 };
 
 export const ASK_COPY = {
@@ -59,7 +60,8 @@ const askEsc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&
 export function askReplyHtml(t, avatar = '') {
   // One page: a line the page itself says (a trip-check question, "Searching now", a link) has no source line.
   const isNote = (p) => p.source === 'note';
-  const parts = (t.parts || []).map((p) => (isNote(p) ? askNoteHtml(p) : `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`)).join('');
+  const srcLine = (p) => (p.source in ASK_SOURCE_LINES ? ASK_SOURCE_LINES[p.source] : ASK_SOURCE_LINES.missing);
+  const parts = (t.parts || []).map((p) => (isNote(p) ? askNoteHtml(p) : `<p class="askpart">${askEsc(p.text)}${srcLine(p) ? `<small class="asksrc">${askEsc(srcLine(p))}</small>` : ''}</p>`)).join('');
   // One page: the theme's avatar beside the AI's turns (decorative).
   const av = avatar ? `<span class="opav" aria-hidden="true">${askEsc(avatar)}</span>` : '';
   // North-star #6, part 2: the search's progress turn (its lines update in place while it is live).

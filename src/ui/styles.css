@@ -1941,6 +1941,9 @@ body.opopen #app,body.opfirst #app,body[data-op-state]:not([data-op-state="empty
    phones the summary line keeps the height of its usual 4 lines the same way. */
 body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
 @media (max-width:640px){body[data-op-state="reading"] .opsumline,body[data-op-state="asking"] .opsumline{min-height:calc(4em * var(--lh-ui))}}
+/* Arranged audit (1024 px, origin/main 0.082 at the dates question): between phones and the docked layout the summary
+   keeps two lines of room too (as from 1100), so the centred chat doesn't drop a line when the trip's items arrive. */
+@media (min-width:40.0625rem) and (max-width:68.6875em){.opsumline{min-height:3em}}
 .opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
 .opsec.ophls{border-left-color:var(--terra)}
 .opsec.opcollapsed > :not(h2):not(h3):not(.opfrom):not(.opsecfold){display:none}
@@ -2299,8 +2302,9 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opprogrow .oppk{min-width:0}
 .opprogrow .opmini{flex:1 1 0}
 /* Approved item 6 (the AI owns the page): a grid as the AI or the chat arranged it. Groups under a quiet heading,
-   a folded group as one calm row (what it holds, its labels, Show), a featured card across the row with the AI's
-   reason, slim cards for the rest. Tokens only; the same ink and ash as the cards (contrast holds in every theme). */
+   a folded group as one calm row (what it holds, its labels, Show), a featured card marked quietly (the AI's reason
+   line and a thin ring in the theme's colour); every card the standard card in the grid (Kamal, #97). Tokens only;
+   the same ink and ash as the cards (contrast holds in every theme). */
 .mgroups{display:flex;flex-direction:column;gap:var(--s-5);margin-top:var(--s-4)}
 .mgroup > .mgrid{margin-top:var(--s-3)}
 .mgroup:first-child > .mgrid:first-child{margin-top:0}
@@ -2315,24 +2319,12 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 /* AI-6c: "No nonstop on this leg." said once above the grid when a nonstop was wished and none is there. */
 .mnonstop{margin:var(--s-4) 0 0}
 .mnonstop + .mgroups,.mnonstop + .mgrid{margin-top:var(--s-3)}
-.mcard.mfeat{grid-column:1 / -1}
-/* A featured hotel takes the row as a calm wide card: its photo beside the facts (as on phones), never a tall hero. */
-@media (min-width:40.0625rem){
-  .hcard.mfeat .hsel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s-5);row-gap:var(--s-1);padding:var(--s-4) var(--s-4) var(--s-2);align-content:start}
-  .hcard.mfeat .hsel > :not(.hph):not(.mrw){grid-column:2}
-  .hcard.mfeat .hph{grid-column:1;grid-row:1 / span 9;margin:0;align-self:start}
-  .hcard.mfeat .hph .pimg{aspect-ratio:4 / 3;border-radius:var(--r-m)}
-  /* Arranged audit A-7: in a wide column the photo was taller than the facts beside it and spread them ~37 px apart;
-     now the facts set the height and the photo fills it (never under 200 px). */
-  .hcard.mfeat .hph{contain:size;align-self:stretch;min-height:12.5rem}
-  .hcard.mfeat .hph .pimg{height:100%;aspect-ratio:auto}
-}
 .mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .mwhy .ash{color:var(--ash)}
-.mg-big .mflights{grid-template-columns:minmax(0,1fr)}
-.mcatp .mg-big .mhotels{grid-template-columns:minmax(0,1fr)}
-@container (min-width:26.25rem){.mcatp .mg-big .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.mcard.mcompact .mcav,.mcard.mcompact .mseat,.mcard.mcompact .mrechk,.mcard.mcompact .hph,.mcard.mcompact .msnap,.mcard.mcompact .hfacts,.mcard.mcompact .hnote,.mcard.mcompact .hstory{display:none}
+/* #97: featured, quietly: a thin ring in the theme's colour (the chosen card's is 2 px, with its filled radio). */
+.op .mcard.mfeat:not(.sel){box-shadow:var(--ring-op)}
+/* Its reason takes the line the cheapest card keeps empty for the trade-off, so the cards of a row stay aligned. */
+.mcard .mwhy + .mtrade:empty{display:none}
 /* Your plan: a folded part is one calm row (its name, Show), never hidden. */
 .opsecfold{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
 .opsecfold[hidden]{display:none}
@@ -2343,35 +2335,13 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 /* A-3: folded rows that follow each other read as one short list (8 px apart, not 24 or 48). */
 .mgroups > .mgfolded + .mgfolded{margin-top:calc(var(--s-2) - var(--s-5))}
 .opsecs > .opsec.opcollapsed + .opsec.opcollapsed{margin-top:var(--s-2)}
-/* A-4: a compact card is visibly the quieter one: its "in N suggested plans" line and the dates every card of the leg
-   shares fold away, and its Choose is the neutral button (the theme's filled button stays for the cards that lead). */
-.mcard.mcompact .minp,.fcard.mcompact .fvdate{display:none}
-.op .mcard.mcompact .opchoose:not(.ghost){background:var(--fill);color:var(--ink)}
-.op .mcard.mcompact .opchoose:not(.ghost):hover{background:var(--fill);filter:none;box-shadow:var(--ring-strong)}
-/* A-5: compact hotels three to a row in the 760 px column (four left each card ~178 px: names on three lines, cut
-   buttons); four only where a row is wide enough. */
-@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@container (min-width:62rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}}
-/* A-2: a card alone on its row (featured, or a big group's flight) is laid out for its width, not stretched: out and
-   back side by side (each line as long as on a regular card), a one-way leg's line beside its price, no empty
-   trade-off line kept for neighbours it doesn't have, and Choose at its own width at the right (not a 720 px bar). */
-.mcard.mfeat .mtrade:empty,.mg-big .fcard .mtrade:empty{display:none}
-@media (min-width:68.75em){
-  .fcard.mfeat .fsel,.mg-big .fcard .fsel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--s-6);row-gap:var(--s-1);align-content:start}
-  .fcard.mfeat .fsel > *,.mg-big .fcard .fsel > *{grid-column:1 / -1}
-  .fcard.mfeat .fvls,.mg-big .fcard .fvls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--s-6);row-gap:var(--s-4)}
-  .fcard.mfeat .fsel:not(:has(.fvl + .fvl)) .fvls,.mg-big .fcard .fsel:not(:has(.fvl + .fvl)) .fvls{grid-column:1;grid-template-columns:minmax(0,1fr)}
-  .fcard.mfeat .fsel:not(:has(.fvl + .fvl)) .mprice,.mg-big .fcard .fsel:not(:has(.fvl + .fvl)) .mprice{grid-column:2;align-self:end;justify-content:flex-end;margin:0 0 var(--s-1);padding:0}
-  .fcard.mfeat,.mg-big .fcard{flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:var(--s-4)}
-  .fcard.mfeat > .fsel,.mg-big .fcard > .fsel{flex:1 0 100%}
-  .fcard.mfeat > .flinks,.mg-big .fcard > .flinks{flex:1 1 auto;margin:var(--s-3) 0 0}
-  .fcard.mfeat > .opchoose,.mg-big .fcard > .opchoose{flex:none;width:auto;margin-left:auto;padding-inline:var(--s-6)}
-  .hcard.mfeat{flex-direction:row;flex-wrap:wrap;align-items:center}
-  .hcard.mfeat > *{flex:1 0 100%}
-  .hcard.mfeat > .msnap{flex-basis:calc(100% - 2 * var(--s-4))}
-  .hcard.mfeat > .hlinks{flex:1 1 auto;padding-bottom:0;margin-bottom:var(--s-4)}
-  .hcard.mfeat > .opchoose{flex:none;width:auto;margin:0 var(--s-4) var(--s-4) auto;padding-inline:var(--s-6)}
-}
+/* Kamal (2026-11-22, #97): "make all small cards" … "a bit wider, but not one in each row". One grid for flights and
+   hotels in every step and arrangement: cards at least 17.5rem (280 px) wide, as many as fit, so two a row from 1100
+   to 1366 px with the chat docked (and at 1024), three from about 1380 (1440, 1520); one only on phones. Empty tracks
+   stay empty (auto-fill): a group of one card keeps the standard card. */
+.op .mgrid.mflights,.op .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,17.5rem),1fr))}
+/* The wider hotel card keeps its height: the photo a calmer 16:9 (3:2 at 384 px made it 256 px tall). */
+@media (min-width:40.0625rem){.op .mhotels .hcard .hph .pimg{aspect-ratio:16 / 9}}
 /* A-9 (PL, live at 1024 × 768): below 1100 px the chat is the bar at the bottom of the window; the pick bar stands on
    it, never under it ("See your plan →" was under the chat box: a click landed in the chat input). Phones: the page
    keeps both bars' height free at its end. */

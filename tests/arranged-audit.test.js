@@ -1,9 +1,10 @@
 // Arranged audit (2026-11-22, docs/design/arranged-audit.md): the AI-arranged states and a first search's layout
-// shift. Every traveler now sees the AI's arrangement; the audit drew it (groups, big/compact/featured cards, fold
+// shift. Every traveler now sees the AI's arrangement; the audit drew it (groups, featured cards, fold
 // rows, "Moved up", the plan's parts) at 1280 and 1520, light and dark, all five themes, and replayed a first live
 // search as its stream (scripts/first-search-cls.mjs). What it fixed is held here: the first search re-forms in one
 // fade where it used to jump (0.266 → 0.001 over a 2-city run at 1280), a chat move goes to where the part went,
-// the "Moved up" mark sits on the line it names, and the arranged cards' look (CSS, measured in the browser).
+// the "Moved up" mark sits on the line it names, the pick bar never sits under the chat, and every card is the one
+// standard card in one grid whatever the arrangement asks (Kamal, #97; the grid measured in the browser).
 // Fake DOM on sample data: no network, no paid call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ import { runCuration, previewFlights } from '../src/curation/engine.js';
 import { firstFlights } from '../src/curation/rank.js';
 import { searchSample } from '../src/search/sample-adapter.js';
 import { checkContrast } from '../scripts/contrast.mjs';
+import { normStep, drawStep, flightTest, stepSchema } from '../src/curation/arrange.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, runSample, NOW, TODAY } from './helpers.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
@@ -252,25 +254,80 @@ test('A part with a heading keeps the mark under it (2 cities: the Porto stay mo
 
 // ---- The arranged cards' look (measured in the browser; held here as rules) ---------------------------
 
-test('Arranged look: a card alone on its row is laid out for its width (out and back side by side, one-way line beside its price, Choose at its own width)', () => {
-  for (const rule of [
-    '.mcard.mfeat .mtrade:empty,.mg-big .fcard .mtrade:empty{display:none}',
-    '.fcard.mfeat .fvls,.mg-big .fcard .fvls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))',
-    '.fcard.mfeat .fsel:not(:has(.fvl + .fvl)) .mprice',
-    '.fcard.mfeat > .opchoose,.mg-big .fcard > .opchoose{flex:none;width:auto;margin-left:auto;',
-    '.hcard.mfeat > .opchoose{flex:none;width:auto;',
-    '.hcard.mfeat .hph{contain:size;align-self:stretch;min-height:12.5rem}',
-  ]) assert.ok(css.includes(rule), rule);
+// ---- Kamal (2026-11-22, #97): cards stay small; the AI arranges order, groups, folds and a quiet emphasis only ----
+
+test('#97: no arrangement makes a card bigger or slimmer: any size the AI, the store or the chat sends is the standard card; a featured card is marked, not enlarged', () => {
+  for (const size of ['big', 'compact', 'large', 'slim', 'regular', undefined]) {
+    const n = normStep({ groups: [{ title: 'Nonstop', basis: 'nonstop', cards: [], fold: false, size }], featured: [{ card: 'a', reason: 'Lands early' }], rest: 'fold' }, 'flight');
+    assert.equal(n.groups[0].size, 'regular', String(size));
+  }
+  const cards = [{ id: 'a', labels: ['Cheapest'], stops: 0, text: 'nonstop · $900' }, { id: 'b', labels: [], stops: 0, text: 'nonstop · $950' }, { id: 'c', labels: ['Fastest'], stops: 1, text: '1 stop · $800' }];
+  const d = drawStep(normStep({ groups: [{ title: 'Nonstop', basis: 'nonstop', cards: [], size: 'big' }, { title: 'Others', basis: 'max_one_stop', cards: [], fold: true, size: 'compact' }], featured: [{ card: 'a', reason: 'Lands early' }], rest: 'fold' }, 'flight'), { kind: 'flight', scope: 'flights', cards, picks: ['a', 'c'], test: (b) => flightTest(b), words: '' });
+  assert.ok(d.groups.every((g) => g.size === 'regular'));
+  assert.deepEqual([...new Set(d.groups.flatMap((g) => g.cards.map((c) => c.size)))].sort(), ['featured', 'regular']);
+  // The model and the chat are no longer asked for a size; the prompts say cards are one size.
+  for (const kind of ['flight', 'hotel']) assert.ok(!('size' in stepSchema(kind, ['flights'], null).properties.groups.items.properties), kind);
+  const askSchema = fs.readFileSync(path.join(ROOT, 'lib/ask/schema.ts'), 'utf8');
+  assert.doesNotMatch(askSchema, /size: \{ type: 'string', enum: \[\.\.\.ARR_SIZES\] \}/);
+  assert.match(askSchema, /cards are always one size: if they ask for bigger cards, say so plainly/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'lib/layout.ts'), 'utf8'), /Cards are all one size: you choose the order, the groups, what folds and up to 2 featured cards with a reason/);
 });
 
-test('Arranged look: compact cards are the quieter ones (no "in N plans" line, no shared dates, the neutral Choose); compact hotels three to a row in the column', () => {
-  assert.ok(css.includes('.mcard.mcompact .minp,.fcard.mcompact .fvdate{display:none}'));
-  assert.ok(css.includes('.op .mcard.mcompact .opchoose:not(.ghost){background:var(--fill);color:var(--ink)}'));
-  assert.ok(css.includes('@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}'));
-  assert.ok(!css.includes('@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}}'), 'four only where a row is wide enough');
-  // The neutral button is ink on the chip fill: 4.5:1 in light and dark (the theme washes are checked on pixels).
-  const fails = checkContrast(css).filter((p) => !p.ok);
-  assert.deepEqual(fails, []);
+/** Every card grid drawn now: no group or card carries a size of its own. */
+function oneSize() {
+  const cls = (el) => String(el.className || '').split(/\s+/).filter(Boolean);
+  const groupsOk = [...document.querySelectorAll('#mixWrap .mgroup')].every((g) => cls(g).every((c) => c === 'mgroup' || c === 'mgfolded'));
+  const cardsOk = [...document.querySelectorAll('#mixWrap .mcard')].every((c) => cls(c).every((k) => ['mcard', 'fcard', 'hcard', 'sel', 'off', 'mfeat', 'opstill'].includes(k)));
+  return groupsOk && cardsOk;
+}
+const BIG = (scope) => ({ group_by: 'none', groups: [{ title: 'First', basis: 'any', cards: [], fold: false, size: 'big' }, { title: 'Rest', basis: 'pick', cards: [], fold: true, size: 'compact' }], featured: [], rest: 'show', scope });
+
+test('#97: 1 city: the AI asking for big and slim cards on the flights and the hotels draws standard cards in the grid (a featured one keeps its reason line)', async () => {
+  const made = runSample(TRIP, { start: '2027-10-04', end: '2027-10-11' });
+  const f = made.result.plans[0].flight.id;
+  made.result.arrange = { steps: { flights: { groups: [{ title: 'Big ones', basis: 'max_one_stop', cards: [], fold: false, size: 'big' }], featured: [{ card: f, reason: 'Lands in the morning' }], rest: 'fold' }, 'hotels-lisbon': BIG('hotels-lisbon') } };
+  const x = start(`#/trip/${RUN}`, { state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    await until(() => document.querySelector('#mixWrap .mgroup'), 'the arranged flights');
+    assert.ok(oneSize(), 'flights: one size');
+    const feat = document.querySelector(`#mixWrap .mcard.mfeat[data-ref="flight:${f}"]`);
+    assert.ok(feat && /Lands in the morning · AI/.test(feat.querySelector('.mwhy').textContent), 'featured: its reason, quietly');
+    document.querySelector('#mixWrap .fcard .opchoose').click();
+    await until(() => document.querySelector('#mixWrap .hcard'), 'the hotels');
+    assert.ok(oneSize(), 'hotels: one size');
+  } finally { x.dom.restore(); }
+});
+
+test('#97: 2 cities: big and slim asked on every leg and both cities draw standard cards', async () => {
+  const made = twoCity();
+  made.result.arrange = { steps: { 'flights-1': BIG('flights-1'), 'flights-2': BIG('flights-2'), 'flights-3': BIG('flights-3'), 'hotels-lisbon': BIG('hotels-lisbon'), 'hotels-porto': BIG('hotels-porto') } };
+  const x = start(`#/trip/${RUN}`, { state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    await until(() => document.querySelector('#mixWrap .mcard'), 'the flights');
+    assert.ok(oneSize(), 'every leg: one size');
+    for (let i = 0; i < 2; i++) {
+      const cont = [...document.querySelectorAll('#mixWrap [data-step^="hotel"]')].pop();
+      if (!cont) break;
+      cont.click();
+      await tick(20);
+      assert.ok(oneSize(), `hotel step ${i + 1}: one size`);
+    }
+  } finally { x.dom.restore(); }
+});
+
+test('#97: the grid never puts one card in a row at desktop widths: cards at least 280 px, as many as fit (two a row 1024–1366, three from ~1380), for flights and hotels alike', () => {
+  const rule = '.op .mgrid.mflights,.op .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,17.5rem),1fr))}';
+  assert.ok(css.includes(rule));
+  assert.match(css, /\.mgrid\{display:grid;gap:var\(--s-4\)/);
+  // auto-fill tracks for a grid W px wide, 16 px gaps, 280 px minimum. Grid widths measured in the browser (the
+  // column with the chat docked): 1100 → 604, 1280 → 784, 1366 → 870, 1440 → 944, 1520 → 1024; 1024 (chat at the bottom) → 664.
+  const tracks = (w) => Math.max(1, Math.floor((w + 16) / (280 + 16)));
+  assert.deepEqual([604, 664, 784, 870, 944, 1024].map(tracks), [2, 2, 2, 2, 3, 3]);
+  // Nothing spans a card across the grid, makes a group one column, or slims a card.
+  assert.doesNotMatch(css, /\.mfeat\{grid-column|\.mg-big|\.mg-compact|\.mcompact/);
+  assert.ok(css.includes('.op .mcard.mfeat:not(.sel){box-shadow:var(--ring-op)}'), 'featured: a thin ring in the theme colour');
+  assert.ok(css.includes('@media (min-width:40.0625rem){.op .mhotels .hcard .hph .pimg{aspect-ratio:16 / 9}}'), 'the wider hotel card keeps its height');
+  assert.deepEqual(checkContrast(css).filter((p) => !p.ok), []);
 });
 
 test('Arranged look: folded rows that follow each other sit 8 px apart; the plan\'s total bar never covers the footer', () => {
@@ -319,4 +376,8 @@ test('1024 and 1100: below 1100 px the chat is the bar at the bottom and the pic
   assert.ok(css.includes('@media (max-width:640px){body.opphone .page:has(.mixbar){padding-bottom:calc(var(--ibar-h,160px) + var(--op-dock,0px))}}'));
   // Measured in the browser by the audit: a pinned bar over "See your plan" is a `_click-blocked` finding.
   assert.match(shots, /_click-blocked/);
+  // 641–1099 px: the summary keeps two lines of room (the dates question at 1024 shifted 0.082: the centred chat
+  // dropped a line as the trip's items arrived; 0.016 after), as it already did from 1100.
+  assert.ok(css.includes('@media (min-width:40.0625rem) and (max-width:68.6875em){.opsumline{min-height:3em}}'));
+  assert.match(shots, /out\.clsSrc = /, 'a shot over the budget names what moved');
 });

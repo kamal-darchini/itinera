@@ -351,6 +351,7 @@ function audit(o) {
 
   // 12 · Layout shift since the last shot (PerformanceObserver set up by the init script).
   out.cls = Math.round((window.__cls || 0) * 1000) / 1000; window.__cls = 0;
+  out.clsSrc = (window.__clsSrc || []).slice(0, 6); window.__clsSrc = [];
   return out;
 }
 
@@ -422,7 +423,9 @@ async function newPage(ctx, { theme, route } = {}) {
   const page = await ctx.newPage();
   await page.addInitScript((t) => {
     window.__cls = 0;
-    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch { /* old browser */ }
+    window.__clsSrc = []; // arranged audit: what moved, so a shot over the budget names its cause
+    const tag = (n) => { const d = n && n.nodeType === 1 ? n : n && n.parentElement; return d ? `${d.tagName.toLowerCase()}${d.id ? `#${d.id}` : ''}${typeof d.className === 'string' && d.className.trim() ? `.${d.className.trim().split(/\s+/)[0]}` : ''}` : '?'; };
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; window.__clsSrc.push(`${Math.round(e.value * 1000) / 1000} ${(e.sources || []).slice(0, 2).map((s) => `${tag(s.node)} y ${Math.round(s.previousRect.y)}→${Math.round(s.currentRect.y)}`).join(' | ')}`); } }).observe({ type: 'layout-shift', buffered: true }); } catch { /* old browser */ }
     try { sessionStorage.clear(); if (t) localStorage.setItem('itinera.theme', t); else localStorage.removeItem('itinera.theme'); } catch { /* fine */ }
   }, theme || null);
   await page.route('**/api/prefs', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: theme ? { theme } : {} }) : r.fulfill({ status: 204, body: '' })));

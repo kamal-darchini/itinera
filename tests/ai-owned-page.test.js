@@ -281,14 +281,14 @@ function send(text) {
   box.dispatchEvent(e);
 }
 
-test('The Flights step draws the AI\'s arrangement: a nonstop traveler sees the nonstops first, big, the rest folded under one row (count and labels)', () => {
+test('The Flights step draws the AI\'s arrangement: a nonstop traveler sees the nonstops first, the rest folded under one row (count and labels); every card the standard card (#97)', () => {
   const made = lisbon((r, f) => ({ steps: { flights: { ...NONSTOP, featured: [{ card: f.id, reason: 'Nonstop both ways, as you asked' }] } } }));
   const x = onTrip(made);
   try {
     const g = groups();
     assert.equal(g[0].title, 'Nonstop, as you asked');
     assert.deepEqual(g[0].cards, [`flight:${made.nonstopId}`]);
-    assert.ok(document.querySelector('#mixWrap .mgroup.mg-big'), 'drawn big');
+    assert.ok(!document.querySelector('#mixWrap [class*="mg-"], #mixWrap .mcompact'), 'no big or slim cards: the AI asked for big, the card stays standard (#97)');
     const feat = document.querySelector(`#mixWrap .mcard.mfeat[data-ref="flight:${made.nonstopId}"]`);
     assert.ok(feat, 'featured');
     assert.match(feat.querySelector('.mwhy').textContent, /Nonstop both ways, as you asked · AI/);
@@ -318,7 +318,7 @@ test('With no arrangement (or one that does not draw), the steps are exactly as 
   try { assert.equal(document.getElementById('mixWrap').innerHTML, html, 'a bad arrangement falls back to the same page'); } finally { bad.dom.restore(); }
 });
 
-test('A hotel step grouped by the AI: free cancellation first and big, the rest folded; Recommended counts every card; the categories stay', () => {
+test('A hotel step grouped by the AI: free cancellation first, the rest folded; Recommended counts every card; the categories stay', () => {
   const made = lisbon(() => ({ steps: { 'hotels-lisbon': { groups: [{ title: 'Free to cancel', basis: 'freecancel', cards: [], fold: false, size: 'big' }], featured: [], rest: 'fold' } } }));
   const x = onTrip(made);
   try {
@@ -420,7 +420,7 @@ test('Chat: reduced motion: the same end state at once, nothing animates', async
   } finally { anim.restore(); lay.restore(); x.dom.restore(); }
 });
 
-test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotels big, the rest folded; the traveler\'s arrangement wins over the AI\'s', async () => {
+test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotels first in standard cards (cards are one size, #97), the rest folded; the traveler\'s arrangement wins over the AI\'s', async () => {
   const made = lisbon(() => ({ steps: { 'hotels-lisbon': { group_by: 'stars' } } }));
   // The sample's 4★ hotel is made 5★ (the sample has none).
   const top = Object.values(made.result.stays_by_window || {}).flat().concat(made.result.stays || []);
@@ -433,7 +433,7 @@ test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotel
     assert.ok(groups().length >= 3, 'the AI grouped them by class');
     send('show me only the 5★ hotels big');
     await until(() => groups()[0] && groups()[0].title === '5★ hotels', 'the arrangement');
-    assert.ok(document.querySelector('#mixWrap .mgroup.mg-big'));
+    assert.ok(!document.querySelector('#mixWrap [class*="mg-"], #mixWrap .mcompact'), 'standard cards');
     assert.ok(groups()[0].cards.length >= 1);
     assert.equal(groups()[1].folded, true, 'the rest folded, still on the page');
     assert.equal(x.OP.stepUsed['hotels-lisbon'].by, 'chat');
@@ -531,7 +531,7 @@ test('The chat sees the grids: each one\'s id, whether it is on screen, who arra
 });
 
 test('The look: groups, folds, featured and compact cards use the tokens; text on them keeps 4.5:1 (light and dark)', () => {
-  for (const sel of ['.mgh{', '.mgfold{', '.mgfn{', '.mcard.mfeat{grid-column:1 / -1}', '.mwhy{', '.opsecfold{', '.mgroup.mgfolded > .mgrid{display:none}']) assert.ok(css.includes(sel), sel);
+  for (const sel of ['.mgh{', '.mgfold{', '.mgfn{', '.op .mcard.mfeat:not(.sel){box-shadow:var(--ring-op)}', '.mwhy{', '.opsecfold{', '.mgroup.mgfolded > .mgrid{display:none}']) assert.ok(css.includes(sel), sel);
   assert.match(css, /\.opsec\.opcollapsed > :not\(h2\):not\(h3\):not\(\.opfrom\):not\(\.opsecfold\)\{display:none\}/);
   // The colours the new text uses are the cards' own: ink and ash on the sheet, in both themes.
   const t = readTokens(css);

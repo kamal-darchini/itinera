@@ -2624,11 +2624,11 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
 /**
- * Approved item 6: how the arrangement draws a card (look = { size, reason }): featured (the whole row, with the
- * AI's short reason, dropped when it disagrees with the trade-off line: code wins), compact (the secondary
- * lines folded away), or as usual.
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }). Kamal (2026-11-22, #97): every card is
+ * the standard card in the grid; a featured one is marked quietly (the AI's short reason, dropped when it disagrees
+ * with the trade-off line: code wins, and a thin ring in the theme's colour), never bigger.
  */
-const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
+const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : '');
 const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
@@ -6751,7 +6751,7 @@ function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
 }
 
 /**
- * The groups of a grid as HTML: each group a titled radio group of cards (big, regular or compact), a folded one a
+ * The groups of a grid as HTML: each group a titled radio group of cards (all the standard card, #97), a folded one a
  * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
  * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
  */
@@ -6767,7 +6767,7 @@ function opGroupsHtml(scope, d, kind, hid, cardHtml) {
     const head = g.fold
       ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
       : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
-    return `<div class="mgroup mg-${esc(g.size || 'regular')}${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
+    return `<div class="mgroup${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
   }).join('')}</div>`;
 }
 

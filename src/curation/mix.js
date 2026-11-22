@@ -360,7 +360,8 @@ export function cabinButton(cabin, entry) {
   if (entry && entry.status === 'loading') sub = 'Loading…';
   else if (entry && entry.status === 'ready') {
     const totals = (entry.flights || []).map((f) => f.total).filter(Number.isFinite);
-    sub = totals.length ? `from ${fmtMoney(Math.min(...totals))}` : 'None found';
+    // CABIN-2: fares came back but none fits the trip's checks ("None fit"), or none came back at all.
+    sub = totals.length ? `from ${fmtMoney(Math.min(...totals))}` : entry.looked > 0 ? 'None fit' : 'None found';
   }
   return { name, sub, text: `${name} · ${sub}` };
 }

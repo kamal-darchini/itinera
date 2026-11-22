@@ -54,7 +54,7 @@ function start(o = {}) {
     cabinCalls.push([runId, cabin, leg]);
     if (o.gate) await o.gate;
     const l = result.legs.find((x) => x.key === leg);
-    if (!l || (o.noneOn || []).includes(leg)) return { ok: true, flights: [], closest: false };
+    if (!l || (o.noneOn || []).includes(leg)) return { ok: true, flights: [], closest: false, looked: o.looked || 0 };
     const flights = l.flights.filter((f) => !f.failures.length).slice(0, 4).map((f) => ({ ...f, id: `${cabin}:${f.id}`, cabin, total: f.total * 3 }));
     return { ok: true, flights, closest: false };
   };
@@ -167,6 +167,19 @@ test('CABIN-2 chat: the cabin action (after the yes) prices only the flights nam
     assert.ok(!/^premium_economy:/.test(S.mix.f[1]), 'the hop is untouched');
     const log = document.getElementById('askLog').textContent;
     assert.match(log, /Porto → Seattle: No premium economy on this flight route\. It stays Economy\./);
+  } finally { dom.restore(); }
+});
+
+test('CABIN-2 page (live check): fares came back but none fits the trip\'s checks: said so, not "none on this route"; the flight keeps its cabin', async () => {
+  const { dom, S, cabinCalls } = start({ noneOn: ['home'], looked: 7 });
+  try {
+    const f2 = S.mix.f[2];
+    btn(2, 'premium_economy').click();
+    await until(() => document.getElementById('mixWrap').textContent.includes("7 premium economy fares on this flight route, none fits your trip's checks."), 'the honest line');
+    assert.equal(cabinCalls.length, 1);
+    assert.equal(checked(2), 'economy');
+    assert.equal(S.mix.f[2], f2);
+    assert.match(btn(2, 'premium_economy').getAttribute('aria-label'), /Premium economy · None fit/);
   } finally { dom.restore(); }
 });
 

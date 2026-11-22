@@ -297,7 +297,7 @@ export function remoteBackend({ sample, data, timing = null }) {
         const res = await fetch('/api/cabin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run_id: runId, cabin, ...(leg ? { leg } : {}), ...(o && o.cachedOnly ? { cached_only: true } : {}) }) });
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !Array.isArray(body.flights)) return { ok: false, reason: body.reason || 'error', message: body.message || '' };
-        return { ok: true, flights: body.flights, closest: Boolean(body.closest), checked_at: body.checked_at || null };
+        return { ok: true, flights: body.flights, closest: Boolean(body.closest), checked_at: body.checked_at || null, looked: Number.isFinite(body.looked) ? body.looked : null };
       } catch {
         return { ok: false, reason: 'offline', message: '' };
       }

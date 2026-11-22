@@ -2627,13 +2627,16 @@ function legCabinsHtml(st, i) {
   const shown = legCabinEntry(st, i, cur);
   let line = '';
   if (msg && msg.kind === 'error') line = `${esc(cabinErrorText(msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(msg.cabin)}" data-cableg="${i}" data-paid="a fare check for this cabin on this flight">Try again</button>`;
-  else if (msg && msg.kind === 'none') line = esc(noCabinText(msg.cabin));
+  else if (msg && msg.kind === 'none') line = esc(noCabinText(msg.cabin, (legCabinEntry(st, i, msg.cabin) || {}).looked));
   else if (shown && shown.closest) line = esc(`No ${CABIN_TEXT[cur].toLowerCase()} fare meets every check; these come closest.`);
   return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin for this flight">${btns}</div><p class="small ash cabmsg" aria-live="polite">${line}</p>`;
 }
 
 /** CABIN-2: honest when a leg has none: "No business class on this flight route"; the leg keeps its cabin. */
-export const noCabinText = (cabin) => `No ${(CABIN_TEXT[cabin] || cabin).toLowerCase()}${cabin === 'premium_economy' ? '' : ' class'} on this flight route.`;
+export const noCabinText = (cabin, looked = 0) => (looked > 0
+  // Fares came back, but none fits the trip's checks (the checks stay; the flight keeps its cabin).
+  ? `${looked} ${(CABIN_TEXT[cabin] || cabin).toLowerCase()} fare${looked === 1 ? '' : 's'} on this flight route, none fits your trip's checks.`
+  : `No ${(CABIN_TEXT[cabin] || cabin).toLowerCase()}${cabin === 'premium_economy' ? '' : ' class'} on this flight route.`);
 
 /** Show a cabin on leg i: at once when known, else one call for that leg; the leg then picks that cabin's Recommended. */
 async function chooseLegCabin(st, i, cabin) {
@@ -2669,7 +2672,7 @@ async function chooseLegCabin(st, i, cabin) {
   if (st.lpend[i] !== cabin) { redrawMix(focus); return { status: res.ok ? 'ready' : 'error' }; } // another cabin was chosen meanwhile
   st.lpend[i] = null;
   if (!res.ok) { st.lmsg[i] = { kind: 'error', cabin }; redrawMix(focus); announce(cabinErrorText(cabin)); return { status: 'error' }; }
-  if (!res.flights.length) { st.lmsg[i] = { kind: 'none', cabin }; redrawMix(focus); announce(noCabinText(cabin)); return { status: 'none' }; }
+  if (!res.flights.length) { st.lmsg[i] = { kind: 'none', cabin }; redrawMix(focus); announce(noCabinText(cabin, res.looked)); return { status: 'none' }; }
   show(res);
   redrawMix(focus);
   announce(`${CABIN_TEXT[cabin]} prices loaded for the flight ${legWords(l)}. ${cabinButton(cabin, cabinStore()[legStoreKey(l, cabin)]).sub}.`);
@@ -2690,7 +2693,7 @@ async function loadCabin(runId, cabin, leg, focusSel, o = {}) {
   if (!o.cachedOnly) { map[k] = { status: 'loading' }; redrawMix(focusSel); }
   // cachedOnly (a cabin version reopened): the server's 3 h copy or nothing, never a call.
   const res = await BACKEND.searchCabin(runId, cabin, leg ? leg.key : undefined, o.cachedOnly ? { cachedOnly: true } : undefined);
-  if (S.cabins.runId === runId) map[k] = res.ok ? { status: 'ready', flights: res.flights, closest: res.closest, checked_at: res.checked_at || null } : o.cachedOnly ? was : { status: 'error' };
+  if (S.cabins.runId === runId) map[k] = res.ok ? { status: 'ready', flights: res.flights, closest: res.closest, checked_at: res.checked_at || null, looked: res.looked ?? null } : o.cachedOnly ? was : { status: 'error' };
   return res;
 }
 
@@ -2780,7 +2783,7 @@ async function cabinFromChat(a, after) {
       const l = st.m.legs[i];
       const route = `${cityName(l.from)} → ${cityName(l.to)}`;
       if (d.status === 'ready') return `${route}: ${name}${price(legAll(l).find((x) => x.id === st.f[i]))}.`;
-      if (d.status === 'none') return `${route}: ${noCabinText(cabin)} It stays ${CABIN_TEXT[legCabin(st, i)] || 'as it was'}.`;
+      if (d.status === 'none') return `${route}: ${noCabinText(cabin, (legCabinEntry(st, i, cabin) || {}).looked)} It stays ${CABIN_TEXT[legCabin(st, i)] || 'as it was'}.`;
       return `${route}: ${cabinErrorText(cabin).replace(/ Try again$/, ' Ask me to try again.')}`;
     });
   }
@@ -2810,17 +2813,20 @@ async function cabinCompare(st, cabin, legKeys) {
     const f = l ? legAll(l).find((x) => x.id === st.f[i]) : cabinAll(st).find((x) => x.id === st.f);
     const list = cabinFlightsFor(st, i, cabin);
     if (!list) return `${route}${cabinErrorText(cabin).replace(/ Try again$/, ' Ask me to try again.')}`;
-    if (!list.length) return `${route}${noCabinText(cabin)}`;
+    const looked = ((i >= 0 ? legCabinEntry(st, i, cabin) : cabinEntry(st, cabin)) || {}).looked;
+    if (!list.length) return `${route}${noCabinText(cabin, looked)}`;
     const twins = f ? cabinTwins(st, i, f) : [];
-    const mine = twins.find((t) => t.flight.id === (f && f.id)) || twins.find((t) => t.cabin === (f && f.cabin ? f.cabin : baseCabin(S.brief)));
+    // Every cabin priced for this flight, in cabin order; the asked one with its difference from the search's own
+    // cabin (live: after Business was picked, "compare economy and premium economy" must still show Economy).
+    const base = twins.find((t) => t.cabin === baseCabin(S.brief)) || twins.find((t) => t.flight.id === (f && f.id));
     const other = twins.find((t) => t.cabin === cabin);
-    if (mine && other && mine.cabin !== other.cabin) {
-      const d = other.flight.total - mine.flight.total;
-      return `${route}${CABIN_TEXT[mine.cabin]} ${fmtMoney(mine.flight.total)} · ${name} ${fmtMoney(other.flight.total)} (${d >= 0 ? '+' : '−'}${fmtMoney(Math.abs(d))}).`;
+    if (base && other && base.cabin !== other.cabin) {
+      const d = other.flight.total - base.flight.total;
+      return `${route}${twins.map((t) => `${CABIN_TEXT[t.cabin]} ${fmtMoney(t.flight.total)}${t === other ? ` (${d >= 0 ? '+' : '−'}${fmtMoney(Math.abs(d))})` : ''}`).join(' · ')}.`;
     }
     // Not the same flight in that cabin: its cheapest there.
     const low = list.filter((x) => Number.isFinite(x.total)).sort((x, y) => x.total - y.total)[0];
-    return low ? `${route}${name} from ${fmtMoney(low.total)} (not on this flight).` : `${route}${noCabinText(cabin)}`;
+    return low ? `${route}${name} from ${fmtMoney(low.total)} (not on this flight).` : `${route}${noCabinText(cabin, looked)}`;
   });
 }
 

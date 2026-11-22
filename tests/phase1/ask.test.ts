@@ -123,7 +123,7 @@ for (const c of EVALS) {
     if (e.cites) assert.deepEqual(r.body.cites.map((x: any) => x.id), e.cites);
     if (e.no_figures) for (const p of r.body.parts) assert.doesNotMatch(p.text.replace(LEFT_OUT_TEXT, ''), /\$\s?\d|\d:\d\d/);
     if (e.tool_error) assert.ok(r.log.calls.some((x: any) => !x.ok), 'a tool answered with an error the model could relay');
-    if (e.final_round_no_tools) assert.deepEqual(m.reqs.at(-1).tool_choice, { type: 'none' });
+    if (e.final_round_no_tools) assert.deepEqual(m.reqs.at(-1).tool_choice, { type: 'tool', name: 'reply' }); // READ-1: at the bound only the reply tool
     for (const s of e.snapshot_has || []) assert.ok(m.reqs[0].messages[0].content[0].text.includes(s), `snapshot has ${s}`);
     // The chat itself never searches: a search is an action the page runs, and only after a yes.
     assert.equal(await store.getCounter(`searches_${DAY}`), before, 'no search from the server');
@@ -293,7 +293,8 @@ test('AC-C9: the loop stops at 4 rounds and still answers (the last round may no
   const { r, m } = await ask({ screen: 'plans', message: 'Why?', script: [loop, loop, loop, final] });
   assert.equal(r.status, 200);
   assert.equal(m.reqs.length, 4);
-  assert.deepEqual(m.reqs.map((q) => q.tool_choice.type), ['auto', 'auto', 'auto', 'none']);
+  assert.deepEqual(m.reqs.map((q) => q.tool_choice.type), ['any', 'any', 'any', 'tool']); // READ-1: a tool every round; at the bound only reply
+  assert.equal(m.reqs[3].tool_choice.name, 'reply');
   assert.equal(r.log.tools.length, 3);
   // A model that still calls a tool when it may not: the error copy, no 5th round.
   const stuck = await ask({ screen: 'plans', message: 'Why?', script: [loop] });

@@ -19,7 +19,8 @@
 
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
-import { llmUsd } from './cost.ts';
+import { llmUsd, llmUsdCached } from './cost.ts';
+import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
 import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
@@ -81,8 +82,11 @@ export function buildCityRequest(name: string, s: Settings) {
   return {
     model: s.llm.model,
     max_tokens: CITY_MAX_TOKENS,
-    system: citySystemPrompt(),
+    // Cached: a reading can look up 3 cities one after another with the same prompt and template.
+    system: [{ type: 'text', text: citySystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: `Place: ${String(name).slice(0, 60)}` }],
+    // READ-1: facts to fill in, no thinking (measured on 8 places: the same airports and centers, ~2.2 s).
+    thinking: { type: 'disabled' },
     output_config: { format: { type: 'json_schema', schema: citySchema() } },
   };
 }
@@ -265,6 +269,8 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   const worst = llmUsd({ input_tokens: estIn, output_tokens: CITY_MAX_TOKENS }, s);
   const res = await deps.budget.reserveLlm(worst);
   if (!res.ok) return { ok: false, reason: res.reason || 'llm_cap', usd: 0 };
+  const started = Date.now();
+  const what = String(name).slice(0, 40).replace(/\s+/g, '_');
   let body: any;
   try {
     body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
@@ -275,14 +281,18 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
     if (e instanceof HttpError) console.warn(`[places] Anthropic HTTP ${e.status}`);
-    return { ok: false, reason: e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error', usd: 0 };
+    const reason = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
+    console.log(llmLogLine('places', what, Date.now() - started, undefined, 0, reason));
+    return { ok: false, reason, usd: 0 };
   }
-  const usd = body.usage ? llmUsd(body.usage, s) : worst;
+  const usd = body.usage ? llmUsdCached(body.usage, s) : worst;
   await deps.budget.settleLlm(res.reserved!, usd);
   const text = (body.content || []).find((b: any) => b.type === 'text');
   let raw: any = null;
   if (body.stop_reason !== 'max_tokens' && text) { try { raw = JSON.parse(text.text); } catch { raw = null; } }
   const checked = checkCity(raw, name);
+  // One timing line per lookup (READ-1): ms, tokens, usd, ok or the check that failed.
+  console.log(llmLogLine('places', what, Date.now() - started, tokensOf(body.usage), usd, 'error' in checked ? checked.error : 'ok'));
   if ('error' in checked) return { ok: false, reason: checked.error, usd };
   return { ok: true, ...checked, usd };
 }

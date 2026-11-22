@@ -37,8 +37,8 @@ test('AC35 (Claude intake): the schema asks for hotel class and unchecked wishes
   assert.ok(schema.required.includes('hotel_class') && schema.required.includes('unchecked_wishes'));
   assert.deepEqual(schema.properties.hotel_class.required, ['min_stars', 'budget', 'mark', 'said']); // P0 (rev 00024): soft is now a mark value, not a field
   assert.equal(schema.properties.hotel_class.additionalProperties, false);
-  assert.match(req.system, /"luxury".*min_stars 4.*"inferred"/);
-  assert.match(req.system, /Hatel/);
+  assert.match(req.system[0].text, /"luxury".*min_stars 4.*"inferred"/);
+  assert.match(req.system[0].text, /Hatel/);
 });
 
 test('AC35a (Claude intake): a "luxury" reading → Hotel class 4★ or more, inferred; a 5★ reading → read; a budget reading → budget stay', async () => {

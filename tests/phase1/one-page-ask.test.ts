@@ -9,7 +9,7 @@ import { chooseSources } from '../../lib/providers/index.ts';
 import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
 import { askItinera, buildAskRequest } from '../../lib/ask/loop.ts';
-import { askTools, askSystemPrompt, askReplySchema, ASK_TOOL_NAMES } from '../../lib/ask/schema.ts';
+import { askTools, askSystemPrompt, askReplySchema, askReplyTool, ASK_TOOL_NAMES } from '../../lib/ask/schema.ts';
 import { estTokens, cleanPage } from '../../lib/ask/snapshot.ts';
 import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings } from './helpers.ts';
 
@@ -71,7 +71,7 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   assert.deepEqual(askTools().map((t) => t.name), ASK_TOOL_NAMES);
   assert.equal(ASK_TOOL_NAMES.length, 10);
   assert.ok(!ASK_TOOL_NAMES.includes('show'));
-  assert.deepEqual(buildAskRequest('m', [], false).tools, askTools());
+  assert.deepEqual(buildAskRequest('m', [], false).tools, [...askTools(), askReplyTool()]); // READ-1: + the reply tool, last
   assert.equal(buildAskRequest('m', [], false).system[0].text, askSystemPrompt());
   assert.doesNotMatch(askSystemPrompt(), /show|page_sections|share_link/);
   assert.doesNotMatch(JSON.stringify(askReplySchema()), /share/);

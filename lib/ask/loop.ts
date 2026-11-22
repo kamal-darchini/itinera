@@ -19,7 +19,12 @@
 //       case and settles to usage), the LiteAPI cap inside get_hotel, the kill switch; a refused
 //       message makes no call
 //   G5  ≤ 4 tool calls and ≤ 4 rounds, 25 s in all, 1,200 output tokens and 12 s per round, one
-//       retry on a timeout or 5xx, never on 429; at the bound the model must answer (tool_choice none)
+//       retry on a timeout or 5xx, never on 429; at the bound the model must answer (only the reply tool)
+// Speed (READ-1, 2026-11-22): the reply template is a tool (`reply`) and every round calls a tool
+// (tool_choice any, no thinking), so the model chooses between doing and answering in one step: an
+// action takes 2 rounds (the tool, then the reply), not 3 (a reply first, G2b's nudge, the tool, the
+// reply again). A reply sent beside tools that only move the page is kept when they worked and G2b
+// holds. A JSON text reply is still read (stubbed turns). G2b and its honest line are unchanged.
 // History stays in the browser tab; nothing of the conversation is stored. The run log gets one
 // `ask` step per message on the run (rounds, tools, ms, usd, tokens, dropped parts, proposal).
 
@@ -31,7 +36,7 @@ import type { FetchLike } from '../http.ts';
 import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
-import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
+import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
@@ -49,7 +54,7 @@ export type AskDeps = {
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
 };
-export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log'] };
+export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; same_round?: boolean };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -72,17 +77,30 @@ export function askRoundUsd(u: any, s: Settings): number {
 export const onePageOn = (env: Record<string, string | undefined> = process.env) => env.ITINERA_ONE_PAGE === 'true';
 
 export function buildAskRequest(model: string, messages: any[], final: boolean, onePage = false) {
+  const o = onePage ? { onePage: true } : {};
   return {
     model,
     max_tokens: ASK_MAX_TOKENS,
     // tools → system → messages: the cache breakpoint on the system prompt covers the tools too.
-    system: [{ type: 'text', text: onePage ? askSystemPrompt({ onePage: true }) : askSystemPrompt(), cache_control: { type: 'ephemeral' } }],
-    tools: onePage ? askTools({ onePage: true }) : askTools(),
-    tool_choice: final ? { type: 'none' } : { type: 'auto' },
+    system: [{ type: 'text', text: askSystemPrompt(o), cache_control: { type: 'ephemeral' } }],
+    // READ-1: the reply is a tool too, and every round calls one (any); at the bound, only reply.
+    tools: [...askTools(o), askReplyTool(o)],
+    tool_choice: final ? { type: 'tool', name: REPLY_TOOL } : { type: 'any' },
     messages,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: onePage ? askReplySchema({ onePage: true }) : askReplySchema() } },
+    // No thinking (a forced tool call skips it anyway): a choice of tool and a few calm sentences.
+    thinking: { type: 'disabled' },
+    output_config: { effort: 'low' },
+    // The conversation so far is cached too (the breakpoint moves to the last block each round), so the
+    // reply round reads the snapshot at 0.1×: measured ~35% less per action message, same time.
+    cache_control: { type: 'ephemeral' },
   };
 }
+
+/**
+ * Tools whose result the reply doesn't need (they only move or change the page). A reply the model sends in
+ * the same round as these is kept when they all worked and it is backed (G2b): one round instead of two.
+ */
+const PAGE_ONLY_TOOLS = new Set(['go_to', 'choose_option', 'show', 'filter_current_results', 'undo_last_change']);
 
 const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ status, body: { reason }, log: { ...log, reason } });
 const RUN_RE = /^[0-9a-f-]{36}$/;
@@ -128,7 +146,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const now = deps.now || Date.now;
   const started = now();
   const s = deps.settings;
-  const log: AskLog = { screen: '', rounds: 0, tools: [], ms: 0, usd: 0, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, dropped_parts: 0, actions: [], proposal: 'none', calls: [] };
+  const log: AskLog = { screen: '', rounds: 0, tools: [], ms: 0, usd: 0, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, dropped_parts: 0, actions: [], proposal: 'none', calls: [], round_ms: [] };
   const screen = input?.screen as AskScreen;
   const message = typeof input?.message === 'string' ? input.message.replace(/\s+/g, ' ').trim() : '';
   if (!(ASK_SCREENS as readonly string[]).includes(screen) || !message || message.length > ASK_MESSAGE_MAX) return refuse(400, 'bad_request', log);
@@ -226,36 +244,53 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     for (let round = 1; round <= ASK_MAX_ROUNDS; round++) {
       const final = round === ASK_MAX_ROUNDS || toolCalls >= MAX_TOOL_CALLS || now() - started > totalMs - roundMs;
       log.rounds = round;
+      const t0 = now();
       const body = await call(buildAskRequest(cfg.model, messages, final, onePage));
+      log.round_ms.push(now() - t0);
       const content = Array.isArray(body?.content) ? body.content : [];
-      if (body?.stop_reason === 'tool_use') {
-        const uses = content.filter((b: any) => b.type === 'tool_use');
-        if (final || !uses.length) { failure = 'tool_at_bound'; break; }
+      const uses = content.filter((b: any) => b.type === 'tool_use');
+      const replyUse = uses.find((u: any) => u.name === REPLY_TOOL);
+      const doing = uses.filter((u: any) => u.name !== REPLY_TOOL);
+      if (body?.stop_reason === 'tool_use' && doing.length) {
+        if (final) { failure = 'tool_at_bound'; break; }
         const results: any[] = [];
-        for (const u of uses) {
+        let pageOnly = true;
+        for (const u of doing) {
           if (toolCalls >= MAX_TOOL_CALLS) {
             results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: JSON.stringify({ error: 'The tool limit for this message is reached. Answer now with what you have.' }) });
+            pageOnly = false;
             continue;
           }
           toolCalls += 1;
           const out = await runTool(String(u.name), u.input, ctx);
           log.tools.push(String(u.name));
           toolResults.push(out.content);
+          if (out.is_error || !PAGE_ONLY_TOOLS.has(String(u.name))) pageOnly = false;
           results.push({ type: 'tool_result', tool_use_id: u.id, ...(out.is_error ? { is_error: true } : {}), content: JSON.stringify(out.content).slice(0, 4000) });
         }
-        messages.push({ role: 'assistant', content });
+        // A reply sent with tools that only moved or changed the page, all of which worked: kept when it is backed.
+        if (replyUse && pageOnly) {
+          const r = readReply(JSON.stringify(replyUse.input ?? null));
+          if (r && changeBacked(r.change_said, ctx.actions, Boolean(ctx.proposal))) { reply = r; log.same_round = true; break; }
+        }
+        // Otherwise the reply comes after the results (a reply written before them is left out of the history).
+        messages.push({ role: 'assistant', content: content.filter((b: any) => b !== replyUse) });
         messages.push({ role: 'user', content: results });
         continue;
       }
+      // The reply: the reply tool's input, or (a stubbed or older turn) the JSON text.
       const text = content.find((b: any) => b.type === 'text');
-      if (body?.stop_reason !== 'end_turn' || !text) { failure = body?.stop_reason === 'max_tokens' ? 'cut_off' : body?.stop_reason === 'refusal' ? 'refusal' : 'invalid_output'; break; }
-      reply = readReply(text.text);
+      const replyText = body?.stop_reason === 'tool_use' && replyUse ? JSON.stringify(replyUse.input ?? null) : body?.stop_reason === 'end_turn' && text ? text.text : null;
+      if (replyText === null) { failure = body?.stop_reason === 'max_tokens' ? 'cut_off' : body?.stop_reason === 'refusal' ? 'refusal' : body?.stop_reason === 'tool_use' ? 'tool_at_bound' : 'invalid_output'; break; }
+      reply = readReply(replyText);
       if (!reply) { failure = 'invalid_output'; break; }
       if (!changeBacked(reply.change_said, ctx.actions, Boolean(ctx.proposal))) {
         log.unbacked = (log.unbacked || 0) + 1;
         if (round + 1 < ASK_MAX_ROUNDS && toolCalls < MAX_TOOL_CALLS && now() - started <= totalMs - roundMs) {
+          const note = `Your reply says a change was made (${reply.change_said}), but no tool made it in this message, so the page is unchanged. If the traveler asked for it, call the tool now, then write your reply afresh for the traveler (never mention this note). Otherwise answer without saying anything changed.`;
           messages.push({ role: 'assistant', content });
-          messages.push({ role: 'user', content: [{ type: 'text', text: `Your reply says a change was made (${reply.change_said}), but no tool made it in this message, so the page is unchanged. If the traveler asked for it, call the tool now, then write your reply afresh for the traveler (never mention this note). Otherwise answer without saying anything changed.` }] });
+          // The reply tool's call gets the note as its result; a text reply gets it as text.
+          messages.push({ role: 'user', content: [replyUse ? { type: 'tool_result', tool_use_id: replyUse.id, is_error: true, content: note } : { type: 'text', text: note }] });
           reply = null;
           continue;
         }
@@ -303,7 +338,9 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */
 async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
-  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
+  // READ-1: the timing of each round and the tokens (cache read and write), like the other calls' lines.
+  const t = log.tokens;
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} round_ms=${log.round_ms.join(',') || '-'}${log.same_round ? ' same_round' : ''} in=${t.input} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.output} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
   if (!runId) return;
   try {

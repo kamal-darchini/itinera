@@ -210,6 +210,32 @@ export function remoteBackend({ sample, data, timing = null }) {
       return { ok: true, run: { ...body, result: withStaysFor(body.result) } };
     },
 
+    /**
+     * North-star #7: this traveler's own conversation about a trip (GET /api/runs/:id/chat), to draw it
+     * again when the trip reopens. A read only. → { ok: true, turns, at } | { ok: false, status }. Never throws.
+     */
+    async loadChat(runId) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/chat`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        return res.ok && Array.isArray(body.turns) ? { ok: true, turns: body.turns, at: Number(body.at) || 0 } : { ok: false, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
+    /**
+     * North-star #7: keep the conversation with its trip (POST /api/runs/:id/chat { turns, at }); keepalive
+     * when the page is closing. → { ok, status }. Never throws.
+     */
+    async saveChat(runId, thread, o = {}) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/chat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(thread), ...(o.keepalive ? { keepalive: true } : {}) });
+        return { ok: res.ok, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
+
     /** The signed-in traveler's settings (GET /api/prefs): { theme } or null. Never throws. */
     async prefs() {
       try { const res = await fetch('/api/prefs', { cache: 'no-store' }); return res.ok ? await res.json() : null; } catch { return null; }

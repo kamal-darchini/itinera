@@ -106,6 +106,14 @@ export type PriceRecord = {
  */
 export type BriefCacheEntry = { key: string; run_id: string; checked_at: string; picks?: PicksRecord };
 
+/**
+ * North-star #7 (lib/chat-thread.ts): one traveler's conversation about one trip, so reopening the
+ * trip brings it back. One record per (run, owner): nobody else's thread is ever read. `json` is the
+ * cleaned turns, gzipped like the snapshots; `at` is the browser's time of its last change (the newer
+ * copy wins), `n` the number of turns.
+ */
+export type ChatRecord = { run_id: string; owner: string; at: number; updated_at: string; n: number; json: string };
+
 export type CounterResult = { ok: boolean; value: number };
 
 export interface Store {
@@ -135,6 +143,10 @@ export interface Store {
   /** Roadmap #1: the newest finished run for a brief key (lib/result-cache.ts). */
   saveBriefCache(entry: BriefCacheEntry): Promise<void>;
   getBriefCache(key: string): Promise<BriefCacheEntry | null>;
+
+  /** North-star #7: a traveler's conversation about a trip (lib/chat-thread.ts); one record per run and owner. */
+  saveChat(rec: ChatRecord): Promise<void>;
+  getChat(runId: string, owner: string): Promise<ChatRecord | null>;
 
   /** Roadmap #8 (npm run rl:report): the newest runs, without their steps. Read-only. */
   listRuns?(limit: number): Promise<RunRecord[]>;

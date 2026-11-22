@@ -7,7 +7,7 @@
 // for every listed id go in once, keyed by id. A size cap trims the least relevant parts first;
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
-export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600 };
+export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
 export type AskScreen = (typeof ASK_SCREENS)[number];
 
@@ -275,6 +275,13 @@ export function cleanTurns(t: any): Turn[] {
   return t.filter((x) => x && (x.role === 'traveler' || x.role === 'itinera') && typeof x.text === 'string')
     .slice(-SNAP_MAX.turns).map((x) => ({ role: x.role, text: x.text.replace(/\s+/g, ' ').trim().slice(0, SNAP_MAX.turnChars) }));
 }
+/**
+ * North-star #7: the conversation before recent_turns (a trip reopened later, a long chat), as the page
+ * sums it up in one short line (code-made: what they said, what was done). Plain text, capped.
+ */
+export function cleanEarlier(v: any): string {
+  return typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SNAP_MAX.earlier) : '';
+}
 export function cleanChanges(c: any): Change[] {
   if (!Array.isArray(c)) return [];
   const kinds = ['swap', 'filter', 'brief', 'trip', 'view']; // view: the one page's show (ITINERA_ONE_PAGE)
@@ -371,10 +378,11 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null }) {
+export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
+  let earlier = o.earlier || '';
   const build = () => {
     let flightIds: string[] = [];
     let hotelIds: string[] = [];
@@ -411,6 +419,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       pending_confirm: o.pendingConfirm || null,
       trip_check: o.tripCheck || null,
       search_running: o.searching ? true : null,
+      earlier_in_chat: earlier || null,
       recent_turns: turns,
     });
   };
@@ -423,6 +432,8 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
   }
   // Still over: the controls keep what is in view and what needs a yes (the rest is one scroll away).
   if (estTokens(snap) > cap && page && page.controls && page.controls.length > 40) { page.controls = page.controls.filter((c) => c.in_view || c.effect).slice(0, 40); snap = build(); }
+  // The earlier summary goes before the recent turns do (they carry the words in full).
+  if (estTokens(snap) > cap && earlier) { earlier = ''; snap = build(); }
   while (estTokens(snap) > cap && turns.length > 2) { turns.shift(); snap = build(); }
   return snap;
 }

@@ -6,12 +6,16 @@
 //   runs/{runId}/steps/{n}    one document per step (the trace)
 //   run_results/{runId}       the result the traveler saw, as one JSON string (share link)
 //   run_results/brief_{key}   { key, run_id, checked_at }: the same brief within 3 h reuses that run (roadmap #1)
+//   run_results/chat_{runId}_{owner}   one traveler's conversation about that trip (north-star #7)
 //
 // Counters use a transaction, so a cap can't be overshot by two requests at
 // once. Firestore free tier: 50k reads / 20k writes a day; one search writes
 // about 8 documents.
 
-import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry } from './types.ts';
+import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry, ChatRecord } from './types.ts';
+
+/** A chat record's document id: the run and its owner (both checked: a uuid and a sign-in username). */
+const CHAT_ID_RE = /^[0-9a-f-]{36}_[a-z0-9._-]{1,40}$/;
 
 /** The small slice of the Firestore client this store uses (lets tests pass a fake). */
 export type FirestoreLike = {
@@ -109,6 +113,20 @@ export class FirestoreStore implements Store {
     if (!/^[0-9a-f]{64}$/.test(key)) return null;
     const snap = await this.db.doc(`run_results/brief_${key}`).get();
     return snap.exists ? (snap.data() as BriefCacheEntry) : null;
+  }
+
+  // North-star #7: one small document per trip and traveler, in the same collection (no new resource, no index).
+  async saveChat(rec: ChatRecord): Promise<void> {
+    const id = `${rec.run_id}_${rec.owner}`;
+    if (!CHAT_ID_RE.test(id)) throw new Error('bad chat id');
+    await this.db.doc(`run_results/chat_${id}`).set(clean(rec));
+  }
+
+  async getChat(runId: string, owner: string): Promise<ChatRecord | null> {
+    const id = `${runId}_${owner}`;
+    if (!CHAT_ID_RE.test(id)) return null;
+    const snap = await this.db.doc(`run_results/chat_${id}`).get();
+    return snap.exists ? (snap.data() as ChatRecord) : null;
   }
 }
 

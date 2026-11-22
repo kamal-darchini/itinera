@@ -94,6 +94,8 @@ function spyAnimations() {
  */
 function withLayout(tops, o = {}) {
   document.documentElement.getClientRects = () => [{}];
+  // Frames on a real (ref'd) timer: the fake DOM's own timers are unref'd, and Node 22 ends a test that only waits on those.
+  window.requestAnimationFrame = (fn) => realSetTimeout(() => fn(performance.now()), 4);
   Object.defineProperty(document.documentElement, 'scrollHeight', { value: o.height || 9000, configurable: true });
   const p = proto();
   const was = p.getBoundingClientRect;

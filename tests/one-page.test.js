@@ -594,6 +594,7 @@ test('AC-N13/N14: at most one scroll per reply; reduced motion: no glide, no smo
     try {
       // A page with layout: the stay 1,400 px down a 6,000 px page.
       document.documentElement.getClientRects = () => [{}];
+      window.requestAnimationFrame = (fn) => realSetTimeout(() => fn(performance.now()), 4); // a ref'd timer (Node 22 ends a test waiting only on unref'd ones)
       Object.defineProperty(document.documentElement, 'scrollHeight', { value: 6000, configurable: true });
       const stay = document.getElementById('sec-stay');
       stay.getBoundingClientRect = () => ({ top: 1400 - window.scrollY, bottom: 1800 - window.scrollY, height: 400, width: 700, left: 0, right: 700 });

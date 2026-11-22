@@ -1168,6 +1168,27 @@ function railHtml() {
  * Only the newest search may update the page (Stop or a new search bumps the token).
  */
 function startSearch(o = {}) {
+  const token = searchBegins();
+  if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
+  const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
+  const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
+  // North-star #6, part 2: the flights that fit, as soon as they are in (the one page shows them, read-only).
+  const onFlights = (ev) => { if (token !== S.searchToken || !ev || !Array.isArray(ev.picks) || S.searchState !== 'running') return; S.early = { ...S.early, [String(ev.part || 'trip')]: ev }; if (ONE) opDrawEarly(); };
+  // A reload must never search again (it costs a search): the run's id goes with the tab's draft as soon as
+  // the server names it, and a reload picks the run up by that id (opResumeSearch).
+  const onRun = (id) => { if (token !== S.searchToken || !id) return; S.liveRun = id; if (ONE) opSaveDraft(); };
+  const brief = S.brief;
+  watchSearch(token, brief, BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, onFlights, onRun, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
+    if (token !== S.searchToken) return;
+    const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
+    S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
+    if (ONE || location.hash === '#/search') drawProgress();
+    if (ONE) opProgressChat();
+  }));
+}
+
+/** A search begins on the page (a new one, or one picked up by its run id after a reload). */
+function searchBegins() {
   const token = ++S.searchToken;
   S.result = null;
   S.progress = {};
@@ -1182,19 +1203,13 @@ function startSearch(o = {}) {
   S.nearby = null;
   S.priceChange = null;
   S.early = {}; // north-star #6, part 2: the first results (flights before hotels), by part
-  if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
-  const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
-  const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
-  // North-star #6, part 2: the flights that fit, as soon as they are in (the one page shows them, read-only).
-  const onFlights = (ev) => { if (token !== S.searchToken || !ev || !Array.isArray(ev.picks) || S.searchState !== 'running') return; S.early = { ...S.early, [String(ev.part || 'trip')]: ev }; if (ONE) opDrawEarly(); };
-  const brief = S.brief;
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, onFlights, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
-    if (token !== S.searchToken) return;
-    const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
-    S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
-    if (ONE || location.hash === '#/search') drawProgress();
-    if (ONE) opProgressChat();
-  }).then((res) => {
+  S.liveRun = null; // the run the server named for this search (kept with the draft: a reload picks it up)
+  return token;
+}
+
+/** A search's outcome on the page: the plans, a refusal or a failure (only the newest search may draw). */
+function watchSearch(token, brief, running) {
+  return running.then((res) => {
     // Home (or start over) during the search: the run finished on its own; it joins Your trips.
     if (token !== S.searchToken) { if (ONE) opKeepLeftSearch(token, brief, res); return; }
     if (res.blocked) {
@@ -1228,6 +1243,18 @@ function startSearch(o = {}) {
     if (ONE) { opSearchEnded(); return; }
     if (location.hash === '#/search') renderSearch();
   });
+}
+
+/**
+ * The fix for a reload during a search (it searched again: a second paid search). The draft kept the run's
+ * id, so the page picks that run up from the store (GET /api/runs/<id> until it is done, then its trip:
+ * the resume path a dropped stream already uses). Reads only: no search, no paid call.
+ */
+function opResumeSearch(runId) {
+  const token = searchBegins();
+  S.liveRun = runId;
+  opSearchStarted();
+  watchSearch(token, S.brief, Promise.resolve().then(() => BACKEND.resume(runId)));
 }
 
 /**
@@ -5016,7 +5043,7 @@ const OP_DRAFT_KEY = 'itinera.op.draft';
 function opSaveDraft() {
   try {
     if (!S.brief || S.result) { sessionStorage.removeItem(OP_DRAFT_KEY); return; }
-    sessionStorage.setItem(OP_DRAFT_KEY, JSON.stringify({ text: S.text, readText: S.readText || null, brief: S.brief, answered: OP.answered, aiDone: OP.aiDone, asked: OP.asked, answers: OP.answers, ready: OP.ready, offered: OP.offered }));
+    sessionStorage.setItem(OP_DRAFT_KEY, JSON.stringify({ text: S.text, readText: S.readText || null, brief: S.brief, answered: OP.answered, aiDone: OP.aiDone, asked: OP.asked, answers: OP.answers, ready: OP.ready, offered: OP.offered, ...(S.searchState === 'running' ? { searching: true, run: S.liveRun || '' } : {}) }));
   } catch { /* the draft is a nicety; the page still works */ }
 }
 function opLoadDraft() {
@@ -5025,6 +5052,8 @@ function opLoadDraft() {
     if (!d || !d.brief || typeof d.brief !== 'object' || !Array.isArray(d.brief.questions)) return false;
     Object.assign(S, { text: d.text || '', readText: d.readText || null, brief: d.brief, config: DATA.config, relaxed: [], undo: [] });
     Object.assign(OP, { answered: d.answered || [], aiDone: d.aiDone || [], asked: d.asked || [], answers: d.answers || [], ready: d.ready !== false, offered: d.offered || '' });
+    // A reload while the search ran: its run is picked up by id; without one (it hadn't started), nothing is searched.
+    if (d.searching === true) return { searching: true, run: typeof d.run === 'string' && /^[0-9a-f-]{36}$/.test(d.run) ? d.run : '' };
     return true;
   } catch { return false; }
 }
@@ -5277,7 +5306,7 @@ function opAfterBrief() {
   const can = BACKEND.canSearch(b);
   if (!can.ok) { opDraw(); askSay([can.why, can.note].filter(Boolean).join(' ')); return; }
   // Kamal's choice 2: the first search starts by itself once nothing is left to settle.
-  const key = JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget]);
+  const key = opBriefKey(b);
   if (S.searchState === 'running' && key === OP.autoKey) return;
   // Kamal (2026-11-22): "only when traveler is ready to search, the chat does the search". Exploring:
   // the trip is complete, so the page offers the search once; their go-ahead is the chat's plan_trip.
@@ -5288,6 +5317,27 @@ function opAfterBrief() {
   }
   OP.autoKey = key;
   startSearch();
+}
+
+/**
+ * A reload while a search ran (the draft says so). With the run's id: pick it up by id, no new search.
+ * Without one (the reload came before the server named the run): nothing is searched; a new search
+ * waits for their go-ahead in words ("find plans": the chat's plan_trip).
+ */
+const OP_RELOAD_ASK = 'The reload stopped your search before it began. Say "find plans" when you want me to search again.';
+function opAfterReload(runId) {
+  OP.asking = null;
+  if (runId && BACKEND && typeof BACKEND.resume === 'function') { OP.autoKey = opBriefKey(S.brief); opResumeSearch(runId); return; }
+  OP.ready = false;
+  OP.offered = opBriefKey(S.brief); // the offer below says it; the usual one isn't said again
+  opSaveDraft();
+  opDraw();
+  askSay(OP_RELOAD_ASK);
+}
+
+/** The trip's search key: the first search starts once per brief. */
+function opBriefKey(b) {
+  return b ? JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget]) : '';
 }
 
 /** The traveler's answer, when Ask can't take it (the local prototype, Ask paused): read the trip again with it. */
@@ -5543,6 +5593,8 @@ function opStop() {
   S.searchState = 'idle';
   S.early = {};
   OP.autoKey = '';
+  OP.ready = false; // a reload after Stop doesn't search again; their go-ahead does
+  opSaveDraft();
   opDraw();
   askProgressEnd(OP_COPY.stopped);
   const c = opById('askIn');
@@ -6798,7 +6850,8 @@ function startOnePage() {
   opLoadPrev(); // a trip "start over" left: "go back to my results" still works after a reload (from the store)
   startAskOnePage({ backend: BACKEND, hooks: opAskHooks() });
   route();
-  if (draft) {
+  if (draft && draft.searching) opAfterReload(draft.run);
+  else if (draft) {
     const q = opOpenQuestions(S.brief)[0] || null;
     OP.asking = q;
     if (q) askEndWidget('question');

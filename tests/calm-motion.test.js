@@ -491,8 +491,8 @@ test('Fix b: a layout that comes before the plans are drawn is kept and its word
 // ---- No jumps: a saved trip opening, the audit's budget ----------------------------------------------
 
 test('No jumps: past the start page the footer waits below the fold (a saved trip\'s link reserves it before the script runs); a saved trip\'s outline fades into its steps', async () => {
-  assert.match(css, /body\.opopen #app,body\[data-op-state\]:not\(\[data-op-state="empty"\]\):not\(\[data-op-state="page"\]\) #app\{min-height:100vh\}/);
-  assert.match(pageTsx, /if\(\/\^#\\\\\/trip\\\\\/\/\.test\(location\.hash\)\)\{document\.body\.classList\.add\('opopen'\);if\(innerWidth>=1100\)document\.body\.classList\.add\('opdock'\)\}/);
+  assert.match(css, /body\.opopen #app,body\.opfirst #app,body\[data-op-state\]:not\(\[data-op-state="empty"\]\):not\(\[data-op-state="page"\]\) #app\{min-height:100vh\}/);
+  assert.match(pageTsx, /if\(\/\^#\\\\\/trip\\\\\/\/\.test\(location\.hash\)\)\{document\.body\.classList\.add\('opopen'\);if\(innerWidth>=1100\)document\.body\.classList\.add\('opdock'\)\}else\{try\{if\(!localStorage\.getItem\('itinera\.theme'\)\)document\.body\.classList\.add\('opfirst'\)\}catch\(e\)\{\}\}/);
   // A saved trip's link: the inline script reserved the page; the store answers a moment later.
   const { brief, result } = runSample(LISBON_TEXT, LISBON_DATES);
   const dom = installFakeDom(PAGE);

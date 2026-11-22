@@ -1928,8 +1928,9 @@ body.askdock .page{margin-right:var(--ask-w)}
    it is new; a step redrawn in place (a pick, a list, a view) never replays an entrance (it flashed on every pick). */
 [data-one-page] .mstep:not(.folded){animation:none}
 /* Backlog 3: past the start page the footer waits below the fold, so a part that lands, folds or opens never moves it
-   into view (it was the layout shift of a saved trip opening). A saved trip's link reserves it before the script runs. */
-body.opopen #app,body[data-op-state]:not([data-op-state="empty"]):not([data-op-state="page"]) #app{min-height:100vh}
+   into view (it was the layout shift of a saved trip opening). A saved trip's link reserves it before the script runs,
+   and so does a first visit (the look picker is drawn with the first page; it pushed the footer out after the first paint). */
+body.opopen #app,body.opfirst #app,body[data-op-state]:not([data-op-state="empty"]):not([data-op-state="page"]) #app{min-height:100vh}
 /* Backlog 3: while the first words are read, the room for the first question is held under "Reading your trip…" (from
    the Send, the traveler's own move), so the composer barely moves when the question and its weeks list arrive. On
    phones the summary line keeps the height of its usual 4 lines the same way. */

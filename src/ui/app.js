@@ -4989,6 +4989,7 @@ function opSetState(st) {
   document.body.dataset.opState = st;
   // Backlog 3: a saved trip's link reserved the page's height before the script ran (app/page.tsx); the state does now.
   document.body.classList.remove('opopen');
+  if (st !== 'empty') document.body.classList.remove('opfirst');
   // Home, start over: the first page rises back in (opacity and 8 px; none with reduced motion).
   if (st === 'empty' && OP.was && OP.was !== 'empty') calmRise(opById('opHero'), { from: 0.6 });
   OP.was = st;

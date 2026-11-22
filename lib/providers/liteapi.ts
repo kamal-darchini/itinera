@@ -31,30 +31,40 @@ const BASE = 'https://api.liteapi.travel/v3.0';
 /** The fewest hotels the list call asks for (one call either way; only the priced pool is capped). */
 const LIST_MIN = 200;
 const TYPES_TTL_MS = 24 * 3600 * 1000;
+/** SPEED-1: the pause before the one retry of a 429 ("too many requests"). */
+export const LITEAPI_BUSY_PAUSE_MS = 800;
 
 // Hotel types rarely change: one call per server instance per day. The type
 // name decides the S4 bathroom default (decision #39), so an id we can't
 // resolve stays unknown instead of being guessed as "Hotel".
 const KNOWN_TYPES: [number, string][] = [[204, 'Hotels']];
 let typeCache: { at: number; names: Map<number, string> } | null = null;
+// SPEED-1: windows searched side by side on a cold cache share one lookup (one call, as one at a time made).
+let typeLookup: Promise<Map<number, string>> | null = null;
 export function resetHotelTypeCache() {
   typeCache = null;
+  typeLookup = null;
 }
 
 async function hotelTypeNames(headers: any, ctx: SourceContext, ask: () => Promise<void>): Promise<Map<number, string>> {
   if (typeCache && ctx.now - typeCache.at < TYPES_TTL_MS) return typeCache.names;
-  // Known ids first (204 = Hotels, seen in real sandbox data), so a failed lookup never empties the list.
-  const names = new Map<number, string>(KNOWN_TYPES);
-  try {
-    await ask();
-    const body = await fetchJson(ctx.fetch, `${BASE}/data/hotelTypes`, { headers }, ctx.timeoutMs);
-    for (const t of body?.data || []) if (Number.isFinite(Number(t.id)) && typeof t.name === 'string') names.set(Number(t.id), t.name);
-  } catch (e: any) {
-    if (e instanceof BudgetRefused) throw e;
-    console.warn(`LiteAPI hotelTypes lookup failed, using known ids only: ${e?.message || e}`);
-  }
-  typeCache = { at: ctx.now, names };
-  return names;
+  if (typeLookup) return typeLookup;
+  const lookup = (async () => {
+    // Known ids first (204 = Hotels, seen in real sandbox data), so a failed lookup never empties the list.
+    const names = new Map<number, string>(KNOWN_TYPES);
+    try {
+      await ask();
+      const body = await fetchJson(ctx.fetch, `${BASE}/data/hotelTypes`, { headers }, ctx.timeoutMs);
+      for (const t of body?.data || []) if (Number.isFinite(Number(t.id)) && typeof t.name === 'string') names.set(Number(t.id), t.name);
+    } catch (e: any) {
+      if (e instanceof BudgetRefused) throw e;
+      console.warn(`LiteAPI hotelTypes lookup failed, using known ids only: ${e?.message || e}`);
+    }
+    typeCache = { at: ctx.now, names };
+    return names;
+  })();
+  typeLookup = lookup;
+  try { return await lookup; } finally { if (typeLookup === lookup) typeLookup = null; }
 }
 
 /** The property type name: a name field if the source gives one, else the id resolved by /data/hotelTypes, else 'missing'. */
@@ -335,6 +345,9 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // PM-11: one automatic retry for a call that times out, inside this window's
     // time budget (two provider timeouts). Each try goes through the cost guard.
     // If the retry fails too, the error names LiteAPI.
+    // SPEED-1: a 2-city search keeps up to 2 windows in flight (as a 1-city search always has); a
+    // "too many requests" answer (429) gets that same one retry, after a short pause. Any other
+    // error is not retried (it would fail the same way).
     const windowStarted = Date.now();
     const windowBudgetMs = 2 * ctx.timeoutMs;
     const call = async (url: string, init: any, what: string) => {
@@ -342,9 +355,12 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       try {
         return await fetchJson(ctx.fetch, url, init, ctx.timeoutMs);
       } catch (e: any) {
-        const left = windowStarted + windowBudgetMs - Date.now();
-        if (!(e instanceof HttpError && e.status === 0) || left < Math.min(1000, ctx.timeoutMs / 2)) throw e;
+        const busy = e instanceof HttpError && e.status === 429;
+        const pause = busy ? LITEAPI_BUSY_PAUSE_MS : 0;
+        const left = windowStarted + windowBudgetMs - Date.now() - pause;
+        if (!(e instanceof HttpError && (e.status === 0 || busy)) || left < Math.min(1000, ctx.timeoutMs / 2)) throw e;
         stats.retries = (stats.retries || 0) + 1;
+        if (pause) await new Promise((r) => setTimeout(r, pause));
         await ask();
         try {
           return await fetchJson(ctx.fetch, url, init, Math.min(ctx.timeoutMs, left));
@@ -383,7 +399,8 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     for (const h of hotels) h.typeName = hotelTypeName(h, names);
 
     // Kamal #72: rates in batches of `batch` hotels, one call at a time (parallel hotel
-    // searches made the LiteAPI sandbox fail, #66). Every batch goes through the cost
+    // searches made the LiteAPI sandbox fail, #66; SPEED-1: a run keeps at most
+    // ITINERA_STAYS_CONCURRENCY windows in flight, so at most that many calls). Every batch goes through the cost
     // guard; if the daily cap refuses a later batch, the batches already priced are kept.
     const byHotel = new Map<string, any>();
     // Roadmap #20: the hotel's zone, from the city's airport (fixtures/airports.json `tz`).

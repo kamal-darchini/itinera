@@ -60,9 +60,12 @@ test('2 cities: each leg\'s first flights go out as it lands, with its fit count
   await runSearch(brief, {}, { settings, budget, store, sources, fetch: f.fn as any, data, now: () => NOW, newId: () => 'mc-f' }, (e) => events.push(e));
   const early = events.filter((e) => e.type === 'flights');
   assert.deepEqual(early.map((e) => e.part), ['leg:out', 'leg:between', 'leg:home']);
-  const firstStays = events.findIndex((e) => e.type === 'step' && e.step === 'stays' && e.status === 'running');
+  // SPEED-1: a city's hotels start once its own leg is in (Lisbon after the out leg, Porto after the hop), so each
+  // leg's first flights go out before the hotels that wait on it; the legs' first flights in trip order.
+  const cityRuns = (city: string) => events.findIndex((e) => e.type === 'step' && e.step === 'part' && e.part === `city:${city}` && e.status === 'running');
+  assert.ok(events.indexOf(early[0]) < cityRuns('lisbon'), 'the out leg before the Lisbon hotels');
+  assert.ok(events.indexOf(early[1]) < cityRuns('porto'), 'the hop before the Porto hotels');
   for (const e of early) {
-    assert.ok(events.indexOf(e) < firstStays, `${e.part} before the hotels`);
     const done = events.find((x) => x.type === 'step' && x.step === 'part' && x.part === e.part && x.status === 'done');
     assert.equal(done.passed, e.passed, `${e.part}: the row's fit count`);
     assert.ok(e.picks.length >= 1);

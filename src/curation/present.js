@@ -1166,22 +1166,29 @@ export function searchChatLines(rows, words = {}) {
     }
     return out;
   }
-  // Two cities: one line for every flight leg, one for both cities' stays.
+  // Two cities: one line for every flight leg, one for both cities' stays. SPEED-1: the legs are searched side
+  // by side and a city's hotels start once its leg is in, so both lines can be working at once; each says
+  // what is working now (one leg by its route, several by their number; one city or both by name).
   const leg = (r) => (words.legs || {})[r.key.slice(4)] || {};
   const sum = (list, k) => (list.every((r) => num(r[k]) !== null) ? list.reduce((t, r) => t + r[k], 0) : null);
-  const flying = legs.find((r) => r.state === 'now');
+  const flying = legs.filter((r) => r.state === 'now');
   const landed = legs.filter((r) => r.state === 'done' && num(r.looked) !== null);
-  if (flying) out.push({ key: 'flights', live: true, text: `Looking at flights from ${leg(flying).from} to ${leg(flying).to}…` });
-  else if (landed.length && landed.length === legs.length) {
+  if (flying.length === 1) out.push({ key: 'flights', live: true, text: `Looking at flights from ${leg(flying[0]).from} to ${leg(flying[0]).to}…` });
+  else if (flying.length) {
+    const which = flying.length < legs.length ? `${flying.length} more legs` : legs.length === 2 ? 'both legs' : `all ${legs.length} legs`;
+    out.push({ key: 'flights', live: true, text: `Looking at flights for ${which}…` });
+  } else if (landed.length && landed.length === legs.length) {
     const k = sum(landed, 'looked');
     out.push({ key: 'flights', live: false, text: `Found ${n(k, 'flight', 'flights')} across ${n(legs.length, 'leg', 'legs')}${fit(sum(landed, 'passed'))}.` });
   } else if (landed.length) out.push({ key: 'flights', live: true, text: `Found ${n(sum(landed, 'looked'), 'flight', 'flights')} so far…` });
   const city = (r) => (words.cities || {})[r.key.slice(5)] || {};
-  const staying = cities.find((r) => r.state === 'now');
+  const staying = cities.filter((r) => r.state === 'now');
   const checked = cities.filter((r) => r.state === 'done' && num(r.looked) !== null);
-  if (staying) {
-    const c = city(staying);
+  if (staying.length === 1) {
+    const c = city(staying[0]);
     out.push({ key: 'stays', live: true, text: `Checking hotels in ${c.name}${c.anchor && c.anchor !== c.name ? `, near ${c.anchor}` : ''}…` });
+  } else if (staying.length) {
+    out.push({ key: 'stays', live: true, text: `Checking hotels in ${staying.map((r) => city(r).name).join(' and ')}…` });
   } else if (checked.length && checked.length === cities.length) {
     const k = sum(checked, 'looked');
     const p = sum(checked, 'passed');

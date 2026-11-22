@@ -49,7 +49,8 @@ import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
-import { recheckMissing, withRecheckLinks } from './flight-recheck.ts';
+import { recheckMissing, recheckMayAdd, withRecheckLinks } from './flight-recheck.ts';
+import { limiter } from './concurrency.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -571,7 +572,33 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
 // Calls per search (the build notes state them): Ignav 3 (2 with no flight
 // between the cities); LiteAPI ≤ 2 windows per city × (hotel list + rates
 // [+ a hotel-types lookup on a cold cache]) ≈ ≤ 8–10; Anthropic unchanged.
+//
+// SPEED-1 (ITINERA_PARALLEL_SEARCH, on unless "false"): the parts that don't
+// wait on each other run side by side, with the same calls:
+//   - the flight legs all at once (each through the cost guard, as before);
+//   - each city's hotels as soon as its dates are known: city 1 once the out
+//     leg has landed (its landing days are the check-in days), city 2 once the
+//     between leg has (or at once when the hop is by train: the change day),
+//     unless the re-check (decision #86) could still add a flight to that leg;
+//     then after the re-check, as before;
+//   - at most ITINERA_STAYS_CONCURRENCY (2) hotel searches in flight, each
+//     window's own calls one after another (the LiteAPI sandbox failed with 3);
+//   - the Flights step's arrangement once every leg is judged.
+// Each part's row says running when its own search starts and done when it
+// ends; the first flights go out in trip order, each before its city's hotels.
+// Once the run is over (a part failed, or the time limit), nothing more is sent
+// and no new paid call starts.
 // ============================================================================
+
+/** A promise settled from outside (a leg's first flights sent). Never an unhandled rejection. */
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<void>((a, b) => { resolve = a; reject = b; });
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
+
 async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
   reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
@@ -579,47 +606,88 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   const dates = multiCityDates(brief)!;
   const legs = multiLegs(brief, dates);
   const mode = brief.between[0].mode;
+  const parallel = settings.parallelSearch;
   let recheckLinks: Record<string, string> = {};
   let earlyArr: EarlyArrange | null = null; // approved item 6: each leg's flights, arranged while the hotels are searched
   const legJudged: any[] = [];
+  // SPEED-1: once the run is over, the parts still working send nothing and start no new paid call.
+  let stopped = false;
+  const gated = Object.create(ctx.budget) as Budget;
+  gated.allowCall = async (p: any) => (stopped ? { ok: false, reason: 'run_stopped' } : ctx.budget.allowCall(p));
+  const pctx: SourceContext = { ...ctx, budget: gated };
+  const say = (e: SearchEvent) => { if (!stopped) emit(e); };
+  // SPEED-1: when each part ran (ms from the run's start), for one timing line per run.
+  const timeline: Record<string, [number, number]> = {};
+  const mark = (k: string, edge: 0 | 1) => { const v = timeline[k] || [0, 0]; v[edge] = now() - started; timeline[k] = v; };
+  const priorP = reuse.priorPicks || Promise.resolve(null);
   const work = async () => {
-    // 1. Flights, one leg at a time (each call through the cost guard inside the source).
+    // 1. Flights, one search per leg (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
-    const legRaws: any[][] = [];
+    const legRaws: any[][] = legs.map(() => []);
     // Per-part events for the Searching rows (agreed with Engineer B, loop 8): part = 'leg:<key>' | 'city:<cityKey>'.
-    const part = (p: string, status: 'running' | 'done' | 'failed', extra: any = {}) => emit({ type: 'step', step: 'part', part: p, status, ...extra });
-    for (const leg of legs) {
-      emit({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
+    const part = (p: string, status: 'running' | 'done' | 'failed', extra: any = {}) => say({ type: 'step', step: 'part', part: p, status, ...extra });
+    // North-star #6, part 2: each leg's first flights, sent in trip order (a later leg that lands first waits for
+    // the ones before it, so the page never draws a leg above one it already shows). shown[i]: leg i's are out.
+    const early: any[] = legs.map(() => undefined);
+    const shown = legs.map(() => deferred());
+    let next = 0;
+    const flush = () => {
+      for (; next < legs.length && early[next] !== undefined; next++) {
+        if (early[next]) say(early[next]);
+        shown[next].resolve();
+      }
+    };
+    const searchLeg = async (leg: any, i: number) => {
+      say({ type: 'step', step: 'flights', status: 'running', source: sources.flights.name });
       part(`leg:${leg.key}`, 'running');
+      mark(`leg:${leg.key}`, 0);
       const t = now();
+      let raws: any[];
       try {
-        legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
-        // Polish 3: a leg that answered is done on the Searching screen now. North-star #6, part 2: with its
-        // "fit" count and its first flights, judged as the plans will judge them (code only, no call).
-        const raws = legRaws[legRaws.length - 1];
-        const early = earlyFlights(() => (legJudged[legRaws.length - 1] = previewLeg({ brief, config, airports: data.airports, now: ctx.now }, { ...leg, raws })), brief, config);
-        part(`leg:${leg.key}`, 'done', { looked: raws.length, ...(early ? { passed: early.passed } : {}) });
-        if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: `leg:${leg.key}`, ...early });
+        raws = await sources.flights.searchOneWay!(brief, leg, pctx);
       } catch (e: any) {
         noteFailure(sources.flights.name, e, now());
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
         await log({ step: 'flight_leg', status: 'failed', ms: now() - t, source: sources.flights.name, note, details: { from: leg.from, to: leg.to, date: leg.date } });
-        emit({ type: 'step', step: 'flights', status: 'failed', note });
+        say({ type: 'step', step: 'flights', status: 'failed', note });
         part(`leg:${leg.key}`, 'failed', { note });
-        throw new Error(note);
+        const err = new Error(note);
+        shown.forEach((s) => s.reject(err)); // a city waiting on a leg stops too
+        throw err;
       }
-    }
+      mark(`leg:${leg.key}`, 1);
+      legRaws[i] = raws;
+      // Polish 3: a leg that answered is done on the Searching screen now. North-star #6, part 2: with its
+      // "fit" count and its first flights, judged as the plans will judge them (code only, no call).
+      const ef = earlyFlights(() => (legJudged[i] = previewLeg({ brief, config, airports: data.airports, now: ctx.now }, { ...leg, raws })), brief, config);
+      part(`leg:${leg.key}`, 'done', { looked: raws.length, ...(ef ? { passed: ef.passed } : {}) });
+      early[i] = ef && ef.picks.length ? { type: 'flights', run_id: runId, part: `leg:${leg.key}`, ...ef } : null;
+      flush();
+    };
+    // SPEED-1: every leg at once; with ITINERA_PARALLEL_SEARCH=false one after another, as before.
+    const legDone: Promise<void>[] = [];
+    let chain: Promise<void> = Promise.resolve();
+    legs.forEach((l, i) => {
+      if (parallel) legDone.push(searchLeg(l, i));
+      else legDone.push(chain = chain.then(() => searchLeg(l, i)));
+    });
+    const allLegs = Promise.all(legDone);
+    // Approved item 6: the AI arranges each leg's flights (and Your plan's parts) once every leg is judged, while
+    // the hotels are searched. Its input is the legs as they landed (re-checked flights were never in it).
+    const arranging = allLegs.then(() => {
+      if (arrangesPage(deps, opts, sources.sample) && legs.every((_, i) => Boolean(legJudged[i]))) {
+        const steps = legJudged.map((j, i) => flightStep(`flights-${i + 1}`, j.flights, brief, config));
+        earlyArr = startArrange(() => composeArrangement(steps, brief, resultPlanParts({ multi: true }, brief), { settings, budget: ctx.budget, fetch: deps.fetch, now }), runId);
+      }
+    });
     // 1b. Decision #86: per leg, flights the last search of this brief offered and this one didn't
-    // list, re-checked by their Ignav id (≤ 2 calls in all) before the stays and the checks.
-    const rc = await recheckMissing(brief, legs.map((l, i) => ({ part: l.key, raws: legRaws[i], leg: l })), await (reuse.priorPicks || Promise.resolve(null)),
-      { recheck: sources.recheck, sample: sources.sample, ctx, config, airports: data.airports, now, log, runId });
-    rc.added.forEach((a, i) => { if (a.length) legRaws[i] = [...legRaws[i], ...a]; });
-    recheckLinks = rc.links;
-    // Approved item 6: the AI arranges each leg's flights (and Your plan's parts) now, while the hotels are searched.
-    if (arrangesPage(deps, opts, sources.sample) && legJudged.length === legs.length && legJudged.every(Boolean)) {
-      const steps = legJudged.map((j, i) => flightStep(`flights-${i + 1}`, j.flights, brief, config));
-      earlyArr = startArrange(() => composeArrangement(steps, brief, resultPlanParts({ multi: true }, brief), { settings, budget: ctx.budget, fetch: deps.fetch, now }), runId);
-    }
+    // list, re-checked by their Ignav id (≤ 2 calls in all) once every leg is in, before the checks.
+    const rechecked = allLegs.then(async () => {
+      const rc = await recheckMissing(brief, legs.map((l, i) => ({ part: l.key, raws: legRaws[i], leg: l })), await priorP,
+        { recheck: sources.recheck, sample: sources.sample, ctx: pctx, config, airports: data.airports, now, log, runId });
+      rc.added.forEach((a, i) => { if (a.length) legRaws[i] = [...legRaws[i], ...a]; });
+      recheckLinks = rc.links;
+    });
     // 2. Stays per city and window: city 1 from the out leg's landing days to the change day;
     //    city 2 from the between leg's landing days (or the change day) to the end day.
     const landings = (raws: any[]) => raws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean);
@@ -638,28 +706,54 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       return [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key)).slice(0, settings.limits.stayWindowsPerSearch).map((c) => c.w);
     };
     const [c1, c2] = brief.cities.map((c: any) => c.value);
-    const plan = [
-      { city: c1, windows: windowsFor(legRaws[0], dates.change) },
-      { city: c2, windows: mode === 'flight' ? windowsFor(legRaws[1], dates.end) : windowsFor([], dates.end, dates.change) },
+    // `leg`: the leg whose landing days are the city's check-in days (null: city 2 after a train, from the change day).
+    const cities: { city: string; leg: number | null; checkOut: string; fixedIn?: string }[] = [
+      { city: c1, leg: 0, checkOut: dates.change },
+      mode === 'flight' ? { city: c2, leg: 1, checkOut: dates.end } : { city: c2, leg: null, checkOut: dates.end, fixedIn: dates.change },
     ];
+    const plan = cities.map((c) => ({ city: c.city, windows: [] as StayWindow[] }));
     const cache = new Map<string, any[]>();
-    const failed: string[] = [];
-    emit({ type: 'step', step: 'stays', status: 'running', source: sources.stays.name });
-    for (const p of plan) {
-      part(`city:${p.city}`, 'running');
-      const cb = cityBrief(brief, p.city, data.places);
-      // One window at a time: three parallel hotel searches made the LiteAPI sandbox fail (live, 2026-11-20).
-      for (const w of p.windows) {
-        try { cache.set(`${p.city}|${w.key}`, await sources.stays.search(cb, w, ctx)); }
-        catch (e: any) { reuse.fail(); noteFailure(sources.stays.name, e, now()); failed.push(`${p.city}|${w.key}`); console.error(`[run ${runId}] stays ${p.city} ${w.key} failed: ${e?.message || e}`); }
+    const failed = new Set<string>();
+    // SPEED-1: at most this many hotel searches in flight (1 when not parallel: one window at a time, as before).
+    const slots = limiter(parallel ? settings.limits.staysConcurrency : 1);
+    let staysBegun = false;
+    const searchCity = async (c: typeof cities[number], ci: number) => {
+      if (!parallel) await Promise.all([allLegs, rechecked]); // as before: every leg and the re-check first
+      else if (c.leg !== null) {
+        await legDone[c.leg];
+        await shown[c.leg].promise; // its leg's first flights are out before its hotels start
+        const l = legs[c.leg];
+        if (recheckMayAdd({ part: l.key, raws: legRaws[c.leg], leg: l }, await priorP, brief, { recheck: sources.recheck, sample: sources.sample, config, airports: data.airports })) await rechecked;
       }
+      const windows = c.leg === null ? windowsFor([], c.checkOut, c.fixedIn) : windowsFor(legRaws[c.leg], c.checkOut);
+      plan[ci].windows = windows;
+      const cb = cityBrief(brief, c.city, data.places);
+      // Its row runs once its own first hotel search starts (a city waiting for a free slot is still waiting).
+      let begun = false;
+      const begin = () => {
+        if (begun) return;
+        begun = true;
+        if (!staysBegun) { staysBegun = true; say({ type: 'step', step: 'stays', status: 'running', source: sources.stays.name }); }
+        part(`city:${c.city}`, 'running');
+        mark(`city:${c.city}`, 0);
+      };
+      if (!windows.length) begin();
+      await Promise.all(windows.map((w) => slots(async () => {
+        if (stopped) return;
+        begin();
+        try { cache.set(`${c.city}|${w.key}`, await sources.stays.search(cb, w, pctx)); }
+        catch (e: any) { reuse.fail(); noteFailure(sources.stays.name, e, now()); failed.add(`${c.city}|${w.key}`); console.error(`[run ${runId}] stays ${c.city} ${w.key} failed: ${e?.message || e}`); }
+      })));
+      mark(`city:${c.city}`, 1);
       // Polish 3: the city's row says right away whether its stays loaded.
-      const got = p.windows.filter((w) => cache.has(`${p.city}|${w.key}`));
-      if (p.windows.length && !got.length) part(`city:${p.city}`, 'failed', { note: `${sources.stays.name} didn't respond.` });
-      else part(`city:${p.city}`, 'done', { looked: got.reduce((n, w) => n + cache.get(`${p.city}|${w.key}`)!.length, 0) });
-    }
+      const got = windows.filter((w) => cache.has(`${c.city}|${w.key}`));
+      if (windows.length && !got.length) part(`city:${c.city}`, 'failed', { note: `${sources.stays.name} didn't respond.` });
+      else part(`city:${c.city}`, 'done', { looked: got.reduce((n, w) => n + cache.get(`${c.city}|${w.key}`)!.length, 0) });
+    };
+    const cityDone = cities.map((c, i) => searchCity(c, i));
+    await Promise.all([allLegs, rechecked, arranging, ...cityDone]);
     // A city whose every window failed: say so plainly instead of showing "no plan" (honesty rule).
-    const lost = plan.filter((p) => p.windows.length && p.windows.every((w) => failed.includes(`${p.city}|${w.key}`)));
+    const lost = plan.filter((p) => p.windows.length && p.windows.every((w) => failed.has(`${p.city}|${w.key}`)));
     if (lost.length) {
       const names = lost.map((p) => data.places.cities[p.city]?.name || p.city).join(' and ');
       throw new Error(`Hotels in ${names} didn't load from ${sources.stays.name}. Please try again in a minute.`);
@@ -682,15 +776,19 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : 1, details: { from: pt.from, to: pt.to, date: pt.date } });
         part(`leg:${pt.key}`, 'done', { looked: pt.looked, passed: pt.passed });
       } else {
-        const cityFailed = failed.filter((k) => k.startsWith(`${pt.city}|`)).map((k) => k.split('|')[1]);
-        await log({ step: 'stays_city', status: 'done', ms: 0, source: sources.stays.name, looked: pt.looked, passed: pt.passed, details: { city: pt.city, windows: plan.find((p) => p.city === pt.city)!.windows.map((w) => w.key), failed: cityFailed } });
+        const wins = plan.find((p) => p.city === pt.city)!.windows;
+        const cityFailed = wins.filter((w) => failed.has(`${pt.city}|${w.key}`)).map((w) => w.key); // in window order, as before
+        await log({ step: 'stays_city', status: 'done', ms: 0, source: sources.stays.name, looked: pt.looked, passed: pt.passed, details: { city: pt.city, windows: wins.map((w) => w.key), failed: cityFailed } });
         part(`city:${pt.city}`, 'done', { looked: pt.looked, passed: pt.passed, ...(cityFailed.length ? { note: `${sources.stays.name} didn't respond for ${cityFailed.length} check-in date${cityFailed.length === 1 ? '' : 's'}.` } : {}) });
       }
     }
-    await log({ step: 'plans', status: 'done', ms: now() - t, passed: result.plans.length });
-    emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });
-    emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed });
-    emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
+    // SPEED-1: when each part ran, in the run log and one line per run (ms from the run's start).
+    const tl = { ...timeline, plans: [t - started, now() - started] as [number, number] };
+    console.log(`[run ${runId}] 2-city timeline (${parallel ? `parallel, ${settings.limits.staysConcurrency} hotel searches at once` : 'one at a time'}): ${Object.entries(tl).map(([k, [a, b]]) => `${k} ${a}→${b}`).join(', ')} ms`);
+    await log({ step: 'plans', status: 'done', ms: now() - t, passed: result.plans.length, details: { timeline: tl, parallel } });
+    say({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });
+    say({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed });
+    say({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;
   };
   try {
@@ -720,6 +818,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     await done;
     if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {
+    stopped = true; // SPEED-1: the parts still working send nothing more and start no new paid call
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
   }

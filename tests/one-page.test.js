@@ -592,16 +592,25 @@ test('AC-N13/N14: at most one scroll per reply; reduced motion: no glide, no smo
   for (const reduce of [false, true]) {
     const { dom } = onResults(`#/trip/${RUN}/plan/cheapest`, { reduce, script: [{ text: 'Here is the stay.', actions: [{ type: 'show', what: 'Showed Stay', steps: [step('focus', 'stay'), step('expand', 'checks')] }] }] });
     try {
+      // A page with layout: the stay 1,400 px down a 6,000 px page.
+      document.documentElement.getClientRects = () => [{}];
+      Object.defineProperty(document.documentElement, 'scrollHeight', { value: 6000, configurable: true });
+      const stay = document.getElementById('sec-stay');
+      stay.getBoundingClientRect = () => ({ top: 1400 - window.scrollY, bottom: 1800 - window.scrollY, height: 400, width: 700, left: 0, right: 700 });
       const scrolls = [];
       const animations = [];
-      window.scrollTo = (a, b) => scrolls.push(typeof a === 'object' ? a : { top: b });
+      window.scrollTo = (a, b) => { const o = typeof a === 'object' ? a : { top: b }; scrolls.push(o); window.scrollY = o.top; };
       window.scrollBy = (a, b) => scrolls.push({ by: b });
       for (const el of document.querySelectorAll('.opsec')) el.animate = () => { animations.push(el.dataset.sec); return { finished: Promise.resolve(), cancel() {} }; };
       send('show me the hotel');
       await until(() => document.querySelector('.ophl, .ophls'), 'the highlight');
-      assert.equal(scrolls.length, 1, JSON.stringify(scrolls));
-      assert.equal(scrolls[0].behavior, reduce ? 'auto' : 'smooth');
-      if (reduce) assert.deepEqual(animations, []);
+      // Backlog 3: one calm scroll (a short ease-out glide of our own, never the browser's smooth scroll), to
+      // one place: the stay just under the pinned strip. Reduced motion: one jump there.
+      const target = 1400 - 64;
+      await until(() => scrolls.length && scrolls.at(-1).top === target, 'the scroll lands');
+      assert.ok(scrolls.every((x) => x.behavior !== 'smooth' && x.by === undefined), JSON.stringify(scrolls));
+      assert.ok(scrolls.every((x, i) => i === 0 || x.top >= scrolls[i - 1].top), 'one way only: toward the stay');
+      if (reduce) { assert.equal(scrolls.length, 1, JSON.stringify(scrolls)); assert.deepEqual(animations, []); } else assert.ok(scrolls.length > 1, 'it glides');
     } finally { dom.restore(); }
   }
 });

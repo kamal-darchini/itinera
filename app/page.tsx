@@ -17,8 +17,9 @@ export default async function Page() {
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports };
   return (
     <div className="page">
-      {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). */}
-      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)&&innerWidth>=1100)document.body.classList.add('opdock')" }} /> : null}
+      {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). Backlog 3:
+          and the page's height (the footer waits below the fold), so nothing moves as the trip lands. */}
+      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)){document.body.classList.add('opopen');if(innerWidth>=1100)document.body.classList.add('opdock')}" }} /> : null}
       {sources.sample ? (
         <p className="samplebar"><b>Sample data</b> · live search is off · prices are not real · links go to placeholder sample sites</p>
       ) : (

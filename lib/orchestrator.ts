@@ -32,7 +32,7 @@ import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight, stayWindow } from '../src/curation/normalize.js';
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
-import type { Store, RunStep } from './store/types.ts';
+import type { Store, RunStep, RunRecord } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
@@ -72,7 +72,12 @@ export type SearchDeps = {
   data: { places: any; airports: any; offers: any; config: any };
   now?: () => number;
   newId?: () => string;
+  /** Tests: the server's switches (ITINERA_ONE_PAGE); else process.env. */
+  env?: Record<string, string | undefined>;
 };
+
+/** Backlog 3: the one page keeps the plans it drew; a late AI layout adds its words, not a new choice of plans. */
+const keepsPlans = (deps: SearchDeps) => (deps.env || process.env).ITINERA_ONE_PAGE === 'true';
 
 const BLOCKED_TEXT: Record<string, string> = {
   daily_search_cap: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).",
@@ -129,14 +134,16 @@ export function serializeResult(result: any) {
  * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
  * for (AP1). Never throws: a layout failure leaves the plans as sent.
  */
-async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void }, runId: string, emit: (e: SearchEvent) => void) {
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean }, runId: string, emit: (e: SearchEvent) => void) {
   const s = d.settings;
   if (!((s.aiLayout || opts.layout === 'ai') && s.searchEnabled && !d.sample && result.plans.length)) return null;
   try {
     const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
     if (l.layout) {
       result.layout = l.layout;
-      applyLayoutChoice(result, l.layout, brief);
+      // Backlog 3 (b): on the one page the traveler is already picking from the plans sent: they stay (its
+      // caveat lines still apply to them); elsewhere the layout's own choice of alternatives replaces them.
+      applyLayoutChoice(result, d.keepPlans ? { ...l.layout, alternatives: [] } : l.layout, brief);
       d.onLayout?.(); // the picks again: the layout may reorder the plans or stress the walk
       emit({ type: 'layout', run_id: runId, layout: l.layout, result: serializeResult(result) });
     }
@@ -485,22 +492,27 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     // Polish 3: the plans go out first, in the default layout; the AI layout follows.
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
     const resultMs = checkedAt - started;
+    // Backlog 3 (a): the run is done as soon as its plans exist (the default layout): the chat, a share link and
+    // a reload can use it at once (chat moves were refused for ~13 s while the layout was on its way). The share
+    // link's result is kept as shown now; the AI layout follows and, when it lands, keeps the result again.
+    const finish = (extra: Partial<RunRecord> = {}) => {
+      const kept = serializeResult(result); // taken now: a layout landing later can't change what this one keeps
+      const fields = { plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })), summary: runSummary(result, brief), ...criticFields(result, brief, intake) };
+      const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
+      return (async () => {
+        const picks = await keepPicks(deps.store, kept, brief, config, prior, runId, checkedAt, sources.sample);
+        await keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
+        await store.finishRun(runId, { status: 'done', ms: now() - started, result_ms: resultMs, ...fields, ...extra });
+      })();
+    };
+    const done = finish();
     // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
     const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
     await nearbyDone;
-    // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    const kept = serializeResult(result);
-    const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
-    const picks = await keepPicks(deps.store, kept, brief, config, prior, runId, checkedAt, sources.sample);
-    await keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
-    await store.finishRun(runId, {
-      status: 'done', ms: now() - started, result_ms: resultMs,
-      plans: result.plans.map((p: any) => ({ key: p.key, flight: p.flight.id, stay: p.stay.id, total: p.total })),
-      summary: runSummary(result, brief),
-      ...criticFields(result, brief, intake),
-      ...(layoutLog ? { layout: layoutLog } : {}),
-    });
+    await done;
+    // The share link keeps the result with the layout, when one was applied (and the run log its layout line).
+    if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
@@ -639,20 +651,22 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
     const resultMs = checkedAt - started;
+    // Backlog 3 (a): done as soon as the plans exist (as the 1-city run above); the layout keeps the result again.
+    const finish = (extra: Partial<RunRecord> = {}) => {
+      const kept = serializeResult(result);
+      const fields = { plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })), summary: runSummary(result, brief), ...criticFields(result, brief, reuse.intake || null) };
+      const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
+      return (async () => {
+        const picks = await keepPicks(store, kept, brief, config, prior, runId, checkedAt, sources.sample);
+        await reuse.keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
+        await store.finishRun(runId, { status: 'done', ms: now() - started, result_ms: resultMs, ...fields, ...extra });
+      })();
+    };
+    const done = finish();
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
-    // Share link: keep the result as shown (with the layout, if one was applied) before marking the run done.
-    const kept = serializeResult(result);
-    const prices = priceRecord(kept, brief, { runId, checkedAt, sample: sources.sample }, compared);
-    const picks = await keepPicks(store, kept, brief, config, prior, runId, checkedAt, sources.sample);
-    await reuse.keep(checkedAt, await saveSnapshot(store, runId, kept, { checkedAt, sample: sources.sample, relaxations: opts.relaxations, prices, picks }));
-    await store.finishRun(runId, {
-      status: 'done', ms: now() - started, result_ms: resultMs,
-      plans: result.plans.map((p: any) => ({ key: p.key, flights: p.flights.map((f: any) => f.id), stays: p.stays.map((s: any) => s.id), total: p.total })),
-      summary: runSummary(result, brief),
-      ...criticFields(result, brief, reuse.intake || null),
-      ...(layoutLog ? { layout: layoutLog } : {}),
-    });
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
+    await done;
+    if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });

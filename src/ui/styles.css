@@ -60,9 +60,10 @@
   --ring-sel:0 0 0 2px var(--ink);                 /* the chosen card (outside, so a photo can't cover it) */
   --ring-sel-in:inset 0 0 0 2px var(--ink);        /* the chosen list row */
 
-  /* Motion: four durations and two curves. Reduced motion turns them all off (existing rule). */
+  /* Motion: five durations and two curves. Reduced motion turns them all off (existing rule). */
   --dur-press:120ms;   /* :active scale */
   --dur-hover:200ms;   /* color, background, underline (was .25s/.3s) */
+  --dur-move:220ms;    /* backlog 3: a part of the one page rising, folding or gliding into place (src/ui/motion.js MOTION.ms) */
   --dur-reveal:320ms;  /* fades, folds, switch knob (was .3s) */
   --dur-drawer:480ms;  /* Book drawer (was .5s) */
   --ease:cubic-bezier(.2,.7,.2,1);     /* standard (unchanged) */
@@ -1922,8 +1923,18 @@ body.askdock .page{margin-right:var(--ask-w)}
 .opline .stop{margin-left:var(--s-2)}
 .opsteps{margin-top:var(--s-3)}
 .opsecs > .opsec{margin-top:var(--sect-gap);overflow-anchor:auto;min-width:0}
-.opsec{transition:opacity var(--dur-reveal) var(--ease-out),transform var(--dur-reveal) var(--ease-out),background-color var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease);border-left:2px solid transparent;padding-left:var(--s-3);margin-left:calc(-1 * var(--s-3))}
-.opsec.opin{opacity:.6;transform:translateY(8px)} /* from .6, never 0 (Designer audit), 8 px up */
+.opsec{transition:background-color var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease);border-left:2px solid transparent;padding-left:var(--s-3);margin-left:calc(-1 * var(--s-3))}
+/* Backlog 3: a part rises in by script (src/ui/motion.js: from .6 and 8 px lower, --dur-move, --ease-out), only when
+   it is new; a step redrawn in place (a pick, a list, a view) never replays an entrance (it flashed on every pick). */
+[data-one-page] .mstep:not(.folded){animation:none}
+/* Backlog 3: past the start page the footer waits below the fold, so a part that lands, folds or opens never moves it
+   into view (it was the layout shift of a saved trip opening). A saved trip's link reserves it before the script runs. */
+body.opopen #app,body[data-op-state]:not([data-op-state="empty"]):not([data-op-state="page"]) #app{min-height:100vh}
+/* Backlog 3: while the first words are read, the room for the first question is held under "Reading your trip…" (from
+   the Send, the traveler's own move), so the composer barely moves when the question and its weeks list arrive. On
+   phones the summary line keeps the height of its usual 4 lines the same way. */
+body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
+@media (max-width:640px){body[data-op-state="reading"] .opsumline,body[data-op-state="asking"] .opsumline{min-height:calc(4em * var(--lh-ui))}}
 .opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
 .opsec.ophls{border-left-color:var(--terra)}
 .opsec.opcollapsed > :not(h2):not(h3):not(.opfrom){display:none}

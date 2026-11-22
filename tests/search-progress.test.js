@@ -140,10 +140,19 @@ test('searchChatLines (1 city): one line per stage, from the events\' own counts
 test('searchChatLines (2 cities): one line for the legs (the leg flying now, then the sum), one for both cities', () => {
   const w = { legs: { out: { from: 'Seattle', to: 'Lisbon' }, between: { from: 'Lisbon', to: 'Porto' }, home: { from: 'Porto', to: 'Seattle' } }, cities: { lisbon: { name: 'Lisbon', anchor: 'Baixa' }, porto: { name: 'Porto', anchor: 'Porto' } } };
   const rows = (o) => ['leg:out', 'city:lisbon', 'leg:between', 'city:porto', 'leg:home', 'plans'].map((key) => ({ key, state: 'todo', looked: '', passed: '', ...(o[key] || {}) }));
-  assert.deepEqual(searchChatLines(rows({ 'leg:out': { state: 'done', looked: 9, passed: 4 }, 'leg:between': { state: 'now' }, 'leg:home': { state: 'now' } }), w), [{ key: 'flights', live: true, text: 'Looking at flights from Lisbon to Porto…' }]);
+  assert.deepEqual(searchChatLines(rows({ 'leg:out': { state: 'done', looked: 9, passed: 4 }, 'leg:between': { state: 'now' } }), w), [{ key: 'flights', live: true, text: 'Looking at flights from Lisbon to Porto…' }]);
+  // SPEED-1: the legs are searched side by side: the line says how many are working, never one route for several.
+  assert.deepEqual(searchChatLines(rows({ 'leg:out': { state: 'now' }, 'leg:between': { state: 'now' }, 'leg:home': { state: 'now' } }), w), [{ key: 'flights', live: true, text: 'Looking at flights for all 3 legs…' }]);
+  assert.deepEqual(searchChatLines(rows({ 'leg:out': { state: 'done', looked: 9, passed: 4 }, 'leg:between': { state: 'now' }, 'leg:home': { state: 'now' } }), w), [{ key: 'flights', live: true, text: 'Looking at flights for 2 more legs…' }]);
   const all = { 'leg:out': { state: 'done', looked: 9, passed: 4 }, 'leg:between': { state: 'done', looked: 4, passed: 2 }, 'leg:home': { state: 'done', looked: 9, passed: 5 } };
-  assert.deepEqual(searchChatLines(rows({ ...all, 'city:lisbon': { state: 'now' }, 'city:porto': { state: 'now' } }), w), [
+  assert.deepEqual(searchChatLines(rows({ ...all, 'city:lisbon': { state: 'now' } }), w), [
     { key: 'flights', live: false, text: 'Found 22 flights across 3 legs; 11 fit your trip.' },
+    { key: 'stays', live: true, text: 'Checking hotels in Lisbon, near Baixa…' },
+  ]);
+  assert.equal(searchChatLines(rows({ ...all, 'city:lisbon': { state: 'now' }, 'city:porto': { state: 'now' } }), w)[1].text, 'Checking hotels in Lisbon and Porto…');
+  // Stages overlap: Lisbon's hotels start once its flight is in, while the other legs are still searched.
+  assert.deepEqual(searchChatLines(rows({ 'leg:out': { state: 'done', looked: 9, passed: 4 }, 'city:lisbon': { state: 'now' }, 'leg:between': { state: 'now' }, 'leg:home': { state: 'now' } }), w), [
+    { key: 'flights', live: true, text: 'Looking at flights for 2 more legs…' },
     { key: 'stays', live: true, text: 'Checking hotels in Lisbon, near Baixa…' },
   ]);
   assert.equal(searchChatLines(rows({ ...all, 'city:lisbon': { state: 'done', looked: 8 }, 'city:porto': { state: 'now' } }), w)[1].text, 'Checking hotels in Porto…');

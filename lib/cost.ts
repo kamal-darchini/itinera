@@ -15,7 +15,8 @@ import type { Settings } from './settings.ts';
 import type { Store } from './store/types.ts';
 
 export type Provider = 'travelpayouts' | 'ignav' | 'liteapi';
-export type Decision = { ok: boolean; reason?: 'kill_switch' | 'daily_search_cap' | 'provider_cap' | 'llm_day_cap' | 'llm_month_cap' };
+// run_stopped (SPEED-1): the run this call was for is already over (a part failed, or the time limit); never a cap.
+export type Decision = { ok: boolean; reason?: 'kill_switch' | 'daily_search_cap' | 'provider_cap' | 'llm_day_cap' | 'llm_month_cap' | 'run_stopped' };
 
 const MICRO = 1_000_000;
 

@@ -109,8 +109,10 @@ test('AC96: 3 one-way Ignav searches (Seattle → Lisbon Mar 3, Lisbon → Porto
   const gi = g.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body));
   assert.deepEqual(gi.map((b) => [b.origin, b.destination]), [['SEA', 'LIS'], ['OPO', 'SEA']]);
   const gr = g.calls.filter((c) => c.url.endsWith('/hotels/rates')).map((c) => JSON.parse(c.init.body));
-  assert.deepEqual(gr.map((b) => [b.checkin, b.checkout]), [['2027-03-04', '2027-03-07'], ['2027-03-07', '2027-03-10']]); // Porto from the change day
+  // Porto from the change day; SPEED-1: so its hotels needn't wait for any flight and are searched first.
+  assert.deepEqual(gr.map((b) => [b.checkin, b.checkout]), [['2027-03-07', '2027-03-10'], ['2027-03-04', '2027-03-07']]);
   assert.equal((await g.budget.usage()).calls_today.ignav, 2);
+  assert.equal((await g.budget.usage()).calls_today.liteapi, 5);
 });
 
 test('AC96: with only 2 Ignav calls left today, a flight-between trip stops before any call and says so', async () => {

@@ -166,9 +166,17 @@ test('2-city: a city whose stays all fail is named (#66), and a failed leg names
 
   const legDown = multiRoutes().map((x) => (x.match('https://ignav.com/api/fares/one-way', {}) ? { ...x, respond: () => ({ status: 503, body: {} }) } : x));
   const l = await search(MULTI, legDown, multiBrief());
-  assert.match(l.last.message, /^Ignav didn't respond for .+ → .+\.$/);
-  assert.equal(ignavCalls(l.calls), 2, 'the first leg: one try and one retry, then stop');
+  assert.match(l.last.message, /^Ignav didn't respond for seattle → lisbon\.$/, 'the first leg in trip order is named');
+  // SPEED-1: the legs are searched side by side, so each one in flight gets its own try and retry (no fee: Ignav
+  // bills answered calls; each try counts against the daily cap); no hotel is searched and nothing follows the error.
+  assert.equal(ignavCalls(l.calls), 6, 'every leg: one try and one retry, then stop');
+  assert.equal(l.calls.filter((c: any) => c.url.includes('liteapi')).length, 0);
+  assert.equal(l.events.at(-1)?.type, 'error');
   assert.equal(searchFailure({ message: l.last.message }).retry, true);
+  // One at a time (ITINERA_PARALLEL_SEARCH=false), as before: the first leg's try and retry, then stop.
+  const one = await search({ ...MULTI, ITINERA_PARALLEL_SEARCH: 'false' }, legDown, multiBrief());
+  assert.equal(one.last.message, l.last.message);
+  assert.equal(ignavCalls(one.calls), 2, 'the first leg: one try and one retry, then stop');
 });
 
 test('Health: the last failure per source, with time, message and a count; never a key', () => {

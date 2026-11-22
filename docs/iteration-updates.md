@@ -2,6 +2,14 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## Faster 2-city plans (2026-11-22, `next` rev 00188 (itinera-00188-caf), no traffic; SPEED-1)
+- **What was slow:** a 2-city search did everything one after another: the flight legs, then each city's hotels one stay window at a time (4 windows, each a hotel list and 2 price calls, about 10–14 s each). Plans came at 38–68 s with a train between and 49–83 s flying between.
+- **Now:** the flight legs are searched at once, and each city's hotels start as soon as its dates are known: Lisbon once the flight there has landed, Porto once the hop has (or right away after a train). At most 2 hotel searches run at once, as a 1-city search has always done. The calls are the same as before, request for request (tested).
+- **Live (local, real keys):** Lisbon 4 + Porto 3, flying between: plans at 36 s, although the flight to Lisbon alone took 13 s at Ignav; the same calls one at a time would have taken about 60–65 s. On fake timings: 79 → 36 s flying between, 55 → 30 s with a train.
+- **Progress stays honest:** each row says working only once its own search starts; the chat says "Looking at flights for all 3 legs…", then "Checking hotels in Lisbon and Porto…" while both run. The first flights still appear in trip order.
+- **Safety:** a failed leg or city reads as before; once a run is over (a failure or the 4-minute limit) nothing more is sent and no new paid call starts. Off switch: `ITINERA_PARALLEL_SEARCH=false`.
+- Spend ≈ $0.0051 Anthropic + 1 search (Ignav 3 calls, LiteAPI 13, no fee).
+
 ## The AI arranges the page (2026-11-22, `next` rev 00183 (itinera-00183-jig), no traffic; approved item 6, phase 1)
 - **What the traveler sees:** each step's cards now come arranged for them. The AI groups them under short headings in their own terms ("Fewer stops, daytime departures", "Luxury and top rated", "Close and well rated"), makes the ones that matter most big or featured with a one-line reason ("5★, rated 9.8/10 and 6 min from Chiado, with free cancellation"), and folds what they need less under one calm row that says what is in it ("Other 4-star stays · 4 · Recommended, Best value · Show"). Your plan opens in the order that suits them (a stay-led trip shows the hotels first) with the parts they need least folded to one line.
 - **The chat moves things too:** "put the nonstops first", "show me only the 5★ hotels big", "group the hotels by neighbourhood", "move the Porto hotel above the flights on my plan": the cards glide to their new places (220 ms; nothing moves with reduced motion), "undo" puts them back, and the traveler's arrangement wins over the AI's. On a trip with no nonstop it says so instead of pretending.

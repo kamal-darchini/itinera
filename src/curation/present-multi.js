@@ -417,9 +417,10 @@ export function multiSearchRows(brief, places, dates, progress, result) {
   else rows.push({ key: 'leg:between', name: `${cities[0].name} to ${cities[1].name}`, sub: dates ? fmtDay(dates.change) : '', state: 'skip', looked: '—', passed: mode === 'ground' ? 'Not searched: train or bus' : 'Not searched: you arrange it', note: '' });
   rows.push(row(`city:${cities[1].key}`, `Places to stay in ${cities[1].name}`, `Near ${cities[1].anchor}${dates ? ` · ${win(cities[1].key, dates.change, dates.end)}` : ''}`, 'stays'));
   rows.push(row('leg:home', 'Flight home', `${cities[1].name} → ${origin}${dates ? ` · ${fmtDay(dates.end)}` : ''}`, 'flights'));
-  // North-star #6, part 2 (one stage, one truth): the legs and the cities run one at a time, so while the
-  // search's generic "flights" or "stays" step runs, only the part it is on is working: the one with its own
-  // running event, else the first one not started. The others wait (the chat names that same part).
+  // North-star #6, part 2 (one stage, one truth): a part is working only once its own running event says so
+  // (SPEED-1: the legs run side by side and a city once its leg is in, so several can; a city waiting for its
+  // flights or a free slot has none yet). While the generic "flights" or "stays" step runs with no part's own
+  // event, the first one not started is shown working. The others wait (the chat names the same parts).
   for (const kind of ['leg:', 'city:']) {
     const mine = rows.filter((r) => r.key.startsWith(kind) && r.state !== 'skip');
     const own = (r) => Boolean(progress[r.key]);

@@ -63,6 +63,17 @@ export function recheckCandidates(parts: RecheckPart[], prior: PriorPicks, brief
 }
 
 /**
+ * SPEED-1: whether the re-check could add a flight to this one part, known from that part alone
+ * (a part's candidates depend only on its own flights and the earlier record; the cap across parts
+ * only ever drops some). false → the part's flights are final as they landed, so a 2-city search
+ * can start that city's hotels without waiting for the other legs. Never throws.
+ */
+export function recheckMayAdd(part: RecheckPart, prior: PriorPicks, brief: Brief, d: { recheck?: FlightRecheck | null; sample: boolean; config: any; airports: any }): boolean {
+  if (!prior || !d.recheck || d.sample) return false;
+  try { return recheckCandidates([part], prior, brief, d.config, d.airports).length > 0; } catch { return false; }
+}
+
+/**
  * Re-check the missing flights (in parallel, ≤ RECHECK_MAX calls) and say what came back.
  * `added[i]`: raw flights to add to parts[i]; `links`: the airline link per flight key for a
  * flight that didn't come back; `calls`: Ignav calls made.

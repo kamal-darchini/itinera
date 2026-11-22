@@ -38,6 +38,12 @@ export type Settings = {
     hotelsPerSearchMulti: number;
     /** Roadmap #1: minutes a finished live search is reused for the same brief (0 = off). */
     resultCacheMin: number;
+    /**
+     * SPEED-1: hotel searches (stay windows) a 2-city run keeps in flight at once (1 = one at a time, as
+     * before). 2 = what a 1-city search has always done (its windows side by side); three at once made the
+     * LiteAPI sandbox fail (live, 2026-11-20). Each window's own calls stay one after another.
+     */
+    staysConcurrency: number;
   };
   timeouts: { providerMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
@@ -52,6 +58,12 @@ export type Settings = {
   /** Decision #59: one Haiku call per search composes the page (docs/specs/ai-pages.md). Off unless exactly "true". */
   aiLayout: boolean;
   multiCity: boolean; // Loop 7 (R49): 2-city trips; off until the Loop 8 UI ships
+  /**
+   * SPEED-1: a 2-city search runs its independent parts side by side (the flight legs at once, each city's
+   * hotels as soon as its dates are known). On unless exactly "false" (then one part at a time, as before).
+   * Same calls either way; only the order changes.
+   */
+  parallelSearch: boolean;
   /**
    * L7-T2: the token for POST /api/runs/:id/rating (a secret, like the keys).
    * Unset → rating is off. Never printed or logged.
@@ -104,6 +116,7 @@ export function readSettings(env: Env = process.env): Settings {
       hotelsPerSearch: num(env, 'ITINERA_HOTELS_PER_SEARCH', 200),
       hotelsPerSearchMulti: num(env, 'ITINERA_HOTELS_PER_SEARCH_MULTI', 100),
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
+      staysConcurrency: Math.max(1, Math.floor(num(env, 'ITINERA_STAYS_CONCURRENCY', 2))),
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),
@@ -125,6 +138,7 @@ export function readSettings(env: Env = process.env): Settings {
     allowUnlinkedStays: env.ITINERA_ALLOW_UNLINKED_STAYS === 'true',
     aiLayout: env.ITINERA_AI_LAYOUT === 'true',
     multiCity: env.ITINERA_MULTI_CITY === 'true',
+    parallelSearch: env.ITINERA_PARALLEL_SEARCH !== 'false',
     adminToken: key(env, 'ITINERA_ADMIN_TOKEN'),
     ratingOpen: env.ITINERA_RATING_OPEN === 'true',
   };

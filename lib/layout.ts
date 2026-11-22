@@ -26,6 +26,8 @@ import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
 import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
 import { OPTION_KEYS } from '../src/curation/options.js';
+import { ARR_FLIGHT_BASES, ARR_HOTEL_BASES, normStep, normPlan, drawStep, isDefaultDraw, stepSchema, planSchema } from '../src/curation/arrange.js';
+import { STEP_CARDS } from '../src/curation/arrange-steps.js';
 
 export const LAYOUT_TIMEOUT_MS = 15000; // non-blocking since Polish 3 (plans are sent first); a reply now takes 3–5 s
 // The reply alone, with no thinking: ~550–700 tokens on live replays; the worst case (30 hotel notes, 5 why lines) ≈ 1,600.
@@ -313,4 +315,192 @@ export async function composeLayout(result: any, brief: any, deps: { settings: S
   const { layout, dropped } = checkLayout(withHotelNames(raw, input), checkSummary(input));
   if (!layout) return fail('invalid_layout');
   return { layout, log: { source: 'ai', plan: layout, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, ...(dropped.length ? { dropped } : {}), ...(tokens ? { tokens } : {}) } };
+}
+
+// ============================================================================
+// The AI owns the page, phase 1 (approved item 6, docs/design/ai-owned-page.md).
+//
+// One more short Haiku call, of one kind, run twice per search on the one page: as soon as the flights are
+// judged (the Flights step's grids, and Your plan's parts), and right after the plans (each city's hotels).
+// It returns the arrangement of each card grid (groups, their titles and bases, what folds, what stands out)
+// and the order of the plan's parts, from the traveler's words (#57). Cards by short id (f1, h1 …), mapped
+// back here; src/curation/arrange.js checks everything (and the page checks it again when it draws).
+// Same guard as the layout call: the cost guard reserves the worst case and settles to the real usage;
+// thinking off; no retry; any failure → no arrangement (the default draws).
+// ============================================================================
+
+export const ARRANGE_TIMEOUT_MS = 10000;
+// Replies are ~150–400 tokens (3 grids, a plan); the worst case (3 grids × 3 groups × 6 cards, 2 reasons) ≈ 900.
+export const ARRANGE_MAX_TOKENS = 1200;
+
+export function arrangeSystemPrompt() {
+  return [
+    'You arrange the cards of a trip planner\'s page for one traveler: which cards show first, how they are grouped and titled, which stand out and which fold. You never change a card, a fact or a price; code checks every choice against the cards.',
+    'Read what the traveler said and lead with what they care about most. Examples: nonstop only, or worried about connections → a "Nonstop" group first and the rest folded; a family with children → apartments and family rooms first; a light sleeper → quiet, close, well rated hotels first; a tight budget → best value first; luxury → 5★ and top rated first, big.',
+    'When their words say nothing about a grid, leave it as it is: no groups, nothing featured, rest "show".',
+    'Each card lists the bases it fits ("fits"); give a group a basis its cards fit. Titles are a few plain words in the traveler\'s terms, with no exclamation marks and no numbers that are not in the cards\' facts. Fold only what this traveler clearly needs less; never fold their own ask.',
+    'Feature at most one or two cards that answer their ask best, with a short reason from that card\'s facts or their words.',
+    'For the plan: order its parts by what matters most to them (e.g. a stay-led trip: stay first), and fold at most the parts they need least; [] when nothing stands out.',
+  ].join('\n');
+}
+
+/** The traveler, as the arrangement reads them: their words and what the reading set (no prices). */
+function arrangeTrip(brief: any) {
+  const toggles = Object.entries(brief?.toggles || {}).filter(([, t]: any) => t && t.on).map(([k]) => k);
+  return {
+    words: String(brief?.text || '').slice(0, 600),
+    travelers: { adults: brief?.travelers?.adults ?? null, children: (brief?.travelers?.children || []).length },
+    switched_on: toggles, prefs: brief?.prefs || {}, wishes: brief?.wishes || [], near: brief?.anchor?.value || null,
+  };
+}
+
+/** The bases a card fits (code-made), so the model can pick a basis its cards really have. */
+function fitsOf(step: any, card: any): string[] {
+  const bases = step.kind === 'flight' ? ARR_FLIGHT_BASES : ARR_HOTEL_BASES;
+  return bases.filter((b: string) => !['any', 'pick', 'one_airline'].includes(b)).filter((b: string) => { try { return Boolean(step.test(b)(card)); } catch { return false; } });
+}
+
+/**
+ * The model's whole input: the traveler, each grid's cards by short id (facts and the labels code gave them),
+ * and the plan's parts. Returns { input, ids } (short id → { scope, id }).
+ */
+export function arrangeInput(steps: any[], brief: any, planParts: string[] | null) {
+  const ids = new Map<string, { scope: string; id: string }>();
+  let n = 0;
+  const grids = steps.map((st) => ({
+    scope: st.scope,
+    cards: st.cards.slice(0, (STEP_CARDS as any)[st.kind]).map((c: any) => {
+      n += 1;
+      const sid = `${st.kind === 'flight' ? 'f' : 'h'}${n}`;
+      ids.set(sid, { scope: st.scope, id: c.id });
+      return { id: sid, facts: c.text, ...(c.labels && c.labels.length ? { labels: c.labels } : {}), fits: fitsOf(st, c) };
+    }),
+  }));
+  return { input: { trip: arrangeTrip(brief), grids, ...(planParts ? { plan_parts: planParts } : {}) }, ids };
+}
+
+/**
+ * The template: one arrangement per grid (src/curation/arrange.js stepSchema), and the plan's when asked. The same
+ * bytes for every search of a kind (no per-search enums: the grids, card ids and plan parts are in the input and
+ * checked in code), so the instructions and the template are read from the prompt cache (0.1×) after the first call.
+ */
+export function arrangeSchema(kind: 'flight' | 'hotel', withPlan: boolean) {
+  return {
+    type: 'object', additionalProperties: false,
+    required: ['steps', ...(withPlan ? ['plan'] : [])],
+    properties: {
+      steps: { type: 'array', description: 'One item per grid in "grids" (leave a grid out to keep it as it is).', items: stepSchema(kind, null, null) },
+      ...(withPlan ? { plan: planSchema(null) } : {}),
+    },
+  };
+}
+
+export function buildArrangeRequest(input: any, schema: any, s: Settings) {
+  return {
+    model: s.llm.model,
+    max_tokens: ARRANGE_MAX_TOKENS,
+    system: [{ type: 'text', text: arrangeSystemPrompt(), cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: JSON.stringify(input) }],
+    thinking: { type: 'disabled' },
+    output_config: { format: { type: 'json_schema', schema } },
+  };
+}
+
+export type ArrangeLog = { source: 'ai' | 'default'; kind: string; ms: number; usd: number; reason?: string; dropped?: string[]; tokens?: LayoutTokens };
+export type Arrangement = { steps: Record<string, any>; plan?: any };
+
+/** The one timing line per arrangement call (Cloud Run logs), like the layout's. */
+export function arrangeLogLine(runId: string, log: ArrangeLog): string {
+  const t = log.tokens;
+  const tok = t ? ` in=${t.in} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.out}` : '';
+  return `[run ${runId}] arrange ${log.kind} ${log.source} ${log.ms} ms${tok} usd=${log.usd} ${log.source === 'ai' ? 'ok' : log.reason || 'default'}${log.dropped && log.dropped.length ? ` dropped=${log.dropped.slice(0, 8).join(',')}` : ''}`;
+}
+
+/**
+ * The model's reply → the checked arrangement: each grid's arrangement with real ids (short ids of another
+ * grid, or unknown, dropped), checked by drawing it against the grid's cards (a grid whose arrangement draws
+ * the default is left out), and the plan's (only parts this trip has).
+ */
+export function checkArrangeReply(raw: any, steps: any[], ids: Map<string, { scope: string; id: string }>, planParts: string[] | null): { arrange: Arrangement | null; dropped: string[] } {
+  const dropped: string[] = [];
+  if (!raw || typeof raw !== 'object') return { arrange: null, dropped: ['not_an_object'] };
+  const out: Arrangement = { steps: {} };
+  const real = (scope: string) => (v: any) => {
+    const x = ids.get(String(v || '').trim());
+    if (x && x.scope === scope) return x.id;
+    dropped.push(`card:${String(v).slice(0, 12)}`);
+    return null;
+  };
+  for (const s of Array.isArray(raw.steps) ? raw.steps : []) {
+    const st = steps.find((x) => x.scope === (s && s.scope));
+    if (!st || out.steps[st.scope]) { dropped.push(`scope:${String(s && s.scope).slice(0, 30)}`); continue; }
+    const map = real(st.scope);
+    const given = Array.isArray(s.groups) ? s.groups : [];
+    // A group whose named cards all fell away is not "every card of its basis": it is dropped.
+    const groups = given.map((g: any) => ({ ...g, cards: (Array.isArray(g && g.cards) ? g.cards : []).map(map).filter(Boolean), named: Array.isArray(g && g.cards) && g.cards.length > 0 }))
+      .filter((g: any) => g.cards.length || !g.named);
+    const featured = (Array.isArray(s.featured) ? s.featured : []).map((f: any) => ({ ...f, card: map(f && f.card) })).filter((f: any) => f.card);
+    const norm = normStep({ ...s, groups, featured }, st.kind);
+    if (!norm) continue;
+    const d = drawStep({ ...norm, by: 'ai' }, st);
+    dropped.push(...d.dropped.map((x: string) => `${st.scope}:${x}`));
+    if (isDefaultDraw(d)) continue;
+    const have = new Set(st.cards.map((c: any) => c.id));
+    norm.groups = norm.groups.map((g: any) => (g.ids ? { ...g, ids: g.ids.filter((x: string) => have.has(x)) } : g)).filter((g: any) => !g.ids || g.ids.length);
+    out.steps[st.scope] = { ...norm, by: 'ai' };
+  }
+  if (planParts) {
+    const p = normPlan(raw.plan);
+    if (p) {
+      const keep = (list: string[]) => list.filter((x) => planParts.includes(x) || (x === 'stay' && planParts.some((y) => y.startsWith('stay'))));
+      const plan = { order: keep(p.order), folded: keep(p.folded) };
+      if (plan.order.length || plan.folded.length) out.plan = plan;
+    }
+  }
+  return { arrange: Object.keys(out.steps).length || out.plan ? out : null, dropped };
+}
+
+/**
+ * One arrangement call for these grids (and the plan's parts when given). Never throws.
+ * The grids are of one kind: the Flights step's (early, with the plan) or each city's hotels (after the plans).
+ */
+export async function composeArrangement(steps: any[], brief: any, planParts: string[] | null, deps: { settings: Settings; budget: Budget; fetch: FetchLike; now?: () => number; timeoutMs?: number }): Promise<{ arrange: Arrangement | null; log: ArrangeLog }> {
+  const now = deps.now || Date.now;
+  const started = now();
+  const s = deps.settings;
+  const grids = steps.filter((st) => st && st.cards && st.cards.length);
+  const kind = (grids[0] && grids[0].kind) || 'flight';
+  let usd = 0;
+  let tokens: LayoutTokens | undefined;
+  const fail = (reason: string, dropped?: string[]): { arrange: null; log: ArrangeLog } => ({ arrange: null, log: { source: 'default', kind, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, reason, ...(tokens ? { tokens } : {}), ...(dropped && dropped.length ? { dropped } : {}) } });
+  if (!s.searchEnabled || !s.keys.anthropic) return fail('paid_calls_off');
+  if (!grids.length && !planParts) return fail('no_cards');
+  const { input, ids } = arrangeInput(grids, brief, planParts);
+  const req = buildArrangeRequest(input, arrangeSchema(kind, Boolean(planParts)), s);
+  const estIn = Math.ceil(JSON.stringify(req).length / 3);
+  const res = await deps.budget.reserveLlm(llmUsd({ input_tokens: estIn, output_tokens: ARRANGE_MAX_TOKENS }, s));
+  if (!res.ok) return fail(res.reason || 'budget');
+  let body: any;
+  try {
+    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+      method: 'POST',
+      headers: { 'x-api-key': s.keys.anthropic, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
+      body: JSON.stringify(req),
+    }, deps.timeoutMs ?? ARRANGE_TIMEOUT_MS);
+  } catch (e: any) {
+    await deps.budget.settleLlm(res.reserved!, 0);
+    if (e instanceof HttpError && e.status !== 0) console.warn(`[arrange] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+    return fail(e instanceof HttpError ? (e.status === 0 ? 'timeout' : e.status === 429 ? 'rate_limited' : `http_${e.status}`) : 'error');
+  }
+  const u = body.usage;
+  tokens = u ? { in: u.input_tokens || 0, out: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0 } : undefined;
+  usd = u ? llmUsdCached(u, s) : llmUsd({ input_tokens: estIn, output_tokens: ARRANGE_MAX_TOKENS }, s);
+  await deps.budget.settleLlm(res.reserved!, usd);
+  const text = (body.content || []).find((b: any) => b.type === 'text');
+  if (body.stop_reason === 'max_tokens' || !text) return fail('incomplete_output');
+  let raw;
+  try { raw = JSON.parse(text.text); } catch { return fail('invalid_json'); }
+  const { arrange, dropped } = checkArrangeReply(raw, grids, ids, planParts);
+  if (!arrange) return fail('nothing_arranged', dropped);
+  return { arrange, log: { source: 'ai', kind, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, ...(dropped.length ? { dropped } : {}), ...(tokens ? { tokens } : {}) } };
 }

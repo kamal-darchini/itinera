@@ -38,7 +38,8 @@ import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
-import { composeLayout, layoutLogLine } from './layout.ts';
+import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
+import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
@@ -78,6 +79,29 @@ export type SearchDeps = {
 
 /** Backlog 3: the one page keeps the plans it drew; a late AI layout adds its words, not a new choice of plans. */
 const keepsPlans = (deps: SearchDeps) => (deps.env || process.env).ITINERA_ONE_PAGE === 'true';
+
+/**
+ * Approved item 6 (the AI owns the page): the arrangement calls run on the one page only, with the AI layout
+ * (ITINERA_AI_LAYOUT or the request's layout: 'ai') and paid calls on; never on sample data.
+ */
+const arrangesPage = (deps: SearchDeps, opts: { layout?: 'ai' }, sample: boolean) => keepsPlans(deps) && (deps.settings.aiLayout || opts.layout === 'ai') && deps.settings.searchEnabled && !sample;
+
+/** An arrangement call in flight: its result once it has landed (the plans don't wait for it). */
+type EarlyArrange = { promise: Promise<{ arrange: Arrangement | null; log: ArrangeLog } | null>; done: boolean; value: Arrangement | null; log: ArrangeLog | null };
+function startArrange(run: () => Promise<{ arrange: Arrangement | null; log: ArrangeLog }>, runId: string): EarlyArrange {
+  const me: EarlyArrange = { promise: Promise.resolve(null), done: false, value: null, log: null };
+  me.promise = run().then((r) => { me.done = true; me.value = r.arrange; me.log = r.log; console.log(arrangeLogLine(runId, r.log)); return r; })
+    .catch((e: any) => { me.done = true; console.warn(`[run ${runId}] arrange failed: ${e?.message || e}`); return null; });
+  return me;
+}
+
+/** The arrangement kept with the result: each grid's and the plan's, the later call adding to the earlier. */
+function withArrange(result: any, a: Arrangement | null) {
+  if (!a) return false;
+  const cur = result.arrange || { steps: {} };
+  result.arrange = { steps: { ...(cur.steps || {}), ...(a.steps || {}) }, ...(a.plan || cur.plan ? { plan: a.plan || cur.plan } : {}) };
+  return true;
+}
 
 const BLOCKED_TEXT: Record<string, string> = {
   daily_search_cap: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).",
@@ -134,21 +158,30 @@ export function serializeResult(result: any) {
  * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
  * for (AP1). Never throws: a layout failure leaves the plans as sent.
  */
-async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean }, runId: string, emit: (e: SearchEvent) => void) {
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean; config?: any; arrange?: { early: EarlyArrange | null } | null }, runId: string, emit: (e: SearchEvent) => void) {
   const s = d.settings;
   if (!((s.aiLayout || opts.layout === 'ai') && s.searchEnabled && !d.sample && result.plans.length)) return null;
   try {
+    // Approved item 6: each city's hotel grid is arranged alongside the layout (neither waits for the other).
+    const hotelSteps = d.arrange ? resultScopes(result, brief).filter((x: string) => x.startsWith('hotels-')).map((x: string) => stepFromResult(result, brief, d.config, x)).filter(Boolean) : [];
+    const hotels = hotelSteps.length ? startArrange(() => composeArrangement(hotelSteps, brief, null, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now }), runId) : null;
     const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
+    // The Flights step's arrangement normally came with the plans; one that landed after them comes now.
+    const early = d.arrange && d.arrange.early ? await d.arrange.early.promise : null;
+    const lateEarly = Boolean(early && early.arrange && !result.arrange) && withArrange(result, early!.arrange);
+    const hot = hotels ? await hotels.promise : null;
+    const arranged = withArrange(result, hot && hot.arrange) || lateEarly;
     if (l.layout) {
       result.layout = l.layout;
       // Backlog 3 (b): on the one page the traveler is already picking from the plans sent: they stay (its
       // caveat lines still apply to them); elsewhere the layout's own choice of alternatives replaces them.
       applyLayoutChoice(result, d.keepPlans ? { ...l.layout, alternatives: [] } : l.layout, brief);
       d.onLayout?.(); // the picks again: the layout may reorder the plans or stress the walk
-      emit({ type: 'layout', run_id: runId, layout: l.layout, result: serializeResult(result) });
     }
+    if (l.layout || arranged) emit({ type: 'layout', run_id: runId, layout: l.layout || {}, result: serializeResult(result) });
     console.log(layoutLogLine(runId, l.log)); // one timing line per layout call: ms, tokens, usd, ok or why not
-    return l.log;
+    const logs = [early && early.log, hot && hot.log].filter(Boolean) as ArrangeLog[];
+    return logs.length ? { ...l.log, arrange: logs } : l.log; // the run's own cost counts every call (the cost guard's meter)
   } catch (e: any) {
     console.warn(`[run ${runId}] layout failed: ${e?.message || e}`);
     return { source: 'default' as const, plan: null, ms: 0, usd: 0, reason: 'error' };
@@ -301,6 +334,8 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const priorPicks = loadPicks(deps.store, brief, { sample: sources.sample, compareTo: opts.fresh ? opts.compareTo : null, runId });
   // Decision #86: the airline links a re-check by id gave for flights it couldn't bring back (by flight key).
   let recheckLinks: Record<string, string> = {};
+  // Approved item 6: the Flights step's arrangement, started once the flights are judged.
+  let earlyArr: EarlyArrange | null = null;
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
   if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks });
 
@@ -397,9 +432,16 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       recheckLinks = rc.links;
     }
     // North-star #6, part 2: the flights that fit go to the page now, while the hotels are searched (no call).
-    const early = fallbackNote ? null : earlyFlights(() => previewFlights({ brief, config, airports: data.airports, now: started, flights: rawFlights }), brief, config);
+    let judged: any = null;
+    const early = fallbackNote ? null : earlyFlights(() => (judged = previewFlights({ brief, config, airports: data.airports, now: started, flights: rawFlights })), brief, config);
     emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, ...(early ? { passed: early.passed } : {}), source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
     if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: 'trip', ...early });
+    // Approved item 6: the AI arranges the Flights step (and Your plan's parts) now, while the hotels are
+    // searched, so the step is drawn arranged when the plans land. One short call; the plans never wait for it.
+    if (judged && arrangesPage(deps, opts, sources.sample)) {
+      const step = flightStep('flights', judged.flights, brief, config);
+      earlyArr = startArrange(() => composeArrangement([step], brief, resultPlanParts({ multi: false }, brief), { settings, budget: meter.budget, fetch: deps.fetch, now }), runId);
+    }
 
     // 3. Stays, per stay window (landing date → return date).
     const counts = new Map<string, { w: StayWindow; n: number }>();
@@ -487,6 +529,8 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     const checkedAt = now();
     const prior = withRecheckLinks(await priorPicks, recheckLinks);
     stickTo(result, brief, config, prior);
+    // Approved item 6: the Flights step's arrangement goes with the plans when it has landed (it normally has).
+    { const ea = earlyArr as EarlyArrange | null; if (ea && ea.done) withArrange(result, ea.value); }
     const shown = serializeResult(result);
     const compared = compareWith(await previous, shown, brief, { checkedAt, sample: sources.sample });
     // Polish 3: the plans go out first, in the default layout; the AI layout follows.
@@ -508,7 +552,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
     const done = finish();
     // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
     const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await nearbyDone;
     await done;
     // The share link keeps the result with the layout, when one was applied (and the run log its layout line).
@@ -536,6 +580,8 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   const legs = multiLegs(brief, dates);
   const mode = brief.between[0].mode;
   let recheckLinks: Record<string, string> = {};
+  let earlyArr: EarlyArrange | null = null; // approved item 6: each leg's flights, arranged while the hotels are searched
+  const legJudged: any[] = [];
   const work = async () => {
     // 1. Flights, one leg at a time (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
@@ -551,7 +597,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         // Polish 3: a leg that answered is done on the Searching screen now. North-star #6, part 2: with its
         // "fit" count and its first flights, judged as the plans will judge them (code only, no call).
         const raws = legRaws[legRaws.length - 1];
-        const early = earlyFlights(() => previewLeg({ brief, config, airports: data.airports, now: ctx.now }, { ...leg, raws }), brief, config);
+        const early = earlyFlights(() => (legJudged[legRaws.length - 1] = previewLeg({ brief, config, airports: data.airports, now: ctx.now }, { ...leg, raws })), brief, config);
         part(`leg:${leg.key}`, 'done', { looked: raws.length, ...(early ? { passed: early.passed } : {}) });
         if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: `leg:${leg.key}`, ...early });
       } catch (e: any) {
@@ -569,6 +615,11 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       { recheck: sources.recheck, sample: sources.sample, ctx, config, airports: data.airports, now, log, runId });
     rc.added.forEach((a, i) => { if (a.length) legRaws[i] = [...legRaws[i], ...a]; });
     recheckLinks = rc.links;
+    // Approved item 6: the AI arranges each leg's flights (and Your plan's parts) now, while the hotels are searched.
+    if (arrangesPage(deps, opts, sources.sample) && legJudged.length === legs.length && legJudged.every(Boolean)) {
+      const steps = legJudged.map((j, i) => flightStep(`flights-${i + 1}`, j.flights, brief, config));
+      earlyArr = startArrange(() => composeArrangement(steps, brief, resultPlanParts({ multi: true }, brief), { settings, budget: ctx.budget, fetch: deps.fetch, now }), runId);
+    }
     // 2. Stays per city and window: city 1 from the out leg's landing days to the change day;
     //    city 2 from the between leg's landing days (or the change day) to the end day.
     const landings = (raws: any[]) => raws.map((r) => { try { return normalizeFlight(r, brief, config, data.airports); } catch { return null; } }).filter(Boolean);
@@ -647,6 +698,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     const checkedAt = now();
     const prior = withRecheckLinks(await (reuse.priorPicks || Promise.resolve(null)), recheckLinks);
     stickTo(result, brief, config, prior);
+    { const ea = earlyArr as EarlyArrange | null; if (ea && ea.done) withArrange(result, ea.value); } // approved item 6: with the plans when it has landed
     const shown = serializeResult(result);
     const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });
     emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
@@ -664,7 +716,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     };
     const done = finish();
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior) }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await done;
     if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {

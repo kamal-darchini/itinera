@@ -676,6 +676,8 @@ async function askApply(actions, c) {
     else if (a.type === 'brief' && a.ops) keep('trip', a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops));
     // The one page (ITINERA_ONE_PAGE): an arrangement of the view (its undo is a function), and "share this".
     else if (a.type === 'show' && a.steps && ASK.hooks.show) keep('view', ASK.hooks.show(a.steps));
+    // Approved item 6: a card grid (or the plan's parts) arranged as the traveler asked; its undo is a function.
+    else if (a.type === 'arrange' && a.scope && ASK.hooks.arrange) keep('view', ASK.hooks.arrange(a));
     else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(a.as || 'link'); if (t) notes.push(t); }
     // One page: go_to moves the page (its undo is a function, and plain data for after a reload).
     // "Back to my results" after a fresh start takes that start off the stack instead of adding a move.

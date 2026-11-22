@@ -119,6 +119,7 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   const acted = actions.some((a) => a.type === 'act' && !a.paid);
   if (said === 'search') return types.has('search') || actions.some((a) => a.type === 'act' && a.paid === true);
   if (said === 'act') return types.has('act');
+  if (said === 'show' && types.has('arrange')) return true; // approved item 6: arrange is a view change too
   if (['go', 'show', 'choose', 'filter'].includes(said)) return types.has(said) || acted;
   return types.has(said);
 }

@@ -11,7 +11,9 @@ import { randomUUID } from 'node:crypto';
 import { flightFacts, hotelFacts, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck, type Control } from './snapshot.ts';
 import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS, ASK_SHARE_AS, ASK_SEATS } from './schema.ts';
 import type { Arrangement } from './snapshot.ts';
-import { showApply, arrangementDigest, OP_FIXED, OP_THEMES } from '../../src/ui/onepage.js';
+import { showApply, arrangementDigest, OP_FIXED, OP_THEMES, sectionName } from '../../src/ui/onepage.js';
+import { normStep, drawStep, isDefaultDraw, isScope, scopeKind, isPlanPart, arrangeWords } from '../../src/curation/arrange.js';
+import { stepFromResult } from '../../src/curation/arrange-steps.js';
 import { SHELF_KEYS } from '../../src/curation/shelves.js';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
@@ -48,7 +50,9 @@ export type AskAction =
   | { type: 'plan'; what: string; agreed: string; ready: boolean }
   // Anything else on the page, by the ref of a control the page drew (src/ui/act.js): paid only after a typed
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
-  | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string };
+  | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string }
+  // Approved item 6: a card grid arranged as the traveler asked (checked here and again on the page), or the plan's parts.
+  | { type: 'arrange'; what: string; scope: string; arrange?: any; reset?: boolean; plan?: { move: string; before: string; fold: string[]; unfold: string[] } };
 export type ActStep = { ref: string; op: string; value: string; label: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). recheck: the same trip, fresh prices. */
 export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[] };
@@ -92,6 +96,7 @@ export const TOOL_LABELS: Record<string, string> = {
   explain_plan: 'Reading how we picked…', compare: 'Comparing them…', filter_current_results: 'Looking through what we found…',
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
   show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…', act: 'Doing it on the page…',
+  arrange: 'Arranging the page…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -639,6 +644,62 @@ function showTool(c: ToolCtx, input: any): ToolOut {
   return { label, content: { applied: true, page_sections: arrangementDigest(r.arr, { available: a.on_demand.filter((x) => !r.arr.order.includes(x)), canBook: a.book === true }).sections, note: 'Shown on the page now (free, view only, undone by "undo"). Say the change in one sentence.' } };
 }
 
+/**
+ * Approved item 6 (the AI owns the page): one card grid, or the plan's parts, arranged as the traveler asked.
+ * Checked here against the results (the grid exists, its basis and cards fit: src/curation/arrange.js, the same
+ * code the page draws with, and checks again), then the page draws it. View only: no data, price or pick changes.
+ */
+function arrangeTool(c: ToolCtx, input: any): ToolOut {
+  const label = TOOL_LABELS.arrange;
+  const a = c.arrangement;
+  if (!a || !c.result) return err('There are no results on the page to arrange yet.', label);
+  const scope = String(input.scope || '').trim();
+  const s = (v: any) => (typeof v === 'string' ? v.trim() : '');
+  const list = (v: any) => (Array.isArray(v) ? v.map(s).filter(Boolean).slice(0, 6) : []);
+  if (scope === 'plan') {
+    const ids = a.sections.map((x) => x.id).filter((id) => !OP_FIXED.includes(id));
+    if (!ids.some((id) => isPlanPart(id))) return err('Your plan is not on the page yet: open it first (go_to plan), then arrange it.', label);
+    const parts = ids.filter((id) => isPlanPart(id));
+    const move = s(input.move);
+    const before = s(input.before);
+    const fold = list(input.fold);
+    const unfold = list(input.unfold);
+    const bad = [move, before, ...fold, ...unfold].filter((x) => x && !parts.includes(x));
+    if (bad.length) return err(`There is no "${bad[0]}" on this plan; its parts are ${parts.join(', ')}.`, label);
+    if (!move && !fold.length && !unfold.length) return err('Say which part to move (move, before) or which parts to fold or open.', label);
+    const cities: Record<string, string> = {};
+    for (const [k, v] of Object.entries<any>(c.data.places?.cities || {})) cities[k] = v.name;
+    const said = [move ? `Moved ${sectionName(move, cities)}${before ? ` above ${sectionName(before, cities)}` : ' to the end'}` : '', fold.length ? `Folded ${fold.map((x) => sectionName(x, cities)).join(', ')}` : '', unfold.length ? `Opened ${unfold.map((x) => sectionName(x, cities)).join(', ')}` : ''].filter(Boolean).join('; ');
+    c.actions.push({ type: 'arrange', what: said, scope: 'plan', plan: { move, before, fold, unfold } });
+    return { label, content: { applied: true, done: said, note: 'Shown on the page now (free, view only, undone by "undo"). Say the change in one sentence.' } };
+  }
+  const grids = a.grids || [];
+  if (!isScope(scope) || !grids.some((g) => g.id === scope)) return err(`There is no card grid "${scope}" on this trip; its grids are ${grids.map((g) => g.id).join(', ') || 'not on the page yet'}.`, label);
+  const kind = scopeKind(scope) as 'flight' | 'hotel';
+  const thing = kind === 'flight' ? 'flights' : `${cityOf(c, scope.replace(/^hotels-/, ''))} hotels`;
+  if (input.reset === true) {
+    c.actions.push({ type: 'arrange', what: `Put the ${thing} back as we arranged them`, scope, reset: true });
+    return { label, content: { applied: true, note: 'Shown on the page now. Say so in one sentence.' } };
+  }
+  const norm = normStep(input, kind);
+  if (!norm) return err('Say how to arrange it: groups (each with a basis), group_by, or featured cards.', label);
+  const step = stepFromResult(c.result, c.brief, c.data.config, scope, { stories: (c.result.layout && c.result.layout.stories) || {} });
+  let groups: any[] = [];
+  if (step) {
+    const d = drawStep({ ...norm, by: 'chat' }, step);
+    if (isDefaultDraw(d)) {
+      const basis = (norm.groups[0] || {}).basis;
+      return err(`None of these ${kind === 'flight' ? 'flights' : 'hotels'} fits${basis && basis !== 'any' ? ` "${basis}"` : ' that'}, so nothing changed. Say so, and offer what there is.`, label);
+    }
+    groups = d.groups.map((g: any) => ({ title: g.title, cards: g.count, ...(g.fold ? { folded: true } : {}) }));
+    const what = `Arranged the ${thing}: ${arrangeWords(d)}`;
+    c.actions.push({ type: 'arrange', what, scope, arrange: norm });
+    return { label, content: { applied: true, groups, note: 'Shown on the page now (free, view only, undone by "undo"); every option is still there. Say the new arrangement in one sentence.' } };
+  }
+  c.actions.push({ type: 'arrange', what: `Arranged the ${thing}`, scope, arrange: norm });
+  return { label, content: { applied: true, note: 'Shown on the page now. Say the change in one sentence.' } };
+}
+
 const cityOf = (c: ToolCtx, k: string) => c.data.places?.cities?.[k]?.name || k;
 /** A city's stays in these results (1 city: every window; 2 cities: that city's). */
 function cityStays(c: ToolCtx, key: string): any[] {
@@ -880,6 +941,7 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'go_to') out = await goTo(c, inp);
     else if (name === 'plan_trip') out = planTrip(c, inp);
     else if (name === 'act') out = await actTool(c, inp);
+    else if (name === 'arrange') out = arrangeTool(c, inp);
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

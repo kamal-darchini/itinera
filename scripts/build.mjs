@@ -44,6 +44,7 @@ const MODULES = [
   'src/curation/rank.js',
   'src/curation/sticky.js',
   'src/curation/shelves.js',
+  'src/curation/arrange.js',
   'src/curation/compare.js',
   'src/intake/parse.js',
   'src/search/sample-adapter.js',

@@ -140,6 +140,9 @@ test('"open my Lisbon trip from last week and show the hotel": the saved trip op
   let x;
   x = start('#/', { trips: [], script: () => reply('Here is your Lisbon trip, on its hotel step.', [{ type: 'go', what: 'Opened your Lisbon trip', place: `trip_${x.runId}`, view: '' }, { type: 'go', what: 'Opened the Lisbon hotels', place: 'hotel_lisbon', view: '' }]) });
   try {
+    // The page gates its paid calls for a 40 ms grace after the chat presses a control (the test before ends with
+    // one): this test's own search waits that out, or the gate holds it (it never resolves).
+    await tick(60);
     // The sample search waits on the test DOM's timers, which don't hold the process open: a real one does meanwhile.
     const alive = globalThis.setInterval === realSetInterval ? null : realSetInterval(() => {}, 20);
     const kept = await x.b.search(other.brief, { config, relaxations: [] }, () => {}).finally(() => { if (alive) realClearInterval(alive); });

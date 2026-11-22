@@ -105,7 +105,9 @@ export type Change = { when: string; what: string; kind: 'swap' | 'filter' | 'br
 export type PageItem = { kind: 'flight' | 'hotel'; id: string; text?: string; trade?: string; in_view?: boolean };
 export type PageSection = { title: string; in_view?: boolean; items: PageItem[]; items_more?: number; lines: string[]; lines_more?: number };
 /** The one page's sections as arranged (docs/design/one-page.md §6), sent only with ITINERA_ONE_PAGE. */
-export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: boolean; open?: boolean }[]; on_demand: string[]; book?: boolean };
+export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: boolean; open?: boolean }[]; on_demand: string[]; book?: boolean; grids?: Grid[] };
+/** Approved item 6: one card grid of the page (src/ui/app.js opGridsDigest): on screen or not, who arranged it, its groups. */
+export type Grid = { id: string; shown?: boolean; arranged: 'ai' | 'chat' | 'default'; groups: { title: string; cards: number; folded?: boolean }[] };
 /** One control the page drew (src/ui/act.js pageControls): what `act` can do on the page, by ref. */
 export type Control = { ref: string; kind: string; label: string; where?: string; state?: string[]; effect?: '' | 'paid' | 'confirm' | 'external'; in_view?: boolean; options?: string[] };
 export const CONTROL_KINDS = ['button', 'link', 'checkbox', 'radio', 'select', 'input', 'tab', 'disclosure', 'row'] as const;
@@ -147,6 +149,7 @@ export function controlsDigest(list: Control[], max = CONTROLS_MAX): Record<stri
 }
 
 const SEC_RE = /^[a-z][a-z0-9_-]{0,40}$/;
+const GRID_RE = /^(flights(-[1-9])?|hotels-[a-z0-9_]{1,40})$/;
 
 /**
  * One page: the trip check before the first search, from the tab: the questions still open (code ids
@@ -258,7 +261,13 @@ export function cleanArrangement(a: any): Arrangement | null {
   const sections = a.sections.filter((x: any) => x && typeof x.id === 'string' && SEC_RE.test(x.id)).slice(0, 40)
     .map((x: any) => ({ id: x.id, ...(x.hidden === true ? { hidden: true } : {}), ...(x.folded === true ? { folded: true } : {}), ...(x.open === true ? { open: true } : {}) }));
   const on_demand = (Array.isArray(a.on_demand) ? a.on_demand : []).filter((x: any) => typeof x === 'string' && SEC_RE.test(x)).slice(0, 20);
-  return { sections, on_demand, ...(a.book === true ? { book: true } : {}) };
+  // Approved item 6: the card grids (flights, flights-<leg>, hotels-<city>): on screen or not, who arranged them, their groups.
+  const grids = (Array.isArray(a.grids) ? a.grids : []).filter((g: any) => g && typeof g.id === 'string' && GRID_RE.test(g.id)).slice(0, 6)
+    .map((g: any) => ({
+      id: g.id, ...(g.shown === true ? { shown: true } : {}), arranged: ['ai', 'chat'].includes(g.arranged) ? g.arranged : 'default',
+      groups: (Array.isArray(g.groups) ? g.groups : []).slice(0, 6).map((x: any) => ({ title: typeof x?.title === 'string' ? x.title.replace(/[<>]/g, ' ').slice(0, 40) : '', cards: Number.isInteger(x?.cards) ? Math.max(0, Math.min(99, x.cards)) : 0, ...(x?.folded === true ? { folded: true } : {}) })),
+    }));
+  return { sections, on_demand, ...(a.book === true ? { book: true } : {}), ...(grids.length ? { grids } : {}) };
 }
 
 const ID_RE = /^[\w:.|>@-]{1,80}$/;
@@ -412,6 +421,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       page_sections: page && page.arrangement ? page.arrangement.sections : null,
       controls: page && page.controls && page.controls.length ? controlsDigest(page.controls) : null,
       on_demand: page && page.arrangement ? page.arrangement.on_demand : null,
+      card_grids: page && page.arrangement && page.arrangement.grids ? page.arrangement.grids : null,
       facts: o.result ? factsFor(o.result, flightIds, hotelIds) : null,
       pool,
       picked: Object.keys(o.picked).length ? o.picked : null,

@@ -57,6 +57,7 @@ import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
+import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread } from './chat.js';
@@ -64,7 +65,7 @@ import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 // Calm motion, no jumps (approved backlog 3): every change of the one page moves the same short, soft way.
-import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom } from './motion.js';
+import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -2622,11 +2623,20 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 /** The id of the pick the page labels so ("Cheapest", "Best value"): the silent card on a tie. */
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
-function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null) {
-  return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
+/**
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }): featured (the whole row, with the
+ * AI's short reason, dropped when it disagrees with the trade-off line: code wins), compact (the secondary
+ * lines folded away), or as usual.
+ */
+const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
+const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade)) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
+
+function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
+  return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    ${lookWhyHtml(look, trade)}
     ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
@@ -2651,16 +2661,17 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
  * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
  * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
  */
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null) {
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null, look = null) {
   const off = Boolean(priced.unpriced);
   // Backlog 5: an AI line on the card (the area, the story) stays only when it agrees with the trade-off line.
   const fits = (l) => Boolean(l) && (!trade || aiFits(l, trade));
-  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}" data-ref="hotel:${esc(card.id)}">
+  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}${lookClass(look)}" data-ref="hotel:${esc(card.id)}">
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
+      ${off ? '' : lookWhyHtml(look, trade)}
       ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
@@ -3183,6 +3194,7 @@ function mixHtml() {
   const c = ctx();
   const ro = rankOpts();
   if (!st.step) st.step = 'flight';
+  if (ONE) opStepsBegin(); // approved item 6: which grids this draw shows (a grid kept on screen keeps its arrangement)
   PHOTO_ROWS = new Map();
   CMP_MODELS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
@@ -3204,8 +3216,13 @@ function mixHtml() {
     // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
-    const trades = flightTrades(picks); // backlog 5: each card against the cheapest of these
-    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
+    // Approved item 6: the grid as the AI (or the traveler, through the chat) arranged it; the default draws as before.
+    const drawn = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    const onPage = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) : picks;
+    const trades = flightTrades(onPage); // backlog 5: each card against the cheapest of these
+    const one = (p, look = null) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
+    const cards = drawn ? '' : picks.map((p) => one(p)).join('');
+    const grid = drawn ? opGroupsHtml(opScopeOf(name), drawn, 'flight', hid, (x) => one({ offer: x.offer, labels: x.labels, reason: '' }, x)) : `<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>`;
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
     const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
@@ -3217,7 +3234,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -3243,7 +3260,10 @@ function mixHtml() {
     const recPicks = [...hp.picks];
     if (sel && !inACat && !recPicks.some((p) => sameHotel(p.offer, sel))) recPicks.unshift({ offer: selIn || sel, labels: [], reason: '' });
     const cs = catState(st, name);
-    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recPicks.length }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    // Approved item 6: Recommended as the AI (or the traveler, through the chat) arranged it; the default draws as before.
+    const drawnRec = ONE && sh.shown ? opDrawHotels(name, all, recPicks, hp, sel, so, st) : null; // only the grid on screen
+    const recCount = drawnRec ? drawnRec.groups.reduce((t, g) => t + g.count, 0) : recPicks.length;
+    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
     if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
     const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
@@ -3253,14 +3273,17 @@ function mixHtml() {
     const cmpBtn = (s, where) => (!hotelPrice(s, all, c).unpriced ? cmpBtnHtml(st, name, where, s.id, `${s.name}, ${hotelPrice(s, all, c).price}`) : '');
     // A hotel's own pick label wherever it shows (audit 1); the reason only in Recommended.
     const pickOfH = (s) => { const p = hp.picks.find((x) => sameHotel(x.offer, s)); return p ? { labels: p.labels, reason: '' } : null; };
-    const members = cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
+    const drawn = cat.key === 'rec' ? drawnRec : null;
+    const members = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' })))
+      : cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
     const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
     // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
     const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
-    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
+    const oneH = (p, look = null, story = false) => hotelCardHtml(story ? { ...mkCard(p.offer), story_on: true } : catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
+    const cards = drawn ? '' : shown.map((p) => oneH(p)).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
@@ -3281,7 +3304,8 @@ function mixHtml() {
     const toggle = mapped ? hotelViewToggleHtml(name, asMap ? 'map' : 'grid') : '';
     const grid = toggle + (asMap
       ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
-      : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
+      : drawn ? opGroupsHtml(opScopeOf(name), drawn, 'hotel', gridLab, (x, g) => oneH({ offer: x.offer, labels: x.labels, reason: '' }, x, g.basis === 'story'))
+        : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
     const tools = cats.length && (more > 0 || cat.key !== 'rec')
       ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
     const panel = cats.length
@@ -3314,7 +3338,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0' });
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0', shown: st.step === 'hotel' });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     body += stepDivider(2, 'Hotels');
     if (st.step === 'hotel') {
@@ -3361,7 +3385,7 @@ function mixHtml() {
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
       const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
-        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i) });
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i), shown: st.step === 'hotel' && (!ONE || (st.city || 0) === i) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (i === 0) body += stepDivider(2, 'Hotels');
@@ -3640,7 +3664,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-gfold', 'data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -3693,6 +3717,7 @@ function wireMix() {
     const m = /^mix([fh])(\d?)(_all|_s\d)?$/.exec(inp.name); // _s0 …: a hotel shelf (decision #75)
     const part = m[1] === 'f' ? 'f' : 's';
     st.note = null; // the traveler chose: a restore note has done its job
+    if (ONE) OP.pickedRefs.add(inp.value); // approved item 6: their own pick is never folded
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
     if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
       st.ptr = 0;
@@ -3704,6 +3729,15 @@ function wireMix() {
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
   }));
   box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  // Approved item 6: a folded group opens in place (its cards rise in) or folds again; the fold stays where it was.
+  box.querySelectorAll('[data-gfold]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.gfold;
+    const opening = !OP.gopen.has(k);
+    if (opening) OP.gopen.add(k); else OP.gopen.delete(k);
+    redrawMix(`[data-gfold="${CSS.escape(k)}"]`);
+    const g = opening ? [...box.querySelectorAll('[data-group]')].find((x) => x.dataset.group === k) : null;
+    if (g) g.querySelectorAll('.mcard').forEach((c, i) => calmRise(c, { y: 6, delay: Math.min(i, 4) * 30 }));
+  }));
   // Roadmap #3: a new (paid) search only on this tap.
   box.querySelectorAll('[data-nearby]').forEach((b) => b.addEventListener('click', () => {
     const [start, end] = b.dataset.nearby.split('|');
@@ -4958,6 +4992,17 @@ const OP = {
   landing: null, // backlog 3: what the traveler was looking at when the plans landed (held where it was)
   was: '', // backlog 3: the state drawn before (the first page rises in when it comes back)
   routed: null, // backlog 3: the hash just drawn and when (the browser's hashchange for it doesn't draw it twice)
+  // Approved item 6 (the AI owns the page): each card grid's arrangement (src/curation/arrange.js).
+  stepRun: '', // the trip the grids' arrangements below belong to
+  stepChatMap: {}, // scope → the arrangement the traveler asked for in the chat (wins over the AI's; kept in the tab)
+  stepUsed: {}, // scope → the arrangement a grid was last drawn with (held while the traveler stays on it: CALM-3)
+  stepNow: new Set(), // the grids drawn by the last draw of the step
+  stepPrev: new Set(), // the grids drawn by the draw before it
+  gopen: new Set(), // 'scope|group' folds the traveler opened
+  askedRefs: new Set(), // cards the traveler asked the chat to show (never folded)
+  stepGroups: {}, // scope → its groups as drawn (titles, counts, folds), for the chat
+  pickedRefs: new Set(), // cards the traveler chose themselves (a tick, Choose, the chat): never folded
+  stepResult: null, // the result the grids' state above was drawn for
 };
 
 const opById = (id) => document.getElementById(id);
@@ -5973,6 +6018,14 @@ function opLateLayout(ev) {
   const r = S.result;
   const next = ev && ev.result;
   const L = next && next.layout;
+  // Approved item 6: the AI's arrangement of the grids (and the plan) is kept too; a grid on screen keeps the
+  // arrangement it was drawn with (opArrFor), so nothing moves now: it shows the next time a grid is drawn.
+  const A = next && next.arrange;
+  if (r && A && typeof A === 'object') {
+    const cur = r.arrange || { steps: {} };
+    r.arrange = { steps: { ...(cur.steps || {}), ...(A.steps || {}) }, ...(cur.plan || A.plan ? { plan: cur.plan || A.plan } : {}) };
+  }
+  if (r && A && L && typeof L === 'object' && !Object.keys(L).length) return true; // the arrangement alone
   if (!r || !L || typeof L !== 'object') return false;
   const same = (k) => { const a = r.plans.find((p) => p.key === k); const b = (next.plans || []).find((p) => p.key === k); return Boolean(a && b && opPlanIds(a) === opPlanIds(b)); };
   const forSame = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => same(k)));
@@ -6068,6 +6121,7 @@ function opOnChoose(e) {
   const radio = box && [...box.querySelectorAll('.mradio')].find((x) => x.getAttribute('name') === name && x.value === id);
   const st = S.mix;
   const at = opStepNow();
+  OP.pickedRefs.add(id); // approved item 6: their own pick is never folded
   if (radio && !radio.checked) {
     if (st) st.ptr = 0; // the button decides where to go next, not the flight card's own shortcut
     radio.checked = true;
@@ -6201,9 +6255,27 @@ function opDrawPlan(key) {
     if (el.matches('#byg, .byg')) return 'before-you-go';
     return null;
   };
+  // Approved item 6: on 2 cities each city's stay is a part of its own (stay-lisbon, stay-porto), so the AI and the
+  // chat can place it ("move the Porto hotel above the flights"); the same markup, moved, not redrawn.
+  const cityKeys = r.multi ? (S.brief.cities || []).map((x) => x.value) : [];
+  const splitStays = (el) => {
+    const blocks = [...el.querySelectorAll('.mstay')];
+    if (!r.multi || blocks.length < 2 || blocks.length !== cityKeys.length) return false;
+    blocks.forEach((b, i) => {
+      const part = document.createElement('div');
+      part.className = 'sect';
+      part.innerHTML = `<div class="sect-h"><h4>${esc(`Stay in ${cityName(cityKeys[i]) || cityKeys[i]}`)}</h4></div>`;
+      const h = b.querySelector('.mcity');
+      if (h) h.remove(); // the part's own heading names the city now
+      part.appendChild(b);
+      add(`stay-${cityKeys[i]}`, part);
+    });
+    return true;
+  };
   let seen = false;
   for (const el of kids) {
     const id = sectOf(el);
+    if (id === 'stay' && splitStays(el)) { seen = true; continue; }
     if (id && !opSecEl(id)) { add(id, el); seen = true; } else if (id) opSecEl(id).appendChild(el);
     else if (!seen) plans.appendChild(el); // the head: title, trip bar, at a glance, why, notes, price lines
     else box.lastElementChild.appendChild(el);
@@ -6363,7 +6435,7 @@ function opPageCtx() {
 /** The tab's arrangement for this trip and state, if it still fits the page; else the default (a share link opens the default). */
 function opLoadArrangement() {
   const key = `${S.runId || 'home'}|${OP.chosen || ''}`;
-  const fresh = defaultArrangement(OP.present);
+  const fresh = opDefaultArr(); // approved item 6: the AI's order and folds for this trip, over the usual order
   if (OP.arr && OP.arrKey === key) {
     const keep = OP.arr.order.filter((id) => !fresh.order.includes(id) && OP.arr.open.includes(id));
     OP.arr.order = [...OP.arr.order.filter((id) => fresh.order.includes(id) || keep.includes(id)), ...fresh.order.filter((id) => !OP.arr.order.includes(id))];
@@ -6407,14 +6479,27 @@ function opApplyArrangement(o = {}) {
     el.dataset.filtered = built.filtered ? '1' : '';
   }
   for (const id of OP.arr.order) { const el = opSecEl(id); if (el) box.appendChild(el); }
-  const def = defaultArrangement(OP.present).order;
+  const def = opDefaultArr().order;
   for (const el of kids()) {
     const id = el.dataset.sec;
     el.hidden = OP.arr.hidden.includes(id);
-    el.classList.toggle('opcollapsed', OP.arr.collapsed.includes(id));
+    const folded = OP.arr.collapsed.includes(id);
+    el.classList.toggle('opcollapsed', folded);
+    // Approved item 6: a folded part is one quiet row that says what it is and opens it (never hidden).
+    let bar = [...el.children].find((x) => x.classList && x.classList.contains('opsecfold'));
+    if (folded && !bar) {
+      bar = document.createElement('button');
+      bar.setAttribute('type', 'button');
+      bar.className = 'opsecfold';
+      bar.dataset.secfold = id;
+      bar.innerHTML = `<span class="opsecfn">${esc(sectionName(id, opCityNames()))}</span><span class="opsecfs ul">Show</span>`;
+      bar.addEventListener('click', () => opUnfoldPart(id));
+      el.prepend(bar);
+    }
+    if (bar) { bar.hidden = !folded; bar.setAttribute('aria-expanded', folded ? 'false' : 'true'); }
     const words = [];
     if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
-    if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push('Moved up');
+    if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push(OP.arr.order.indexOf(id) > def.indexOf(id) ? 'Moved down' : 'Moved up');
     let from = el.querySelector('.opfrom');
     if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
@@ -6481,6 +6566,247 @@ function opShow(steps) {
   if (r.book === 'close' && wasBook) { const x = document.querySelector('#opBook [data-bookclose]'); if (x) x.click(); }
   opSaveArrangement();
   return () => { OP.arr = before; for (const d of opened) d.open = false; opApplyArrangement(); if (b && b.isConnected && bookOpen() !== wasBook) b.click(); opSaveArrangement(); };
+}
+
+// ---- The AI owns the page, phase 1 (approved item 6, docs/design/ai-owned-page.md) ----------------
+// Each card grid (a step's flights, each leg's, each city's hotels) draws its arrangement: the traveler's (asked
+// in the chat) over the AI's (the layout call) over the default. The model chose it; src/curation/arrange.js
+// checks it every time it is drawn (real cards only, each group's basis per card, numbers from the facts, every
+// labelled pick reachable, the chosen card and the ones asked for never folded). CALM-3: a grid kept on screen
+// keeps the arrangement it was drawn with; a late AI arrangement shows the next time the grid is drawn.
+
+const OP_STEP_KEY = (run) => `itinera.op.steparr.${run || 'home'}`;
+const opCities = () => (S.result && S.result.multi ? (S.brief.cities || []).map((c) => c.value) : [S.brief && S.brief.destination && S.brief.destination.value]).filter(Boolean);
+
+/** The grid of a radio name: mixf → flights, mixf1 → flights-2, mixh / mixh1 → hotels-<city>. */
+function opScopeOf(name) {
+  const m = /^mix([fh])(\d*)$/.exec(String(name || ''));
+  if (!m) return '';
+  if (m[1] === 'f') return m[2] === '' ? 'flights' : `flights-${Number(m[2]) + 1}`;
+  const k = opCities()[Number(m[2] || 0)];
+  return k ? `hotels-${k}` : '';
+}
+/** The radio name of a grid (the reverse). */
+function opNameOf(scope) {
+  const multi = Boolean(S.result && S.result.multi);
+  if (scope === 'flights') return multi ? '' : 'mixf';
+  const f = /^flights-(\d)$/.exec(scope);
+  if (f) return multi ? `mixf${Number(f[1]) - 1}` : '';
+  const i = opCities().indexOf(String(scope).replace(/^hotels-/, ''));
+  return i < 0 ? '' : multi ? `mixh${i}` : 'mixh';
+}
+
+/** The traveler's arrangements of this trip's grids (asked in the chat; the tab keeps them per trip). */
+function opStepChat() {
+  const run = S.runId || 'home';
+  // Another trip, or this trip opened again (from the store, a reload): its grids draw fresh (the AI's
+  // arrangement, or the traveler's from the chat); the same trip kept on screen keeps what it drew.
+  if (OP.stepRun !== run || OP.stepResult !== S.result) {
+    OP.stepRun = run;
+    OP.stepResult = S.result;
+    OP.stepUsed = {};
+    OP.stepGroups = {};
+    OP.stepNow = new Set();
+    OP.stepPrev = new Set();
+    OP.gopen = new Set();
+    OP.askedRefs = new Set();
+    OP.pickedRefs = new Set();
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(OP_STEP_KEY(run)) || 'null'); } catch { saved = null; }
+    OP.stepChatMap = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  }
+  return OP.stepChatMap;
+}
+function opSaveStepChat() {
+  try { sessionStorage.setItem(OP_STEP_KEY(OP.stepRun), JSON.stringify(OP.stepChatMap || {})); } catch { /* the arrangement is a nicety */ }
+}
+
+/** A draw of the step begins: the grids drawn last time are the ones still on screen (CALM-3). */
+function opStepsBegin() {
+  opStepChat();
+  OP.stepPrev = OP.stepNow;
+  OP.stepNow = new Set();
+}
+
+/** The arrangement a grid draws now: the traveler's > the one it was drawn with while it stays on screen > the AI's > none. */
+function opArrFor(scope) {
+  const kind = scopeKind(scope);
+  const chat = opStepChat()[scope];
+  let arr = null;
+  if (chat) arr = { ...(normStep(chat, kind) || {}), by: 'chat' };
+  else if (OP.stepPrev.has(scope) && Object.prototype.hasOwnProperty.call(OP.stepUsed, scope)) arr = OP.stepUsed[scope];
+  else {
+    const ai = S.result && S.result.arrange && S.result.arrange.steps ? S.result.arrange.steps[scope] : null;
+    const n = ai ? normStep(ai, kind) : null;
+    arr = n ? { ...n, by: 'ai' } : null;
+  }
+  if (arr && !arr.groups) arr = null; // a stored arrangement that no longer reads
+  OP.stepUsed[scope] = arr;
+  OP.stepNow.add(scope);
+  return arr;
+}
+
+const opUniq = (list) => list.filter((x, i, a) => x && a.findIndex((y) => y && y.id === x.id) === i);
+const opOkOffer = (o) => Number.isFinite(o && o.total) && !((o && o.failures) || []).length;
+
+/** One flight grid as drawn (null: the default, drawn exactly as before). all: the grid's flights; picks: code's cards. */
+function opDrawFlights(name, all, picks, fp, sel, c) {
+  const scope = opScopeOf(name);
+  if (!scope) return null;
+  const arr = opArrFor(scope);
+  OP.stepGroups[scope] = [];
+  if (!arr) return null;
+  const labels = new Map(picks.map((p) => [p.offer.id, p.labels || []]));
+  const pool = opUniq([...picks.map((p) => p.offer), ...all.filter(opOkOffer)]);
+  const sc = typeof fp.score === 'function' ? fp.score : (f) => f.total;
+  const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
+  const cards = sorted.map((f) => ({ id: f.id, offer: f, labels: labels.get(f.id) || [], ...arrFlightFacts(f, flightCard(f, c).airline) }));
+  const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel && OP.pickedRefs.has(sel.id) ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
+  if (isDefaultDraw(d)) return null;
+  OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
+  return d;
+}
+
+/** One city's Recommended hotels as drawn (null: the default). all: the window's hotels (one per hotel); so: the categories' opts. */
+function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
+  const scope = opScopeOf(name);
+  if (!scope) return null;
+  const arr = opArrFor(scope);
+  OP.stepGroups[scope] = [];
+  if (!arr) return null;
+  const labels = new Map(recPicks.map((p) => [p.offer.id, p.labels || []]));
+  const pool = opUniq([...recPicks.map((p) => p.offer), ...all.filter(opOkOffer)]);
+  const sc = typeof hp.score === 'function' ? hp.score : (s) => s.total;
+  const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
+  const cards = sorted.map((s) => ({ id: s.id, offer: s, labels: labels.get(s.id) || [], ...arrHotelFacts(s) }));
+  // A ref to the same hotel at another rate or for other dates is this grid's card.
+  const resolve = (id) => { const s = stayById(st, id); const hit = s && pool.find((x) => sameHotel(x, s)); return hit ? hit.id : null; };
+  // The traveler's own pick never folds (a pre-selected card may: the fold names its label).
+  const mine = sel && [...OP.pickedRefs].some((id) => { const s = stayById(st, id); return s && sameHotel(s, sel); });
+  const selId = mine ? ((pool.find((x) => sameHotel(x, sel)) || {}).id || null) : null;
+  const d = drawStep(arr, { kind: 'hotel', scope, cards, picks: recPicks.map((p) => p.offer.id), sel: selId, asked: [...OP.askedRefs], test: hotelTester(all, so), resolve, words: S.brief.text || '' });
+  if (isDefaultDraw(d)) return null;
+  OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
+  return d;
+}
+
+/**
+ * The groups of a grid as HTML: each group a titled radio group of cards (big, regular or compact), a folded one a
+ * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
+ * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
+ */
+function opGroupsHtml(scope, d, kind, hid, cardHtml) {
+  const cls = kind === 'flight' ? 'mflights' : 'mhotels';
+  return `<div class="mgroups">${d.groups.map((g, i) => {
+    const gid = `${hid}_g${i}`;
+    const key = `${scope}|${g.key}`;
+    const open = !g.fold || OP.gopen.has(key);
+    const lab = g.title ? gid : hid;
+    const grid = `<div class="mgrid ${cls}" id="${gid}_p" role="radiogroup" aria-labelledby="${lab}"${open ? '' : ' hidden'}>${g.cards.map((x) => cardHtml(x, g)).join('')}</div>`;
+    const what = `${g.count}${g.labels.length ? ` · ${g.labels.join(', ')}` : ''}`;
+    const head = g.fold
+      ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
+      : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
+    return `<div class="mgroup mg-${esc(g.size || 'regular')}${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
+  }).join('')}</div>`;
+}
+
+/**
+ * The chat's `arrange`: a grid arranged as the traveler asked (it wins over the AI's), back to the AI's with reset,
+ * or the plan's parts moved or folded. View only: no data, price or pick changes. Drawn at once, the cards gliding
+ * to their new places (220 ms; none with reduced motion). Returns its undo.
+ */
+function opArrange(a) {
+  if (!S.result || !a || !isScope(a.scope)) return () => {};
+  if (a.scope === 'plan') return opArrangePlan(a.plan || {});
+  const scope = a.scope;
+  const kind = scopeKind(scope);
+  if (!opNameOf(scope)) return () => {};
+  const chat = opStepChat();
+  const before = { chat: chat[scope], used: OP.stepUsed[scope], had: Object.prototype.hasOwnProperty.call(OP.stepUsed, scope), gopen: [...OP.gopen] };
+  const next = a.reset ? null : normStep(a.arrange, kind);
+  if (!a.reset && !next) return () => {};
+  if (next) chat[scope] = next; else delete chat[scope];
+  if (a.reset) delete OP.stepUsed[scope]; // back to the AI's arrangement (or the default)
+  for (const k of [...OP.gopen]) if (k.startsWith(`${scope}|`)) OP.gopen.delete(k);
+  opSaveStepChat();
+  opShowGrid(scope);
+  return () => {
+    const ch = opStepChat();
+    if (before.chat) ch[scope] = before.chat; else delete ch[scope];
+    if (before.had) OP.stepUsed[scope] = before.used; else delete OP.stepUsed[scope];
+    OP.gopen = new Set(before.gopen);
+    opSaveStepChat();
+    opShowGrid(scope);
+  };
+}
+
+/** Draw a grid again after the chat arranged it: on screen, the cards glide; on another step, the page goes there. */
+function opShowGrid(scope) {
+  const kind = scopeKind(scope);
+  const step = kind === 'flight' ? 'flights' : `hotel:${scope.replace(/^hotels-/, '')}`;
+  const st = mixState();
+  const name = opNameOf(scope);
+  if (kind === 'hotel' && name) catState(st, name).key = 'rec'; // the arranged view is the city's Recommended
+  if (OP.chosen || opStepNow() !== step) { opGoToStep(step); return; }
+  const box = opById('mixWrap');
+  if (!box) return;
+  const first = calmRects(box, '.mcard');
+  redrawMix();
+  calmGlideKeys(box, '.mcard', first);
+  const g = [...box.querySelectorAll('[data-group]')].find((x) => x.dataset.group.startsWith(`${scope}|`));
+  opScrollToPart(g || box.querySelector('.mstep .mixh'));
+}
+
+/** The plan's parts as the chat asked: one moved just before another, some folded or opened. Returns its undo. */
+function opArrangePlan(p) {
+  if (!OP.chosen || !OP.arr) return () => {};
+  const before = JSON.parse(JSON.stringify(OP.arr));
+  let order = [...OP.arr.order];
+  const moved = [];
+  if (p.move) {
+    const next = planMove(order, String(p.move), String(p.before || ''));
+    if (next) { moved.push(...movedParts(order, next)); order = next; }
+  }
+  const unfold = (p.unfold || []).map(String);
+  let collapsed = OP.arr.collapsed.filter((x) => !unfold.includes(x));
+  for (const id of (p.fold || []).map(String)) if (order.includes(id) && id !== 'plans' && !collapsed.includes(id)) collapsed.push(id);
+  if (order.join() === OP.arr.order.join() && collapsed.join() === OP.arr.collapsed.join()) return () => {};
+  OP.arr = { ...OP.arr, order, collapsed, hidden: OP.arr.hidden.filter((x) => !unfold.includes(x)), moved: [...new Set([...OP.arr.moved, ...moved])] };
+  opApplyArrangement({ scroll: moved[0] || unfold[0] || null });
+  opSaveArrangement();
+  return () => { OP.arr = before; opApplyArrangement(); opSaveArrangement(); };
+}
+
+/** The grids for the chat: each one's id, whether it is on screen, who arranged it and its groups (titles, counts, folds). */
+function opGridsDigest() {
+  if (!S.result || !(S.result.plans || []).length) return [];
+  opStepChat();
+  const scopes = [...(S.result.multi ? (S.result.legs || []).map((_, i) => `flights-${i + 1}`) : ['flights']), ...opCities().map((k) => `hotels-${k}`)];
+  return scopes.map((id) => {
+    const used = OP.stepUsed[id];
+    const by = OP.stepChatMap[id] ? 'chat' : used ? used.by || 'ai' : 'default';
+    return { id, ...(!OP.chosen && OP.stepNow.has(id) ? { shown: true } : {}), arranged: by, groups: (OP.stepGroups[id] || []).slice(0, 6) };
+  });
+}
+
+/** A folded part of the plan opened by its row (the traveler's own ask: kept in the tab with the arrangement). */
+function opUnfoldPart(id) {
+  if (!OP.arr || !OP.arr.collapsed.includes(id)) return;
+  OP.arr.collapsed = OP.arr.collapsed.filter((x) => x !== id);
+  opApplyArrangement();
+  opSaveArrangement();
+  const el = opSecEl(id);
+  if (el) calmFade(el);
+}
+
+/** The plan's default: the AI's order and folds for this trip (#57), over the page's usual order; else the usual. */
+function opDefaultArr() {
+  const d = defaultArrangement(OP.present);
+  const plan = OP.chosen && S.result && S.result.arrange ? normPlan(S.result.arrange.plan) : null;
+  if (!plan) return d;
+  const p = planOrder(plan, d.order);
+  return { ...d, order: p.order, collapsed: p.collapsed };
 }
 
 /** "Share this": the link copied (desktop) or shown to copy, and the phone's share sheet. Returns the chat's line. */
@@ -6720,6 +7046,11 @@ function opItemEl(kind, id) {
 /** go_to flight:<id> / hotel:<id>: bring that option into view where it is now, else open the step that lists it (its full list if need be); details opens a hotel's photos and details. */
 function opGoToItem(kind, id, view) {
   const was = S.result ? opStepNow() : null;
+  // Approved item 6: a card the traveler asked to see is never folded (its group opens).
+  if (S.result) {
+    opStepChat(); // the arrangement state is this trip's
+    if (!OP.askedRefs.has(String(id))) { OP.askedRefs.add(String(id)); const g = opItemEl(kind, id); if (g && g.closest && g.closest('.mgfolded')) redrawMix(); }
+  }
   let el = opItemEl(kind, id);
   if (!el && S.result) {
     let step = 'flights';
@@ -7037,7 +7368,8 @@ export function opAskHooks() {
     },
     arrangement() {
       if (!OP.arr || !S.result) return null;
-      return arrangementDigest(OP.arr, { available: opAvailable().filter((x) => !OP.arr.order.includes(x)), canBook: Boolean(OP.chosen && opById('bookBtn')) });
+      const grids = opGridsDigest(); // approved item 6: the card grids, who arranged them, their groups
+      return { ...arrangementDigest(OP.arr, { available: opAvailable().filter((x) => !OP.arr.order.includes(x)), canBook: Boolean(OP.chosen && opById('bookBtn')) }), ...(grids.length ? { grids } : {}) };
     },
     /** Without Ask, the first words are the trip: the page reads them (the intake). With Ask, the model decides (plan_trip). */
     intercept(message, live) {
@@ -7080,6 +7412,7 @@ export function opAskHooks() {
         (kind === 'flight' ? st.f : st.s)[i] = id;
       } else st[kind === 'flight' ? 'f' : 's'] = id;
       st.note = null;
+      OP.pickedRefs.add(String(id)); // approved item 6: chosen in words, never folded
       opAfterPick(kind, id);
       return () => { st.f = before.f; st.s = before.s; opAfterPick(kind, null); };
     },
@@ -7122,6 +7455,7 @@ export function opAskHooks() {
       return true;
     },
     show: opShow,
+    arrange: opArrange, // approved item 6: a grid or the plan arranged as the traveler asked
     go: opGo,
     act: opAct,
     plan: opPlanFromChat,

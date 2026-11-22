@@ -1943,7 +1943,7 @@ body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
 @media (max-width:640px){body[data-op-state="reading"] .opsumline,body[data-op-state="asking"] .opsumline{min-height:calc(4em * var(--lh-ui))}}
 .opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
 .opsec.ophls{border-left-color:var(--terra)}
-.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom){display:none}
+.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom):not(.opsecfold){display:none}
 .oph{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0}
 .oph3{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0 0 var(--s-3)}
 .opsub{margin-top:var(--s-2);font-size:var(--fs-ui)}
@@ -2293,3 +2293,31 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opprogrow .opps,.opprogrow .oppn{flex:none}
 .opprogrow .oppk{min-width:0}
 .opprogrow .opmini{flex:1 1 0}
+/* Approved item 6 (the AI owns the page): a grid as the AI or the chat arranged it. Groups under a quiet heading,
+   a folded group as one calm row (what it holds, its labels, Show), a featured card across the row with the AI's
+   reason, slim cards for the rest. Tokens only; the same ink and ash as the cards (contrast holds in every theme). */
+.mgroups{display:flex;flex-direction:column;gap:var(--s-5);margin-top:var(--s-4)}
+.mgroup > .mgrid{margin-top:var(--s-3)}
+.mgroup:first-child > .mgrid:first-child{margin-top:0}
+.mgh{margin:0;font-size:var(--fs-ui);font-weight:500;letter-spacing:var(--track-title);color:var(--ink)}
+.mgfold{display:flex;align-items:baseline;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.mgfold:hover{box-shadow:var(--ring-strong)}
+.mgfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.mgft{flex:0 0 auto;font-weight:500}
+.mgfn{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.mgfs{flex:0 0 auto;color:var(--ink)}
+.mgroup.mgfolded > .mgrid{display:none}
+.mcard.mfeat{grid-column:1 / -1}
+.mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
+.mwhy .ash{color:var(--ash)}
+.mg-big .mflights{grid-template-columns:minmax(0,1fr)}
+.mcatp .mg-big .mhotels{grid-template-columns:minmax(0,1fr)}
+@container (min-width:26.25rem){.mcatp .mg-big .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mcard.mcompact .mcav,.mcard.mcompact .mseat,.mcard.mcompact .mrechk,.mcard.mcompact .hph,.mcard.mcompact .msnap,.mcard.mcompact .hfacts,.mcard.mcompact .hnote,.mcard.mcompact .hstory{display:none}
+@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Your plan: a folded part is one calm row (its name, Show), never hidden. */
+.opsecfold{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.opsecfold[hidden]{display:none}
+.opsecfold:hover{box-shadow:var(--ring-strong)}
+.opsecfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.opsecfn{font-weight:500}

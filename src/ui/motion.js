@@ -84,6 +84,42 @@ export function calmGlide(els, first, o = {}) {
   return n;
 }
 
+/** Where each keyed part under root is now (partKey → { top, left }), to glide them after a redraw. */
+export function calmRects(root, sel) {
+  const m = new Map();
+  if (!root || !root.querySelectorAll) return m;
+  for (const el of root.querySelectorAll(sel)) {
+    const key = partKey(el);
+    if (!key || m.has(key) || el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width || r.height) m.set(key, { top: r.top, left: r.left });
+  }
+  return m;
+}
+
+/**
+ * Approved item 6: after a redraw that rearranged the cards (the chat asked), each card glides from where it
+ * was to its new place (FLIP by key: up, down or across the grid), and a card that was not on screen before
+ * rises in. 220 ms, ease-out, transform and opacity only; nothing with reduced motion. Returns how many moved.
+ */
+export function calmGlideKeys(root, sel, first, o = {}) {
+  let n = 0;
+  if (!root || !root.querySelectorAll || !first) return n;
+  for (const el of root.querySelectorAll(sel)) {
+    if (!motionCan(el) || el.hidden) continue;
+    const key = partKey(el);
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    const was = key && first.get(key);
+    if (!was) { if (calmRise(el, { y: 6, ms: o.ms || MOTION.ms })) n += 1; continue; }
+    const dx = was.left - r.left;
+    const dy = was.top - r.top;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
+    try { el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: o.ms || MOTION.ms, easing: MOTION.ease }); n += 1; } catch { /* it is in place already */ }
+  }
+  return n;
+}
+
 /**
  * The bottom of the strip pinned at the top of the window, once it is pinned (a sticky bar's own `top` plus
  * its height), so a part scrolled to lands just under it, never behind it.

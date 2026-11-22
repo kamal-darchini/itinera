@@ -1953,7 +1953,7 @@ body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
 @media (max-width:640px){body[data-op-state="reading"] .opsumline,body[data-op-state="asking"] .opsumline{min-height:calc(4em * var(--lh-ui))}}
 .opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
 .opsec.ophls{border-left-color:var(--terra)}
-.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom){display:none}
+.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom):not(.opsecfold){display:none}
 .oph{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0}
 .oph3{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0 0 var(--s-3)}
 .opsub{margin-top:var(--s-2);font-size:var(--fs-ui)}
@@ -2303,6 +2303,34 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opprogrow .opps,.opprogrow .oppn{flex:none}
 .opprogrow .oppk{min-width:0}
 .opprogrow .opmini{flex:1 1 0}
+/* Approved item 6 (the AI owns the page): a grid as the AI or the chat arranged it. Groups under a quiet heading,
+   a folded group as one calm row (what it holds, its labels, Show), a featured card across the row with the AI's
+   reason, slim cards for the rest. Tokens only; the same ink and ash as the cards (contrast holds in every theme). */
+.mgroups{display:flex;flex-direction:column;gap:var(--s-5);margin-top:var(--s-4)}
+.mgroup > .mgrid{margin-top:var(--s-3)}
+.mgroup:first-child > .mgrid:first-child{margin-top:0}
+.mgh{margin:0;font-size:var(--fs-ui);font-weight:500;letter-spacing:var(--track-title);color:var(--ink)}
+.mgfold{display:flex;align-items:baseline;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.mgfold:hover{box-shadow:var(--ring-strong)}
+.mgfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.mgft{flex:0 0 auto;font-weight:500}
+.mgfn{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.mgfs{flex:0 0 auto;color:var(--ink)}
+.mgroup.mgfolded > .mgrid{display:none}
+.mcard.mfeat{grid-column:1 / -1}
+.mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
+.mwhy .ash{color:var(--ash)}
+.mg-big .mflights{grid-template-columns:minmax(0,1fr)}
+.mcatp .mg-big .mhotels{grid-template-columns:minmax(0,1fr)}
+@container (min-width:26.25rem){.mcatp .mg-big .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mcard.mcompact .mcav,.mcard.mcompact .mseat,.mcard.mcompact .mrechk,.mcard.mcompact .hph,.mcard.mcompact .msnap,.mcard.mcompact .hfacts,.mcard.mcompact .hnote,.mcard.mcompact .hstory{display:none}
+@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Your plan: a folded part is one calm row (its name, Show), never hidden. */
+.opsecfold{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.opsecfold[hidden]{display:none}
+.opsecfold:hover{box-shadow:var(--ring-strong)}
+.opsecfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.opsecfn{font-weight:500}
 
 </style>
 </head>
@@ -10172,6 +10200,399 @@ function hotelShelves(pool, brief, opts = {}) {
   return out;
 }
 
+// ---- src/curation/arrange.js -----------------------------------------------
+// The AI owns the page, phase 1 (approved item 6, docs/design/ai-owned-page.md).
+//
+// One arrangement model for every card grid of the one page (a step's flights, each leg's flights, each
+// city's hotels) and for Your plan. The AI layout writes it once per search (lib/layout.ts), the chat
+// changes it when asked (the `arrange` tool), and this code checks it every time a scope is drawn:
+//   - normStep()    the shape: enums, lengths, plain strings (no pool needed; the server and the page);
+//   - drawStep()    the groups a scope draws, checked against the cards it can really offer: only real
+//                   ids, each basis verified per card, numbers only from the cards' facts or the traveler's
+//                   words, every labelled pick reachable (at most folded, with its count and labels), the
+//                   chosen card and the ones the traveler asked to see never folded. Any failure: default;
+//   - normPlan() / planOrder()  Your plan: the order of its parts and which are folded (never hidden).
+// The model decides what matters to this traveler (#57); code only checks (#58). Pure: no DOM, no calls.
+
+
+const ARR_LIMITS = { groups: 3, byGroups: 5, perGroup: 6, cards: 9, featured: 2, title: 40, reason: 90 };
+/** What puts a flight in a group, each verified on the card by code. */
+const ARR_FLIGHT_BASES = ['any', 'pick', 'nonstop', 'max_one_stop', 'no_overnight', 'depart_morning', 'depart_afternoon', 'depart_evening', 'one_airline'];
+/** What puts a hotel in a group: the categories' own tests (src/curation/shelves.js), verified by code. */
+const ARR_HOTEL_BASES = ['any', 'pick', 'closest', 'five', 'four', 'toprated', 'value', 'freecancel', 'family', 'underbudget', 'story'];
+const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])];
+/** Grouping by a fact instead: code forms the groups and their titles from the data. */
+const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'area', 'stars'] };
+const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'area', 'stars'];
+const ARR_SIZES = ['regular', 'big', 'compact'];
+const ARR_REST = ['show', 'fold'];
+/** Your plan's parts the arrangement can order or fold (the head, the total bar and Book stay where they are). */
+const ARR_PLAN_PARTS = ['journey', 'guides', 'flight', 'stay', 'costs', 'before-you-go'];
+const ARR_PLAN_FOLD_MAX = 3;
+const SCOPE_RE = /^(flights(-[1-9])?|hotels-[a-z0-9_]{1,40}|plan)$/;
+const ARR_PART_RE = /^(journey|guides|flight|stay|stay-[a-z0-9_]{1,40}|costs|before-you-go)$/;
+
+const isScope = (s) => typeof s === 'string' && SCOPE_RE.test(s);
+const scopeKind = (s) => (String(s).startsWith('flights') ? 'flight' : String(s).startsWith('hotels-') ? 'hotel' : String(s) === 'plan' ? 'plan' : null);
+const basesOf = (kind) => (kind === 'flight' ? ARR_FLIGHT_BASES : ARR_HOTEL_BASES);
+
+const BASIS_TITLE = {
+  pick: 'Our picks', nonstop: 'Nonstop', max_one_stop: 'At most one stop', no_overnight: 'No overnight flights',
+  depart_morning: 'Morning departures', depart_afternoon: 'Afternoon departures', depart_evening: 'Evening departures', one_airline: '',
+  closest: 'Closest', five: '5★ hotels', four: '4★ hotels', toprated: 'Top rated', value: 'Best value', freecancel: 'Free cancellation',
+  family: 'Apartments and family rooms', underbudget: 'Within your budget', story: 'Historic & unique', any: '',
+};
+
+const clean = (v, max) => (typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').slice(0, max + 1) : '');
+const ids = (v, max) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().replace(/^(flight|hotel):/, '')))].slice(0, max) : []);
+
+/**
+ * One scope's arrangement, shape only (from the model, the chat or the store). kind: 'flight' | 'hotel'.
+ * → { group_by, groups: [{ title, basis, ids|null, fold, size }], featured: [{ id, reason }], rest } or null.
+ * ids null = every card that fits the basis. Unknown enums fall back to their default, never to a guess.
+ */
+function normStep(raw, kind) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !['flight', 'hotel'].includes(kind)) return null;
+  const group_by = ARR_GROUP_BY[kind].includes(raw.group_by) ? raw.group_by : 'none';
+  const groups = [];
+  for (const g of Array.isArray(raw.groups) ? raw.groups : []) {
+    if (!g || typeof g !== 'object') continue;
+    const basis = basesOf(kind).includes(g.basis) ? g.basis : 'any';
+    const list = ids(g.cards ?? g.ids, ARR_LIMITS.perGroup * 2);
+    if (basis === 'any' && !list.length) continue; // nothing to put in it
+    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: ARR_SIZES.includes(g.size) ? g.size : 'regular' });
+    if (groups.length >= ARR_LIMITS.groups) break;
+  }
+  const featured = [];
+  for (const f of Array.isArray(raw.featured) ? raw.featured : []) {
+    const id = typeof f === 'string' ? f : f && typeof f.card === 'string' ? f.card : f && typeof f.id === 'string' ? f.id : '';
+    const one = ids([id], 1)[0];
+    if (!one || featured.some((x) => x.id === one)) continue;
+    featured.push({ id: one, reason: f && typeof f === 'object' ? clean(f.reason, ARR_LIMITS.reason) : '' });
+    if (featured.length >= ARR_LIMITS.featured) break;
+  }
+  const rest = ARR_REST.includes(raw.rest) ? raw.rest : 'show';
+  if (group_by === 'none' && !groups.length && !featured.length) return null;
+  return { group_by, groups, featured, rest };
+}
+
+// ---- The facts a basis or a grouping reads ------------------------------------------------------
+
+const minutesOf = (iso) => { const m = /T(\d\d):(\d\d)/.exec(String(iso || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+/** A flight card's facts for the bases, and the facts line the model reads (its numbers are the allowed ones). */
+function arrFlightFacts(f, airline) {
+  const dirs = f.directions || [];
+  const stops = Number.isFinite(f.stops_max) ? f.stops_max : Math.max(0, ...dirs.map((d) => (d.layovers || []).length));
+  const stopsW = dirs.map((d, i) => `${(d.layovers || []).length === 0 ? 'nonstop' : `${(d.layovers || []).length} stop${(d.layovers || []).length === 1 ? '' : 's'}`}${dirs.length > 1 ? (i === 0 ? ' out' : ' back') : ''}`).join(', ');
+  const times = dirs.map((d, i) => `${dirs.length > 1 ? (i === 0 ? 'out ' : 'back ') : ''}${d.dep ? `departs ${fmtTime(d.dep)}, ` : ''}${Number.isFinite(d.journey_min) ? fmtDuration(d.journey_min) : ''}${d.overnight ? ', overnight' : ''}`).join('; ');
+  return {
+    airline: airline || '', stops, dep_min: dirs[0] ? minutesOf(dirs[0].dep) : null, overnight: dirs.some((d) => d.overnight),
+    text: [airline, stopsW, times, Number.isFinite(f.total) ? fmtMoney(f.total) : ''].filter(Boolean).join(' · '),
+  };
+}
+
+/** A hotel card's facts: class, rating, distance, cancellation, area, the price for these dates. */
+function arrHotelFacts(s, total = s.total) {
+  const stars = Number.isFinite(s.stars) && s.stars > 0 ? s.stars : null;
+  const r = s.review && Number.isFinite(s.review.score10) ? s.review : null;
+  const mins = Number.isFinite(s.minutes_to_anchor) ? s.minutes_to_anchor : Number.isFinite(s.walk_min) ? s.walk_min : null;
+  const area = typeof s.area === 'string' && s.area && s.area !== 'Address not listed' && s.area !== 'missing' ? s.area.split(',')[0].trim().slice(0, 40) : null;
+  return {
+    name: s.name, area, stars,
+    text: [stars ? `${stars}★` : '', r ? `rated ${r.score10}/10 from ${Number(r.count || 0).toLocaleString('en-US')} reviews` : '', mins !== null ? `${mins} min away` : '', s.cancellation && s.cancellation.free ? 'free cancellation' : '', area ? `in ${area}` : '', Number.isFinite(total) ? fmtMoney(total) : ''].filter(Boolean).join(' · '),
+  };
+}
+
+/** The flight bases, verified on a card's facts. */
+function flightTest(basis, cards) {
+  const airlines = new Set();
+  return {
+    any: () => true,
+    pick: (c) => Boolean(c.labels && c.labels.length),
+    nonstop: (c) => c.stops === 0,
+    max_one_stop: (c) => c.stops <= 1,
+    no_overnight: (c) => !c.overnight,
+    depart_morning: (c) => c.dep_min !== null && c.dep_min >= 5 * 60 && c.dep_min < 12 * 60,
+    depart_afternoon: (c) => c.dep_min !== null && c.dep_min >= 12 * 60 && c.dep_min < 17 * 60,
+    depart_evening: (c) => c.dep_min !== null && (c.dep_min >= 17 * 60 || c.dep_min < 5 * 60),
+    // One airline: every card of the group flies the same one (the first card's).
+    one_airline: (c) => { if (!c.airline || c.airline === 'mixed airlines') return false; if (!airlines.size) airlines.add(c.airline); return airlines.has(c.airline); },
+  }[basis] || (() => false);
+}
+
+/** The hotel bases: the categories' own membership tests over this window's hotels (one per hotel). opts as shelfTest. */
+function hotelTester(pool, opts = {}) {
+  return (basis) => {
+    if (basis === 'any') return () => true;
+    if (basis === 'pick') return (c) => Boolean(c.labels && c.labels.length);
+    const t = shelfTest(basis, pool, opts);
+    return (c) => Boolean(t(c.offer));
+  };
+}
+
+// ---- Drawing a scope ------------------------------------------------------------------------------
+
+const numbersOf = (text) => new Set(tradeNumbers(text || ''));
+/** A title or a reason may carry a number only when its cards' facts (or the traveler's words) have it. */
+function honest(text, allowed, max) {
+  if (!text) return '';
+  if (text.length > max) return null;
+  return tradeNumbers(text).every((n) => allowed.has(n)) ? text : null;
+}
+
+/**
+ * A title or a reason that claims a pick's distinction ("the cheapest", "fastest", "top rated", "closest", "nonstop")
+ * stands only when the data says so: a card in it carries that label code gave it, or the group's basis is that
+ * very test (live: "Fastest of the set" on a card that wasn't; "Closest to Chiado" over a group the closest wasn't in).
+ * A check on the AI's words against our labels, like the trade-off line's (src/curation/tradeoff.js aiFits).
+ */
+const arrHas = (cs, label) => cs.some((c) => (c.labels || []).includes(label));
+const ARR_CLAIMS = {
+  flight: [
+    { re: /\b(cheapest|lowest[- ](price|priced|total|fare)|least expensive)\b/i, ok: (cs) => arrHas(cs, 'Cheapest') },
+    { re: /\b(fastest|quickest|shortest)\b/i, ok: (cs) => arrHas(cs, 'Fastest') },
+    { re: /\b(non-?stops?|direct)\b/i, ok: (cs) => cs.every((c) => c.stops === 0) },
+  ],
+  hotel: [
+    { re: /\b(cheapest|lowest[- ](price|priced|total)|least expensive|best value)\b/i, ok: (cs, b) => b === 'value' || arrHas(cs, 'Best value') },
+    { re: /\b(top[- ]rated|best[- ]rated|highest[- ]rated)\b/i, ok: (cs, b) => b === 'toprated' || arrHas(cs, 'Top rated') },
+    { re: /\b(closest|nearest)\b/i, ok: (cs, b) => b === 'closest' || arrHas(cs, 'Closest') },
+  ],
+};
+function claimsFit(text, cards, basis, kind) {
+  return (ARR_CLAIMS[kind] || []).every((k) => !k.re.test(String(text || '')) || k.ok(cards, basis));
+}
+
+const STOP_TITLE = (n) => (n === 0 ? 'Nonstop' : n === 1 ? '1 stop' : `${n} stops`);
+const DAYPART = (m) => (m === null ? 'Other times' : m >= 5 * 60 && m < 12 * 60 ? 'Morning departures' : m >= 12 * 60 && m < 17 * 60 ? 'Afternoon departures' : 'Evening departures');
+const DAYPART_ORDER = ['Morning departures', 'Afternoon departures', 'Evening departures', 'Other times'];
+
+/** group_by: code forms the groups (and their titles) from the data, in a natural order. */
+function byFact(groupBy, cards) {
+  const keyOf = {
+    stops: (c) => STOP_TITLE(Math.min(c.stops, 2)).replace('2 stops', '2+ stops'),
+    airline: (c) => c.airline || 'Other airlines',
+    depart: (c) => DAYPART(c.dep_min),
+    area: (c) => c.area || 'Other areas',
+    stars: (c) => (c.stars ? `${c.stars}★` : 'Other hotels'),
+  }[groupBy];
+  const m = new Map();
+  for (const c of cards) { const k = keyOf(c); if (!m.has(k)) m.set(k, []); m.get(k).push(c); }
+  let keys = [...m.keys()];
+  if (groupBy === 'stops') keys.sort((a, b) => ['Nonstop', '1 stop', '2+ stops'].indexOf(a) - ['Nonstop', '1 stop', '2+ stops'].indexOf(b));
+  if (groupBy === 'depart') keys.sort((a, b) => DAYPART_ORDER.indexOf(a) - DAYPART_ORDER.indexOf(b));
+  if (groupBy === 'stars') keys.sort((a, b) => (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0));
+  // A catch-all ("Other areas") goes last; the rest keep the order of their best card.
+  keys = [...keys.filter((k) => !/^Other /.test(k)), ...keys.filter((k) => /^Other /.test(k))];
+  return keys.map((k) => ({ title: k, basis: 'any', cards: m.get(k) }));
+}
+
+/**
+ * The groups one scope draws. step: {
+ *   kind, scope,
+ *   cards: [{ id, offer, labels: [], text, airline, stops, dep_min, overnight, area, stars }]  every card the scope
+ *          can offer (priced, passing; the code order, best first),
+ *   picks: [id]       the labelled picks code would show (always reachable),
+ *   sel:   id | null  the card chosen now (never folded),
+ *   asked: [id]       cards the traveler asked to see (never folded),
+ *   test(basis) → (card) → boolean   (hotels: hotelTester; flights: flightTest),
+ *   resolve(id) → id | null           a ref seen elsewhere (another window's offer of the same hotel) → this pool's id,
+ *   words: string     the traveler's own words (their numbers may be repeated in a title),
+ * }
+ * arr: normStep's object (+ by), or null for the default.
+ * → { groups: [{ key, title, basis, cards: [card + { size, reason }], fold, size, count, labels, rest? }], dropped, source }
+ */
+function drawStep(arr, step) {
+  const dropped = [];
+  const byId = new Map((step.cards || []).map((c) => [c.id, c]));
+  const resolve = (id) => (byId.has(id) ? id : step.resolve ? step.resolve(id) : null);
+  const picks = (step.picks || []).filter((id) => byId.has(id));
+  const asked = new Set((step.asked || []).map(resolve).filter(Boolean));
+  const sel = step.sel && byId.has(step.sel) ? step.sel : null;
+  const base = (list) => list.map((c) => ({ ...c, size: 'regular', reason: '' }));
+  const fallback = (why) => {
+    if (why) dropped.push(why);
+    return { groups: picks.length ? [{ key: 'g0', title: '', basis: 'pick', cards: base(picks.map((id) => byId.get(id))), fold: false, size: 'regular', count: picks.length, labels: [] }] : [], dropped, source: 'default' };
+  };
+  if (!arr) return { ...fallback(null), dropped: [] };
+  const words = numbersOf(step.words || '');
+  const test = (basis) => (step.test ? step.test(basis) : flightTest(basis));
+  let groups = [];
+  const used = new Set();
+  if (arr.group_by && arr.group_by !== 'none') {
+    const order = [...picks, ...(step.cards || []).map((c) => c.id).filter((id) => !picks.includes(id))].slice(0, ARR_LIMITS.cards);
+    groups = byFact(arr.group_by, order.map((id) => byId.get(id))).slice(0, ARR_LIMITS.byGroups)
+      .map((g) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: false, size: 'regular' }));
+    for (const g of groups) for (const c of g.cards) used.add(c.id);
+  } else {
+    let total = 0;
+    for (const g of arr.groups || []) {
+      const t = test(g.basis);
+      const want = g.ids ? g.ids.map((x) => { const r = resolve(x); if (!r) dropped.push(`card:${String(x).slice(0, 30)}`); return r; }).filter(Boolean)
+        : (step.cards || []).filter((c) => t(c)).map((c) => c.id);
+      const members = [];
+      for (const id of want) {
+        if (used.has(id) || members.includes(id)) continue;
+        if (!t(byId.get(id))) { dropped.push(`basis:${g.basis}:${String(id).slice(0, 20)}`); continue; } // a 1-stop flight never sits in "Nonstop"
+        if (members.length >= ARR_LIMITS.perGroup || total + members.length >= ARR_LIMITS.cards) break;
+        members.push(id);
+      }
+      if (!members.length) { dropped.push(`group:${g.basis}`); continue; }
+      const cards = members.map((id) => byId.get(id));
+      const allowed = new Set([...words, ...cards.flatMap((c) => [...numbersOf(c.text)])]);
+      let title = honest(g.title, allowed, ARR_LIMITS.title);
+      if (title === null) { dropped.push(`title:${g.basis}`); title = ''; }
+      if (title && !claimsFit(title, cards, g.basis, step.kind)) { dropped.push(`claim:${g.basis}`); title = ''; }
+      if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
+      members.forEach((id) => used.add(id));
+      total += members.length;
+      groups.push({ title, basis: g.basis, cards, fold: g.fold, size: g.size });
+    }
+    if (!groups.length) return fallback('empty');
+  }
+  // Every labelled pick stays reachable: the ones no group took go to the end, shown or folded as the arrangement says.
+  const left = picks.filter((id) => !used.has(id));
+  if (sel && !used.has(sel) && !left.includes(sel)) left.unshift(sel);
+  if (left.length) groups.push({ title: groups.length ? (step.kind === 'hotel' ? 'More hotels' : 'More flights') : '', basis: 'pick', cards: left.map((id) => byId.get(id)), fold: arr.rest === 'fold', size: 'regular', rest: true });
+  // Featured: up to 2 cards that are on the page, each with a reason from its own facts (or the traveler's words).
+  const feat = new Map();
+  for (const f of arr.featured || []) {
+    const id = resolve(f.id);
+    if (!id || !groups.some((g) => g.cards.some((c) => c.id === id))) { dropped.push(`featured:${String(f.id).slice(0, 20)}`); continue; }
+    const allowed = new Set([...words, ...numbersOf(byId.get(id).text)]);
+    let reason = honest(f.reason, allowed, ARR_LIMITS.reason);
+    if (reason === null) { dropped.push(`reason:${String(f.id).slice(0, 20)}`); reason = ''; }
+    const home = groups.find((g) => g.cards.some((c) => c.id === id));
+    if (reason && !claimsFit(reason, [byId.get(id)], home && home.basis, step.kind)) { dropped.push(`claim:${String(f.id).slice(0, 20)}`); reason = ''; }
+    feat.set(id, reason);
+  }
+  const has = (g, set) => g.cards.some((c) => set.has(c.id));
+  groups = groups.map((g, i) => {
+    // The chosen card and a card the traveler asked to see are never folded; nor is the first group.
+    const fold = Boolean(g.fold) && i > 0 && !(sel && has(g, new Set([sel]))) && !has(g, asked);
+    const cards = g.cards.map((c) => ({ ...c, size: feat.has(c.id) ? 'featured' : g.size || 'regular', reason: feat.get(c.id) || '' }));
+    const labels = [...new Set(cards.flatMap((c) => c.labels || []))];
+    return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: g.size || 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
+  });
+  return { groups, dropped, source: arr.by || 'ai' };
+}
+
+/** True when the groups are the default (one untitled group of the picks): the page draws exactly as before. */
+const isDefaultDraw = (d) => !d || d.source === 'default';
+
+/** The words the chat and the status say for an arrangement ("Nonstop first, the rest folded"). */
+function arrangeWords(d) {
+  if (!d || !d.groups.length || d.source === 'default') return 'The usual order';
+  const shown = d.groups.filter((g) => !g.fold && g.title).map((g) => g.title);
+  const folded = d.groups.filter((g) => g.fold).reduce((t, g) => t + g.count, 0);
+  return `${shown.length ? `${shown.join(', ')} first` : 'Arranged'}${folded ? `, ${folded} more folded` : ''}`;
+}
+
+// ---- Your plan ------------------------------------------------------------------------------------
+
+/** The plan's arrangement, shape only: { order: [part ids], folded: [part ids] } or null. */
+function normPlan(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const list = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && ARR_PART_RE.test(x)))] : []);
+  const order = list(raw.order).slice(0, 12);
+  const folded = list(raw.folded).slice(0, ARR_PLAN_FOLD_MAX);
+  if (!order.length && !folded.length) return null;
+  return { order, folded };
+}
+
+/** A part id the plan has: 'stay' names every city's stay on 2 cities ('stay-lisbon', 'stay-porto'). */
+const expand = (id, present) => (present.includes(id) ? [id] : id === 'stay' ? present.filter((x) => x.startsWith('stay-')) : []);
+
+/**
+ * The plan's order and folds from an arrangement, over the parts drawn now. present: the movable section ids in
+ * the page's default order ('plans' first: the head, which never moves or folds). Parts the arrangement leaves
+ * out keep their default place after the ones it lists. → { order, collapsed }.
+ */
+function planOrder(plan, present) {
+  const head = present.filter((x) => x === 'plans');
+  const rest = present.filter((x) => x !== 'plans');
+  if (!plan) return { order: [...head, ...rest], collapsed: [] };
+  const listed = [...new Set((plan.order || []).flatMap((id) => expand(id, rest)))];
+  const order = [...head, ...listed, ...rest.filter((x) => !listed.includes(x))];
+  const collapsed = [...new Set((plan.folded || []).flatMap((id) => expand(id, rest)))].slice(0, ARR_PLAN_FOLD_MAX);
+  return { order, collapsed };
+}
+
+/** Move one part just before another (or to the end with before = ''); the head stays first. */
+function planMove(order, move, before) {
+  if (!order.includes(move) || move === 'plans' || (before && !order.includes(before)) || move === before) return null;
+  const out = order.filter((x) => x !== move);
+  const at = before ? out.indexOf(before) : out.length;
+  out.splice(Math.max(at, out[0] === 'plans' ? 1 : 0), 0, move);
+  return out;
+}
+
+/** The fewest parts that moved between two orders (the rest kept their order): the longest common run stays. */
+function movedParts(from, to) {
+  const idx = to.map((x) => from.indexOf(x)).filter((i) => i >= 0);
+  // The longest run of parts still in their old order (an increasing run of old positions) held still.
+  const len = idx.map(() => 1);
+  const prev = idx.map(() => -1);
+  for (let i = 0; i < idx.length; i++) for (let j = 0; j < i; j++) if (idx[j] < idx[i] && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j; }
+  let end = -1;
+  idx.forEach((_, i) => { if (end < 0 || len[i] > len[end]) end = i; });
+  const kept = new Set();
+  for (let i = end; i >= 0; i = prev[i]) kept.add(from[idx[i]]);
+  return to.filter((x) => from.includes(x) && !kept.has(x));
+}
+
+// ---- The schema the model fills (the layout call and the chat's arrange tool share it) -----------
+
+/**
+ * One scope's arrangement as a JSON schema. kind: 'flight' | 'hotel'; scopes: the scope ids this call may
+ * arrange; cards: the card ids it may name (short ids in the layout call). No unions; every field required.
+ */
+function stepSchema(kind, scopes, cards) {
+  const str = (description) => ({ type: 'string', description });
+  const cardList = (description) => ({ type: 'array', description, items: cards && cards.length ? { type: 'string', enum: cards } : { type: 'string', description: 'A card id from that grid (f1, h3 …).' } });
+  return {
+    type: 'object', additionalProperties: false,
+    required: ['scope', 'group_by', 'groups', 'featured', 'rest'],
+    properties: {
+      scope: scopes && scopes.length ? { type: 'string', enum: scopes } : str('The grid\'s scope from "grids" (flights, flights-<leg>, hotels-<city>).'),
+      group_by: { type: 'string', enum: ARR_GROUP_BY[kind], description: kind === 'flight' ? 'Group every card by a fact instead of your own groups (stops, airline, departure time of day); "none" to use groups.' : 'Group every card by a fact instead (area = neighbourhood, stars = hotel class); "none" to use groups.' },
+      groups: {
+        type: 'array', description: `Up to ${ARR_LIMITS.groups} groups, most useful to this traveler first. Code checks every card against its basis and drops what does not fit.`,
+        items: {
+          type: 'object', additionalProperties: false, required: ['title', 'basis', 'cards', 'fold', 'size'],
+          properties: {
+            title: str(`A short heading in the traveler's terms (under ${ARR_LIMITS.title} characters), e.g. "Nonstop, as you asked". No numbers that are not in the cards' facts. "" for none.`),
+            basis: { type: 'string', enum: basesOf(kind), description: 'What puts a card in this group (checked by code on each card). any = no fact (then name the cards); pick = our labelled picks.' },
+            cards: cardList('The cards in this group, best first; [] = every card that fits the basis.'),
+            fold: { type: 'boolean', description: 'true to fold it under "Show N more" (the first group never folds).' },
+            size: { type: 'string', enum: ARR_SIZES, description: 'big = larger cards for what matters most; compact = slim cards for the rest.' },
+          },
+        },
+      },
+      featured: {
+        type: 'array', description: `Up to ${ARR_LIMITS.featured} cards to make stand out, each with a short reason in the traveler's terms (under ${ARR_LIMITS.reason} characters, numbers only from its facts).`,
+        items: { type: 'object', additionalProperties: false, required: ['card', 'reason'], properties: { card: cards && cards.length ? { type: 'string', enum: cards } : str('A card id from that grid (f1, h3 …).'), reason: str('Why it suits them.') } },
+      },
+      rest: { type: 'string', enum: ARR_REST, description: 'Our labelled picks you did not place: shown after your groups, or folded (always reachable, with their count).' },
+    },
+  };
+}
+
+/** The plan's arrangement as a JSON schema (the order of its parts and which fold). parts: the ids this trip has. */
+function planSchema(parts) {
+  const list = (description) => ({ type: 'array', description, items: parts && parts.length ? { type: 'string', enum: parts } : { type: 'string' } });
+  return {
+    type: 'object', additionalProperties: false, required: ['order', 'folded'],
+    properties: {
+      order: list('The plan\'s parts from "plan_parts", most useful to this traveler first (journey = day by day, guides = the city guide, flight = the flights, stay or stay-<city> = the hotels, costs = the price breakdown, before-you-go = the checklist). Parts left out keep their usual place after these.'),
+      folded: list(`Up to ${ARR_PLAN_FOLD_MAX} parts this traveler needs least, folded to one line (never hidden). [] for none.`),
+    },
+  };
+}
+
+const isPlanPart = (s) => typeof s === 'string' && ARR_PART_RE.test(s);
+
 // ---- src/curation/compare.js -----------------------------------------------
 // ============================================================================
 // COMPARE TWO PICKS (roadmap #17): two flights or two hotels side by side.
@@ -14200,6 +14621,42 @@ function calmGlide(els, first, o = {}) {
   return n;
 }
 
+/** Where each keyed part under root is now (partKey → { top, left }), to glide them after a redraw. */
+function calmRects(root, sel) {
+  const m = new Map();
+  if (!root || !root.querySelectorAll) return m;
+  for (const el of root.querySelectorAll(sel)) {
+    const key = partKey(el);
+    if (!key || m.has(key) || el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width || r.height) m.set(key, { top: r.top, left: r.left });
+  }
+  return m;
+}
+
+/**
+ * Approved item 6: after a redraw that rearranged the cards (the chat asked), each card glides from where it
+ * was to its new place (FLIP by key: up, down or across the grid), and a card that was not on screen before
+ * rises in. 220 ms, ease-out, transform and opacity only; nothing with reduced motion. Returns how many moved.
+ */
+function calmGlideKeys(root, sel, first, o = {}) {
+  let n = 0;
+  if (!root || !root.querySelectorAll || !first) return n;
+  for (const el of root.querySelectorAll(sel)) {
+    if (!motionCan(el) || el.hidden) continue;
+    const key = partKey(el);
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    const was = key && first.get(key);
+    if (!was) { if (calmRise(el, { y: 6, ms: o.ms || MOTION.ms })) n += 1; continue; }
+    const dx = was.left - r.left;
+    const dy = was.top - r.top;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
+    try { el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: o.ms || MOTION.ms, easing: MOTION.ease }); n += 1; } catch { /* it is in place already */ }
+  }
+  return n;
+}
+
 /**
  * The bottom of the strip pinned at the top of the window, once it is pinned (a sticky bar's own `top` plus
  * its height), so a part scrolled to lands just under it, never behind it.
@@ -15027,6 +15484,8 @@ async function askApply(actions, c) {
     else if (a.type === 'brief' && a.ops) keep('trip', a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops));
     // The one page (ITINERA_ONE_PAGE): an arrangement of the view (its undo is a function), and "share this".
     else if (a.type === 'show' && a.steps && ASK.hooks.show) keep('view', ASK.hooks.show(a.steps));
+    // Approved item 6: a card grid (or the plan's parts) arranged as the traveler asked; its undo is a function.
+    else if (a.type === 'arrange' && a.scope && ASK.hooks.arrange) keep('view', ASK.hooks.arrange(a));
     else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(a.as || 'link'); if (t) notes.push(t); }
     // One page: go_to moves the page (its undo is a function, and plain data for after a reload).
     // "Back to my results" after a fresh start takes that start off the stack instead of adding a move.
@@ -18132,11 +18591,20 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 /** The id of the pick the page labels so ("Cheapest", "Best value"): the silent card on a tie. */
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
-function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null) {
-  return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
+/**
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }): featured (the whole row, with the
+ * AI's short reason, dropped when it disagrees with the trade-off line: code wins), compact (the secondary
+ * lines folded away), or as usual.
+ */
+const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
+const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade)) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
+
+function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
+  return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    ${lookWhyHtml(look, trade)}
     ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
@@ -18161,16 +18629,17 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
  * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
  * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
  */
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null) {
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null, look = null) {
   const off = Boolean(priced.unpriced);
   // Backlog 5: an AI line on the card (the area, the story) stays only when it agrees with the trade-off line.
   const fits = (l) => Boolean(l) && (!trade || aiFits(l, trade));
-  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}" data-ref="hotel:${esc(card.id)}">
+  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}${lookClass(look)}" data-ref="hotel:${esc(card.id)}">
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
+      ${off ? '' : lookWhyHtml(look, trade)}
       ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
@@ -18693,6 +19162,7 @@ function mixHtml() {
   const c = ctx();
   const ro = rankOpts();
   if (!st.step) st.step = 'flight';
+  if (ONE) opStepsBegin(); // approved item 6: which grids this draw shows (a grid kept on screen keeps its arrangement)
   PHOTO_ROWS = new Map();
   CMP_MODELS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
@@ -18714,8 +19184,13 @@ function mixHtml() {
     // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
-    const trades = flightTrades(picks); // backlog 5: each card against the cheapest of these
-    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
+    // Approved item 6: the grid as the AI (or the traveler, through the chat) arranged it; the default draws as before.
+    const drawn = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    const onPage = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) : picks;
+    const trades = flightTrades(onPage); // backlog 5: each card against the cheapest of these
+    const one = (p, look = null) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
+    const cards = drawn ? '' : picks.map((p) => one(p)).join('');
+    const grid = drawn ? opGroupsHtml(opScopeOf(name), drawn, 'flight', hid, (x) => one({ offer: x.offer, labels: x.labels, reason: '' }, x)) : `<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>`;
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
     const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
@@ -18727,7 +19202,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -18753,7 +19228,10 @@ function mixHtml() {
     const recPicks = [...hp.picks];
     if (sel && !inACat && !recPicks.some((p) => sameHotel(p.offer, sel))) recPicks.unshift({ offer: selIn || sel, labels: [], reason: '' });
     const cs = catState(st, name);
-    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recPicks.length }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    // Approved item 6: Recommended as the AI (or the traveler, through the chat) arranged it; the default draws as before.
+    const drawnRec = ONE && sh.shown ? opDrawHotels(name, all, recPicks, hp, sel, so, st) : null; // only the grid on screen
+    const recCount = drawnRec ? drawnRec.groups.reduce((t, g) => t + g.count, 0) : recPicks.length;
+    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
     if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
     const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
@@ -18763,14 +19241,17 @@ function mixHtml() {
     const cmpBtn = (s, where) => (!hotelPrice(s, all, c).unpriced ? cmpBtnHtml(st, name, where, s.id, `${s.name}, ${hotelPrice(s, all, c).price}`) : '');
     // A hotel's own pick label wherever it shows (audit 1); the reason only in Recommended.
     const pickOfH = (s) => { const p = hp.picks.find((x) => sameHotel(x.offer, s)); return p ? { labels: p.labels, reason: '' } : null; };
-    const members = cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
+    const drawn = cat.key === 'rec' ? drawnRec : null;
+    const members = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' })))
+      : cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
     const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
     // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
     const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
-    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
+    const oneH = (p, look = null, story = false) => hotelCardHtml(story ? { ...mkCard(p.offer), story_on: true } : catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
+    const cards = drawn ? '' : shown.map((p) => oneH(p)).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
@@ -18791,7 +19272,8 @@ function mixHtml() {
     const toggle = mapped ? hotelViewToggleHtml(name, asMap ? 'map' : 'grid') : '';
     const grid = toggle + (asMap
       ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
-      : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
+      : drawn ? opGroupsHtml(opScopeOf(name), drawn, 'hotel', gridLab, (x, g) => oneH({ offer: x.offer, labels: x.labels, reason: '' }, x, g.basis === 'story'))
+        : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
     const tools = cats.length && (more > 0 || cat.key !== 'rec')
       ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
     const panel = cats.length
@@ -18824,7 +19306,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0' });
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0', shown: st.step === 'hotel' });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     body += stepDivider(2, 'Hotels');
     if (st.step === 'hotel') {
@@ -18871,7 +19353,7 @@ function mixHtml() {
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
       const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
-        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i) });
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i), shown: st.step === 'hotel' && (!ONE || (st.city || 0) === i) });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (i === 0) body += stepDivider(2, 'Hotels');
@@ -19150,7 +19632,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-gfold', 'data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -19203,6 +19685,7 @@ function wireMix() {
     const m = /^mix([fh])(\d?)(_all|_s\d)?$/.exec(inp.name); // _s0 …: a hotel shelf (decision #75)
     const part = m[1] === 'f' ? 'f' : 's';
     st.note = null; // the traveler chose: a restore note has done its job
+    if (ONE) OP.pickedRefs.add(inp.value); // approved item 6: their own pick is never folded
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
     if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
       st.ptr = 0;
@@ -19214,6 +19697,15 @@ function wireMix() {
     redrawMix(`input[name="${inp.name}"][value="${CSS.escape(inp.value)}"]`);
   }));
   box.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.step)));
+  // Approved item 6: a folded group opens in place (its cards rise in) or folds again; the fold stays where it was.
+  box.querySelectorAll('[data-gfold]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.gfold;
+    const opening = !OP.gopen.has(k);
+    if (opening) OP.gopen.add(k); else OP.gopen.delete(k);
+    redrawMix(`[data-gfold="${CSS.escape(k)}"]`);
+    const g = opening ? [...box.querySelectorAll('[data-group]')].find((x) => x.dataset.group === k) : null;
+    if (g) g.querySelectorAll('.mcard').forEach((c, i) => calmRise(c, { y: 6, delay: Math.min(i, 4) * 30 }));
+  }));
   // Roadmap #3: a new (paid) search only on this tap.
   box.querySelectorAll('[data-nearby]').forEach((b) => b.addEventListener('click', () => {
     const [start, end] = b.dataset.nearby.split('|');
@@ -20468,6 +20960,17 @@ const OP = {
   landing: null, // backlog 3: what the traveler was looking at when the plans landed (held where it was)
   was: '', // backlog 3: the state drawn before (the first page rises in when it comes back)
   routed: null, // backlog 3: the hash just drawn and when (the browser's hashchange for it doesn't draw it twice)
+  // Approved item 6 (the AI owns the page): each card grid's arrangement (src/curation/arrange.js).
+  stepRun: '', // the trip the grids' arrangements below belong to
+  stepChatMap: {}, // scope → the arrangement the traveler asked for in the chat (wins over the AI's; kept in the tab)
+  stepUsed: {}, // scope → the arrangement a grid was last drawn with (held while the traveler stays on it: CALM-3)
+  stepNow: new Set(), // the grids drawn by the last draw of the step
+  stepPrev: new Set(), // the grids drawn by the draw before it
+  gopen: new Set(), // 'scope|group' folds the traveler opened
+  askedRefs: new Set(), // cards the traveler asked the chat to show (never folded)
+  stepGroups: {}, // scope → its groups as drawn (titles, counts, folds), for the chat
+  pickedRefs: new Set(), // cards the traveler chose themselves (a tick, Choose, the chat): never folded
+  stepResult: null, // the result the grids' state above was drawn for
 };
 
 const opById = (id) => document.getElementById(id);
@@ -21483,6 +21986,14 @@ function opLateLayout(ev) {
   const r = S.result;
   const next = ev && ev.result;
   const L = next && next.layout;
+  // Approved item 6: the AI's arrangement of the grids (and the plan) is kept too; a grid on screen keeps the
+  // arrangement it was drawn with (opArrFor), so nothing moves now: it shows the next time a grid is drawn.
+  const A = next && next.arrange;
+  if (r && A && typeof A === 'object') {
+    const cur = r.arrange || { steps: {} };
+    r.arrange = { steps: { ...(cur.steps || {}), ...(A.steps || {}) }, ...(cur.plan || A.plan ? { plan: cur.plan || A.plan } : {}) };
+  }
+  if (r && A && L && typeof L === 'object' && !Object.keys(L).length) return true; // the arrangement alone
   if (!r || !L || typeof L !== 'object') return false;
   const same = (k) => { const a = r.plans.find((p) => p.key === k); const b = (next.plans || []).find((p) => p.key === k); return Boolean(a && b && opPlanIds(a) === opPlanIds(b)); };
   const forSame = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => same(k)));
@@ -21578,6 +22089,7 @@ function opOnChoose(e) {
   const radio = box && [...box.querySelectorAll('.mradio')].find((x) => x.getAttribute('name') === name && x.value === id);
   const st = S.mix;
   const at = opStepNow();
+  OP.pickedRefs.add(id); // approved item 6: their own pick is never folded
   if (radio && !radio.checked) {
     if (st) st.ptr = 0; // the button decides where to go next, not the flight card's own shortcut
     radio.checked = true;
@@ -21711,9 +22223,27 @@ function opDrawPlan(key) {
     if (el.matches('#byg, .byg')) return 'before-you-go';
     return null;
   };
+  // Approved item 6: on 2 cities each city's stay is a part of its own (stay-lisbon, stay-porto), so the AI and the
+  // chat can place it ("move the Porto hotel above the flights"); the same markup, moved, not redrawn.
+  const cityKeys = r.multi ? (S.brief.cities || []).map((x) => x.value) : [];
+  const splitStays = (el) => {
+    const blocks = [...el.querySelectorAll('.mstay')];
+    if (!r.multi || blocks.length < 2 || blocks.length !== cityKeys.length) return false;
+    blocks.forEach((b, i) => {
+      const part = document.createElement('div');
+      part.className = 'sect';
+      part.innerHTML = `<div class="sect-h"><h4>${esc(`Stay in ${cityName(cityKeys[i]) || cityKeys[i]}`)}</h4></div>`;
+      const h = b.querySelector('.mcity');
+      if (h) h.remove(); // the part's own heading names the city now
+      part.appendChild(b);
+      add(`stay-${cityKeys[i]}`, part);
+    });
+    return true;
+  };
   let seen = false;
   for (const el of kids) {
     const id = sectOf(el);
+    if (id === 'stay' && splitStays(el)) { seen = true; continue; }
     if (id && !opSecEl(id)) { add(id, el); seen = true; } else if (id) opSecEl(id).appendChild(el);
     else if (!seen) plans.appendChild(el); // the head: title, trip bar, at a glance, why, notes, price lines
     else box.lastElementChild.appendChild(el);
@@ -21873,7 +22403,7 @@ function opPageCtx() {
 /** The tab's arrangement for this trip and state, if it still fits the page; else the default (a share link opens the default). */
 function opLoadArrangement() {
   const key = `${S.runId || 'home'}|${OP.chosen || ''}`;
-  const fresh = defaultArrangement(OP.present);
+  const fresh = opDefaultArr(); // approved item 6: the AI's order and folds for this trip, over the usual order
   if (OP.arr && OP.arrKey === key) {
     const keep = OP.arr.order.filter((id) => !fresh.order.includes(id) && OP.arr.open.includes(id));
     OP.arr.order = [...OP.arr.order.filter((id) => fresh.order.includes(id) || keep.includes(id)), ...fresh.order.filter((id) => !OP.arr.order.includes(id))];
@@ -21917,14 +22447,27 @@ function opApplyArrangement(o = {}) {
     el.dataset.filtered = built.filtered ? '1' : '';
   }
   for (const id of OP.arr.order) { const el = opSecEl(id); if (el) box.appendChild(el); }
-  const def = defaultArrangement(OP.present).order;
+  const def = opDefaultArr().order;
   for (const el of kids()) {
     const id = el.dataset.sec;
     el.hidden = OP.arr.hidden.includes(id);
-    el.classList.toggle('opcollapsed', OP.arr.collapsed.includes(id));
+    const folded = OP.arr.collapsed.includes(id);
+    el.classList.toggle('opcollapsed', folded);
+    // Approved item 6: a folded part is one quiet row that says what it is and opens it (never hidden).
+    let bar = [...el.children].find((x) => x.classList && x.classList.contains('opsecfold'));
+    if (folded && !bar) {
+      bar = document.createElement('button');
+      bar.setAttribute('type', 'button');
+      bar.className = 'opsecfold';
+      bar.dataset.secfold = id;
+      bar.innerHTML = `<span class="opsecfn">${esc(sectionName(id, opCityNames()))}</span><span class="opsecfs ul">Show</span>`;
+      bar.addEventListener('click', () => opUnfoldPart(id));
+      el.prepend(bar);
+    }
+    if (bar) { bar.hidden = !folded; bar.setAttribute('aria-expanded', folded ? 'false' : 'true'); }
     const words = [];
     if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
-    if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push('Moved up');
+    if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push(OP.arr.order.indexOf(id) > def.indexOf(id) ? 'Moved down' : 'Moved up');
     let from = el.querySelector('.opfrom');
     if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
@@ -21991,6 +22534,247 @@ function opShow(steps) {
   if (r.book === 'close' && wasBook) { const x = document.querySelector('#opBook [data-bookclose]'); if (x) x.click(); }
   opSaveArrangement();
   return () => { OP.arr = before; for (const d of opened) d.open = false; opApplyArrangement(); if (b && b.isConnected && bookOpen() !== wasBook) b.click(); opSaveArrangement(); };
+}
+
+// ---- The AI owns the page, phase 1 (approved item 6, docs/design/ai-owned-page.md) ----------------
+// Each card grid (a step's flights, each leg's, each city's hotels) draws its arrangement: the traveler's (asked
+// in the chat) over the AI's (the layout call) over the default. The model chose it; src/curation/arrange.js
+// checks it every time it is drawn (real cards only, each group's basis per card, numbers from the facts, every
+// labelled pick reachable, the chosen card and the ones asked for never folded). CALM-3: a grid kept on screen
+// keeps the arrangement it was drawn with; a late AI arrangement shows the next time the grid is drawn.
+
+const OP_STEP_KEY = (run) => `itinera.op.steparr.${run || 'home'}`;
+const opCities = () => (S.result && S.result.multi ? (S.brief.cities || []).map((c) => c.value) : [S.brief && S.brief.destination && S.brief.destination.value]).filter(Boolean);
+
+/** The grid of a radio name: mixf → flights, mixf1 → flights-2, mixh / mixh1 → hotels-<city>. */
+function opScopeOf(name) {
+  const m = /^mix([fh])(\d*)$/.exec(String(name || ''));
+  if (!m) return '';
+  if (m[1] === 'f') return m[2] === '' ? 'flights' : `flights-${Number(m[2]) + 1}`;
+  const k = opCities()[Number(m[2] || 0)];
+  return k ? `hotels-${k}` : '';
+}
+/** The radio name of a grid (the reverse). */
+function opNameOf(scope) {
+  const multi = Boolean(S.result && S.result.multi);
+  if (scope === 'flights') return multi ? '' : 'mixf';
+  const f = /^flights-(\d)$/.exec(scope);
+  if (f) return multi ? `mixf${Number(f[1]) - 1}` : '';
+  const i = opCities().indexOf(String(scope).replace(/^hotels-/, ''));
+  return i < 0 ? '' : multi ? `mixh${i}` : 'mixh';
+}
+
+/** The traveler's arrangements of this trip's grids (asked in the chat; the tab keeps them per trip). */
+function opStepChat() {
+  const run = S.runId || 'home';
+  // Another trip, or this trip opened again (from the store, a reload): its grids draw fresh (the AI's
+  // arrangement, or the traveler's from the chat); the same trip kept on screen keeps what it drew.
+  if (OP.stepRun !== run || OP.stepResult !== S.result) {
+    OP.stepRun = run;
+    OP.stepResult = S.result;
+    OP.stepUsed = {};
+    OP.stepGroups = {};
+    OP.stepNow = new Set();
+    OP.stepPrev = new Set();
+    OP.gopen = new Set();
+    OP.askedRefs = new Set();
+    OP.pickedRefs = new Set();
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(OP_STEP_KEY(run)) || 'null'); } catch { saved = null; }
+    OP.stepChatMap = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  }
+  return OP.stepChatMap;
+}
+function opSaveStepChat() {
+  try { sessionStorage.setItem(OP_STEP_KEY(OP.stepRun), JSON.stringify(OP.stepChatMap || {})); } catch { /* the arrangement is a nicety */ }
+}
+
+/** A draw of the step begins: the grids drawn last time are the ones still on screen (CALM-3). */
+function opStepsBegin() {
+  opStepChat();
+  OP.stepPrev = OP.stepNow;
+  OP.stepNow = new Set();
+}
+
+/** The arrangement a grid draws now: the traveler's > the one it was drawn with while it stays on screen > the AI's > none. */
+function opArrFor(scope) {
+  const kind = scopeKind(scope);
+  const chat = opStepChat()[scope];
+  let arr = null;
+  if (chat) arr = { ...(normStep(chat, kind) || {}), by: 'chat' };
+  else if (OP.stepPrev.has(scope) && Object.prototype.hasOwnProperty.call(OP.stepUsed, scope)) arr = OP.stepUsed[scope];
+  else {
+    const ai = S.result && S.result.arrange && S.result.arrange.steps ? S.result.arrange.steps[scope] : null;
+    const n = ai ? normStep(ai, kind) : null;
+    arr = n ? { ...n, by: 'ai' } : null;
+  }
+  if (arr && !arr.groups) arr = null; // a stored arrangement that no longer reads
+  OP.stepUsed[scope] = arr;
+  OP.stepNow.add(scope);
+  return arr;
+}
+
+const opUniq = (list) => list.filter((x, i, a) => x && a.findIndex((y) => y && y.id === x.id) === i);
+const opOkOffer = (o) => Number.isFinite(o && o.total) && !((o && o.failures) || []).length;
+
+/** One flight grid as drawn (null: the default, drawn exactly as before). all: the grid's flights; picks: code's cards. */
+function opDrawFlights(name, all, picks, fp, sel, c) {
+  const scope = opScopeOf(name);
+  if (!scope) return null;
+  const arr = opArrFor(scope);
+  OP.stepGroups[scope] = [];
+  if (!arr) return null;
+  const labels = new Map(picks.map((p) => [p.offer.id, p.labels || []]));
+  const pool = opUniq([...picks.map((p) => p.offer), ...all.filter(opOkOffer)]);
+  const sc = typeof fp.score === 'function' ? fp.score : (f) => f.total;
+  const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
+  const cards = sorted.map((f) => ({ id: f.id, offer: f, labels: labels.get(f.id) || [], ...arrFlightFacts(f, flightCard(f, c).airline) }));
+  const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel && OP.pickedRefs.has(sel.id) ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
+  if (isDefaultDraw(d)) return null;
+  OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
+  return d;
+}
+
+/** One city's Recommended hotels as drawn (null: the default). all: the window's hotels (one per hotel); so: the categories' opts. */
+function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
+  const scope = opScopeOf(name);
+  if (!scope) return null;
+  const arr = opArrFor(scope);
+  OP.stepGroups[scope] = [];
+  if (!arr) return null;
+  const labels = new Map(recPicks.map((p) => [p.offer.id, p.labels || []]));
+  const pool = opUniq([...recPicks.map((p) => p.offer), ...all.filter(opOkOffer)]);
+  const sc = typeof hp.score === 'function' ? hp.score : (s) => s.total;
+  const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
+  const cards = sorted.map((s) => ({ id: s.id, offer: s, labels: labels.get(s.id) || [], ...arrHotelFacts(s) }));
+  // A ref to the same hotel at another rate or for other dates is this grid's card.
+  const resolve = (id) => { const s = stayById(st, id); const hit = s && pool.find((x) => sameHotel(x, s)); return hit ? hit.id : null; };
+  // The traveler's own pick never folds (a pre-selected card may: the fold names its label).
+  const mine = sel && [...OP.pickedRefs].some((id) => { const s = stayById(st, id); return s && sameHotel(s, sel); });
+  const selId = mine ? ((pool.find((x) => sameHotel(x, sel)) || {}).id || null) : null;
+  const d = drawStep(arr, { kind: 'hotel', scope, cards, picks: recPicks.map((p) => p.offer.id), sel: selId, asked: [...OP.askedRefs], test: hotelTester(all, so), resolve, words: S.brief.text || '' });
+  if (isDefaultDraw(d)) return null;
+  OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
+  return d;
+}
+
+/**
+ * The groups of a grid as HTML: each group a titled radio group of cards (big, regular or compact), a folded one a
+ * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
+ * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
+ */
+function opGroupsHtml(scope, d, kind, hid, cardHtml) {
+  const cls = kind === 'flight' ? 'mflights' : 'mhotels';
+  return `<div class="mgroups">${d.groups.map((g, i) => {
+    const gid = `${hid}_g${i}`;
+    const key = `${scope}|${g.key}`;
+    const open = !g.fold || OP.gopen.has(key);
+    const lab = g.title ? gid : hid;
+    const grid = `<div class="mgrid ${cls}" id="${gid}_p" role="radiogroup" aria-labelledby="${lab}"${open ? '' : ' hidden'}>${g.cards.map((x) => cardHtml(x, g)).join('')}</div>`;
+    const what = `${g.count}${g.labels.length ? ` · ${g.labels.join(', ')}` : ''}`;
+    const head = g.fold
+      ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
+      : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
+    return `<div class="mgroup mg-${esc(g.size || 'regular')}${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
+  }).join('')}</div>`;
+}
+
+/**
+ * The chat's `arrange`: a grid arranged as the traveler asked (it wins over the AI's), back to the AI's with reset,
+ * or the plan's parts moved or folded. View only: no data, price or pick changes. Drawn at once, the cards gliding
+ * to their new places (220 ms; none with reduced motion). Returns its undo.
+ */
+function opArrange(a) {
+  if (!S.result || !a || !isScope(a.scope)) return () => {};
+  if (a.scope === 'plan') return opArrangePlan(a.plan || {});
+  const scope = a.scope;
+  const kind = scopeKind(scope);
+  if (!opNameOf(scope)) return () => {};
+  const chat = opStepChat();
+  const before = { chat: chat[scope], used: OP.stepUsed[scope], had: Object.prototype.hasOwnProperty.call(OP.stepUsed, scope), gopen: [...OP.gopen] };
+  const next = a.reset ? null : normStep(a.arrange, kind);
+  if (!a.reset && !next) return () => {};
+  if (next) chat[scope] = next; else delete chat[scope];
+  if (a.reset) delete OP.stepUsed[scope]; // back to the AI's arrangement (or the default)
+  for (const k of [...OP.gopen]) if (k.startsWith(`${scope}|`)) OP.gopen.delete(k);
+  opSaveStepChat();
+  opShowGrid(scope);
+  return () => {
+    const ch = opStepChat();
+    if (before.chat) ch[scope] = before.chat; else delete ch[scope];
+    if (before.had) OP.stepUsed[scope] = before.used; else delete OP.stepUsed[scope];
+    OP.gopen = new Set(before.gopen);
+    opSaveStepChat();
+    opShowGrid(scope);
+  };
+}
+
+/** Draw a grid again after the chat arranged it: on screen, the cards glide; on another step, the page goes there. */
+function opShowGrid(scope) {
+  const kind = scopeKind(scope);
+  const step = kind === 'flight' ? 'flights' : `hotel:${scope.replace(/^hotels-/, '')}`;
+  const st = mixState();
+  const name = opNameOf(scope);
+  if (kind === 'hotel' && name) catState(st, name).key = 'rec'; // the arranged view is the city's Recommended
+  if (OP.chosen || opStepNow() !== step) { opGoToStep(step); return; }
+  const box = opById('mixWrap');
+  if (!box) return;
+  const first = calmRects(box, '.mcard');
+  redrawMix();
+  calmGlideKeys(box, '.mcard', first);
+  const g = [...box.querySelectorAll('[data-group]')].find((x) => x.dataset.group.startsWith(`${scope}|`));
+  opScrollToPart(g || box.querySelector('.mstep .mixh'));
+}
+
+/** The plan's parts as the chat asked: one moved just before another, some folded or opened. Returns its undo. */
+function opArrangePlan(p) {
+  if (!OP.chosen || !OP.arr) return () => {};
+  const before = JSON.parse(JSON.stringify(OP.arr));
+  let order = [...OP.arr.order];
+  const moved = [];
+  if (p.move) {
+    const next = planMove(order, String(p.move), String(p.before || ''));
+    if (next) { moved.push(...movedParts(order, next)); order = next; }
+  }
+  const unfold = (p.unfold || []).map(String);
+  let collapsed = OP.arr.collapsed.filter((x) => !unfold.includes(x));
+  for (const id of (p.fold || []).map(String)) if (order.includes(id) && id !== 'plans' && !collapsed.includes(id)) collapsed.push(id);
+  if (order.join() === OP.arr.order.join() && collapsed.join() === OP.arr.collapsed.join()) return () => {};
+  OP.arr = { ...OP.arr, order, collapsed, hidden: OP.arr.hidden.filter((x) => !unfold.includes(x)), moved: [...new Set([...OP.arr.moved, ...moved])] };
+  opApplyArrangement({ scroll: moved[0] || unfold[0] || null });
+  opSaveArrangement();
+  return () => { OP.arr = before; opApplyArrangement(); opSaveArrangement(); };
+}
+
+/** The grids for the chat: each one's id, whether it is on screen, who arranged it and its groups (titles, counts, folds). */
+function opGridsDigest() {
+  if (!S.result || !(S.result.plans || []).length) return [];
+  opStepChat();
+  const scopes = [...(S.result.multi ? (S.result.legs || []).map((_, i) => `flights-${i + 1}`) : ['flights']), ...opCities().map((k) => `hotels-${k}`)];
+  return scopes.map((id) => {
+    const used = OP.stepUsed[id];
+    const by = OP.stepChatMap[id] ? 'chat' : used ? used.by || 'ai' : 'default';
+    return { id, ...(!OP.chosen && OP.stepNow.has(id) ? { shown: true } : {}), arranged: by, groups: (OP.stepGroups[id] || []).slice(0, 6) };
+  });
+}
+
+/** A folded part of the plan opened by its row (the traveler's own ask: kept in the tab with the arrangement). */
+function opUnfoldPart(id) {
+  if (!OP.arr || !OP.arr.collapsed.includes(id)) return;
+  OP.arr.collapsed = OP.arr.collapsed.filter((x) => x !== id);
+  opApplyArrangement();
+  opSaveArrangement();
+  const el = opSecEl(id);
+  if (el) calmFade(el);
+}
+
+/** The plan's default: the AI's order and folds for this trip (#57), over the page's usual order; else the usual. */
+function opDefaultArr() {
+  const d = defaultArrangement(OP.present);
+  const plan = OP.chosen && S.result && S.result.arrange ? normPlan(S.result.arrange.plan) : null;
+  if (!plan) return d;
+  const p = planOrder(plan, d.order);
+  return { ...d, order: p.order, collapsed: p.collapsed };
 }
 
 /** "Share this": the link copied (desktop) or shown to copy, and the phone's share sheet. Returns the chat's line. */
@@ -22230,6 +23014,11 @@ function opItemEl(kind, id) {
 /** go_to flight:<id> / hotel:<id>: bring that option into view where it is now, else open the step that lists it (its full list if need be); details opens a hotel's photos and details. */
 function opGoToItem(kind, id, view) {
   const was = S.result ? opStepNow() : null;
+  // Approved item 6: a card the traveler asked to see is never folded (its group opens).
+  if (S.result) {
+    opStepChat(); // the arrangement state is this trip's
+    if (!OP.askedRefs.has(String(id))) { OP.askedRefs.add(String(id)); const g = opItemEl(kind, id); if (g && g.closest && g.closest('.mgfolded')) redrawMix(); }
+  }
   let el = opItemEl(kind, id);
   if (!el && S.result) {
     let step = 'flights';
@@ -22547,7 +23336,8 @@ function opAskHooks() {
     },
     arrangement() {
       if (!OP.arr || !S.result) return null;
-      return arrangementDigest(OP.arr, { available: opAvailable().filter((x) => !OP.arr.order.includes(x)), canBook: Boolean(OP.chosen && opById('bookBtn')) });
+      const grids = opGridsDigest(); // approved item 6: the card grids, who arranged them, their groups
+      return { ...arrangementDigest(OP.arr, { available: opAvailable().filter((x) => !OP.arr.order.includes(x)), canBook: Boolean(OP.chosen && opById('bookBtn')) }), ...(grids.length ? { grids } : {}) };
     },
     /** Without Ask, the first words are the trip: the page reads them (the intake). With Ask, the model decides (plan_trip). */
     intercept(message, live) {
@@ -22590,6 +23380,7 @@ function opAskHooks() {
         (kind === 'flight' ? st.f : st.s)[i] = id;
       } else st[kind === 'flight' ? 'f' : 's'] = id;
       st.note = null;
+      OP.pickedRefs.add(String(id)); // approved item 6: chosen in words, never folded
       opAfterPick(kind, id);
       return () => { st.f = before.f; st.s = before.s; opAfterPick(kind, null); };
     },
@@ -22632,6 +23423,7 @@ function opAskHooks() {
       return true;
     },
     show: opShow,
+    arrange: opArrange, // approved item 6: a grid or the plan arranged as the traveler asked
     go: opGo,
     act: opAct,
     plan: opPlanFromChat,

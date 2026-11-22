@@ -1,0 +1,34 @@
+# The AI owns the page, phase 1 (approved item 6)
+
+_Owner: engineer, for the PL. 2026-11-22. Kamal: "i really want the AI to own the whole page - eventually even dynamic location of flight cards and hotels." North star: a very easy flow, a clean page, the fewest controls, the AI in charge. Principles #57/#58: the model decides from the traveler's words, code checks. Builds on #59/#62 (the AI layout), #93/#94 (show, act), CALM-3 (a late layout never moves the reader), LAYOUT-1 (the layout call is fast)._
+
+## The idea
+Every card grid (a step's flights, each leg's flights, each city's hotels) and the plan are composed from parts with stable ids: cards (`flight:<id>`, `hotel:<id>`), groups (`group:<scope>:<n>`), plan parts (`journey`, `flight`, `stay-<city>`, `costs`, …). One arrangement model (`src/curation/arrange.js`) says how a scope is drawn; the AI layout writes it once per search, the chat changes it on request, and code checks it every time it is drawn.
+
+## What the AI decides (per scope)
+- **Groups and their order:** up to 3 titled groups ("Nonstop", "Quiet and close to Chiado", "Apartments and family rooms"), each with a **basis** (what puts a card in it: nonstop, at most one stop, no overnight, a departure time of day, one airline; for hotels the categories' own tests: closest, 5★, 4★, top rated, best value, free cancellation, family, within budget, a story; or any / our picks), the cards in it (or "every card that fits the basis"), and how big it draws (regular, big, compact).
+- **What is folded:** a group can fold under "Show N more · <the labels inside>", and so can the picks it left out (rest: show or fold).
+- **What stands out:** up to 2 featured cards, each with a short reason in the traveler's terms.
+- **Grouping by a fact** instead (group_by: stops, airline, departure time, neighbourhood, class): code forms the groups and their titles from the data.
+- **Your plan:** the order of its parts and which are folded.
+- Tailored to this traveler from their words: a nonstop-only traveler sees the nonstops first and the rest folded; a family sees family rooms first; a light sleeper's hotels lead with the quiet, close ones.
+
+## What code guarantees (checked every time a scope is drawn; any failure draws the default)
+1. **Only real ids:** a card the step can't offer (unknown, unpriced, failing a check) is dropped; a basis is verified per card (a 1-stop flight never sits in "Nonstop"); an empty group is dropped; with nothing left, the default.
+2. **Numbers from data only:** a group title or a reason with a number that is not in its cards' facts (or the traveler's words) is dropped; titles ≤ 40 characters, reasons ≤ 90, checked like the why lines. A reason that contradicts the card's trade-off line is dropped (code wins).
+3. **Nothing hidden:** every labelled pick (Recommended, Cheapest, Fastest, Nonstop, Best value, Top rated, Closest) stays on the page; at most folded, under a fold that says how many and which labels. "See all" keeps every option.
+4. **Book and the total always reachable:** plan parts are ordered or folded, never hidden; the total bar and Book stay pinned; the price breakdown can fold, never go.
+5. **The traveler wins:** an arrangement asked in the chat replaces the AI's for that scope (the AI never overrides it); the card they have chosen and a card they asked to see are never folded.
+6. **Calm:** a late AI arrangement never moves what the traveler is looking at (CALM-3): a scope already drawn keeps the arrangement it was drawn with until the traveler leaves it; a chat change glides the cards to their new places (220 ms, transform and opacity only, none with reduced motion); no layout shift.
+
+## What stays fixed
+The steps themselves (Flights → each city's hotels → Your plan), the summary and status lines, the progress strip, the cards' contents and prices (code-built), the categories row on a hotel step, "See all", the pinned selection bar, the total bar and Book.
+
+## How it runs
+- **Flights:** one small extra Haiku call (`composeStepArrangement`, thinking off, cached instructions) starts as soon as the flights are judged, while the hotels are still being searched, so the Flights step is drawn arranged when the plans land. ≈ $0.0002–0.0004.
+- **Hotels and the plan:** the existing layout call (after the plans) also returns each city's hotel arrangement and the plan's order; they apply when those steps are drawn (normally after it lands). ≈ +$0.0002.
+- **The chat:** one new free tool, `arrange` (view only, undoable, checked on the server against the results and on the page against what the step can draw): "put the nonstops first", "show me only the 5★ hotels big", "group the hotels by neighbourhood", "move the Porto hotel above the flights on my plan".
+- Kept with the trip (`result.arrange`), so a reopened trip draws the same arrangement; a chat arrangement lives in the tab like `show`'s.
+
+## Phase 2 (not built)
+The AI places parts across steps (a hotel shortlist beside the flight that suits nap time; the Porto hotels next to the flights), picks which category tab opens first, writes the step headings, and composes the plan's head (which facts lead); a "why it's arranged this way" line on request; live evals of the arrangements.

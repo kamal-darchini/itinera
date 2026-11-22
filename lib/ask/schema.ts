@@ -6,6 +6,8 @@
 // Kamal: the chat stays plain and typed: no buttons. Free changes apply when asked; a new search
 // runs only when the traveler says yes in words to the change proposed in the previous reply.
 
+import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_SIZES, ARR_REST } from '../../src/curation/arrange.js';
+
 // The filter ids are the page's own chips (src/curation/rank.js FLIGHT_FILTERS, hotelFilters, HOTEL_SORTS).
 export const ASK_FLIGHT_FILTERS = ['nonstop', 'max1', 'morning', 'noredeye'] as const;
 export const ASK_HOTEL_FILTERS = ['five', 'four', 'freecancel', 'walk'] as const;
@@ -201,6 +203,36 @@ function onePageTools() {
         ready_to_search: { type: 'boolean', description: 'true when they ask for it ("plan a week in…", "find flights", "let\'s do it", a whole trip); false only while they are still deciding ("maybe", "thinking about").' },
       }),
     },
+    {
+      // Approved item 6 (the AI owns the page): one card grid, or the plan's parts, arranged as the traveler asked.
+      name: 'arrange',
+      description: 'Where cards sit: a grid from card_grids, or "plan" (move a part before another, fold or unfold). Groups lead, each with a basis checked on every card; the rest can fold; up to 2 featured. View only, free, undoable; replaces our arrangement (reset: back to ours).',
+      input_schema: {
+        type: 'object', additionalProperties: false, required: ['scope'],
+        properties: {
+          scope: { type: 'string' },
+          group_by: { type: 'string', enum: [...ARR_GROUP_BY_ALL], description: 'Or every card by a fact (area = neighbourhood).' },
+          groups: {
+            type: 'array',
+            items: {
+              type: 'object', additionalProperties: false, required: ['basis'],
+              properties: {
+                title: str('Their terms, no new numbers.'),
+                basis: { type: 'string', enum: [...ARR_BASES] },
+                cards: { type: 'array', items: { type: 'string' }, description: 'Refs; [] = every card that fits.' },
+                fold: { type: 'boolean' },
+                size: { type: 'string', enum: [...ARR_SIZES] },
+              },
+            },
+          },
+          featured: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['card'], properties: { card: { type: 'string' }, reason: { type: 'string' } } } },
+          rest: { type: 'string', enum: [...ARR_REST], description: 'Our other picks.' },
+          move: { type: 'string' }, before: { type: 'string' },
+          fold: { type: 'array', items: { type: 'string' } }, unfold: { type: 'array', items: { type: 'string' } },
+          reset: { type: 'boolean' },
+        },
+      },
+    },
   ];
 }
 
@@ -244,7 +276,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '8. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
       '9. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, the fields already answered, ready_to_search; never ask an answered field again): settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts once nothing is left to settle and they asked to plan or search; if they were only exploring, the page offers it and their go-ahead is plan_trip with ready_to_search true. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
       '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
-      '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach; a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.');
+      '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach; a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.',
+      '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels big" = basis five, size big, rest fold; "group the hotels by neighbourhood" = group_by area; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.');
   }
   return lines.join('\n');
 }

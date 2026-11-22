@@ -12,6 +12,11 @@ _Owner: PM + Designer (for the PL). 2026-11-21. Status: build-ready, next priori
 - **Kamal decides:** (1) the 40/day limit; (2) history in the tab only (recommended) vs kept with the trip in the store (matters with #30); (3) the live eval run (≈ $0.05); (4) Haiku as the model, Sonnet only on evidence.
 
 
+## Speed (READ-1, 2026-11-22): the reply is a tool
+- The reply template is a tool, `reply` (not strict; `readReply` checks it), and every round must call a tool (`tool_choice: any`; at the bound only `reply`). Thinking is off (`thinking: disabled`, effort `low`); the tools and prompt are cached, and the conversation too (top-level `cache_control`), so the reply round reads the snapshot at 0.1×.
+- Why: with the template as a JSON output format beside the tools, Haiku 5.5 often wrote the reply first ("I've opened the Porto hotels") and called no tool, so G2b sent it back: 3 rounds for most actions (prod: 8 of 12 action messages, p50 7.5 s). Turning thinking off alone made it worse (the tool skipped on 5 of 5 actions). As one choice between doing and answering: 2 rounds for every action measured (36 replays, 7 live), no nudge.
+- A reply sent in the same round as tools that only move the page (go_to, choose_option, show, filter_current_results, undo_last_change) is kept when they all worked and G2b holds (one round). Beside any other tool it is left out and the model replies after the results. G2b, its note and the honest line are unchanged; a JSON text reply is still read.
+
 ## Kamal's review (2026-11-21): what changed, and what wins over the text below
 1. **No "Ask about this" links on cards.** The idea is dropped; the chat reads the whole page instead.
 2. **Always in view.** Desktop (≥ 1100 px): the panel is fixed beside the page, which takes the margin, so it never scrolls away and covers no price, total bar or trip bar. Phones: a handle stays pinned at the bottom, above the page's own pinned bars (total bar, mix bar, Book drawer, measured as `--ask-bar`), and the sheet opens over where the traveler is (no jump to the top), stopping above those bars and the keyboard. Checked at 1280, 1100 and 375 px.

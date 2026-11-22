@@ -80,12 +80,12 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   // Kamal (2026-11-22, "the AI can do literally anything"): act, the catch-all on any control the page drew.
   // Approved item 6 (the AI owns the page): arrange, a card grid or the plan's parts as the traveler asks.
   // Compare plans (#97): versions, the trip's versions side by side.
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'versions']);
-  assert.equal(on.length, 17, 'the one page has 17 tools');
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'versions']);
+  assert.equal(on.length, 18, 'the one page has 18 tools (CABIN-2: + cabin_fares)');
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -95,8 +95,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   const extra = estTokens({ t: askTools({ onePage: true }), s: askSystemPrompt({ onePage: true }) }) - estTokens({ t: askTools(), s: askSystemPrompt() });
   // Decision #93 adds go_to, plan_trip and the "what did they mean" line; #94 adds act: still a cached prefix (a cache read is 0.1×).
   // Approved item 6 adds arrange (~550 tokens) and one prompt line (~100): ≈ $0.00003 a message from the cache.
-  // Compare plans (#97) adds versions and line 13 (~520 tokens, cached).
-  assert.ok(extra <= 3800, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // Compare plans (#97) adds versions and line 13 (~520 tokens, cached). CABIN-2 adds cabin_fares and its you_can line (~140, cached).
+  assert.ok(extra <= 3950, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {
@@ -161,7 +161,8 @@ const EVALS: { row: string; screen: string; message: string; tools: any[]; actio
   { row: 'Sort: cheapest hotels first', screen: 'plans', message: 'cheapest hotels first', page: RESULTS_PAGE, tools: [{ name: 'filter_current_results', input: { hotel_sort: 'price' } }], actions: ['filter'] },
   { row: 'Grid / Map: the map view is not on this page yet (said, nothing breaks)', screen: 'plans', message: 'hotels on a map', page: RESULTS_PAGE, tools: [{ name: 'show', input: { steps: [{ do: 'expand', section: 'hotels-map' }] } }], actions: [], ok: false },
   { row: 'Compare ticks: side by side', screen: 'plan', message: 'put the two cheapest hotels side by side', page: PLAN_PAGE, tools: [{ name: 'show', input: { steps: [{ do: 'compare', items: ['hotel:lis-miradouro', 'hotel:lis-casa-graca'] }] } }], actions: ['show'] },
-  { row: 'Cabin: premium economy is a proposal', screen: 'plan', message: 'premium economy', page: PLAN_PAGE, tools: [{ name: 'propose_brief_change', input: { cabin: 'premium_economy' } }], actions: [] },
+  // CABIN-2: a cabin alone on searched results is a fare check per flight (cabin_fares), never a new search; on sample prices it says it can't.
+  { row: 'Cabin: premium economy on results is a fare check, not a search (sample prices: refused in words)', screen: 'plan', message: 'premium economy', page: PLAN_PAGE, tools: [{ name: 'propose_brief_change', input: { cabin: 'premium_economy' } }], actions: [], ok: false },
   { row: 'Nearby dates: offered in words, the yes runs the search', screen: 'plans', message: 'try Oct 2 instead', page: RESULTS_PAGE, tools: [{ name: 'propose_brief_change', input: { start: '2027-10-02' } }], actions: [] },
   { row: 'Back to plans: show the other plans', screen: 'plan', message: 'show the other plans', page: PLAN_PAGE, tools: [{ name: 'show', input: { steps: [{ do: 'focus', section: 'plans' }] } }], actions: ['show'] },
   { row: 'Share: by asking', screen: 'plan', message: 'share this', page: PLAN_PAGE, tools: [{ name: 'share_link', input: {} }], actions: ['share'] },

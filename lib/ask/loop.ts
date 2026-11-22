@@ -137,6 +137,8 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   // Compare plans (#97): the versions tool adds (a proposal, then a search), opens, chooses or drops a version.
   if (said === 'version') return types.has('versions') || proposed;
   if (types.has('versions') && ['show', 'go', 'choose', 'search'].includes(said)) return true;
+  // CABIN-2: another cabin shown on the flights (free, or the fare checks after their yes) is a pick, a view or a check.
+  if (types.has('cabin') && ['choose', 'show', 'search', 'trip', 'act'].includes(said)) return true;
   // act is the catch-all: a reply may name what the control did (moved, chose, showed) when act did it.
   const acted = actions.some((a) => a.type === 'act' && !a.paid);
   if (said === 'search') return types.has('search') || actions.some((a) => a.type === 'act' && a.paid === true);
@@ -340,7 +342,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips, ...(ctx.proposal.note ? { note: ctx.proposal.note } : {}) } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips, ...(ctx.proposal.note ? { note: ctx.proposal.note } : {}), ...(ctx.proposal.kind ? { kind: ctx.proposal.kind } : {}) } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
 }

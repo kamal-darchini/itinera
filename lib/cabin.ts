@@ -15,14 +15,19 @@
 // call, not a search). The run's brief and checks are reused: same flight checks
 // (src/curation/engine.js judgeCabinFlights), same set-aside wishes, same F2 base.
 //
-// 2-city trips: not offered (economy-only, the control is hidden). A cabin there
-// would cost one Ignav call per leg (2–3) per tap, and the legs' stay windows
-// interlock; left for later.
+// CABIN-2 (Kamal: "can we get premium economy or business flight fares? … I asked 3 times"): 2-city
+// trips choose the cabin per leg. POST /api/cabin { run_id, cabin, leg } → that leg's flights in that
+// cabin: ONE Ignav one-way call on a miss, cached per (brief, cabin, leg) for 3 h, judged as the search
+// judged the leg (src/curation/multi.js previewLeg). "Business everywhere" is one call per leg, each its
+// own request (the page states the count before any runs). A leg with no fares in that cabin answers
+// with no flights, and the page says so on that leg. The hotels re-price from the windows the search
+// has; a flight that lands on another day says its hotels aren't priced, never guessed.
 
 import { packJson, snapshotResult } from './trip.ts';
 import { configWithRelaxations, judgeCabinFlights } from '../src/curation/engine.js';
 import { cabinFlightList } from '../src/curation/mix.js';
-import { isMultiCity } from '../src/intake/parse.js';
+import { previewLeg, multiLegs } from '../src/curation/multi.js';
+import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { briefKey, lookup, remember } from './result-cache.ts';
 import { sourcesTag, type SearchDeps } from './orchestrator.ts';
 import { BudgetRefused } from './providers/types.ts';
@@ -36,6 +41,28 @@ export type CabinAnswer = { status: number; body: any };
 const inFlight = new Map<string, Promise<CabinAnswer>>();
 
 const refuse = (status: number, reason: string, message: string): CabinAnswer => ({ status, body: { reason, message } });
+
+/** One cabin's cache key for a run (per leg on 2 cities): the same brief, checks, sources and revision. */
+const cabinCacheKey = (brief: any, configVersion: any, relaxations: string[], cabin: string, legKey: string, sources: any) =>
+  briefKey(brief, { configVersion, relaxations, sources: `cabin:${cabin}${legKey ? `:${legKey}` : ''}|${sourcesTag(sources)}`, revision: process.env.K_REVISION });
+
+/**
+ * CABIN-2: is this cabin (on this leg) priced for the run in the last 3 h? Then showing it costs nothing (the
+ * chat switches at once instead of asking). A read of the cache only; false on any doubt (the chat then asks).
+ */
+export async function cabinPriced(deps: { store: SearchDeps['store']; settings: SearchDeps['settings']; sources: any; data: any; now?: () => number }, runId: string, cabin: string, legKey?: string): Promise<boolean> {
+  try {
+    const run = await deps.store.getRun(runId);
+    if (!run || !run.brief) return false;
+    const snap = await deps.store.getResult(runId);
+    const relaxations = snap?.relaxations || [];
+    const config = configWithRelaxations(deps.data.config, relaxations);
+    const key = cabinCacheKey(run.brief, config.version, relaxations, cabin, legKey || '', deps.sources);
+    return Boolean(await lookup(deps.store, key, (deps.now || Date.now)(), deps.settings.limits.resultCacheMin * 60_000));
+  } catch {
+    return false;
+  }
+}
 
 /** POST /api/cabin as a plain function (the route only parses JSON). Never throws. */
 /** How long a tap waits for a run that is still finishing (its AI layout takes up to 15 s). */
@@ -66,7 +93,16 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   }
   if (!run || run.status !== 'done' || !run.brief) return refuse(404, 'missing', 'No such trip.');
   const brief: any = run.brief;
-  if (isMultiCity(brief)) return refuse(409, 'multi_city', 'Cabin choice is for one-city trips for now.');
+  // CABIN-2: a 2-city trip names the leg ('out', 'between', 'home'); one call for that leg only.
+  const multi = isMultiCity(brief);
+  let leg: any = null;
+  if (multi) {
+    let legs: any[] = [];
+    try { const dates = multiCityDates(brief); legs = dates ? multiLegs(brief, dates) : []; } catch { legs = []; }
+    leg = legs.find((l: any) => l.key === body?.leg) || null;
+    if (!leg) return refuse(400, 'bad_leg', 'Choose which flight: out, between the cities, or home.');
+    if (!source.searchOneWay) return refuse(503, 'no_source', `${name} prices need Ignav, which isn't set up.`);
+  }
 
   // The run's own result: its relaxations, its fastest journeys (F2) and its set-aside wishes.
   let snap: { json: string; relaxations: string[] } | null = null;
@@ -76,7 +112,7 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   const config = configWithRelaxations(deps.data.config, relaxations);
 
   const ttl = deps.settings.limits.resultCacheMin * 60_000;
-  const key = briefKey(brief, { configVersion: config.version, relaxations, sources: `cabin:${cabin}|${sourcesTag(deps.sources)}`, revision: process.env.K_REVISION });
+  const key = cabinCacheKey(brief, config.version, relaxations, cabin, leg ? leg.key : '', deps.sources);
   const started = now();
   const hit = await lookup(deps.store, key, started, ttl);
   if (hit) return { status: 200, body: { ...hit.result, cached: { checked_at: hit.entry.checked_at } } };
@@ -89,11 +125,12 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: deps.settings.limits.hotelsPerSearch } as any,
     };
     const step = async (status: 'done' | 'failed', extra: any) => {
-      try { await deps.store.addStep(runId, { step: 'cabin_flights', status, ms: now() - started, source: source.name, details: { cabin }, at: new Date(now()).toISOString(), ...extra }); } catch { /* the trace is best effort */ }
+      try { await deps.store.addStep(runId, { step: 'cabin_flights', status, ms: now() - started, source: source.name, details: { cabin, ...(leg ? { leg: leg.key } : {}) }, at: new Date(now()).toISOString(), ...extra }); } catch { /* the trace is best effort */ }
     };
     let raws: any[];
     try {
-      raws = await source.search({ ...brief, cabin: { value: cabin, mark: 'set' } }, ctx);
+      const asked = { ...brief, cabin: { value: cabin, mark: 'set' } };
+      raws = leg ? await source.searchOneWay!(asked, leg, ctx) : await source.search(asked, ctx);
     } catch (e: any) {
       if (e instanceof BudgetRefused) {
         await step('failed', { calls: 0, note: `paused: ${e.reason}` });
@@ -103,28 +140,35 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
       }
       recordFailure(source.name, e, now());
       await step('failed', { calls: 1, note: String(e?.message || e).slice(0, 120) });
-      console.warn(`[run ${runId}] cabin ${cabin} failed: ${e?.message || e}`);
+      console.warn(`[run ${runId}] cabin ${cabin}${leg ? ` (${leg.key})` : ''} failed: ${e?.message || e}`);
       return refuse(502, 'provider', failText);
     }
     // A cabin other than the search's: ids are prefixed, so they never match a plan's flight by accident.
     const base = (brief.cabin && brief.cabin.value) || 'economy';
     const tagged = cabin === base ? raws : raws.map((r) => ({ ...r, id: `${cabin}:${r.id}` }));
-    const main = Array.isArray(result?.flights) ? result.flights : [];
-    const flights = judgeCabinFlights(tagged, {
-      brief, config, airports: deps.data.airports, now: started,
-      fastest: main.length ? main[0].fastest_journey_min : null,
-      suspended: new Set(Array.isArray(result?.suspended_toggles) ? result.suspended_toggles : []),
-      cabin: cabin === base ? undefined : cabin,
-    });
+    let flights: any[];
+    if (leg) {
+      // CABIN-2: the leg judged as the search judged it (its checks, its own soft fallback), in this cabin.
+      flights = previewLeg({ brief, config, airports: deps.data.airports, now: started }, { ...leg, raws: tagged }).flights;
+      if (cabin !== base) for (const f of flights) f.cabin = cabin;
+    } else {
+      const main = Array.isArray(result?.flights) ? result.flights : [];
+      flights = judgeCabinFlights(tagged, {
+        brief, config, airports: deps.data.airports, now: started,
+        fastest: main.length ? main[0].fastest_journey_min : null,
+        suspended: new Set(Array.isArray(result?.suspended_toggles) ? result.suspended_toggles : []),
+        cabin: cabin === base ? undefined : cabin,
+      });
+    }
     const list = cabinFlightList(flights, brief);
     const checkedAt = now();
     const answer = {
-      cabin, run_id: runId, checked_at: new Date(checkedAt).toISOString(), source: source.name,
+      cabin, ...(leg ? { leg: leg.key } : {}), run_id: runId, checked_at: new Date(checkedAt).toISOString(), source: source.name,
       looked: flights.length, passed: flights.filter((f: any) => !(f.failures || []).length).length,
       closest: list.closest, flights: list.flights,
     };
     await step('done', { calls: 1, looked: answer.looked, passed: answer.passed });
-    console.log(`[run ${runId}] cabin ${cabin}: ${answer.looked} fares, ${answer.passed} pass`);
+    console.log(`[run ${runId}] cabin ${cabin}${leg ? ` (${leg.key})` : ''}: ${answer.looked} fares, ${answer.passed} pass`);
     // Kept for 3 h under its own id (not a run: #/trip/<id> can't open it).
     try {
       const snapId = crypto.randomUUID();

@@ -93,6 +93,15 @@ function evaluateLeg(input, leg) {
   return { ...leg, flights, good, aside, suspended };
 }
 
+/**
+ * North-star #6, part 2 (first results): one leg's flights as soon as they are in, judged exactly as
+ * runMultiCuration judges them (the trip's own limits, the leg's own soft fallback). Plain code, no call.
+ */
+export function previewLeg(input, leg) {
+  const l = evaluateLeg({ ...input, config: effectiveConfig(input.config, input.brief) }, leg);
+  return { flights: l.flights, good: l.good };
+}
+
 /** One city: stays per window, checked against the city's anchor; soft stay wishes set aside for this city only. */
 function evaluateCity(input, city, windows) {
   const { config, now } = input;

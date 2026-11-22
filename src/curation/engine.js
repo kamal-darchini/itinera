@@ -45,6 +45,33 @@ export function judgeCabinFlights(raws, { brief, config, airports, now, fastest,
   return flights;
 }
 
+/**
+ * North-star #6, part 2 (first results): the flights alone, as soon as they are in and before the
+ * hotels. The same normalizing, flight checks and soft flight wishes set aside (R22) as runCuration's
+ * steps 1–2, so the flights that pass here are the ones the Flights step lists once the plans land.
+ * Plain code, no call. → { flights (every one, with its failures), good (those that pass) }.
+ */
+export function previewFlights(input) {
+  const config = effectiveConfig(input.config, input.brief);
+  const { brief, airports, now } = input;
+  const flights = input.flights.map((r) => normalizeFlight(r, brief, config, airports));
+  const fastest = fastestPerDirection(flights);
+  for (const f of flights) f.fastest_journey_min = fastest;
+  const judge = (susp) => {
+    const ctx = { config, brief, now, fastest, suspended: susp };
+    for (const f of flights) f.failures = flightFailures(f, ctx);
+    return flights.filter((f) => f.failures.length === 0);
+  };
+  let good = judge(new Set());
+  if (flights.length && !good.length) {
+    // As runCuration: each soft flight wish alone, in order (the first that works wins), else all of them.
+    const units = FLIGHT_TOGGLES.filter((n) => isSoft(brief.toggles && brief.toggles[n]));
+    const one = units.find((u) => judge(new Set([u])).length > 0);
+    good = judge(new Set(one ? [one] : units));
+  }
+  return { flights, good };
+}
+
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;

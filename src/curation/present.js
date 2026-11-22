@@ -1129,6 +1129,68 @@ export function searchStepLine(kind, state, e = {}) {
 }
 
 /**
+ * North-star #6, part 2: the chat's calm lines while a search runs, at most one per stage (flights,
+ * stays), each updated in place as the stage moves on. Built from the same rows the page's progress
+ * draws (one source of truth for the stage), with the events' own counts: nothing guessed, no
+ * percentages. A stage with no event yet says nothing; a failed one is left to the outcome line.
+ *   rows:  progressRows() of the page ({ key, state: now|done|failed|todo|skip, looked, passed });
+ *          1 city: flights, live_check, stays, plans; 2 cities: leg:<key>, city:<key>, live_check, plans.
+ *   words: { from, to, anchor } (1 city) or { legs: { out: { from, to }, … }, cities: { <key>: { name, anchor } } }.
+ * → [{ key: 'flights' | 'stays', text, live }] (live: still working, the line ends in "…").
+ */
+export function searchChatLines(rows, words = {}) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const fit = (p) => (p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit your trip`);
+  const out = [];
+  const by = (k) => rows.find((r) => r.key === k) || null;
+  const legs = rows.filter((r) => String(r.key || '').startsWith('leg:') && r.state !== 'skip');
+  const cities = rows.filter((r) => String(r.key || '').startsWith('city:'));
+  if (!legs.length) {
+    // One city.
+    const f = by('flights');
+    const lc = by('live_check');
+    if (f && f.state === 'now') {
+      out.push({ key: 'flights', live: true, text: lc && lc.state === 'now' ? 'Checking live prices on the flights we found…' : `Looking at flights from ${words.from} to ${words.to}…` });
+    } else if (f && f.state === 'done' && num(f.looked) !== null) {
+      const k = num(f.looked);
+      out.push({ key: 'flights', live: false, text: k === 0 ? 'No flights came back for these dates.' : `Found ${n(k, 'flight', 'flights')}${fit(num(f.passed))}.` });
+    }
+    const s = by('stays');
+    const near = words.anchor ? ` near ${words.anchor}` : words.to ? ` in ${words.to}` : '';
+    if (s && s.state === 'now') out.push({ key: 'stays', live: true, text: `Checking hotels${near}…` });
+    else if (s && s.state === 'done' && num(s.looked) !== null) {
+      const k = num(s.looked);
+      const p = num(s.passed);
+      out.push({ key: 'stays', live: false, text: k === 0 ? `No places to stay came back${near}.` : `Found ${n(k, 'place', 'places')} to stay${near}${p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit`}.` });
+    }
+    return out;
+  }
+  // Two cities: one line for every flight leg, one for both cities' stays.
+  const leg = (r) => (words.legs || {})[r.key.slice(4)] || {};
+  const sum = (list, k) => (list.every((r) => num(r[k]) !== null) ? list.reduce((t, r) => t + r[k], 0) : null);
+  const flying = legs.find((r) => r.state === 'now');
+  const landed = legs.filter((r) => r.state === 'done' && num(r.looked) !== null);
+  if (flying) out.push({ key: 'flights', live: true, text: `Looking at flights from ${leg(flying).from} to ${leg(flying).to}…` });
+  else if (landed.length && landed.length === legs.length) {
+    const k = sum(landed, 'looked');
+    out.push({ key: 'flights', live: false, text: `Found ${n(k, 'flight', 'flights')} across ${n(legs.length, 'leg', 'legs')}${fit(sum(landed, 'passed'))}.` });
+  } else if (landed.length) out.push({ key: 'flights', live: true, text: `Found ${n(sum(landed, 'looked'), 'flight', 'flights')} so far…` });
+  const city = (r) => (words.cities || {})[r.key.slice(5)] || {};
+  const staying = cities.find((r) => r.state === 'now');
+  const checked = cities.filter((r) => r.state === 'done' && num(r.looked) !== null);
+  if (staying) {
+    const c = city(staying);
+    out.push({ key: 'stays', live: true, text: `Checking hotels in ${c.name}${c.anchor && c.anchor !== c.name ? `, near ${c.anchor}` : ''}…` });
+  } else if (checked.length && checked.length === cities.length) {
+    const k = sum(checked, 'looked');
+    const p = sum(checked, 'passed');
+    out.push({ key: 'stays', live: false, text: `Found ${n(k, 'place', 'places')} to stay in ${checked.map((r) => city(r).name).join(' and ')}${p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit`}.` });
+  }
+  return out;
+}
+
+/**
  * Polish 3: what a failed or refused search shows. kind:
  *   'cap'      the daily search limit (server "blocked"): no Try again, it would be refused too;
  *   'paused'   searches switched off;

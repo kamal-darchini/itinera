@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, leadParts, nearbyLines,
+  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, leadParts, nearbyLines, searchChatLines,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -33,7 +33,7 @@ import { fmtMoney, fmtDateRange, addDays, fmtTime, nightsBetween, fmtDuration, l
 import { missCaveat, isNearMiss } from '../curation/options.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
-  multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy,
+  multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy, multiParts,
 } from '../curation/present-multi.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
@@ -58,7 +58,7 @@ import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd } from './chat.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
@@ -1181,16 +1181,22 @@ function startSearch(o = {}) {
   S.reopened = false;
   S.nearby = null;
   S.priceChange = null;
+  S.early = {}; // north-star #6, part 2: the first results (flights before hotels), by part
   if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
   const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
-  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
+  // North-star #6, part 2: the flights that fit, as soon as they are in (the one page shows them, read-only).
+  const onFlights = (ev) => { if (token !== S.searchToken || !ev || !Array.isArray(ev.picks) || S.searchState !== 'running') return; S.early = { ...S.early, [String(ev.part || 'trip')]: ev }; if (ONE) opDrawEarly(); };
+  const brief = S.brief;
+  BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, onFlights, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
     if (ONE || location.hash === '#/search') drawProgress();
+    if (ONE) opProgressChat();
   }).then((res) => {
-    if (token !== S.searchToken) return;
+    // Home (or start over) during the search: the run finished on its own; it joins Your trips.
+    if (token !== S.searchToken) { if (ONE) opKeepLeftSearch(token, brief, res); return; }
     if (res.blocked) {
       S.searchState = 'blocked'; S.searchMessage = res.message;
       S.searchFail = searchFailure({ blocked: true, reason: res.reason, message: res.message });
@@ -4890,6 +4896,8 @@ const OP = {
   offered: '', // the brief the "ready to search" offer was said for (said once)
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
   themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
+  gen: 0, // Home: bumped by every fresh start, so a reading still on its way can't bring the trip back
+  left: null, // Home during a search: { token } of the search left running (it joins Your trips when done)
 };
 
 const opById = (id) => document.getElementById(id);
@@ -4938,6 +4946,7 @@ function opSetState(st) {
   op.dataset.state = st;
   opById('opHero').hidden = st !== 'empty';
   document.body.dataset.opState = st;
+  opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
   if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
 }
@@ -5215,12 +5224,15 @@ async function opStartTrip(text, ready = true) {
   OP.ready = ready; OP.offered = '';
   opDraw();
   askWaiting(themeOf(OP.theme).loading);
-  try {
-    const read = await BACKEND.read(S.text, todayLocal());
+  const gen = OP.gen;
+  let read = null;
+  try { read = await BACKEND.read(S.text, todayLocal()); } catch { read = null; }
+  if (gen !== OP.gen) return; // Home while reading: the trip was left
+  if (read) {
     S.brief = read.brief;
     S.intakeNote = read.note || '';
     S.readText = S.text;
-  } catch {
+  } else {
     S.brief = parseTrip(S.text, DATA.places, todayLocal());
     S.intakeNote = '';
     S.readText = null;
@@ -5288,7 +5300,9 @@ async function opFallbackAnswer(message) {
   const text = `${S.text}\n${OP.answers.join('\n')}`;
   let next = null;
   askWaiting(themeOf(OP.theme).loading);
+  const gen = OP.gen;
   try { next = (await BACKEND.read(text, todayLocal())).brief; } catch { next = parseTrip(text, DATA.places, todayLocal()); }
+  if (gen !== OP.gen) return; // Home while reading
   askWaiting('');
   const old = S.brief;
   S.brief = opKeepAnswered(reapplySet(next, old, DATA.places), old);
@@ -5319,13 +5333,114 @@ function opAfterReply(actions, message, heard = '') {
 function opSearchStarted() {
   opSaveDraft();
   opDraw();
+  // Live (backlog 1): the trip check's centred chat could leave the page scrolled; the search's own lines start at the top.
+  window.scrollTo(0, 0);
   OP.searchLine = themeOf(OP.theme).searching || OP_COPY.searching; // round 4: the theme's own words, once
-  askSay(OP.searchLine);
+  opProgressChat();
 }
 
-/** Polish #12: the search's outcome takes the place of its "Searching now" line (no stale turn above it). */
+/**
+ * North-star #6, part 2: the chat's calm lines for the running search: the theme's searching line (or,
+ * once the search runs long, the same slow line the status shows: one voice), then at most one line per
+ * stage, from the same progress rows the page's steps draw, updated in place (chat.js askProgress).
+ */
+function opProgressChat() {
+  if (!ONE || S.searchState !== 'running' || !S.brief) return;
+  const b = S.brief;
+  const multi = isMultiCity(b);
+  let words = {};
+  try {
+    if (multi) {
+      const mp = multiParts(null, b, DATA.places);
+      const origin = cityName(b.origin.value);
+      const [c1, c2] = mp.cities;
+      words = { legs: { out: { from: origin, to: c1.name }, between: { from: c1.name, to: c2.name }, home: { from: c2.name, to: origin } }, cities: Object.fromEntries(mp.cities.map((c) => [c.key, { name: c.name, anchor: c.anchor }])) };
+    } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value };
+  } catch { words = {}; }
+  let lines = [];
+  try { lines = searchChatLines(progressRows(), words); } catch { lines = []; }
+  const slow = !BACKEND.sample && S.searchStartedAt && Date.now() - S.searchStartedAt >= searchSlowAfterMs(multi);
+  askProgress([{ key: 'head', text: slow ? opSearchHint() : (OP.searchLine || OP_COPY.searching), live: true }, ...lines]);
+}
+
+/** Polish #12: the search's outcome takes the place of its searching line; the lines that finished stay above it. */
 function opSayOutcome(text) {
-  if (!askReplaceNote(OP.searchLine || OP_COPY.searching, text)) askSay(text);
+  askProgressEnd(text);
+}
+
+/**
+ * North-star #6, part 2: the first results while the hotels are being checked: the Flights step's own
+ * cards (the same picks, labels and prices the step will show), read-only, under a quiet line that says
+ * what is still being checked. They make way for the real step when the plans land.
+ */
+function opEarlyHtml() {
+  const e = S.early || {};
+  const b = S.brief;
+  if (!b || !Object.keys(e).length) return '';
+  const multi = isMultiCity(b);
+  const c = { brief: b, config: S.config || DATA.config, baseConfig: DATA.config, airports: DATA.airports, now: Date.now(), sample: BACKEND.sample, priceChanges: [], overBudget: [], staysFor: () => [], transferNotes: {} };
+  const n = partyCount(b);
+  const cards = (ev) => `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
+    try { return flightStillHtml(flightCard(p.offer, c), n, p); } catch { return ''; }
+  }).join('')}</div>`;
+  let where = '';
+  let body = '';
+  if (multi) {
+    const mp = multiParts(null, b, DATA.places);
+    where = `in ${mp.cities.map((x) => x.name).join(' and ')}`;
+    body = mp.legs.filter((l) => e[`leg:${l.key}`]).map((l) => `<section class="msec mstep opearlyleg" aria-label="${esc(l.label)}"><h3 class="mixh">${esc(l.label)}</h3>${cards(e[`leg:${l.key}`])}</section>`).join('');
+  } else {
+    where = b.anchor && b.anchor.value ? `near ${b.anchor.value}` : `in ${cityName(b.destination.value)}`;
+    body = e.trip ? cards(e.trip) : '';
+  }
+  if (!body) return '';
+  const st = S.progress.stays || null;
+  const checking = !(st && st.status === 'done') ? `Still checking hotels ${where}. You can choose once they're in.` : "Putting your plans together. You can choose once they're in.";
+  return `<h2 class="oph opearlyh" tabindex="-1">Flights found so far</h2><p class="small ash opearlysub">${esc(checking)}</p>${body}`;
+}
+
+/** One flight card as the Flights step draws it, without its choice (nothing can be chosen before the plans). */
+function flightStillHtml(card, n, pick) {
+  return `<div class="mcard fcard opstill" data-ref="flight:${esc(card.id)}"><div class="fsel">
+    ${pickLabels(pick)}
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+    <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
+    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
+    ${card.caveats.map((x) => `<small class="mcav">${esc(x)}</small>`).join('')}
+  </div></div>`;
+}
+
+/** The first results' section, drawn or refreshed in place while the search runs (never after it). */
+function opDrawEarly() {
+  if (!ONE || S.searchState !== 'running' || opState() !== 'searching') return;
+  const html = opEarlyHtml();
+  let el = opSecEl('early');
+  if (!html) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('section');
+    el.className = 'opsec opearly';
+    el.id = 'sec-early';
+    el.dataset.sec = 'early';
+    el.setAttribute('aria-label', 'Flights found so far');
+    opById('opSecs').appendChild(el);
+    el.innerHTML = html;
+    opReveal(el);
+    return;
+  }
+  el.innerHTML = html;
+}
+
+/**
+ * Home or start over while a search ran: the run went on (the server keeps it either way, and its paid
+ * calls were made), so when it finishes it joins Your trips, and "go back to my results" opens it.
+ */
+function opKeepLeftSearch(token, brief, res) {
+  if (!OP.left || OP.left.token !== token) return;
+  OP.left = null;
+  if (!res || res.blocked || !res.result || !res.runId || !brief) return;
+  try { recordTrip(myTripsStore(), tripEntry({ runId: res.runId, brief, result: res.result, checkedAt: new Date(res.now || Date.now()).toISOString(), places: DATA.places, now: Date.now(), change: null })); } catch { /* the list is a convenience */ }
+  if (!S.result && !(OP.prev && OP.prev.s)) { OP.prev = { runId: res.runId, hash: plansHash(res.runId), title: opTripName(brief) }; opKeepPrev(); }
 }
 
 /** The search ended: results in place (the run's link replaces #/), or what stopped it, in words. */
@@ -5376,6 +5491,7 @@ function opDraw() {
     // Kamal, round 5 (2): while the search runs the page shows only the calm progress; "The plans" comes with real plans.
     const plans = opSecEl('plans');
     if (plans) plans.remove();
+    opDrawEarly(); // north-star #6, part 2: real flights, read-only, once they are in
     opWatchSlowSearch();
     return;
   }
@@ -5403,15 +5519,17 @@ function opWatchSlowSearch() {
     if (token !== S.searchToken || S.searchState !== 'running') return;
     const line = opById('opSearchHint');
     if (line && line.firstChild && line.firstChild.nodeType === 3) line.firstChild.textContent = `${opSearchHint()} `;
+    opProgressChat(); // the chat says the same slow line in place of its searching line (one voice)
   }, left + 50);
 }
 
 function opStop() {
   S.searchToken += 1; // ignore whatever the stopped search still sends
   S.searchState = 'idle';
+  S.early = {};
   OP.autoKey = '';
   opDraw();
-  askSay(OP_COPY.stopped);
+  askProgressEnd(OP_COPY.stopped);
   const c = opById('askIn');
   if (c) c.focus({ preventScroll: true });
 }
@@ -5445,8 +5563,7 @@ function opDropPlanSections() {
   const book = opById('opBook');
   if (book) { book.hidden = true; book.innerHTML = ''; }
   document.body.classList.remove('opbooked');
-  const bar = opById('opProg');
-  if (bar && !S.result) { bar.hidden = true; bar.innerHTML = ''; }
+  if (!S.result) opShowProgress();
 }
 
 // ---- Results and the chosen plan ---------------------------------------------------------------
@@ -5768,15 +5885,39 @@ function opOnChoose(e) {
  * time (under the summary line where that is pinned), outside the sections, so neither scrolling nor
  * the AI's arrangement moves it; it never covers the chat (the chat has its own column or bar).
  */
-function opShowProgress() {
+function opShowProgress(st = opState()) {
   const bar = opById('opProg');
   if (!bar) return;
-  const on = Boolean(S.result && S.result.plans.length);
+  // Kamal (Home): the strip is there in every state past the start page, with Home at its left edge;
+  // the steps join it once there are plans.
+  const on = st !== 'empty' && st !== 'page';
+  const steps = on && Boolean(S.result && S.result.plans.length) && (st === 'results' || st === 'plan');
   bar.hidden = !on;
-  const mini = on && S.brief ? summaryItems(briefChips(S.brief), []).map((x) => x.text).join(' · ') : '';
-  bar.innerHTML = on ? `<div class="opprogrow">${opProgressHtml()}<p class="opmini" title="${esc(mini)}">${esc(mini)}</p></div>` : '';
-  if (on) opWireProgress(bar);
+  let mini = '';
+  try { mini = on && S.brief ? summaryItems(briefChips(S.brief), []).map((x) => x.text).join(' · ') : ''; } catch { mini = ''; }
+  let stepsHtml = '';
+  try { stepsHtml = steps ? opProgressHtml() : ''; } catch { stepsHtml = ''; }
+  bar.innerHTML = on ? `<div class="opprogrow">${opHomeHtml()}${stepsHtml}<p class="opmini" title="${esc(mini)}">${esc(mini)}</p></div>` : '';
+  if (stepsHtml) opWireProgress(bar);
   opPinOffset();
+}
+
+/**
+ * Kamal (2026-11-22): "keep a home button all the way in user journey". A quiet Home at the left of the
+ * pinned strip: the same fresh start as the Itinera mark and the chat's go_to start (opStartOver), so
+ * it has one code path; data-ref="go:start" names it for the chat.
+ */
+const OP_HOME_ICON = '<svg class="ophomeic" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M3.6 9.1 10 3.9l6.4 5.2V16a.9.9 0 0 1-.9.9h-3.4v-4.6H7.9v4.6H4.5a.9.9 0 0 1-.9-.9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+function opHomeHtml() {
+  return `<a class="ophome" id="opHome" href="#/" data-ref="go:start" title="Back to the first page: a new trip">${OP_HOME_ICON}<span>Home</span></a>`;
+}
+
+/** The Itinera mark and Home, in every state: a fresh start (a modified click opens the start page elsewhere, as a link does). */
+function opOnHome(e) {
+  const a = e && e.target && e.target.closest ? e.target.closest('#opHome, header.site .mark') : null;
+  if (!a || e.defaultPrevented || (e.button && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  opStartOver({ quiet: true });
 }
 /** Where the steps bar pins: right under the summary line when the summary is pinned (wide screens), else at the top. */
 function opPinOffset() {
@@ -6189,7 +6330,7 @@ function opOpenTrip(runId, hash) {
   const sum = opById('sec-summary');
   if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = '<span class="opsi op-open">Opening your trip…</span>'; }
   const prog = opById('opProg');
-  if (prog) { prog.hidden = false; prog.innerHTML = '<div class="opprogrow" aria-hidden="true"><ol class="opprog"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>'; }
+  if (prog) { prog.hidden = false; prog.innerHTML = `<div class="opprogrow">${opHomeHtml()}<ol class="opprog" aria-hidden="true"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>`; }
   // Round 5 (2): the outline holds the page's height while the trip loads (a blank line where a heading sits, so
   // nothing jumps), with no "The plans" heading before there are plans.
   opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
@@ -6300,14 +6441,22 @@ function opRestorePrev() {
  */
 function opStartOver(o = {}) {
   const left = opLeaveTrip();
-  S.searchToken += 1; // a search still running is dropped
+  // Home during a search: the run goes on on the server either way (its paid calls are made), so it is
+  // not wasted: when it finishes it joins Your trips, and "go back to my results" opens it.
+  const running = S.searchState === 'running' && S.brief ? { token: S.searchToken, title: opTripName() } : null;
+  OP.left = running ? { token: running.token } : null;
+  S.searchToken += 1; // the page stops listening to a search still running
   S.tripToken += 1;
+  OP.gen += 1; // a reading still on its way belongs to the trip left
+  S.early = {};
   clearTimers();
   if (OP.slowTimer) { clearTimeout(OP.slowTimer); OP.slowTimer = null; }
   Object.assign(S, { brief: null, result: null, runId: null, text: '', readText: null, intakeNote: '', searchState: 'idle', searchFail: null, searchMessage: '', relaxed: [], undo: [], swaps: {}, mix: null, nearby: null, priceChange: null, reopened: false, bookOpen: false, checkedAt: null });
   Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '' });
   opSaveDraft(); // no trip: the tab's draft goes
   askFreshThread(!o.quiet);
+  if (running) askSay(`The search for your ${running.title} keeps going; it will be in Your trips when it's done.`);
+  askWaiting(''); // no "Reading your trip…" left from the trip left
   if ((location.hash || '#/') !== '#/') location.hash = '#/';
   opRoute();
   const box = opById('askIn');
@@ -6624,6 +6773,7 @@ function startOnePage() {
   window.addEventListener('resize', opPinOffset);
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
+  document.addEventListener('click', opOnHome); // Kamal (Home): the mark and Home, one fresh start in every state
   wireShareMenu();
   opShell();
   opThemeSwitch(); // Kamal, round 6 (5)
@@ -6649,7 +6799,7 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null });
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
   startOnePage();

@@ -167,6 +167,8 @@ export function remoteBackend({ sample, data, timing = null }) {
           const ev = JSON.parse(line);
           if (ev.type === 'step') onProgress(ev);
           else if (ev.type === 'run') runId = ev.run_id || runId;
+          // North-star #6, part 2: the first results (the flights that fit, before the hotels).
+          else if (ev.type === 'flights') { if (opts.onFlights) { try { opts.onFlights(ev); } catch { /* the search goes on */ } } }
           else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, message: ev.message };
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {

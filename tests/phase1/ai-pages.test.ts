@@ -69,7 +69,8 @@ test('AP1: the request override `layout: "ai"` is ignored while paid calls are o
 test('P3: the plans are sent before the layout call; the layout follows as its own event; the run log has result_ms', async () => {
   const { calls, first, events, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
   const types = events.map((e) => e.type).filter((t) => t !== 'step');
-  assert.deepEqual(types, ['result', 'layout']);
+  // North-star #6, part 2: the first flights go out before the plans (code only, no call).
+  assert.deepEqual(types, ['flights', 'result', 'layout']);
   assert.equal('layout' in first, false, 'the first result is the default layout');
   const lay: any = events.find((e) => e.type === 'layout');
   assert.equal(lay.run_id, 'run-1');
@@ -85,7 +86,7 @@ test('P3: a failed layout call sends no layout event; the plans stand as sent', 
   const warn = console.warn; console.warn = () => {};
   try {
     const { events, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => ({ status: 500, body: { error: { type: 'api_error', message: 'x' } } }) });
-    assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step'), ['result']);
+    assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step' && t !== 'flights'), ['result']);
     assert.equal(run!.layout!.source, 'default');
   } finally { console.warn = warn; }
 });

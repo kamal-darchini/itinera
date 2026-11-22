@@ -2252,3 +2252,27 @@ body:not([data-op-state="empty"]) .opthsw{display:none}
 /* (4) Where the plans and the plan sit (dense text), the picture steps back a little; it stays in the safe band. */
 .opart .opart-b{transition:opacity var(--dur-drawer) var(--ease)}
 body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-bot{opacity:.6}
+/* ---- North-star #6, part 2 (search progress in the chat) and Kamal's Home ---- */
+/* Home: quiet ash at the left edge of the pinned strip, the theme's ink on hover and focus; a 44 px target. */
+.ophome{display:inline-flex;align-items:center;gap:var(--s-1);flex:none;min-height:44px;padding:0 var(--s-3) 0 0;margin-right:var(--s-1);border-right:1px solid var(--mist);color:var(--ash);font-size:var(--fs-ui);text-decoration:none;transition:color var(--dur-hover) var(--ease)}
+.ophome:hover,.ophome:focus-visible{color:var(--terra)}
+.ophome:focus-visible{outline:2px solid var(--terra);outline-offset:2px;border-radius:var(--r-s)}
+.ophomeic{flex:none}
+/* The search's lines in the chat: the working ones in ash, the finished ones in ink; a new one fades in. */
+.askturn .askprog{margin-bottom:var(--s-1);transition:opacity var(--dur-reveal) var(--ease-out),color var(--dur-hover) var(--ease)}
+.askturn .askprog.asklive{color:var(--ash)}
+.askturn .askprog[data-stage="head"]{margin-bottom:var(--s-2)}
+.askturn .askprog.opin{opacity:.4}
+/* The first results: the Flights step's own cards, read-only (no pointer, no choice) until the plans land. */
+.opearly .mcard.opstill{cursor:default}
+.opearly .fcard .fsel{cursor:default}
+.opearlysub{margin:var(--s-1) 0 0}
+.opearly .opearlyleg{margin-top:var(--s-5)}
+/* Home joins the strip: the steps keep one line and give way first in their picks (an ellipsis; the full pick is in
+   the step's label); the short summary takes only the room that is left. */
+.opprogrow .opprog{flex:0 1 auto;min-width:0;flex-wrap:nowrap}
+.opprogrow .oppi{flex:0 1 auto}
+.opprogrow .oppb{min-width:0;max-width:100%}
+.opprogrow .opps,.opprogrow .oppn{flex:none}
+.opprogrow .oppk{min-width:0}
+.opprogrow .opmini{flex:1 1 0}

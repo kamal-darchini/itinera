@@ -23,9 +23,10 @@
 // run is cut off after ITINERA_RUN_TIMEOUT_MS.
 // ============================================================================
 
-import { runCuration, configWithRelaxations } from '../src/curation/engine.js';
+import { runCuration, configWithRelaxations, previewFlights } from '../src/curation/engine.js';
+import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../src/curation/multi.js';
 import { effectiveConfig } from '../src/curation/prefs.js';
 import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight, stayWindow } from '../src/curation/normalize.js';
@@ -58,6 +59,8 @@ export type SearchEvent =
   | { type: 'layout'; run_id: string; layout: any; result: any }
   // Roadmap #3: cheaper nearby dates (cached fares), after the plans; sent only when there is one.
   | { type: 'nearby'; run_id: string; nearby: NearbyResult }
+  // North-star #6, part 2: the first results, the flights alone before the hotels (part 'trip' or 'leg:<key>').
+  | { type: 'flights'; run_id: string; part: string; looked: number; passed: number; closest: boolean; picks: any[] }
   | { type: 'error'; run_id: string; message: string };
 
 export type SearchDeps = {
@@ -84,6 +87,14 @@ function noteFailure(source: string, e: unknown, at: number) {
 /** The destination's name for a failure message ("Hotels in Lisbon didn't load"). */
 function cityName(data: { places: any }, key: string): string {
   return data.places?.cities?.[key]?.name || key;
+}
+
+/**
+ * North-star #6, part 2: the flights that fit, judged by the same code the plans use, as soon as they
+ * are in (code only, no call). null when they can't be judged on their own; the search goes on as before.
+ */
+function earlyFlights(judge: () => { flights: any[]; good: any[] }, brief: any, config: any): ReturnType<typeof firstFlights> | null {
+  try { return firstFlights(judge(), brief, config); } catch (e: any) { console.warn(`first flights not judged: ${e?.message || e}`); return null; }
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -378,7 +389,10 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       if (rc.added[0].length) rawFlights = [...rawFlights, ...rc.added[0]];
       recheckLinks = rc.links;
     }
-    emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
+    // North-star #6, part 2: the flights that fit go to the page now, while the hotels are searched (no call).
+    const early = fallbackNote ? null : earlyFlights(() => previewFlights({ brief, config, airports: data.airports, now: started, flights: rawFlights }), brief, config);
+    emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, ...(early ? { passed: early.passed } : {}), source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
+    if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: 'trip', ...early });
 
     // 3. Stays, per stay window (landing date → return date).
     const counts = new Map<string, { w: StayWindow; n: number }>();
@@ -522,8 +536,12 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       const t = now();
       try {
         legRaws.push(await sources.flights.searchOneWay(brief, leg, ctx));
-        // Polish 3: a leg that answered is done on the Searching screen now (its "fit" count comes after curation).
-        part(`leg:${leg.key}`, 'done', { looked: legRaws[legRaws.length - 1].length });
+        // Polish 3: a leg that answered is done on the Searching screen now. North-star #6, part 2: with its
+        // "fit" count and its first flights, judged as the plans will judge them (code only, no call).
+        const raws = legRaws[legRaws.length - 1];
+        const early = earlyFlights(() => previewLeg({ brief, config, airports: data.airports, now: ctx.now }, { ...leg, raws }), brief, config);
+        part(`leg:${leg.key}`, 'done', { looked: raws.length, ...(early ? { passed: early.passed } : {}) });
+        if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: `leg:${leg.key}`, ...early });
       } catch (e: any) {
         noteFailure(sources.flights.name, e, now());
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;

@@ -59,11 +59,19 @@ const askEsc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&
 export function askReplyHtml(t, avatar = '') {
   // One page: a line the page itself says (a trip-check question, "Searching now", a link) has no source line.
   const isNote = (p) => p.source === 'note';
-  const parts = (t.parts || []).map((p) => (isNote(p) ? `<p class="askpart asknote1">${askEsc(p.text)}</p>` : `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`)).join('');
+  const parts = (t.parts || []).map((p) => (isNote(p) ? askNoteHtml(p) : `<p class="askpart">${askEsc(p.text)}<small class="asksrc">${askEsc(ASK_SOURCE_LINES[p.source] || ASK_SOURCE_LINES.missing)}</small></p>`)).join('');
   // One page: the theme's avatar beside the AI's turns (decorative).
   const av = avatar ? `<span class="opav" aria-hidden="true">${askEsc(avatar)}</span>` : '';
-  if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage">${av}${parts}</div>`;
+  // North-star #6, part 2: the search's progress turn (its lines update in place while it is live).
+  const prog = t.prog ? ` data-prog="${t.prog === 'live' ? 'live' : 'done'}"` : '';
+  if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage"${prog}>${av}${parts}</div>`;
   return `<div class="askturn askai">${av}<p class="asklbl">${askEsc(ASK_COPY.label)}</p>${parts}</div>`;
+}
+
+/** One line the page says; a search progress line carries its stage (and "live" while it works). */
+function askNoteHtml(p) {
+  const stage = p.stage ? ` data-stage="${askEsc(p.stage)}"` : '';
+  return `<p class="askpart asknote1${p.stage ? ' askprog' : ''}${p.live ? ' asklive' : ''}"${stage}>${askEsc(p.text)}</p>`;
 }
 
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
@@ -215,14 +223,28 @@ export function askBarOffset(doc = document, vh = window.innerHeight || 0) {
 
 // ---- The live panel ----------------------------------------------------------------------------
 
-const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '' };
+const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null };
 const askStore = () => { try { return window.sessionStorage; } catch { return null; } };
 const askById = (id) => document.getElementById(id);
 const askDocked = () => (window.innerWidth || 0) >= ASK_DOCK_MIN;
 const ASK_FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function askLoad(store, key) {
-  try { const v = JSON.parse(store.getItem(key) || '[]'); return Array.isArray(v) ? v.slice(-ASK_KEEP) : []; } catch { return []; }
+  try { const v = JSON.parse(store.getItem(key) || '[]'); return Array.isArray(v) ? askSettled(v.slice(-ASK_KEEP)) : []; } catch { return []; }
+}
+
+/**
+ * North-star #6, part 2: a thread read back from the tab has no search running, so a progress turn
+ * left live (a reload mid-search) keeps only its finished lines; one with none left goes.
+ */
+function askSettled(turns) {
+  const out = [];
+  for (const t of turns) {
+    if (!t || t.prog !== 'live') { out.push(t); continue; }
+    const parts = (t.parts || []).filter((p) => !p.live && p.stage !== 'head').map(({ live, ...p }) => p);
+    if (parts.length) out.push({ ...t, prog: 'done', parts });
+  }
+  return out;
 }
 function askSave(store, key, turns) {
   try { store.setItem(key, JSON.stringify(turns.slice(-ASK_KEEP))); } catch { /* full or blocked: the thread stays in memory */ }
@@ -230,7 +252,7 @@ function askSave(store, key, turns) {
 
 /** Tests only: forget the panel, so the next startAsk() draws it into a fresh page. Returns the state. */
 export function askReset() {
-  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '' });
+  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null });
   return ASK;
 }
 
@@ -735,6 +757,82 @@ export function askReplaceNote(oldText, newText) {
   return true;
 }
 
+/**
+ * North-star #6, part 2: the search's calm progress in the conversation. One turn, started with the
+ * search, holds at most one line per stage (lines: [{ key, text, live }], 'head' first: the theme's
+ * searching line, or the slow line); each call updates that turn in place (no new turns, no flood),
+ * wherever it is in the thread, and the traveler can keep chatting below it. The page's own scroll
+ * stays where the reader is: it follows only a log that was already at its end.
+ */
+export function askProgress(lines) {
+  if (!ASK.started || !ASK.one) return;
+  const parts = (lines || []).filter((l) => l && l.text).map((l) => ({ text: String(l.text), source: 'note', stage: String(l.key), ...(l.live ? { live: true } : {}) }));
+  let t = ASK.prog && ASK.turns.includes(ASK.prog) ? ASK.prog : null;
+  if (!t) {
+    t = { role: 'itinera', parts, actions: [], proposal: null, prog: 'live' };
+    ASK.prog = t;
+    ASK.turns.push(t);
+    askSaveNow();
+    askDraw();
+    return;
+  }
+  if (JSON.stringify(t.parts) === JSON.stringify(parts)) return;
+  t.parts = parts;
+  askSaveNow();
+  const log = askById('askLog');
+  const el = log && log.querySelector('[data-prog="live"]');
+  if (!el) { askDraw(); return; }
+  const atEnd = (log.scrollHeight || 0) - (log.scrollTop || 0) - (log.clientHeight || 0) < 32;
+  const have = new Map([...el.querySelectorAll('[data-stage]')].map((p) => [p.getAttribute('data-stage'), p]));
+  let prev = null;
+  for (const p of parts) {
+    let line = have.get(p.stage);
+    if (!line) {
+      line = document.createElement('p');
+      line.setAttribute('data-stage', p.stage);
+      if (askCalm()) { line.className = 'opin'; requestAnimationFrame(() => requestAnimationFrame(() => line.classList.remove('opin'))); }
+      el.insertBefore(line, (prev ? prev.nextElementSibling : el.querySelector('[data-stage]')) || null);
+    }
+    have.delete(p.stage);
+    line.classList.add('askpart', 'asknote1', 'askprog');
+    line.classList.toggle('asklive', Boolean(p.live));
+    if (line.textContent !== p.text) line.textContent = p.text;
+    prev = line;
+  }
+  for (const gone of have.values()) gone.remove();
+  askStripDraw();
+  if (atEnd) askScrollEnd();
+}
+
+/** Motion is welcome (the new line fades in); none with reduced motion. */
+function askCalm() {
+  try { return !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
+}
+
+/**
+ * The search ended (results, nothing found, a failure, Stop): its progress turn keeps only the lines
+ * that finished (real counts), the working ones and the searching line go, and the outcome follows: in
+ * the same turn when it is still the last one, else as a new line at the end. Nothing is said after this.
+ */
+export function askProgressEnd(outcome) {
+  const t = ASK.prog;
+  ASK.prog = null;
+  if (!ASK.started) return;
+  const i = t ? ASK.turns.indexOf(t) : -1;
+  if (i < 0) { if (outcome) askSay(outcome); return; }
+  t.prog = 'done';
+  t.parts = (t.parts || []).filter((p) => !p.live && p.stage !== 'head').map(({ live, ...p }) => p);
+  if (i === ASK.turns.length - 1) {
+    if (outcome) t.parts.push({ text: String(outcome), source: 'note' });
+    if (!t.parts.length) ASK.turns.pop();
+    askSaveNow();
+    askDraw();
+    return;
+  }
+  if (!t.parts.length) ASK.turns.splice(i, 1);
+  if (outcome) askSay(outcome); else { askSaveNow(); askDraw(); }
+}
+
 /** The latest exchange: the traveler's last message and what came after it (the reply). */
 function askLastExchange() {
   let i = ASK.turns.length - 1;
@@ -750,6 +848,9 @@ export function askFreshThread(withLast = true) {
   if (!ASK.started) return;
   const carry = withLast ? askLastExchange() : [];
   for (const t of carry) delete t.widget;
+  ASK.prog = null; // a search the page left goes on without its lines (north-star #6)
+  ASK.token += 1; // a reply still on its way belongs to the old conversation
+  ASK.pending = false;
   ASK.key = askKey(null);
   ASK.turns = carry;
   ASK.status = '';
@@ -763,6 +864,7 @@ export function askThreadFor(runId, withLast = true) {
   const store = askStore();
   const kept = store ? askLoad(store, askKey(runId)) : [];
   const carry = withLast ? askLastExchange() : [];
+  ASK.prog = null;
   ASK.key = askKey(runId);
   ASK.turns = [...kept.map((t) => ({ ...t, widget: undefined })), ...carry].slice(-ASK_KEEP);
   ASK.status = '';

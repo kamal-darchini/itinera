@@ -3,8 +3,9 @@
 
 import { parseTrip, sampleRouteFor, isMultiCity, multiCityDates } from '../intake/parse.js';
 import { searchSample, searchSampleOneWay, sampleCityStays } from '../search/sample-adapter.js';
-import { runCuration, configWithRelaxations } from '../curation/engine.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../curation/multi.js';
+import { runCuration, configWithRelaxations, previewFlights } from '../curation/engine.js';
+import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../curation/multi.js';
+import { firstFlights } from '../curation/rank.js';
 import { normalizeFlight } from '../curation/normalize.js';
 import { currentSplit, validSplit, sameSplit, shiftPlan, cityTwoWindows, rebuildSplit } from '../curation/split.js';
 import { searchNote } from '../curation/present.js';
@@ -80,10 +81,13 @@ export function localBackend(data, opts = {}) {
         ['stays', { looked: result.counts.stays.looked, passed: result.counts.stays.passed, note: searchNote(result, 'stay') || (toggleDrop ? `Set aside ${toggleDrop.count} stay${toggleDrop.count === 1 ? '' : 's'}: ${toggleDrop.label.replace(/^Stays: /, '').replace(/^./, (c) => c.toLowerCase())}.` : '') }],
         ['plans', { passed: result.plans.length }],
       ];
+      // North-star #6, part 2: the flights that fit go out before the hotels, as the server sends them.
+      const early = (() => { try { return firstFlights(previewFlights({ brief, config: opts.config, airports: data.airports, now, flights: found.flights }), brief, opts.config); } catch { return null; } })();
       for (const [step, info] of steps) {
         onProgress({ step, status: 'running' });
         await pause(wait);
         onProgress({ step, status: 'done', ...info });
+        if (step === 'flights' && early && early.picks.length && opts.onFlights) opts.onFlights({ type: 'flights', part: 'trip', ...early });
       }
       await pause(wait);
       later(result, opts);
@@ -175,6 +179,11 @@ export function localBackend(data, opts = {}) {
       onProgress({ step: 'part', part, status: 'running' });
       await pause(wait);
       onProgress({ step: 'part', part, status: 'done', looked: p.looked, passed: p.passed });
+      // North-star #6, part 2: each leg's first flights as it lands, as the server sends them.
+      if (p.type === 'leg' && opts.onFlights) {
+        const leg = legs.find((l) => l.key === p.key);
+        try { const early = firstFlights(previewLeg({ brief, config: opts.config, airports: data.airports, now }, leg), brief, opts.config); if (early.picks.length) opts.onFlights({ type: 'flights', part, ...early }); } catch { /* the search goes on */ }
+      }
     }
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);

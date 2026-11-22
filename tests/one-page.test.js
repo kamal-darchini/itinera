@@ -983,13 +983,13 @@ test('Round 5 (2): while the search runs there is no "The plans" (no heading, ou
       assert.equal(document.getElementById('sec-plans'), null, `${when}: no plans section`);
       assert.doesNotMatch(op.textContent, /The plans/, `${when}: no "The plans" anywhere on the page`);
       assert.equal(op.querySelector('.skel'), null, `${when}: no outline of the plans`);
-      assert.ok(document.getElementById('opProg').hidden, `${when}: no steps bar`);
+      assert.equal(document.querySelector('#opProg .opprog'), null, `${when}: no steps bar (the strip holds only Home)`);
       assert.ok(document.getElementById('progBody') && document.getElementById('stop'), `${when}: the progress and Stop`);
     };
     noPlans('first search');
     await until(() => state() === 'results', 'results');
     assert.ok(document.getElementById('sec-plans'), 'the plans come with real plans');
-    assert.ok(!document.getElementById('opProg').hidden, 'and the steps bar with them');
+    assert.ok(!document.getElementById('opProg').hidden && document.querySelector('#opProg .opprog'), 'and the steps bar with them');
   } finally { dom.restore(); }
   // A search started again from the results (the typed yes) drops the old plans until the new ones land.
   const PROP = '55555555-2222-4333-8444-555555555555';

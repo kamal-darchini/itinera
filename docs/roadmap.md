@@ -1,5 +1,16 @@
 # Itinera roadmap
 
+## Approved backlog (Kamal, 2026-11-22): build in this order, after his round 6 feedback
+Kamal approved items 1–5 of the PL's proposal ("your backlog 1-5 are good. 6-10, ignore"). This list wins over everything below. All are on the one-page version (`next`), desktop first, no new cost.
+
+1. **Search progress in the chat.** Calm progress lines in the chat while a search runs, and the first results on the page as soon as they arrive (north-star #6, part 2).
+2. **Close the chat's last gaps.** By chat: swap a flight or hotel on 2-city plans, change the nights split, show the hotel map, check prices again.
+3. **Calm motion, no jumps.** Smooth fold and unfold as steps finish and the page changes; fix the last layout shift when a saved trip opens (0.03–0.08 at 1280).
+4. **Chat remembered per trip.** Reopening a trip brings its conversation back, from the store, not only the tab (north-star #7).
+5. **One-line trade-off on each option.** A code-built line against the cheapest: "+$496 for a 5★ rated 9.8; same flight".
+
+Ignored (Kamal): one-tap example trips, reusing a recent identical search, price source and age, the calendar file and partner summary, making the one page the main link. Still waiting for his ask: more trip questions by chat, live chat evals, trains, the rating question, nearby dates.
+
 ## North-star queue (Kamal, 2026-11-21): this list wins over the older items below
 North star: a very easy flow, a clean and sleek UI, the fewest buttons and controls, and the AI in charge of changing the page whenever the traveler asks.
 

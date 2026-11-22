@@ -182,7 +182,7 @@ Source lines shown: our_data "From the offers" · listing "From the hotel's list
 - **G3 Facts check:** per part, a price, clock time, duration, rating, temperature, phone or URL (the `hasUnvouchedFact` patterns + duration and °C/°F) must appear, normalised, in the snapshot or this message's tool results; otherwise the part is dropped and "We left out a figure we couldn't check. Prices and times on this page come from the offers." is added. Cites with unknown ids are dropped.
 - **G4 Limits:** 40 messages/day (`ITINERA_ASK_PER_DAY`, store daily counter), the Anthropic $2/day and $50/month caps (each round reserves its worst case and settles to `usage`), the LiteAPI cap for `get_hotel`, the kill switch (`ITINERA_SEARCH_ENABLED=false` stops Ask). A refused message makes no call.
 - **G5 Loop bounds:** ≤ 4 tool calls and ≤ 4 model rounds per message, 25 s total; at the bound the model is asked for its final reply with what it has. `max_tokens` 1,200 per round, timeout 12 s per round, one retry on timeout/5xx, never on 429.
-- **History:** sessionStorage `itinera.ask.<run_id | 'home'>`, 20 turns kept, 6 sent; follows the thread onto a new run; nothing in Firestore. **Run log:** `ask: {screen, rounds, tools[], ms, usd, tokens, dropped_parts, proposal: free|paid|none}`.
+- **History:** sessionStorage `itinera.ask.<run_id | 'home'>`, follows the thread onto a new run. **Since north-star #7 (2026-11-22, decision #95):** 100 turns kept; 6 sent in full plus `earlier` (one code-made line for the turns before them: their words, what was done; ≤ 900 characters; `earlier_in_chat` in the snapshot, dropped first at the cap). Each trip's thread is also kept in the store per signed-in traveler (`run_results/chat_<run>_<owner>`, GET/POST `/api/runs/:id/chat`, `lib/chat-thread.ts`): saved a moment after each turn settles (one retry, then logged), drawn again as it was when the trip reopens anywhere (no model call), the newer of the tab's and the store's copy winning. Only what was shown is kept (no proposal or confirmation ids, refs or components; the reopened trip's opener line is said fresh, never kept). Read only by its owner (401 / 403), so a shared link shows the plan only. **Run log:** `ask: {screen, rounds, tools[], ms, usd, tokens, dropped_parts, proposal: free|paid|none}`.
 
 ## Cost per message
 Prefix (system + tools ≈ 2,000 tokens) cached; snapshot ≈ 3,000; each tool result ≤ 800; output ≤ 400 + thinking at effort `low`.
@@ -229,7 +229,7 @@ At 40 messages a day, Haiku's worst case is $0.16 (8% of the $2/day cap); Sonnet
 
 ## Cross-cutting acceptance
 - **AC-C10 (cost):** the run log has rounds, tools and `usd`; the snapshot of the largest fixture is ≤ 3,000 tokens; each round reserves through the cost guard.
-- **AC-C11 (flow):** the thread follows Home → trip → Plans → Plan and onto a new run; ≤ 6 turns sent; nothing in Firestore.
+- **AC-C11 (flow):** the thread follows Home → trip → Plans → Plan and onto a new run; ≤ 6 turns sent in full (+ the `earlier` line); each trip's own thread is kept in the store for its owner and comes back on reopening (north-star #7, `tests/chat-memory.test.js`, `tests/phase1/chat-thread.test.ts`).
 - **AC-C12 (layout):** 1280 px docked, no price covered; 375 px and 200% zoom a sheet, no horizontal scroll. PL browser check on the canary.
 - **AC-C13 (keyboard, contrast, copy):** Tab/Enter/Esc with focus return, sheet traps focus, ≥ 4.5:1; the forbidden-string test passes in every panel state; schemas have no unions and pass the size guard.
 

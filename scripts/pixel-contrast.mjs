@@ -8,7 +8,11 @@
 // antialiased edge doesn't count). WCAG 2.2 AA: 4.5:1, or 3:1 for large text (24 px, or 18.7 px bold).
 //
 //   node scripts/pixel-contrast.mjs [--base http://localhost:3100] [--out DIR] [--sizes 1280,1520]
-//        [--schemes light,dark] [--themes classic,coastal,alpine,desert,city]
+//        [--schemes light,dark] [--themes classic,coastal,alpine,desert,city] [--arrange FILE] [--reopen FILE,…]
+//   --arrange  an arrangement ({ steps, plan }) added to the sample search's plans, as the AI layout sends it; a
+//              step's first folded group is then opened and measured too (`flights-open`).
+//   --reopen   saved trips (GET /api/runs/<id>/trip bodies) opened by their link (the store is stubbed) and walked
+//              through every step, a window at a time: the AI's arrangement as a real search drew it.
 //
 // Local only, sample data: --base must be localhost and /api/health must say paid_calls_enabled:false.
 // Every request to another host is aborted except Google Fonts. Playwright: `playwright(-core)` from here
@@ -28,6 +32,10 @@ const SIZES = list('sizes', '1280,1520').map(Number);
 const SCHEMES = list('schemes', 'light,dark');
 const THEMES = list('themes', 'classic,coastal,alpine,desert,city');
 const TRIP = 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in, walkable, nonstop if we can.';
+const ARRANGE = opt('arrange', '') ? JSON.parse(fs.readFileSync(path.resolve(opt('arrange', '')), 'utf8')) : null;
+const REOPEN = list('reopen', '').map((f) => JSON.parse(fs.readFileSync(path.resolve(f), 'utf8')));
+/** The sample search's answer with the arrangement in its plans, as the AI sends it. */
+const withArrangement = (ndjson) => ndjson.split('\n').map((line) => { try { const e = JSON.parse(line); if ((e.type === 'result' || e.type === 'layout') && e.result && !e.result.arrange) e.result.arrange = ARRANGE; return JSON.stringify(e); } catch { return line; } }).join('\n');
 
 const die = (m) => { console.error(`pixel-contrast: ${m}`); process.exit(2); };
 const host = new URL(BASE).hostname;
@@ -127,6 +135,56 @@ async function check(page, view, tag, report) {
   console.log(`${tag} ${view}: ${res.length} lines, ${fails.length} under the line${worst ? ` (lowest ${worst.ratio} "${worst.text}")` : ''}`);
 }
 
+/** A step's first folded group, opened and measured where it is (the fold row and what it opened). */
+async function openFold(page, view, tag, report) {
+  const fold = page.locator('#mixWrap .mgfold[aria-expanded="false"]').first();
+  if (!(await fold.count())) return;
+  await fold.scrollIntoViewIfNeeded().catch(() => {});
+  await page.evaluate(() => window.scrollBy(0, -160));
+  await fold.click().catch(() => {});
+  await check(page, view, tag, report);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** The page a window at a time, from the top (each window under the pinned strip). */
+async function windows(page, view, tag, report, max = 8) {
+  const H = await page.evaluate(() => document.documentElement.scrollHeight);
+  const vh = await page.evaluate(() => innerHeight);
+  for (let y = 0, k = 0; y < H && k < max; y += vh - 160, k++) { await page.evaluate((yy) => window.scrollTo(0, yy), y); await check(page, `${view}-${k}`, tag, report); }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** A saved trip by its link (store stubbed), walked through its steps: flights, each hotel, the plan. */
+async function walkSaved(trip, w, scheme, theme, tag, report) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: w <= 1300 ? 800 : 950 }, colorScheme: scheme });
+  await ctx.route('**/*', (r) => { const u = new URL(r.request().url()); return [host, 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname) || u.protocol === 'data:' ? r.continue() : r.abort(); });
+  const page = await ctx.newPage();
+  await page.addInitScript((t) => { try { sessionStorage.clear(); localStorage.setItem('itinera.theme', t); } catch { /* fine */ } }, theme);
+  await page.route('**/api/prefs', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { theme } }) : r.fulfill({ status: 204, body: '' })));
+  await page.route(`**/api/runs/${trip.id}/trip`, (r) => r.fulfill({ json: trip }));
+  await page.route(`**/api/runs/${trip.id}/chat`, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { ok: true, turns: [], at: 0 } }) : r.fulfill({ status: 204, body: '' })));
+  const name = `saved-${trip.id.slice(0, 8)}`;
+  try {
+    await page.goto(`${BASE}/#/trip/${trip.id}`);
+    if (!['results', 'plan'].includes(await waitState(page, ['results', 'plan'], 30000))) return;
+    await page.waitForTimeout(900);
+    await windows(page, `${name}-flights`, tag, report);
+    await openFold(page, `${name}-flights-open`, tag, report);
+    for (let i = 1; i <= 3; i++) {
+      const review = page.locator('#mixReview');
+      if ((await review.count()) && (await review.isEnabled())) break;
+      const cont = page.locator('#mixWrap [data-step^="hotel"]').last();
+      if (!(await cont.count())) break;
+      await cont.click(); await page.waitForTimeout(800);
+      await windows(page, `${name}-hotel${i}`, tag, report);
+      await openFold(page, `${name}-hotel${i}-open`, tag, report);
+    }
+    const review = page.locator('#mixReview');
+    if ((await review.count()) && (await review.isEnabled())) { await review.click(); await page.waitForTimeout(1200); }
+    if ((await state(page)) === 'plan') await windows(page, `${name}-plan`, tag, report, 10);
+  } finally { await ctx.close(); }
+}
+
 const chromium = await loadChromium();
 const h = await (await fetch(`${BASE}/api/health`)).json().catch(() => null);
 if (!h || h.paid_calls_enabled !== false) die('the server must run with paid calls off (sample data).');
@@ -144,7 +202,7 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
   await page.addInitScript((t) => { try { sessionStorage.clear(); localStorage.setItem('itinera.theme', t); } catch { /* fine */ } }, theme);
   await page.route('**/api/prefs', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { theme } }) : r.fulfill({ status: 204, body: '' })));
   let release = null;
-  await page.route('**/api/search', async (r) => { const res = await r.fetch(); const body = await res.body(); await new Promise((x) => { release = x; setTimeout(x, 30000); }); return r.fulfill({ response: res, body }); });
+  await page.route('**/api/search', async (r) => { const res = await r.fetch(); const body = ARRANGE ? withArrangement(String(await res.body())) : await res.body(); await new Promise((x) => { release = x; setTimeout(x, 30000); }); return r.fulfill({ response: res, body }); });
   await page.goto(`${BASE}/#/`);
   await waitState(page, ['empty'], 90000);
   await page.waitForTimeout(800);
@@ -167,6 +225,7 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
     await check(page, 'flights', tag, report);
     await page.evaluate(() => window.scrollTo(0, 600));
     await check(page, 'flights-down', tag, report);
+    await openFold(page, 'flights-open', tag, report);
     for (let i = 0; i < 6 && (await state(page)) === 'results'; i++) {
       const review = page.locator('#mixReview');
       if ((await review.count()) && (await review.isEnabled())) { await review.click(); await page.waitForTimeout(1000); break; }
@@ -183,6 +242,7 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
     }
   }
   await ctx.close();
+  for (const trip of REOPEN) await walkSaved(trip, w, scheme, theme, tag, report);
 }
 await browser.close();
 fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 1));

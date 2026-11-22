@@ -105,10 +105,15 @@ function mapLeg(leg: any) {
       to: s.arrival_airport,
       dep: dep.local, dep_tz: dep.offset,
       arr: arr.local, arr_tz: arr.offset,
+      // Kamal round 6: the cabin of each flight, only when Ignav lists it per segment (it may not).
+      ...(typeof (s.cabin_class ?? s.cabin) === 'string' ? { cabin: String(s.cabin_class ?? s.cabin) } : {}),
     };
   });
   return { segments };
 }
+
+/** Kamal round 6: a fare brand only as Ignav names it ("Basic Economy"); none is ever made up. */
+const brandOf = (v: any): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
 /** One Ignav itinerary → raw flight. */
 export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): RawFlight {
@@ -136,6 +141,9 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
     // PM-10: children were searched as adults, so their fare is the adult fare (an upper bound).
     children_priced_as_adults: CHILDREN_AS_ADULTS && brief.travelers.children.length > 0,
     bags: {},
+    // Kamal round 6: the fare's cabin as Ignav states it, and its fare brand if Ignav names one.
+    ...(typeof it.cabin_class === 'string' ? { cabin_class: it.cabin_class } : {}),
+    ...(brandOf(it.fare_brand ?? it.fare_name) ? { fare_brand: brandOf(it.fare_brand ?? it.fare_name) } : {}),
     directions,
   };
 }
@@ -275,7 +283,11 @@ export function mapRecheck(body: any, ignavId: string, brief: Brief, observedAt:
   if (!legOk(it.outbound) || (oneWay ? Boolean(it.inbound) : !legOk(it.inbound))) return no('other_shape');
   if (!sameCabin(it, brief)) return no('other_cabin');
   try {
-    return { flight: { ...mapIgnavItinerary({ ...it, ignav_id: ignavId }, brief, observedAt), rechecked: true }, link, why: 'back' };
+    // Kamal round 6: the links priced exactly at this fare name it ("Basic Economy"); kept only when they agree.
+    const names = new Set((body.booking_options || []).flatMap((o: any) => (o && Array.isArray(o.links) ? o.links : []))
+      .filter((l: any) => l && l.price && l.price.amount === it.price.amount && brandOf(l.fare_name)).map((l: any) => brandOf(l.fare_name)));
+    const brand = !brandOf(it.fare_brand ?? it.fare_name) && names.size === 1 ? { fare_brand: [...names][0] } : {};
+    return { flight: { ...mapIgnavItinerary({ ...it, ignav_id: ignavId, ...brand }, brief, observedAt), rechecked: true }, link, why: 'back' };
   } catch {
     return no('other_shape');
   }

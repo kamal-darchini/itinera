@@ -2,6 +2,13 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## One page, Kamal round 6 (2026-11-22, `next` rev 00160, no traffic)
+- **A picture for every theme:** each theme is now an original illustration drawn in the page (inline SVG, nothing downloaded): Coastal a lighthouse, a sailboat and gulls over layered sea; Alpine ranges with snow, pines, a lit cabin and a lake; Desert dunes, a low sun, saguaros and a camel caravan; City lights a skyline with a bridge, lit windows, a moon and stars; Classic a paper map with a compass rose, the logo's dotted route with a plane, and a stamp. The picture's base keeps every text ≥ 4.5:1 in light and dark (checked on the real pixels: 230 views, 13,180 text lines, none below); its richer accents show only beside the column on the start page and fade once the chat docks. Scenes: `docs/design/themes.md`.
+- **Search rounds in the theme:** the working step's round is a small scene of the theme (a plane on a dotted ring, waves in a porthole, a sun behind a ridge, a turning sun, windows coming on); finished steps fill with the theme's ink. Still with reduced motion.
+- **The cabin on every flight:** "Air Canada · 1 stop · Economy" on the cards, under the price in the full list, in the folded Flights row and on Your plan's flight lines; the fare brand when the source names one ("Basic Economy" on a re-checked Ignav fare), "Mixed cabins" when the flights differ.
+- **Bigger prices on Your plan:** the total 34 px (was 20), the flight's fare and each hotel's price 24 px, other plans' parts 20 px, the per-person line and the breakdown 16 px; the pinned bar keeps its height.
+- **A quiet look switch on the start page:** the theme's emoji and name at the right of the header; a small list of the five looks; a pick applies at once and is kept. Spend ≈ $0.003.
+
 ## One page, Kamal round 5 (2026-11-22, `next` rev 00157, no traffic)
 - **Themes you can see:** each theme paints the page in its own soft colour and draws its scene at full strength in a pastel of its hue (about 2× as visible in light, 2.5–2.8× in dark; light can't double the old 7% without dropping text below 4.5:1). Cards, bars and the chat stay solid.
 - **A calm search:** only the progress and Stop while it runs; "The plans" appears with the plans.

@@ -20,6 +20,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 // Dependency order: each module only uses names from modules above it.
 const MODULES = [
   'src/curation/time.js',
+  'src/curation/cabin-label.js',
   'src/curation/labels.js',
   'src/curation/normalize.js',
   'src/curation/checks.js',
@@ -54,6 +55,7 @@ const MODULES = [
   'src/ui/takeaway.js',
   'src/ui/rating.js',
   'src/ui/onepage.js',
+  'src/ui/art.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

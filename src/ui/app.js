@@ -55,6 +55,8 @@ import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
+import { flightCabinLabel } from '../curation/cabin-label.js';
+import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast } from './chat.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
@@ -1381,7 +1383,8 @@ function drawProgress() {
     const e = (r.key && S.progress[r.key]) || { looked: typeof r.looked === 'number' ? r.looked : undefined, passed: typeof r.passed === 'number' ? r.passed : undefined };
     const line = r.state === 'skip' ? r.passed : S.searchState !== 'running' && r.state === 'todo' ? 'Not reached' : kind ? searchStepLine(kind, r.state, e) : r.passed;
     const note = r.note && r.state !== 'failed' && r.note !== line ? r.note : '';
-    return `<li class="step s-${r.state}"><span class="si" aria-hidden="true"></span><span class="sb">
+    // Kamal, round 6: on the one page the working step's round is the theme's own small scene (art.js).
+    return `<li class="step s-${r.state}"><span class="si" aria-hidden="true">${ONE && r.state === 'now' ? searchMarkSvg() : ''}</span><span class="sb">
       <span class="sn">${esc(r.name)}<span class="sr"> (${words[r.state] || 'waiting'})</span></span>
       ${r.sub ? `<small class="ss">${esc(r.sub)}</small>` : ''}
       <span class="sl">${esc(line || '')}${note ? `<span class="snote"> · ${esc(note)}</span>` : ''}</span>
@@ -2149,10 +2152,10 @@ function lineHtml(items, label) {
 }
 
 /** R62 + #65: the plan's flight, one horizontal line per direction, captioned with its airline. */
-function timelineHtml(tl) {
+function timelineHtml(tl, cabin = '') {
   return `<div class="tl">${tl.directions.map((d) => `<div class="tld${d.head ? ' tdir' : ''}">
     ${d.head ? `<p class="tdh">${esc(d.head)}</p>` : ''}
-    <p class="tlcap"><span class="strong">${esc(d.head ? d.sub : d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}</p>
+    <p class="tlcap"><span class="strong">${esc(d.head ? d.sub : d.caption)}</span>${d.airline ? `<span class="strong"> · ${esc(d.airline)}</span>` : ''}${cabin ? `<span class="tlcab"> · ${esc(cabin)}</span>` : ''}</p>
     ${lineHtml(d.line, d.caption)}
   </div>`).join('')}</div>`;
 }
@@ -2160,7 +2163,7 @@ function timelineHtml(tl) {
 /** R62: fare for the party, bags, the price-checked label and "View on … ↗", once under the timeline (one ticket). */
 function flightFactsHtml(body, n) {
   return `<dl class="ffacts">
-    <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span>${sub(body.fare.sub)}</dd></div>
+    <div><dt>Fare for ${esc(String(n))}</dt><dd class="num pprice"><span class="strong">${body.fare.old ? `<s>${esc(body.fare.old)}</s> ` : ''}${esc(body.fare.main)}</span>${sub(body.fare.sub)}</dd></div>
     <div><dt>Bags</dt><dd>${esc(body.bags.main)}${sub(body.bags.sub)}</dd></div>
     <div><dt>Price checked</dt><dd>${sourceCell(body.source)}</dd></div>
   </dl>`;
@@ -2567,7 +2570,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
   return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span></span>
+    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
     ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
@@ -2698,7 +2701,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
     <span class="mra"><span class="strong">${esc(card.airline)}</span>${pickLabels(pick)}${inPlansHtml(rec)}</span>
     <span class="mrd">${card.dirs.map((d) => `<span class="mrdl">${flightLineHtml(d, true)}<small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
-    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}</span>
+    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}${card.cabin ? `<small class="mcab">${esc(card.cabin)}</small>` : ''}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}
   </label><span class="mrc">${cmp}</span></div>`;
 }
@@ -4067,9 +4070,9 @@ function wirePhotos(root = app()) {
 function stayFactsHtml(groups) {
   // Designer audit: "Hotel class 2★"; the source's "as listed on …" moves from a subline to the title.
   const isClass = (x) => x.label === 'Hotel class';
-  const ddAttr = (x) => (isClass(x) ? `${x.main === 'Class not listed' ? ' class="ash"' : ''}${x.sub ? ` title="${esc(classTitle(x.sub))}"` : ''}` : '');
-  const item = (x) => `<div><dt>${esc(x.label)}</dt><dd${ddAttr(x)}>${x.source ? sourceCell(x.source) : `${esc(planWords(x.main))}${isClass(x) ? '' : sub(planWords(x.sub))}`}</dd></div>`;
-  return `<div class="sfacts">${groups.map((g) => `<section class="sg"><h5>${esc(g.group)}</h5><dl>${g.items.map(item).join('')}</dl></section>`).join('')}</div>`;
+  const ddAttr = (x, g) => (isClass(x) ? `${x.main === 'Class not listed' ? ' class="ash"' : ''}${x.sub ? ` title="${esc(classTitle(x.sub))}"` : ''}` : g.group === 'Price' && !x.source ? ' class="num pprice"' : ''); // Kamal round 6: the stay's price, larger
+  const item = (x, g) => `<div><dt>${esc(x.label)}</dt><dd${ddAttr(x, g)}>${x.source ? sourceCell(x.source) : `${esc(planWords(x.main))}${isClass(x) ? '' : sub(planWords(x.sub))}`}</dd></div>`;
+  return `<div class="sfacts">${groups.map((g) => `<section class="sg"><h5>${esc(g.group)}</h5><dl>${g.items.map((x) => item(x, g)).join('')}</dl></section>`).join('')}</div>`;
 }
 
 /** #65: another plan's stay as one short row (name, class, walk, reviews, price, Choose); the full sheet on tap. */
@@ -4332,12 +4335,13 @@ function renderMultiPlan(key) {
   const book = multiBookPanel(plan, b, places, c);
   // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
   // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
+  const legCabin = (g) => flightCabinLabel((plan.flights || []).find((f) => f.id === g.id) || {}, b); // Kamal round 6
   const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir" id="pLeg-${esc(g.key)}">
     <p class="tdh">${esc(legName)}</p>
-    <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}</p>
+    <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}${legCabin(g) ? `<span class="tlcab"> · ${esc(legCabin(g))}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
     <dl class="ffacts">
-      <div><dt>Fare for ${esc(String(n))}</dt><dd class="num"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
+      <div><dt>Fare for ${esc(String(n))}</dt><dd class="num pprice"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
       <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
       <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
     </dl>
@@ -4553,7 +4557,7 @@ function renderPlan(key) {
     flight_timeline: `<div class="sect" id="pFlight">
           <div class="sect-h"><h4>Flight</h4></div>
           ${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
-          ${timelineHtml(ft.timeline)}
+          ${timelineHtml(ft.timeline, flightCabinLabel(plan.flight, b))}
           ${flightFactsHtml(ft.current, n)}
           ${ft.others.length ? `<div class="fother">
             <h5>Flights from your other plans</h5>
@@ -4885,6 +4889,7 @@ const OP = {
   ready: false, // the traveler asked to plan or search (Kamal, 2026-11-22): only then does the first search start
   offered: '', // the brief the "ready to search" offer was said for (said once)
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
+  themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
 };
 
 const opById = (id) => document.getElementById(id);
@@ -4933,6 +4938,8 @@ function opSetState(st) {
   op.dataset.state = st;
   opById('opHero').hidden = st !== 'empty';
   document.body.dataset.opState = st;
+  const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
+  if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
 }
 
 /** The summary line: read-only (no tab stop), redrawn on any brief change (AC-N7). */
@@ -5071,22 +5078,96 @@ function opMountWidget(box, kind) {
 
 // ---- Themes (Kamal, round 2): a small token set each, remembered per user ----------------------
 const OP_THEME_KEY = 'itinera.theme';
+const OP_WELCOME = 'Welcome. Pick a look you like for your trips; you can change it any time by asking.';
 function opApplyTheme(id) {
   const t = themeOf(id);
   OP.theme = t.id;
   document.documentElement.dataset.opTheme = t.id;
   askAvatar(t.emoji);
+  opDrawArt(t.id);
+  opThemeSwitchShow();
 }
-/** Apply and keep a theme (per user, and in this browser). The chat's go_to theme uses it without a line of its own. */
-function opSetTheme(id) {
+
+/** Kamal, round 6: the theme's picture behind the page (src/ui/art.js): one fixed layer, drawn once per theme. */
+function opDrawArt(id) {
+  const body = document.body;
+  if (!body) return;
+  let el = opById('opArt');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'opart';
+    el.id = 'opArt';
+    el.setAttribute('aria-hidden', 'true');
+    body.prepend(el);
+  }
+  if (el.dataset.t === id) return;
+  el.dataset.t = id;
+  el.innerHTML = artHtml(id);
+}
+
+// ---- Kamal, round 6 (5): a quiet look switch on the start page ---------------------------------------
+// The theme's emoji and name at the right of the header (ash; the theme's ink on hover and focus). It opens
+// the five looks as one radio group; a pick applies at once and is kept like a pick in the chat (this tab and
+// /api/prefs). Shown on the start page only (CSS): later, "change theme" in the chat does it.
+const OP_SWITCH_CHEVRON = '<svg class="opthbc" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 6.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function opThemeSwitch() {
+  const head = document.querySelector('header.site');
+  if (!head || opById('opThemeSw')) return;
+  const box = document.createElement('div');
+  box.className = 'opthsw';
+  box.id = 'opThemeSw';
+  box.innerHTML = `<button type="button" class="opthb" id="opThemeBtn" aria-expanded="false" aria-controls="opThemePop"></button>
+    <fieldset class="opthpop" id="opThemePop" hidden><legend class="sr">Pick a look</legend>${OP_THEMES.map((t) => `<label class="opthpi"><input type="radio" class="opthpr" name="opthsw" value="${esc(t.id)}"><span class="opthsws" data-t="${esc(t.id)}" aria-hidden="true"></span><span aria-hidden="true">${esc(t.emoji)}</span><span>${esc(t.name)}</span></label>`).join('')}</fieldset>`;
+  head.appendChild(box);
+  const btn = opById('opThemeBtn');
+  const pop = opById('opThemePop');
+  const open = (on, focus) => {
+    pop.hidden = !on;
+    btn.setAttribute('aria-expanded', String(on));
+    if (on) {
+      const cur = [...pop.querySelectorAll('.opthpr')].find((r) => r.checked);
+      if (focus && cur) cur.focus();
+    } else if (focus) btn.focus();
+  };
+  btn.addEventListener('click', () => open(pop.hidden, true));
+  pop.querySelectorAll('.opthpr').forEach((r) => r.addEventListener('change', () => { if (r.checked) opSetTheme(r.value); }));
+  // A pointer pick (or Enter) closes the list; arrow keys move through the looks and show each at once.
+  pop.addEventListener('click', (e) => { if (e.detail > 0 && e.target && e.target.closest && e.target.closest('.opthpi')) setTimeout(() => open(false, true), 0); });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); open(false, true); }
+    else if (e.key === 'Enter' && e.target && e.target.classList && e.target.classList.contains('opthpr')) { e.preventDefault(); open(false, true); }
+  });
+  box.addEventListener('focusout', (e) => { if (!pop.hidden && e.relatedTarget && !box.contains(e.relatedTarget)) open(false, false); });
+  document.addEventListener('click', (e) => { if (!pop.hidden && e.target && !box.contains(e.target)) open(false, false); });
+  opThemeSwitchShow();
+}
+/** The switch says the look on screen: "🌊 Coastal" (its name for screen readers says what it does). */
+function opThemeSwitchShow() {
+  const btn = opById('opThemeBtn');
+  if (!btn) return;
+  const t = themeOf(OP.theme);
+  btn.innerHTML = `<span class="opthbe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthbn">${esc(t.name)}</span>${OP_SWITCH_CHEVRON}`;
+  btn.setAttribute('aria-label', `Look: ${t.name}. Change the look`);
+  for (const r of document.querySelectorAll('#opThemePop .opthpr')) r.checked = r.value === t.id;
+}
+/** Apply and keep a theme (per user, and in this browser); a look picked in this tab wins over the store's answer. */
+function opKeepTheme(id) {
   const t = themeOf(id);
+  OP.themePicked = true;
   opApplyTheme(t.id);
   try { localStorage.setItem(OP_THEME_KEY, t.id); } catch { /* the tab keeps it */ }
   if (BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: t.id })).catch(() => {});
   return t;
 }
+/** A look picked in the switch, or by the chat (go_to theme + a theme id): applied and kept; the first-visit picker in the chat has its answer. */
+function opSetTheme(id) {
+  const t = opKeepTheme(id);
+  askEndWidget('theme');
+  askUnsay(OP_WELCOME);
+  return t;
+}
 function opPickTheme(id, skipped = false) {
-  const t = opSetTheme(id);
+  const t = opKeepTheme(id);
   askEndWidget('theme');
   askSay(skipped ? `${t.emoji} Classic for now. Say "change theme" any time.` : `${t.emoji} ${t.name} it is. Say "change theme" any time.`);
 }
@@ -5097,15 +5178,16 @@ async function opLoadTheme() {
   if (id) opApplyTheme(id);
   // Polish #10: on a first visit the picker is drawn with the page (not after the store answers), so nothing
   // below it jumps; if the store already knows this traveler's theme, it applies and the picker goes.
-  const WELCOME = 'Welcome. Pick a look you like for your trips; you can change it any time by asking.';
   const asked = !id && !S.result;
-  if (asked) { opApplyTheme('classic'); askSay(WELCOME, { widget: 'theme' }); }
+  if (asked) { opApplyTheme('classic'); askSay(OP_WELCOME, { widget: 'theme' }); }
+  OP.themePicked = false;
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
+  if (OP.themePicked) return; // round 6: a look picked while the store answered wins (nothing stale applied or saved)
   if (saved && saved.theme) {
     opApplyTheme(saved.theme);
     try { localStorage.setItem(OP_THEME_KEY, themeOf(saved.theme).id); } catch { /* fine */ }
-    if (asked) askUnsay(WELCOME);
+    if (asked) askUnsay(OP_WELCOME);
     return;
   }
   if (id && BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ theme: themeOf(id).id })).catch(() => {});
@@ -5628,7 +5710,8 @@ function opFoldText(step) {
       const d0 = cards[0].dirs[0];
       const stops = S.result.multi ? `${fl.length} flights` : cards[0].dirs.map((d, i) => `${d.stops.replace(/ via .*/, '')} ${i === 0 ? 'out' : 'back'}`).join(', ');
       const airlines = [...new Set(cards.map((x) => x.airline))].join(', ');
-      return [airlines, `${d0.day} ${d0.from} ${d0.dep} → ${d0.to}`, stops, fmtMoney(fl.reduce((t, f) => t + f.total, 0))].join(' · ');
+      const cabins = [...new Set(cards.map((x) => x.cabin).filter(Boolean))].join(', '); // Kamal round 6
+      return [airlines, cabins, `${d0.day} ${d0.from} ${d0.dep} → ${d0.to}`, stops, fmtMoney(fl.reduce((t, f) => t + f.total, 0))].filter(Boolean).join(' · ');
     }
     if (step.id.startsWith('hotel:')) {
       const i = step.city || 0;
@@ -6074,6 +6157,7 @@ function opRoute() {
     opTeardown();
     if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else renderAbout();
     document.body.dataset.opState = 'page';
+    if (opById('opThemeSw')) opById('opThemeSw').hidden = true;
     window.scrollTo(0, 0);
     askRouteOne();
     return;
@@ -6542,6 +6626,7 @@ function startOnePage() {
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   wireShareMenu();
   opShell();
+  opThemeSwitch(); // Kamal, round 6 (5)
   // A reload before the first search: the draft trip (its answers included) comes back from the tab.
   const h = location.hash || '#/';
   const draft = (h === '#/' || h === '#/trip' || h === '') && !S.brief && opLoadDraft();

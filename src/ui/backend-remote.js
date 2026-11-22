@@ -291,9 +291,10 @@ export function remoteBackend({ sample, data, timing = null }) {
      * CABIN-2: a 2-city trip names the leg ('out' | 'between' | 'home'): 1 call for that leg only.
      * → { ok: true, flights, closest, checked_at } | { ok: false, message }. Never throws.
      */
-    async searchCabin(runId, cabin, leg) {
+    async searchCabin(runId, cabin, leg, o = {}) {
       try {
-        const res = await fetch('/api/cabin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run_id: runId, cabin, ...(leg ? { leg } : {}) }) });
+        // o.cachedOnly: the server's 3 h copy or nothing (a cabin version reopened), never a call.
+        const res = await fetch('/api/cabin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run_id: runId, cabin, ...(leg ? { leg } : {}), ...(o && o.cachedOnly ? { cached_only: true } : {}) }) });
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !Array.isArray(body.flights)) return { ok: false, reason: body.reason || 'error', message: body.message || '' };
         return { ok: true, flights: body.flights, closest: Boolean(body.closest), checked_at: body.checked_at || null };

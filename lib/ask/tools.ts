@@ -60,12 +60,12 @@ export type AskAction =
   | { type: 'versions'; what: string; do: 'add' | 'board' | 'close' | 'choose' | 'remove'; version?: string; rows?: string[]; add?: VersionAdd[]; proposal_id?: string }
   // CABIN-2: the flights named shown in another cabin, as the page's cabin control does (a fare check per flight
   // not priced yet, only after their typed yes: run_search; free when every one is priced). legs [] on 1 city.
-  | { type: 'cabin'; what: string; cabin: string; legs: string[]; proposal_id?: string };
+  | { type: 'cabin'; what: string; cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version'; proposal_id?: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string };
 export type ActStep = { ref: string; op: string; value: string; label: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). recheck: the same trip, fresh prices. */
-export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[]; versions?: VersionAdd[]; note?: string; kind?: 'cabin'; cabin?: { cabin: string; legs: string[] } };
+export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[]; versions?: VersionAdd[]; note?: string; kind?: 'cabin'; cabin?: { cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version' } };
 /** A destructive control the model asked about (remove a trip, clear the list, sign out), kept until the traveler's yes (or 30 min). */
 export type Confirm = { id: string; steps: ActStep[]; what: string; at: number; used: boolean };
 
@@ -635,18 +635,23 @@ async function cabinFaresTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const base = (c.brief && c.brief.cabin && c.brief.cabin.value) || 'economy';
   const city = (k: string) => c.data.places?.cities?.[k]?.name || k;
   const route = (k: string) => { const l = all.find((x) => String(x.key) === k); return l ? `${city(l.from)} → ${city(l.to)}` : k; };
-  const what = `${name} on ${multi ? legs.map(route).join(', ') : 'your flight'}`.slice(0, 200);
+  // Kamal: "AI chat said cannot compare economy and premium economy": compare keeps the flights and prices both;
+  // version puts that cabin beside the trip on the board (same dates and hotels).
+  const mode: 'show' | 'compare' | 'version' = input.mode === 'compare' || input.mode === 'version' ? input.mode : 'show';
+  if (mode !== 'show' && cabin === base) return err(`${name} is the trip's own cabin: name the other cabin to compare with it (premium_economy, business…).`, label);
+  const where = multi ? legs.map(route).join(', ') : 'your flight';
+  const what = (mode === 'version' ? `${name} beside your trip (same dates and hotels)` : mode === 'compare' ? `${name} prices next to ${CABIN_LABELS[base] || 'Economy'} on ${where}` : `${name} on ${where}`).slice(0, 200);
   const need: string[] = [];
   for (const k of multi ? legs : ['']) if (cabin !== base && !(await cabinPriced(c, c.runId, cabin, k || undefined))) need.push(k);
   if (!need.length) {
-    c.actions.push({ type: 'cabin', what, cabin, legs });
+    c.actions.push({ type: 'cabin', what, cabin, legs, ...(mode !== 'show' ? { mode } : {}) });
     return { label, content: { done: what, fare_checks: 0, note: 'Already priced: the page shows it now (free). Say so in one sentence.' } };
   }
   const n = need.length;
   const line = `This checks ${name.toLowerCase()} fares on ${multi ? `${n} flight${n === 1 ? '' : 's'}` : 'your flight'} (${n} search${n === 1 ? '' : 'es'}).`;
   const id = randomUUID();
   const at = c.now ? c.now() : Date.now();
-  const p: Proposal = { id, chips: [what], ops: [], run_id: c.runId, at, used: false, kind: 'cabin', cabin: { cabin, legs }, note: line };
+  const p: Proposal = { id, chips: [what], ops: [], run_id: c.runId, at, used: false, kind: 'cabin', cabin: { cabin, legs, mode }, note: line };
   try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
   c.proposal = p;
   return { label, content: { proposal_id: id, needs_yes: true, fare_checks: n, flights: multi ? need.map(route) : ['your flight'], note: `Nothing has been checked yet. ${line} The rest of the trip stays as it is. Say that and ask whether to go ahead; if their next message says yes, call run_search with this proposal_id.` } };
@@ -666,7 +671,7 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
   if (p.cabin) {
     // CABIN-2: fare checks for the flights named (one Ignav call each not priced yet), not a search: the trip stays.
     try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The fare check could not start just now.', label); }
-    c.actions.push({ type: 'cabin', what: p.chips.join('; '), cabin: p.cabin.cabin, legs: p.cabin.legs, proposal_id: id });
+    c.actions.push({ type: 'cabin', what: p.chips.join('; '), cabin: p.cabin.cabin, legs: p.cabin.legs, ...(p.cabin.mode && p.cabin.mode !== 'show' ? { mode: p.cabin.mode } : {}), proposal_id: id });
     return { label, content: { started: true, done: p.chips, note: 'The page checks those fares now and shows them on each flight (a flight with none in that cabin says so and keeps its own). Say so in one sentence.' } };
   }
   if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC. The trip is unchanged.", label);

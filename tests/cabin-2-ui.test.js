@@ -46,6 +46,9 @@ function start(o = {}) {
   localStorage.setItem('itinera.theme', 'classic');
   const { brief, result } = twoCity();
   const b = localBackend(DATA);
+  const searched = [];
+  const rawSearch = b.search.bind(b);
+  b.search = (...a) => { searched.push(a[0]); return rawSearch(...a); };
   const cabinCalls = [];
   b.searchCabin = async (runId, cabin, leg) => {
     cabinCalls.push([runId, cabin, leg]);
@@ -57,7 +60,8 @@ function start(o = {}) {
   };
   if (o.script) b.ask = async (body) => ({ ok: true, body: { parts: [{ text: o.script.text, source: 'trip' }], cites: [], actions: o.script.actions, proposal: null, tools: [] } });
   const { S } = onePageTestStart({ data: DATA, backend: b, onePage: true }, `#/trip/${RUN}`, { brief, result, runId: RUN, now: NOW, text: 'Lisbon and Porto', sample: false, checkedAt: new Date(NOW).toISOString() });
-  return { dom, S, cabinCalls, result };
+  S.cabins = { runId: null, map: {} }; // each test is a fresh tab (the page's state is module-wide; the run id is the same)
+  return { dom, S, cabinCalls, result, searched };
 }
 const groups = () => [...document.querySelectorAll('#mixWrap .cabseg')];
 const btn = (leg, cabin) => document.querySelector(`#mixWrap [data-cableg="${leg}"][data-cabin="${cabin}"]`);
@@ -163,5 +167,64 @@ test('CABIN-2 chat: the cabin action (after the yes) prices only the flights nam
     assert.ok(!/^premium_economy:/.test(S.mix.f[1]), 'the hop is untouched');
     const log = document.getElementById('askLog').textContent;
     assert.match(log, /Porto → Seattle: No premium economy on this flight route\. It stays Economy\./);
+  } finally { dom.restore(); }
+});
+
+// ---- Kamal: "AI chat said cannot compare economy and premium economy" ---------------------------------------
+
+/** Send one message through the chat (the stub answers with o.script). */
+function say(text) {
+  const box = document.getElementById('askIn');
+  box.value = text;
+  const e = new Event('keydown', { bubbles: true });
+  e.key = 'Enter';
+  e.target = box;
+  box.dispatchEvent(e);
+}
+const usd = (n) => '$' + Number(n).toLocaleString('en-US');
+
+test('CABIN-2 compare: after the yes, one call per flight; the flights stay Economy, every card shows both prices, the chat line says each difference', async () => {
+  const { dom, S, cabinCalls } = start({ script: { text: 'Here are both cabins side by side.', actions: [{ type: 'cabin', what: 'Premium economy prices next to Economy', cabin: 'premium_economy', legs: [], mode: 'compare' }] } });
+  try {
+    const picks = [...S.mix.f];
+    say('yes');
+    await until(() => /Seattle → Lisbon: Economy \$[\d,]+ · Premium economy \$[\d,]+ \(\+\$[\d,]+\)\./.test(document.getElementById('askLog').textContent), 'the compare line');
+    assert.deepEqual(cabinCalls.map((c) => c[2]).sort(), ['between', 'home', 'out'], 'one call per flight');
+    assert.deepEqual(S.mix.f, picks, 'the flights stay as they were');
+    for (let i = 0; i < S.mix.m.legs.length; i++) assert.equal(checked(i), 'economy');
+    const both = [...document.querySelectorAll('#mixWrap .mcabs')].map((x) => x.textContent);
+    assert.ok(both.length >= 3, both.length + ' cards with both prices');
+    assert.ok(both.every((t) => /^Economy \$[\d,]+ · Premium economy \$[\d,]+$/.test(t)), both[0]);
+    // The prices are that flight's own (the same flight numbers, 3x in the stub).
+    const out = S.result.legs[0].flights.find((f) => f.id === picks[0]);
+    assert.ok(document.getElementById('askLog').textContent.includes('Economy ' + usd(out.total) + ' · Premium economy ' + usd(out.total * 3)));
+    // The switch is one tap, free once priced.
+    btn(0, 'premium_economy').click();
+    await until(() => checked(0) === 'premium_economy', 'switched');
+    assert.equal(cabinCalls.length, 3, 'no new call');
+  } finally { dom.restore(); }
+});
+
+test('CABIN-2 version: "compare my trip in economy vs premium economy" is a version on the board (same hotels, no search), with the cabin row and the total and per-person difference; choosing it is free', async () => {
+  const { dom, S, cabinCalls, searched } = start({ script: { text: 'Premium economy is beside your trip now.', actions: [{ type: 'cabin', what: 'Premium economy beside your trip', cabin: 'premium_economy', legs: [], mode: 'version' }] } });
+  try {
+    say('yes');
+    await until(() => document.querySelectorAll('#sec-versions .vhead').length === 2, 'the board with 2 columns');
+    assert.equal(cabinCalls.length, 3, 'only the per-flight cabin calls');
+    assert.equal(searched.length, 0, 'no search: the hotels are the trip\'s own');
+    const heads = [...document.querySelectorAll('#sec-versions .vhead')].map((h) => h.textContent);
+    assert.ok(heads.some((t) => /Premium economy/.test(t)), heads.join(' | '));
+    const board = document.getElementById('sec-versions').textContent;
+    assert.match(board, /Cabin/);
+    assert.match(board, /\+\$[\d,]+/, 'the total difference');
+    assert.match(board, /each/, 'per person');
+    const sameLine = (document.querySelector('#sec-versions .vsame') || { textContent: '' }).textContent;
+    assert.doesNotMatch(sameLine, /Economy/, 'the cabin is a row, not "same in all"');
+    const v = document.querySelector('#sec-versions .vhead:not(.on)');
+    assert.ok(v, 'the cabin version is not the one on screen');
+    v.click();
+    await until(() => /^premium_economy:/.test(S.mix.f[0]), 'the trip takes premium economy');
+    assert.equal(cabinCalls.length, 3, 'free');
+    await tick(450); // the board's close and the record's save settle before the page goes
   } finally { dom.restore(); }
 });

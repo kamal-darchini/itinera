@@ -259,7 +259,7 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     can.push(`show: focus, open, fold, hide, move or compare sections${od}${state === 'plan' ? '; section book opens Book' : ''}`);
     // CABIN-2: another cabin on these flights is a fare check per flight, never a new search; the legs with how long each is.
     const legsLine = o.result && o.result.multi ? ` (flights: ${(o.result.legs || []).map((l: any) => { const f = (l.flights || [])[0]; const h = f && f.directions && f.directions[0] ? Math.round(f.directions[0].journey_min / 60) : null; return `${l.key} ${l.from}→${l.to}${h !== null ? ` ~${h} h` : ''}`; }).join(', ')})` : '';
-    can.push(`cabin_fares: these flights in another cabin (premium economy, business…), not a new search${legsLine}`);
+    can.push(`cabin_fares: these flights in another cabin (premium economy, business…): switch, compare prices, or a version beside the trip; never a new search${legsLine}`);
     can.push('propose_brief_change: change the trip (dates, people, cities, nights per city, wishes) or recheck true to check the prices again: a new search after their yes');
     // Compare plans (#97): versions of this trip, side by side.
     const vl = v && v.versions ? v.versions.list : [];

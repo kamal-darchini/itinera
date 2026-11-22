@@ -116,6 +116,8 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   const started = now();
   const hit = await lookup(deps.store, key, started, ttl);
   if (hit) return { status: 200, body: { ...hit.result, cached: { checked_at: hit.entry.checked_at } } };
+  // CABIN-2: a cabin version reopened asks for the 3 h copy only: never a call.
+  if (body?.cached_only === true) return refuse(404, 'not_cached', `${name} prices are no longer kept; ask to check them again.`);
 
   const pending = inFlight.get(key);
   if (pending) return pending;

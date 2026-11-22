@@ -239,12 +239,13 @@ function onePageTools() {
     {
       // CABIN-2 (Kamal: "can we get premium economy or business flight fares?"): a fare check per flight, never a search.
       name: 'cabin_fares',
-      description: 'A searched trip\'s flights in another cabin, no new search. Priced ones switch free; others cost one fare check each: you get proposal_id and the count; ask, and on their yes call run_search.',
+      description: 'A searched trip\'s flights in another cabin, no new search; also to compare cabins. Priced ones are free; others cost one fare check each: you get proposal_id and the count; ask, and on their yes call run_search.',
       input_schema: {
         type: 'object', additionalProperties: false, required: ['cabin'],
         properties: {
           cabin: { type: 'string', enum: ['economy', 'premium_economy', 'business', 'first'] },
           flights: { type: 'array', items: { type: 'string', enum: ['out', 'between', 'home'] }, description: '2 cities: which, from their words (lengths in you_can); [] = all.' },
+          mode: { type: 'string', enum: ['show', 'compare', 'version'], description: 'show: switch to it; compare: both prices on each flight ("how much more is business?"); version: beside the trip on the board.' },
         },
       },
     },

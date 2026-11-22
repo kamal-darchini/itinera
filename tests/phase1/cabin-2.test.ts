@@ -181,3 +181,47 @@ test('CABIN-2 chat: a 1-city trip is one fare check on its flight', async () => 
   assert.equal(r.r.body.proposal.note, 'This checks business fares on your flight (1 search).');
   assert.deepEqual(r.r.body.proposal.chips, ['Business on your flight']);
 });
+
+// ---- Kamal: "AI chat said cannot compare economy and premium economy. It said it only can do a different search." ----
+
+test('CABIN-2 eval: "compare economy and premium economy" → a proposal for 3 fare checks → yes → the compare action (per-leg calls only, on the page), never a new search', async () => {
+  const h = await twoCity();
+  const searches = await h.store.getCounter(DAY);
+  const one = await chat(h, RUN, 'compare economy and premium economy', [{ tools: [{ name: 'cabin_fares', input: { cabin: 'premium_economy', flights: [], mode: 'compare' } }] }, { reply: 'This checks premium economy on your 3 flights, next to economy. Go ahead?' }]);
+  assert.equal(one.r.status, 200, JSON.stringify(one.r.body));
+  assert.equal(one.r.body.proposal.note, 'This checks premium economy fares on 3 flights (3 searches).');
+  assert.deepEqual(one.r.body.proposal.chips, ['Premium economy prices next to Economy on Seattle → Lisbon, Lisbon → Porto, Porto → Seattle']);
+  assert.doesNotMatch(JSON.stringify(one.r.body.parts), /only (can )?do a (different|new) search/i);
+  const two = await chat(h, RUN, 'yes', [{ tools: [{ name: 'run_search', input: { proposal_id: one.r.body.proposal.id } }] }, { reply: 'Pricing premium economy next to economy now.', said: 'search' }], { last_proposal_id: one.r.body.proposal.id });
+  assert.deepEqual(two.r.body.actions.map((a: any) => [a.type, a.cabin, a.mode, a.legs.length]), [['cabin', 'premium_economy', 'compare', 3]]);
+  assert.equal(providerCalls([...one.calls, ...two.calls]).length, 0, 'the page makes the 3 fare calls itself (POST /api/cabin)');
+  assert.equal(await h.store.getCounter(DAY), searches, 'no new search');
+  // The trip's own cabin can't be "compared" with itself: the tool says so.
+  const same = await chat(h, RUN, 'compare economy', [{ tools: [{ name: 'cabin_fares', input: { cabin: 'economy', flights: [], mode: 'compare' } }] }, { reply: 'Which cabin should I compare with economy?' }]);
+  assert.deepEqual(same.r.body.actions, []);
+  assert.equal(same.r.body.proposal, null);
+});
+
+test('CABIN-2 eval: "my trip in economy vs premium economy" → a version proposal (same hotels) → yes → the version action; no hotel or search call', async () => {
+  const h = await twoCity();
+  const one = await chat(h, RUN, 'compare my trip in economy vs premium economy', [{ tools: [{ name: 'cabin_fares', input: { cabin: 'premium_economy', flights: [], mode: 'version' } }] }, { reply: 'This checks premium economy on your 3 flights and puts it beside your trip. Go ahead?' }]);
+  assert.deepEqual(one.r.body.proposal.chips, ['Premium economy beside your trip (same dates and hotels)']);
+  const two = await chat(h, RUN, 'yes', [{ tools: [{ name: 'run_search', input: { proposal_id: one.r.body.proposal.id } }] }, { reply: 'Adding premium economy beside your trip.', said: 'version' }], { last_proposal_id: one.r.body.proposal.id });
+  assert.deepEqual(two.r.body.actions.map((a: any) => [a.type, a.mode]), [['cabin', 'version']]);
+  assert.equal(providerCalls([...one.calls, ...two.calls]).length, 0);
+});
+
+test('CABIN-2: a cabin version reopened reads the 3 h copy only (cached_only: no call on a miss); the record keeps its cabin', async () => {
+  const h = await twoCity();
+  const mark = h.calls.length;
+  const miss = await cabinFlights({ run_id: RUN, cabin: 'premium_economy', leg: 'out', cached_only: true }, h.deps);
+  assert.deepEqual([miss.status, miss.body.reason], [404, 'not_cached']);
+  assert.equal(h.calls.length, mark, 'no call');
+  await cabinFlights({ run_id: RUN, cabin: 'premium_economy', leg: 'out' }, h.deps);
+  const hit = await cabinFlights({ run_id: RUN, cabin: 'premium_economy', leg: 'out', cached_only: true }, h.deps);
+  assert.equal(hit.status, 200);
+  assert.ok(hit.body.cached);
+  const { cleanVersion } = await import('../../lib/versions.ts');
+  assert.equal(cleanVersion({ id: 'v2', run: RUN, label: 'Premium economy', sub: 'Same dates and hotels', state: 'landed', cabin: 'premium_economy' })!.cabin, 'premium_economy');
+  assert.equal(cleanVersion({ id: 'v2', run: RUN, label: 'x', sub: '', state: 'landed', cabin: 'luxury' })!.cabin, undefined);
+});

@@ -307,6 +307,16 @@ test('Places · 2 cities: another city pair (or one city) is a version of the sa
   assert.match(full.content.error, /at most 4 fit side by side/);
 });
 
+test('A version that couldn\'t search is offered again in the chat: "try again" proposes it once more (not "already a version"), in its own place (≤ 4 holds)', async () => {
+  const failed = { board: false, list: [{ id: 'v0', label: 'Oct 4 – 11', sub: 'First search', state: 'landed', on_screen: true, dates: '2027-10-04 to 2027-10-11' }, { id: 'v1', label: 'Oct 1 – 8', sub: '3 days earlier', state: 'failed', on_screen: false, dates: '2027-10-01 to 2027-10-08' }, { id: 'v2', label: 'Oct 11 – 18', sub: 'The week after', state: 'landed', dates: '2027-10-11 to 2027-10-18' }, { id: 'v3', label: 'Oct 18 – 25', sub: 'Two weeks after', state: 'landed', dates: '2027-10-18 to 2027-10-25' }] };
+  const r = await ask({ message: 'try Oct 1 – 8 again', view: { versions: failed }, script: [{ tools: [add({ start: '2027-10-01', end: '2027-10-08' })] }, { reply: 'I can search Oct 1 – 8 again.', said: 'version' }] });
+  assert.ok(r.r.body.proposal, 'a proposal: the yes searches it once more');
+  assert.deepEqual(r.r.body.proposal.chips, ['Oct 1 – 8, 3 days earlier']);
+  const landed = { ...failed, list: failed.list.map((x) => (x.id === 'v1' ? { ...x, state: 'landed' } : x)) };
+  const dup = await ask({ message: 'try Oct 1 – 8 again', view: { versions: landed }, script: [{ tools: [add({ start: '2027-10-01', end: '2027-10-08' })] }, { reply: 'That one is already there.' }] });
+  assert.equal(dup.r.body.proposal, null, 'a version that landed is not searched twice');
+});
+
 // ---- Decision #101: what "nights" means is the AI's to read; code does the dates -------------------------------
 
 test('#101 · "make it 5 nights in Lisbon" (hotel_nights) counts from the day they land; "make it 5 days" is 4 nights away; an end date wins', () => {

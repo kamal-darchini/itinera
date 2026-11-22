@@ -97,6 +97,25 @@ test('Ignav fails twice with a Travelpayouts token: the cached fares stand in, l
   assert.equal(r2.result.blocking.check, 'F3_unknown');
 });
 
+test('UX-2 follow-up: no plan because Ignav failed (saved fares with no times) is search_failed, never "No plans fit"; a search that worked has none; the same timeout and one retry for a version', async () => {
+  // Live (UX-2): a version's Ignav timed out twice, the saved fares gave no stay window, and the tile said "No plans fit".
+  const r = await search({ ITINERA_FLIGHT_SOURCE: 'ignav' }, withRoute(providerRoutes(), IGNAV_RT, () => ({ status: 500, body: {} })));
+  assert.equal(r.result.plans.length, 0);
+  assert.deepEqual(r.result.search_failed, { what: 'flights', source: 'Ignav' });
+  const { searchFailedOf } = await import('../../src/ui/versions.js');
+  assert.equal(searchFailedOf(r.result), "Ignav didn't respond");
+  // A search that worked carries no such flag.
+  const ok = await search({ ITINERA_FLIGHT_SOURCE: 'ignav' }, providerRoutes());
+  assert.ok(ok.result.plans.length > 0);
+  assert.equal(ok.result.search_failed, undefined);
+  assert.equal(searchFailedOf({ plans: [], blocking: { check: 'F3' } }), '', 'a real empty result stays "No plans fit"');
+  // A version runs the same search: the same provider timeout and the same one retry (no extra paid call).
+  const settings = liveSettings({});
+  assert.equal(settings.timeouts.providerMs, 15000);
+  const v = await search({ ITINERA_FLIGHT_SOURCE: 'ignav' }, withRoute(providerRoutes(), IGNAV_RT, () => ({ status: 500, body: {} })), { ...(await lisbonBrief()) });
+  assert.equal(ignavCalls(v.calls), 2, 'one try and one retry, as the main search');
+});
+
 test('Ignav fails twice and no Travelpayouts token: a named failure with Try again; both sources down names both', async () => {
   const down = withRoute(providerRoutes(), IGNAV_RT, (_n, u, init) => hang(u, init));
   const a = await search({ ITINERA_FLIGHT_SOURCE: 'ignav', TRAVELPAYOUTS_TOKEN: '' }, down);

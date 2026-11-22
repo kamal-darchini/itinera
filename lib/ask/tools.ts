@@ -62,7 +62,7 @@ export type AskAction =
   // not priced yet, only after their typed yes: run_search; free when every one is priced). legs [] on 1 city.
   | { type: 'cabin'; what: string; cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version'; proposal_id?: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
-export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem };
+export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem; retry?: boolean };
 /** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
 export type VersionItem = { start: string; end: string; destination_city: string; cities: string[]; origin_city: string };
 
@@ -878,10 +878,6 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (!asked.length) return err('Say the dates (or the place) of each version to add.', label);
     if (items.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions${fromWaiting.length ? ` (${fromWaiting.length} already wait for their yes: ${waiting.map((w) => w.label).join(', ')})` : ''}. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
     const have = Math.max(1, list.length);
-    if (have + items.length > VERSIONS_MAX) {
-      const drop = list.filter((x: any) => !x.on_screen).map(named);
-      return err(`This trip has ${have} version${have === 1 ? '' : 's'}; at most ${VERSIONS_MAX} fit side by side, so ${items.length === 1 ? 'this one' : 'these'} would be one too many. Nothing was searched. Say which to drop first${drop.length ? ` (${drop.join(', ')})` : ''}.`, label);
-    }
     if ((c.versionsLeft ?? Infinity) < items.length) return err(`Today's limit for versions is reached (${c.versionsLeft} left); it resets at midnight UTC. Nothing was searched.`, label);
     if (c.searchesLeft < items.length) return err("Today's search limit is reached; it resets at midnight UTC. Nothing was searched.", label);
     const out: VersionAdd[] = [];
@@ -891,13 +887,18 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
       if (typeof v === 'string') return err(v.startsWith('That would leave') ? v : v, label);
       const placeName = v.dest.split('+').map((k) => cityName(c.data.places, k)).join(' + ').toLowerCase();
       const same = list.find((x: any) => x.dates === `${v.start} to ${v.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
-      if (same) return err(`${named(same)} is already a version of this trip. Say "go with ${same.label}" to see it, or name other dates.`, label);
+      // UX-2 follow-up: a version that couldn't search (a provider failed) is searched again in its own place.
+      if (same && same.state !== 'failed') return err(`${named(same)} is already a version of this trip. Say "go with ${same.label}" to see it, or name other dates.`, label);
       if (out.some((x) => x.start === v.start && x.end === v.end && x.dest === v.dest && x.from === v.from)) continue; // named twice (or already waiting): once
       const { brief: _b, ...keep } = v;
-      out.push(keep);
+      out.push(same ? { ...keep, retry: true } : keep);
     }
     if (out.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
-    if (have + out.length > VERSIONS_MAX) return err(`This trip has ${have} version${have === 1 ? '' : 's'}; at most ${VERSIONS_MAX} fit side by side, so ${out.length} more would be too many. Nothing was searched. Ask which to search${list.length > 1 ? ', or which to drop first' : ''}.`, label);
+    const fresh = out.filter((x) => !x.retry).length;
+    if (have + fresh > VERSIONS_MAX) {
+      const drop = list.filter((x: any) => !x.on_screen).map(named);
+      return err(`This trip has ${have} version${have === 1 ? '' : 's'}; at most ${VERSIONS_MAX} fit side by side, so ${fresh === 1 ? 'this one' : 'these'} would be one too many. Nothing was searched. Say which to drop first${drop.length ? ` (${drop.join(', ')})` : ''}.`, label);
+    }
     const id = randomUUID();
     const at = c.now ? c.now() : Date.now();
     const left = Math.min(c.searchesLeft, c.versionsLeft ?? c.searchesLeft);

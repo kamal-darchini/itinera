@@ -546,6 +546,13 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const sNote = searchNote(result, 'stay');
     emit({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed, ...(fNote ? { note: fNote } : fallbackNote ? { note: fallbackNote } : {}) });
     emit({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed, ...(sNote ? { note: sNote } : roomsNote ? { note: roomsNote } : {}) });
+    // UX-2 follow-up: no plan because a provider failed (Ignav after its retry, so only saved fares with no times, or a
+    // stay window that didn't load) is not "No plans fit": the search couldn't run as asked. The page says so, that
+    // nothing was charged, and offers to try again; only an empty result after every check says "No plans fit".
+    if (!result.plans.length && (flightSource !== sources.flights.name || failedWins.length)) {
+      const flightsFailed = flightSource !== sources.flights.name;
+      (result as any).search_failed = { what: flightsFailed ? 'flights' : 'stays', source: flightsFailed ? sources.flights.name : sources.stays.name };
+    }
     await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;
@@ -810,6 +817,8 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     });
     // Kamal #72: the mix-and-match lists per city (≤ 6 varied good hotels) and per leg (≤ 5 good flights).
     (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
+    // UX-2 follow-up: no plan because a city's stay window didn't load is "couldn't search", never "No plans fit".
+    if (!result.plans.length && failed.size) result.search_failed = { what: 'stays', source: sources.stays.name };
     (result.legs || []).forEach((l: any) => { l.flight_choices = flightChoices(l.flights); });
     // R52: each flight leg and each city's stay windows in the run record; and each part's final row.
     for (const pt of result.parts) {

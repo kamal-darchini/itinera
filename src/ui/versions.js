@@ -23,7 +23,7 @@ export const VERSION_COPY = {
   noPlans: 'No plans fit',
   noPlansSub: 'The chat offers what would',
   failed: "Couldn't search",
-  failedSub: "You weren't charged",
+  failedSub: "You weren't charged · Try again",
   onScreen: 'On screen',
   first: 'First search',
   sameIn: 'Same in all',
@@ -346,6 +346,17 @@ export function versionsDigest(list, onId, o = {}) {
     }
     return out;
   });
+}
+
+/**
+ * UX-2 follow-up: a search with no plan because a provider failed (the server's result.search_failed), in plain words
+ * ("Ignav didn't respond", "the hotels didn't load from LiteAPI"); '' for a real empty result ("No plans fit").
+ */
+export function searchFailedOf(result) {
+  const f = result && result.search_failed;
+  if (!f || (Array.isArray(result.plans) && result.plans.length)) return '';
+  const src = typeof f.source === 'string' && f.source ? f.source : f.what === 'stays' ? 'the hotel source' : 'the flight source';
+  return f.what === 'stays' ? `the hotels didn't load from ${src}` : `${src} didn't respond`;
 }
 
 /** "2 new searches · 96 left today" (the older line; the proposal now says versionsAsk). */

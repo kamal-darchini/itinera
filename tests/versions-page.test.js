@@ -144,7 +144,9 @@ test('the tile states: no plans fit (the chat offers what would) and failed (not
     assert.match(a.textContent, new RegExp(VERSION_COPY.failed));
     assert.match(a.textContent, /You weren't charged/);
     assert.match(b.textContent, new RegExp(VERSION_COPY.failed));
-    assert.equal(a.getAttribute('aria-disabled'), 'true');
+    assert.equal(a.getAttribute('aria-disabled'), null, 'UX-2 follow-up: a failed tile is the traveler\'s Try again');
+    assert.equal(a.getAttribute('data-paid'), 'a new search', 'a search: the chat may press it only after a yes');
+    assert.match(a.textContent, /Try again/);
     // An empty result: "No plans fit".
     const m = tileModel({ state: 'empty', label: 'Oct 15 – 22', sub: 'Two weeks after' }, null);
     assert.equal(m.main, 'No plans fit');

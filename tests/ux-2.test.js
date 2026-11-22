@@ -43,7 +43,7 @@ function backend(script, o = {}) {
   const searches = [];
   const asks = [];
   const search = b.search.bind(b);
-  b.search = (brief, opts, onProgress) => { searches.push(JSON.parse(JSON.stringify(brief))); return search(brief, opts, onProgress); };
+  b.search = (brief, opts, onProgress) => { searches.push(JSON.parse(JSON.stringify(brief))); return o.search ? o.search(brief, opts, onProgress, search) : search(brief, opts, onProgress); };
   if (script) {
     b.ask = async (body) => {
       asks.push(JSON.parse(JSON.stringify(body)));
@@ -485,4 +485,49 @@ test('Places, 2 cities: another city pair on the board keeps its rows aligned, e
   assert.deepEqual(row('dates').cells.map((c) => c.sub), ['Lisbon 3 nights · Porto 3 nights', 'Paris 3 nights · Porto 3 nights', '7 nights away']);
   assert.equal(row('cancel').cells[0].main, 'Lisbon: free until Feb 28 · Porto: non-refundable', 'L10: whose terms they are');
   assert.deepEqual(m.rows.map((r) => r.cells.length), m.rows.map(() => 3), 'every row has a cell per column');
+});
+
+// ---- A provider that failed is "couldn't search", never "No plans fit" (UX-2 follow-up, live: Ignav timed out twice) ----
+
+const FAILED = { what: 'flights', source: 'Ignav' };
+test('A version whose provider failed: "Couldn\'t search · You weren\'t charged · Try again"; a tap on its tile searches it once more; a real empty result still says "No plans fit"', async () => {
+  let n = 0;
+  const x = onResults({ search: (brief, opts, onProgress, raw) => {
+    if (!opts.version) return raw(brief, opts, onProgress);
+    n += 1;
+    const result = n === 1 ? { plans: [], search_failed: FAILED, flights: [], stays: [] } : { plans: [], flights: [], stays: [] };
+    return Promise.resolve({ runId: `0000000${n}-0000-4000-8000-000000000000`, result, sample: true, now: NOW });
+  } });
+  try {
+    const hooks = opAskHooks();
+    const VS = versionsTestState();
+    hooks.versions({ type: 'versions', do: 'add', add: [{ ops: [{ field: 'dates', value: { start: '2027-10-01', end: '2027-10-08' } }], label: '', sub: '', start: '2027-10-01', end: '2027-10-08', dest: 'lisbon' }] });
+    await until(() => VS.list.length === 2 && VS.list[1].state !== 'searching', 'the version ends');
+    assert.equal(VS.list[1].state, 'failed', 'Ignav failed: not "No plans fit"');
+    const tile = $('#sec-versions [data-vtile="v1"]');
+    assert.match(tile.textContent, /Couldn't search/);
+    assert.match(tile.textContent, /You weren't charged · Try again/);
+    assert.equal(tile.getAttribute('data-paid'), 'a new search');
+    assert.ok(turns().some((t) => /couldn't be searched just now: Ignav didn't respond\. You weren't charged\. Tap its tile or ask me to try it again\./.test(t)));
+    click(tile, 'Try again');
+    await until(() => n === 2 && VS.list[1].state !== 'searching', 'searched once more');
+    assert.equal(VS.list[1].state, 'empty', 'a real empty result after every check: "No plans fit"');
+    assert.match($('#sec-versions [data-vtile="v1"]').textContent, /No plans fit/);
+  } finally { x.dom.restore(); }
+});
+
+test('The main trip: a provider that failed says "We couldn\'t finish this search … You weren\'t charged" with Try again, which searches the same trip once more', async () => {
+  const s = runSample(LISBON_TEXT, LISBON_DATES);
+  const x = onResults({ sample: { brief: s.brief, result: { ...s.result, plans: [], search_failed: FAILED } } });
+  try {
+    const sec = document.getElementById('sec-plans');
+    assert.match(sec.textContent, /We couldn't finish this search/);
+    assert.match(sec.textContent, /Ignav didn't respond, so there was nothing to plan with\. You weren't charged\./);
+    assert.doesNotMatch(sec.textContent, /fits every check|No plans fit/);
+    const retry = sec.querySelector('[data-opretry]');
+    assert.equal(retry.getAttribute('data-paid'), 'the search');
+    click(retry, 'Try again');
+    await until(() => x.searches.length === 1, 'the same trip searched once more');
+    assert.equal(x.searches[0].destination.value, 'lisbon');
+  } finally { x.dom.restore(); }
 });

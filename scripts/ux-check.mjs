@@ -302,8 +302,10 @@ for (const [w, h] of SIZES) {
     await page.route('**/api/search', (r) => { searchesAfter += 1; return r.continue(); });
     await page.evaluate(() => { window.__cls = 0; });
     await send(page, 'what if we leave 3 days earlier?');
-    await page.locator('#askLog .opvcal').waitFor({ timeout: 10000 }).catch(() => {});
+    await page.locator('#askLog .opvcal').waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(600);
+    // Below 1100 px the conversation is the strip above the composer: a tap opens it as a sheet (the calendar is in it).
+    if (narrow(w) && (await page.locator('#opStrip').isVisible().catch(() => false))) { await page.locator('#opStrip').click(); await page.waitForTimeout(500); }
     const c = await page.evaluate(() => {
       const box = document.querySelector('#askLog .opvcal');
       const r = box ? box.getBoundingClientRect() : null;

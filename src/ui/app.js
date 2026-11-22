@@ -5698,7 +5698,7 @@ function opDatesPropWidget(box) {
   const act = proposed[OP_VCAL.active] || proposed[0];
   const sel = OP_VCAL.sel;
   const range = sel && sel.start ? { start: sel.start, end: calendarEnd(sel) || sel.start } : act;
-  const g = proposalWeeks({ current: d.current, proposed, active: OP_VCAL.active, sel, today });
+  const g = proposalWeeks({ current: d.current, proposed, active: OP_VCAL.active, sel, selNights: sel && sel.start ? opStayWindows(range.start, range.end, lead) : [], today });
   if (!OP_VCAL.focus || OP_VCAL.focus < g.first || OP_VCAL.focus > g.last) OP_VCAL.focus = range.start;
   const leg = proposalLegend(d.current, range);
   const many = d.kind === 'versions' && proposed.length > 1;

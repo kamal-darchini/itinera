@@ -178,7 +178,7 @@ export const PROP_MAX_WEEKS = 9;
 
 /**
  * o = { current: { start, end }, proposed: [{ start, end, label, nights: [{ check_in, check_out }] }], active,
- *       sel (an adjustment in progress: calendarTap's { start, end, proposed }), today }
+ *       sel (an adjustment in progress: calendarTap's { start, end, proposed }) and its selNights, today }
  * → { weeks: [[cell × 7]], first, last }
  * cell: { date, day, mon (the month on the 1st and the first day shown), past, cur, curFly, prop, propFly, night (the
  *         city index of a hotel night of the proposed range, or -1), other (in another proposed range), aria }
@@ -188,7 +188,7 @@ export function proposalWeeks(o) {
   const list = o.proposed || [];
   const act = list[o.active || 0] || list[0] || null;
   const sel = o.sel && o.sel.start ? o.sel : null;
-  const p = sel ? { start: sel.start, end: sel.end || sel.proposed || sel.start, nights: [] } : act;
+  const p = sel ? { start: sel.start, end: sel.end || sel.proposed || sel.start, nights: o.selNights || [] } : act;
   const ends = [cur.start, cur.end, ...list.flatMap((x) => [x.start, x.end]), ...(p ? [p.start, p.end] : [])].filter(Boolean).sort();
   const sunday = (iso) => addDays(iso, -dpDate(iso).getUTCDay());
   let first = sunday(ends[0]);

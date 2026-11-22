@@ -2,7 +2,7 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
-## The next step, the price and the nights are always clear (2026-11-22, `next` rev REV, no traffic; UX-1, the first UX review's fixes, decision #100)
+## The next step, the price and the nights are always clear (2026-11-22, `next` rev 00194 (itinera-00194-yay), no traffic; UX-1, the first UX review's fixes, decision #100)
 - **The next step is the bar's button (H2):** on Flights it says "Continue to the Lisbon hotel →", then "Continue to the Porto hotel →", then "See your plan →"; it is never greyed out without a reason (when the plan can't be shown yet, "Choose a hotel priced for these dates." sits beside it). Later steps in the steps bar open on a tap as soon as the picks reach them, so Your plan is one tap from Flights.
 - **Every card shows its price on the first screen (H3):** the price sits beside the flight's airline or the hotel's name, "for 2" or "6 nights, incl. taxes" small under it; the trade-off line and one card size stay. At 1280 × 800 every first-row price is above the pinned bar (Flights y≈550, each hotel step ≈680, the bar at 723).
 - **The trip box is on the first screen (H1):** the look picker is one quiet row (five pills and Skip) under a one-line welcome; the box starts at y=620 of 800, 627 of 900, 588 of 768 (was 797, 804, 740).
@@ -10,7 +10,8 @@ _Owner: PL. One short entry per iteration, in plain words, newest first. The sco
 - **1024 × 768 (H4):** the plan's total and Book stay on screen above the bottom chat, and the pick bar is one row: the bars and the chat take 163 px (was 245; Book was 2,700 px down). Left: at 1024 the hotel step's first prices are under the bar (the photo row).
 - **Picks survive a new search (M1):** "make it 5 nights" → yes keeps the flight (the same flights on the new dates) and the hotel the traveler chose when they come back, and the chat says "I kept your picks: …" or which changed and why.
 - Also: "nights to choose" instead of "?", no "the other part is unchanged", the steps bar puts the price first. Measured by a new browser check, `scripts/ux-check.mjs` (47 checks at 1280, 1440 and 1024: 13 of 32 passed on the reviewed code, 47 of 47 now).
-- Spend: SPEND.
+- Works with compare plans (#97, merged before the deploy): on a chosen version the nights follow its dates and flight and the bar still names the next step. Also a failed version tile now says "You weren't charged" (PL).
+- Spend: $0 (sample data on a local server; no search, no Anthropic call).
 
 ## Compare plans, phase 1: versions of a trip, side by side (2026-11-22, `next` rev 00192 (itinera-00192-rif), no traffic; COMPARE-1, decision #97)
 - **What the traveler can do now:** say "what if we leave 3 days earlier?", "the same plan the week after" or "and Porto instead?" (1 city) and the chat names each version and asks first ("1 new search · 29 left today", code-made). A typed yes adds the versions as tiles above the steps (drawn at the yes, so nothing shifts later) and searches each one, at most 2 at once; the trip on screen stays usable while they search ("Checking hotels…" in the tile, one quiet chat line when each lands: "Sep 28 – Oct 5 (3 days earlier): $2,384 for two"). "Change it to …" still replaces the trip; the AI decides from the words and adds when unclear.

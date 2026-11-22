@@ -13,7 +13,7 @@ _Decision #98: a reviewer uses the app like a first-time traveler after each dep
 **Not seen:** search progress (sample data answers in under 1 s), dark mode, real photos, See all, Compare, Map, Share.
 Screenshots: `docs/design/shots/ux-review/2026-11-22/`.
 
-**Status after UX-1 (2026-11-22):** all 5 high, M1 and M7 fixed; L4 and L5 fixed (one-line fixes); the rest left (below). Measured in a real browser at 1280 × 800, 1440 × 900 and 1024 × 768 by `scripts/ux-check.mjs` (47 checks; 13 of 32 passed on the code reviewed, 47 of 47 after). Before/after: `docs/design/shots/ux-1/`. Left at 1024 × 768 (a sanity size): the hotel step's first prices sit 40–100 px under the pinned bar (the photo row); everything else passes there.
+**Status after UX-1 (2026-11-22, `next` rev 00194):** all 5 high, M1 and M7 fixed; L4 and L5 fixed (one-line fixes); the rest left (below). Measured in a real browser at 1280 × 800, 1440 × 900 and 1024 × 768 by `scripts/ux-check.mjs` (47 checks; 13 of 32 passed on the code reviewed, 47 of 47 after). Before/after: `docs/design/shots/ux-1/`. Left at 1024 × 768 (a sanity size): the hotel step's first prices sit 40–100 px under the pinned bar (the photo row); everything else passes there.
 
 ### Top 5 to fix next
 1. **H2:** the bar's main button is greyed out with no reason given, and the button that works is far down the page.

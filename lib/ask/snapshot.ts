@@ -101,7 +101,8 @@ export type Turn = { role: 'traveler' | 'itinera'; text: string };
 /** A change made from the chat on this trip (kept in the tab): what it was and how it is undone. */
 export type Change = { when: string; what: string; kind: 'swap' | 'filter' | 'brief' | 'trip' | 'view' | ''; run_id: string; from_run: string };
 /** What the page drew (src/ui/chat.js askPageDigest): sections in page order, card ids, plain lines. */
-export type PageItem = { kind: 'flight' | 'hotel'; id: string; text?: string; in_view?: boolean };
+/** trade: the card's trade-off line against the cheapest card beside it (approved backlog 5), as drawn. */
+export type PageItem = { kind: 'flight' | 'hotel'; id: string; text?: string; trade?: string; in_view?: boolean };
 export type PageSection = { title: string; in_view?: boolean; items: PageItem[]; items_more?: number; lines: string[]; lines_more?: number };
 /** The one page's sections as arranged (docs/design/one-page.md §6), sent only with ITINERA_ONE_PAGE. */
 export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: boolean; open?: boolean }[]; on_demand: string[]; book?: boolean };
@@ -297,7 +298,7 @@ export function cleanPage(p: any): Page | null {
   for (const s of p.sections.slice(0, 40)) {
     if (!s || typeof s !== 'object') continue;
     const items: PageItem[] = (Array.isArray(s.items) ? s.items : []).filter((i: any) => i && (i.kind === 'flight' || i.kind === 'hotel') && typeof i.id === 'string' && ID_RE.test(i.id))
-      .slice(0, 80).map((i: any) => clean({ kind: i.kind, id: i.id, text: line(i.text, 140), in_view: i.in_view === true ? true : null }) as PageItem);
+      .slice(0, 80).map((i: any) => clean({ kind: i.kind, id: i.id, text: line(i.text, 140), trade: line(i.trade, 120), in_view: i.in_view === true ? true : null }) as PageItem);
     const lines = [...new Set((Array.isArray(s.lines) ? s.lines : []).map((l: any) => line(l, 180)).filter(Boolean))].slice(0, 60) as string[];
     if (!items.length && !lines.length) continue;
     sections.push({ title: line(s.title, 80), ...(s.in_view === true ? { in_view: true } : {}), items, lines });
@@ -317,6 +318,7 @@ const planStays = (p: any) => (Array.isArray(p.stays) ? p.stays : p.stay ? [p.st
 export function planFacts(result: any) {
   return (result?.plans || []).slice(0, 6).map((p: any) => clean({
     key: String(p.key), label: str(p.label, 40), total: fin(p.total), per_person: fin(p.per_person), delta: fin(p.delta),
+    tradeoff: p.tradeoff && !p.closest ? str(p.tradeoff.line, 140) : '', // against Lowest price (roadmap #2, backlog 5)
     flight_ids: planFlights(p).map((f: any) => String(f.id)), hotel_ids: planStays(p).map((s: any) => String(s.id)),
   }));
 }
@@ -355,7 +357,7 @@ export const estTokens = (v: unknown) => Math.ceil(JSON.stringify(v).length / 3)
 
 /**
  * Trim a page digest until the snapshot fits: what's in view is kept longest. Steps, in order:
- * card texts out of view → long out-of-view lists to their top 10 (+ a count) → out-of-view lines
+ * card texts out of view → long out-of-view lists to their top 10 (+ a count) and their trade lines → out-of-view lines
  * to 8 → out-of-view lists to 4 and lines to 3 → out-of-view sections to their titles.
  */
 function trimSteps(page: Page): (() => void)[] {
@@ -366,7 +368,7 @@ function trimSteps(page: Page): (() => void)[] {
   };
   return [
     () => { for (const s of page.sections) for (const i of s.items) if (!i.in_view) delete i.text; },
-    () => { for (const s of out()) cut(s, 10, 1e9); },
+    () => { for (const s of out()) { cut(s, 10, 1e9); for (const i of s.items) delete i.trade; } },
     () => { for (const s of out()) cut(s, 1e9, 8); },
     () => { for (const s of out()) cut(s, 4, 3); },
     () => { for (const s of page.sections) cut(s, s.in_view ? 12 : 0, s.in_view ? 12 : 0); },

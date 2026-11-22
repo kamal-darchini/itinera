@@ -47,7 +47,7 @@ test('AC65: Fastest "Other flight, same stay" and Best located "Same flight, oth
   // Screen readers hear "Same as Lowest price" (Polish 5: "as Closest" when the first plan is Closest).
   assert.match(read('src/ui/app.js'), /if \(c\.same\) return `<td class="ash same">\$\{esc\(c\.main\)\}<span class="sr"> as \$\{esc\(baseLabel\)\}<\/span>/);
   assert.match(read('src/ui/app.js'), /function cmpCell\(row, c, baseLabel = 'Lowest price'\)/);
-  assert.equal(whyText(result.plans[1], ctx.brief, airports), '+$106 for 4 h 15 m less travel, both ways combined; same stay'); // roadmap #2
+  assert.equal(whyText(result.plans[1], ctx.brief, airports), '+$106 · 4 h 15 m less travel, both ways combined, departs 10:15 am · same stay'); // roadmap #2, approved backlog 5
 });
 
 test('AC66: T1-shaped (Lowest price and More comfort share the flight) → "Same flight, other stay"; Flight and Bags read "Same…"', () => {

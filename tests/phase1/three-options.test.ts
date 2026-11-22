@@ -45,7 +45,7 @@ test('#65: 3 distinct combinations → 3 plans, even when only Lowest price meet
   // The caveat leads the "Good to know" cell; the why line still has a number (AC18).
   const t = comparisonTable(r.plans, { brief: b, airports, config, now: NOW, sample: true, staysFor: r.staysFor });
   assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[2].main, /^About 18 min walk to Chiado, over the 10 min you asked/);
-  assert.match(whyText(r.plans[1], b, airports), /^\+\$80 for 40 m less travel, both ways combined; same stay$/);
+  assert.match(whyText(r.plans[1], b, airports), /^\+\$80 · 40 m less travel, both ways combined · same stay$/);
 });
 
 test('#65: an offer that fails a check is never Lowest price, and names the check it misses', () => {
@@ -185,7 +185,7 @@ test('#65: Kamal\'s 2-city text shape → Lowest price, More comfort (per city) 
   assert.equal(fewerLine(r, config, b), '');
   const t = multiComparisonTable(r.plans, { brief: b, places, airports, config, now: NOW, sample: true, result: r });
   assert.equal(t.columns.length, 3);
-  assert.match(t.rows.find((x: any) => x.id === 'why')!.cells[1].main, /^\+\$\d[\d,]* for Lisbon: a 5★, 6 min farther from Chiado · Porto: a 5★, 3 min closer to Ribeira; same flights$/); // roadmap #2
+  assert.match(t.rows.find((x: any) => x.id === 'why')!.cells[1].main, /^\+\$\d[\d,]* · Lisbon: 5★, 6 min farther from Chiado · Porto: 5★ · same flights$/); // roadmap #2; backlog 5: at most 3 facts, taken in turn per city
   assert.match(t.rows.find((x: any) => x.id === 'warnings')!.cells[1].main, /^Lisbon stay: About 14 min walk/);
 });
 

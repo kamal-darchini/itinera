@@ -56,6 +56,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../cu
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
+import { groupTrades, aiFits } from '../curation/tradeoff.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread } from './chat.js';
@@ -2605,12 +2606,28 @@ function wireCabins(box, st) {
 /** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
 const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true">·</span>')}</span>` : '');
 
-function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
+/**
+ * Approved backlog 5: the card's one trade-off line against the cheapest card of its group
+ * (src/curation/tradeoff.js): "+$106 · 4 h 15 m less travel", the price difference in the theme ink, the
+ * rest in ash. The cheapest says nothing, but its line is still there (empty), so the cards line up and
+ * nothing moves when the group changes. One line: on a narrow card the last whole facts give way (the full
+ * line is its title, and what a screen reader and the chat read).
+ */
+const tradeLineHtml = (t) => (t && t.line
+  ? `<small class="mtrade" title="${esc(t.line)}">${t.pieces.map((x, i) => `<span class="${i ? 'mtrf' : 'mtrp num'}">${esc(x)}</span>`).join('')}</small>`
+  : '<small class="mtrade" aria-hidden="true"></small>');
+
+/** The trade-offs of one group of flight cards (picks), against its cheapest that passes every check. */
+const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, total: p.offer.total, ok: !(p.offer.failures || []).length })), 'flight', { brief: S.brief, baseId: labelled(picks, 'Cheapest') });
+/** The id of the pick the page labels so ("Cheapest", "Best value"): the silent card on a tie. */
+const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
+
+function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
-    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+    ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
@@ -2634,19 +2651,21 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
  * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
  * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
  */
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null) {
   const off = Boolean(priced.unpriced);
+  // Backlog 5: an AI line on the card (the area, the story) stays only when it agrees with the trade-off line.
+  const fits = (l) => Boolean(l) && (!trade || aiFits(l, trade));
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}" data-ref="hotel:${esc(card.id)}">
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
-      ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+      ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
-      ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
-      ${card.story_on && card.story ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
+      ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
@@ -3185,7 +3204,8 @@ function mixHtml() {
     // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
-    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'))).join('');
+    const trades = flightTrades(picks); // backlog 5: each card against the cheapest of these
+    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
     const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
@@ -3238,7 +3258,9 @@ function mixHtml() {
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
-    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
+    // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
+    const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
+    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
@@ -5480,9 +5502,13 @@ function opEarlyHtml() {
   const multi = isMultiCity(b);
   const c = { brief: b, config: S.config || DATA.config, baseConfig: DATA.config, airports: DATA.airports, now: Date.now(), sample: BACKEND.sample, priceChanges: [], overBudget: [], staysFor: () => [], transferNotes: {} };
   const n = partyCount(b);
-  const cards = (ev) => `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
-    try { return flightStillHtml(flightCard(p.offer, c), n, p); } catch { return ''; }
-  }).join('')}</div>`;
+  const cards = (ev) => {
+    let trades = new Map();
+    try { trades = flightTrades(ev.picks); } catch { /* the cards still show */ }
+    return `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
+      try { return flightStillHtml(flightCard(p.offer, c), n, p, trades.get(p.offer.id)); } catch { return ''; }
+    }).join('')}</div>`;
+  };
   let where = '';
   let body = '';
   if (multi) {
@@ -5500,11 +5526,11 @@ function opEarlyHtml() {
 }
 
 /** One flight card as the Flights step draws it, without its choice (nothing can be chosen before the plans). */
-function flightStillHtml(card, n, pick) {
+function flightStillHtml(card, n, pick, trade = null) {
   return `<div class="mcard fcard opstill" data-ref="flight:${esc(card.id)}"><div class="fsel">
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
-    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+    ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((x) => `<small class="mcav">${esc(x)}</small>`).join('')}

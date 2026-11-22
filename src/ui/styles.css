@@ -1216,7 +1216,12 @@ button.tbb:hover .tbplane{background:var(--tint)}
 /* Pick labels and their one reason line (from offer data). */
 .plabs{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4em /* scale: a word space between labels */;padding-right:var(--s-6);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
 .hcard .plabs{padding-top:var(--s-1)}
-.mwhy{color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
+/* Approved backlog 5: one trade-off line against the cheapest card of the group (offer data only). Always one
+   line tall, empty on the cheapest, so the cards line up and nothing moves. Its facts wrap as whole pieces
+   onto a second line that is never shown, so a narrow card drops the least relevant ones, never half a word. */
+.mtrade{display:flex;flex-wrap:wrap;align-items:baseline;height:calc(1em * var(--lh-ui));line-height:var(--lh-ui);overflow:hidden;color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
+.mtrade > span{white-space:pre}
+.mtrp{color:var(--terra);font-weight:500}
 /* "See all N": compact rows on the sheet, hairline separators, numbers tabular and right-aligned. */
 .mall{margin-top:var(--s-3)}
 .mallbtn,.mlmore,.mlnone .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}

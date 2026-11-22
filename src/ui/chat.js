@@ -272,6 +272,11 @@ export function askPageDigest(root, vh = 800) {
     if (!id || cur.items.some((i) => i.id === id)) return;
     const flight = radio ? /^mixf/.test(radio.getAttribute('name') || '') || el.classList.contains('fcard') || el.classList.contains('frow') : false;
     const item = { kind: flight ? 'flight' : 'hotel', id, text: askText(el).slice(0, 140) };
+    // Approved backlog 5: the card's trade-off line in full ("+$106 · 4 h 15 m less travel"), so the chat can
+    // say why one costs more; the cheapest card's line is empty.
+    const tr = el.querySelector && el.querySelector('.mtrade');
+    const trade = tr ? askText(tr).slice(0, 120) : '';
+    if (trade) item.trade = trade;
     if (visible(el)) { item.in_view = true; cur.in_view = true; }
     cur.items.push(item);
   };

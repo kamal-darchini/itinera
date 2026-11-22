@@ -2308,6 +2308,13 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .mgfs{flex:0 0 auto;color:var(--ink)}
 .mgroup.mgfolded > .mgrid{display:none}
 .mcard.mfeat{grid-column:1 / -1}
+/* A featured hotel takes the row as a calm wide card: its photo beside the facts (as on phones), never a tall hero. */
+@media (min-width:40.0625rem){
+  .hcard.mfeat .hsel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s-5);row-gap:var(--s-1);padding:var(--s-4) var(--s-4) var(--s-2);align-content:start}
+  .hcard.mfeat .hsel > :not(.hph):not(.mrw){grid-column:2}
+  .hcard.mfeat .hph{grid-column:1;grid-row:1 / span 9;margin:0;align-self:start}
+  .hcard.mfeat .hph .pimg{aspect-ratio:4 / 3;border-radius:var(--r-m)}
+}
 .mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .mwhy .ash{color:var(--ash)}
 .mg-big .mflights{grid-template-columns:minmax(0,1fr)}

@@ -2629,7 +2629,7 @@ const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []
  * lines folded away), or as usual.
  */
 const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
-const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade)) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
+const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">

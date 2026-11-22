@@ -15,6 +15,7 @@ import { askTools, ASK_TOOL_NAMES } from '../../lib/ask/schema.ts';
 import { cleanArrangement } from '../../lib/ask/snapshot.ts';
 import { stepFromResult } from '../../src/curation/arrange-steps.js';
 import { validateBrief } from '../../lib/validate.ts';
+import { readTrip } from '../../lib/trip.ts';
 import { parseTrip, setBriefField } from '../../src/intake/parse.js';
 import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, lisbonBrief, never } from './helpers.ts';
 import { runSample, MEXICO_TEXT, MEXICO_DATES, LISBON_TEXT, LISBON_DATES, config } from '../helpers.js';
@@ -76,7 +77,7 @@ test('The reply is checked: short ids mapped back, another grid\'s or unknown id
     steps: [
       { scope: 'flights', group_by: 'none', groups: [{ title: 'Morning departures, as you like', basis: 'depart_morning', cards: [sid('flights', 0), sid('flights', 1), sid('hotels-lisbon', 0), 'f99'], fold: false, size: 'big' }], featured: [{ card: sid('flights', 1), reason: 'Departs 7:05 am' }], rest: 'fold' },
       { scope: 'hotels-lisbon', group_by: 'none', groups: [{ title: 'Over $9,999', basis: 'freecancel', cards: [], fold: false, size: 'regular' }], featured: [], rest: 'show' },
-      { scope: 'hotels-rome', group_by: 'area', groups: [], featured: [], rest: 'show' },
+      { scope: 'hotels-rome', group_by: 'stars', groups: [], featured: [], rest: 'show' },
     ],
     plan: { order: ['stay', 'journey', 'guides'], folded: ['costs', 'nowhere'] },
   };
@@ -144,7 +145,7 @@ function arrangeAll(input: any) {
   return {
     steps: input.grids.map((g: any) => (g.scope.startsWith('flights')
       ? { scope: g.scope, group_by: 'none', groups: [{ title: 'Nonstop, as you asked', basis: 'nonstop', cards: [], fold: false, size: 'big' }], featured: [], rest: 'fold' }
-      : { scope: g.scope, group_by: 'area', groups: [], featured: [], rest: 'show' })),
+      : { scope: g.scope, group_by: 'stars', groups: [], featured: [], rest: 'show' })),
     ...(input.plan_parts ? { plan: { order: ['stay', 'journey'], folded: ['before-you-go'] } } : {}),
   };
 }
@@ -280,10 +281,21 @@ test('Eval · "show me only the 5★ hotels big": no 5★ in Lisbon (said so, no
   assert.deepEqual(said.groups, [{ title: 'Top rated', cards: 3 }, { title: 'More hotels', cards: 1, folded: true }], 'the model hears what the page will draw');
 });
 
-test('Eval · "group the hotels by neighbourhood": group_by area; a grid this trip doesn\'t have is refused', async () => {
+test('Eval · "group the hotels by neighbourhood": the model\'s own groups by neighbourhood; a grid this trip doesn\'t have is refused', async () => {
   const run = await storedRun();
-  const g = await ask('group the hotels by neighbourhood', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', group_by: 'area' } }] }, { reply: 'The hotels are grouped by neighbourhood.', said: 'show' }], { run });
-  assert.equal(g.r.body.actions[0].arrange.group_by, 'area');
+  // The model names the neighbourhoods (the source's area is mostly a street): its own groups, by ref.
+  const trip: any = (await readTrip(run.store, ID)).body;
+  const hs: any = stepFromResult(trip.result, trip.brief, config, 'hotels-lisbon');
+  const byArea = new Map<string, string[]>();
+  for (const c of hs.cards) byArea.set(c.area || 'Other', [...(byArea.get(c.area || 'Other') || []), `hotel:${c.id}`]);
+  const asked = [...byArea.entries()].slice(0, 3).map(([title, cards]) => ({ title, basis: 'any', cards }));
+  const g = await ask('group the hotels by neighbourhood', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', groups: asked } }] }, { reply: 'The hotels are grouped by neighbourhood.', said: 'show' }], { run });
+  assert.deepEqual(g.r.body.actions[0].arrange.groups.map((x: any) => x.title), asked.map((x) => x.title));
+  assert.equal(g.r.body.actions[0].arrange.group_by, 'none');
+  const area = await ask('group the hotels by area', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', group_by: 'area' } }] }, { reply: 'Say how.', said: 'none' }], { run });
+  assert.match(area.errors[0], /^Say how to arrange it: groups \(each with a basis; a neighbourhood is a group with basis any/, 'no code grouping by area (a street is not a neighbourhood)');
+  const wrong = await ask('group them', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', groups: [{ title: 'Ribeira', basis: 'any', cards: ['hotel:a-porto-hotel'] }] } }] }, { reply: 'Not in Lisbon.', said: 'none' }], { run });
+  assert.equal(wrong.errors[0], 'a-porto-hotel is not in the Lisbon hotels: name its cards by their refs from the page (hotel:<id>).');
   assert.match(g.r.body.actions[0].what, /Lisbon hotels/);
   const bad = await ask('group the Rome hotels', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-rome', group_by: 'area' } }] }, { reply: 'There is no Rome on this trip.', said: 'none' }], { run });
   assert.equal(bad.r.body.actions.length, 0);

@@ -22,8 +22,10 @@ export const ARR_FLIGHT_BASES = ['any', 'pick', 'nonstop', 'max_one_stop', 'no_o
 export const ARR_HOTEL_BASES = ['any', 'pick', 'closest', 'five', 'four', 'toprated', 'value', 'freecancel', 'family', 'underbudget', 'story'];
 export const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])];
 /** Grouping by a fact instead: code forms the groups and their titles from the data. */
-export const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'area', 'stars'] };
-export const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'area', 'stars'];
+// No code grouping by neighbourhood: the source's "area" is mostly a street address (live: "Rua da Madalena",
+// "104"), so neighbourhoods are the model's own groups, titled by the neighbourhood it knows each address is in.
+export const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'stars'] };
+export const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'stars'];
 export const ARR_SIZES = ['regular', 'big', 'compact'];
 export const ARR_REST = ['show', 'fold'];
 /** Your plan's parts the arrangement can order or fold (the head, the total bar and Book stay where they are). */
@@ -220,10 +222,12 @@ export function drawStep(arr, step) {
   const test = (basis) => (step.test ? step.test(basis) : flightTest(basis));
   let groups = [];
   const used = new Set();
-  if (arr.group_by && arr.group_by !== 'none') {
+  // Its own groups win; group_by (code's groups from a fact) only when it named none (live: "only the 5★ big" came
+  // as group_by stars plus a 5★ group: the group is what they asked). With rest "fold", the groups after the first fold.
+  if (!(arr.groups || []).length && arr.group_by && arr.group_by !== 'none') {
     const order = [...picks, ...(step.cards || []).map((c) => c.id).filter((id) => !picks.includes(id))].slice(0, ARR_LIMITS.cards);
     groups = byFact(arr.group_by, order.map((id) => byId.get(id))).slice(0, ARR_LIMITS.byGroups)
-      .map((g) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: false, size: 'regular' }));
+      .map((g, i) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: i > 0 && arr.rest === 'fold', size: 'regular' }));
     for (const g of groups) for (const c of g.cards) used.add(c.id);
   } else {
     let total = 0;
@@ -356,7 +360,7 @@ export function stepSchema(kind, scopes, cards) {
     required: ['scope', 'group_by', 'groups', 'featured', 'rest'],
     properties: {
       scope: scopes && scopes.length ? { type: 'string', enum: scopes } : str('The grid\'s scope from "grids" (flights, flights-<leg>, hotels-<city>).'),
-      group_by: { type: 'string', enum: ARR_GROUP_BY[kind], description: kind === 'flight' ? 'Group every card by a fact instead of your own groups (stops, airline, departure time of day); "none" to use groups.' : 'Group every card by a fact instead (area = neighbourhood, stars = hotel class); "none" to use groups.' },
+      group_by: { type: 'string', enum: ARR_GROUP_BY[kind], description: kind === 'flight' ? 'With no groups of your own: every card grouped by a fact (stops, airline, departure time of day); else "none".' : 'With no groups of your own: every card grouped by hotel class (stars); else "none". Neighbourhoods are your own groups (basis any), titled by the neighbourhood each address is in.' },
       groups: {
         type: 'array', description: `Up to ${ARR_LIMITS.groups} groups, most useful to this traveler first. Code checks every card against its basis and drops what does not fit.`,
         items: {

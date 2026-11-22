@@ -138,12 +138,17 @@ test('group_by: the groups and their titles come from the data, in a natural ord
   const dep = drawStep(normStep({ group_by: 'depart' }, 'flight'), st);
   assert.deepEqual(dep.groups.map((g) => g.title), ['Morning departures', 'Afternoon departures', 'Evening departures']);
   assert.match(arrangeWords(stops), /^Nonstop, 1 stop, 2\+ stops first$/);
-  // Hotels (the Lisbon sample): by neighbourhood, from each hotel's own area.
+  // Hotels (the Lisbon sample): by class, best first; the folds after the first when the rest folds.
   const { brief, result } = runSample(LISBON_TEXT, LISBON_DATES);
   const hs = stepFromResult(result, brief, config, 'hotels-lisbon');
-  const area = drawStep(normStep({ group_by: 'area' }, 'hotel'), hs);
-  assert.deepEqual(area.groups.map((g) => g.title).sort(), ['Baixa', 'Cais do Sodré', 'Chiado', 'Graça']);
-  assert.equal(normStep({ group_by: 'area' }, 'flight'), null, 'a flight grid has no neighbourhoods');
+  const stars = drawStep(normStep({ group_by: 'stars', rest: 'fold' }, 'hotel'), hs);
+  assert.deepEqual(stars.groups.map((g) => [g.title, g.fold]), [['4★', false], ['2★', true], ['Other hotels', true]]);
+  // No code grouping by "area": the source's area is mostly a street address, so neighbourhoods are the model's own groups.
+  assert.equal(normStep({ group_by: 'area' }, 'hotel'), null);
+  assert.equal(normStep({ group_by: 'area' }, 'flight'), null);
+  // Its own groups win over group_by (live: "only the 5★ big" came as group_by stars plus a 5★ group).
+  const both = drawStep(normStep({ group_by: 'stars', groups: [{ title: 'Free to cancel', basis: 'freecancel', cards: [] }], rest: 'fold' }, 'hotel'), hs);
+  assert.equal(both.groups[0].title, 'Free to cancel');
 });
 
 test('Hotels: a basis is the categories\' own test (top rated, free cancellation, 5★ …); another window\'s offer of the same hotel is this grid\'s card', () => {
@@ -330,6 +335,21 @@ test('A hotel step grouped by the AI: free cancellation first and big, the rest 
   } finally { x.dom.restore(); }
 });
 
+test('A featured card\'s reason shows with its own facts\' numbers; one that contradicts the card\'s trade-off line is dropped (code wins)', () => {
+  const made = lisbon(null);
+  const hs = stepFromResult(made.result, made.brief, config, 'hotels-lisbon');
+  const top = hs.cards.find((c) => c.labels.includes('Top rated'));
+  const cheap = hs.cards.find((c) => c.labels.includes('Best value'));
+  made.result.arrange = { steps: { 'hotels-lisbon': { groups: [{ title: 'Top rated', basis: 'toprated', cards: [], size: 'regular' }], featured: [{ card: top.id, reason: `Rated ${top.offer.review.score10}/10, ${top.offer.minutes_to_anchor ?? top.offer.walk_min} min away` }, { card: cheap.id, reason: 'Cheaper than the rest and close' }], rest: 'show' } } };
+  const x = onTrip(made);
+  try {
+    click(document.querySelector('#mixWrap .fcard .opchoose'));
+    const why = (id) => { const el = document.querySelector(`#mixWrap .mcard[data-ref="hotel:${id}"] .mwhy`); return el ? el.textContent : null; };
+    assert.match(why(top.id), /^Rated .* min away · AI$/, 'numbers from its own facts, though not in its trade-off line');
+    if (document.querySelector(`#mixWrap .mcard[data-ref="hotel:${cheap.id}"] .mtrade[title]`)) assert.equal(why(cheap.id), null, '"cheaper" on a card that costs more than the cheapest: dropped');
+  } finally { x.dom.restore(); }
+});
+
 test('CALM-3: a late AI arrangement never moves the grid the traveler is on; it shows the next time the grid is drawn', async () => {
   const x = start('#/');
   try {
@@ -342,7 +362,7 @@ test('CALM-3: a late AI arrangement never moves the grid the traveler is on; it 
     const before = document.getElementById('mixWrap').innerHTML;
     const anim = spyAnimations();
     try {
-      c.opts.onLayout({ layout: {}, result: { ...made.result, arrange: { steps: { flights: NONSTOP, 'hotels-lisbon': { group_by: 'area' } } } } });
+      c.opts.onLayout({ layout: {}, result: { ...made.result, arrange: { steps: { flights: NONSTOP, 'hotels-lisbon': { group_by: 'stars' } } } } });
       await tick(20);
       assert.equal(document.getElementById('mixWrap').innerHTML, before, 'nothing on screen changed');
       assert.deepEqual(anim.log, []);
@@ -352,10 +372,10 @@ test('CALM-3: a late AI arrangement never moves the grid the traveler is on; it 
       radio.dispatchEvent(new Event('change', { bubbles: true }));
       assert.ok(!document.querySelector('#mixWrap .mgroups'), 'kept as drawn while the traveler stays');
     } finally { anim.restore(); }
-    // The hotel step is drawn now, so it takes the AI's arrangement (by neighbourhood).
+    // The hotel step is drawn now, so it takes the AI's arrangement (by class).
     click(document.querySelector('#mixWrap [data-step]'));
     assert.equal(nowStep(), 'Lisbon hotel');
-    assert.ok(groups().length >= 2, 'grouped by neighbourhood');
+    assert.ok(groups().length >= 2, 'grouped by class');
     assert.ok(x.S.result.arrange.steps['hotels-lisbon']);
   } finally { x.dom.restore(); }
 });
@@ -401,7 +421,7 @@ test('Chat: reduced motion: the same end state at once, nothing animates', async
 });
 
 test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotels big, the rest folded; the traveler\'s arrangement wins over the AI\'s', async () => {
-  const made = lisbon(() => ({ steps: { 'hotels-lisbon': { group_by: 'area' } } }));
+  const made = lisbon(() => ({ steps: { 'hotels-lisbon': { group_by: 'stars' } } }));
   // The sample's 4★ hotel is made 5★ (the sample has none).
   const top = Object.values(made.result.stays_by_window || {}).flat().concat(made.result.stays || []);
   const chiado = top.filter((s) => s.stars === 4);
@@ -410,7 +430,7 @@ test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotel
   const x = onTrip(made, { script });
   try {
     click(document.querySelector('#mixWrap .fcard .opchoose'));
-    assert.ok(groups().length >= 3, 'the AI grouped them by neighbourhood');
+    assert.ok(groups().length >= 3, 'the AI grouped them by class');
     send('show me only the 5★ hotels big');
     await until(() => groups()[0] && groups()[0].title === '5★ hotels', 'the arrangement');
     assert.ok(document.querySelector('#mixWrap .mgroup.mg-big'));
@@ -420,14 +440,20 @@ test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotel
   } finally { x.dom.restore(); }
 });
 
-test('Chat: "group the hotels by neighbourhood" (from the flights step: the page goes to the hotels, grouped)', async () => {
-  const script = () => ({ text: 'Here are the Lisbon hotels by neighbourhood.', actions: [{ type: 'arrange', what: 'Arranged the Lisbon hotels', scope: 'hotels-lisbon', arrange: { group_by: 'area', groups: [], featured: [], rest: 'show' } }] });
-  const x = onTrip(lisbon(null), { script });
+test('Chat: "group the hotels by neighbourhood" (from the flights step: the page goes to the hotels, grouped under the neighbourhoods the model named)', async () => {
+  const made = lisbon(null);
+  const hs = stepFromResult(made.result, made.brief, config, 'hotels-lisbon');
+  const by = (area) => hs.cards.filter((c) => c.area === area).map((c) => `hotel:${c.id}`);
+  const groupsAsked = ['Chiado', 'Baixa', 'Graça'].map((a) => ({ title: a, basis: 'any', cards: by(a), fold: false, size: 'regular' }));
+  const script = () => ({ text: 'Here are the Lisbon hotels by neighbourhood.', actions: [{ type: 'arrange', what: 'Arranged the Lisbon hotels', scope: 'hotels-lisbon', arrange: { group_by: 'none', groups: groupsAsked, featured: [], rest: 'show' } }] });
+  const x = onTrip(made, { script });
   try {
     assert.equal(nowStep(), 'Flights');
     send('group the hotels by neighbourhood');
     await until(() => nowStep() === 'Lisbon hotel' && document.querySelector('#mixWrap .mgroups'), 'the hotels, grouped');
-    assert.deepEqual(groups().map((g) => g.title).sort(), ['Baixa', 'Cais do Sodré', 'Chiado', 'Graça']);
+    const g = groups();
+    assert.deepEqual(g.slice(0, 3).map((x) => x.title), ['Chiado', 'Baixa', 'Graça']);
+    assert.ok(g.every((x) => !x.folded));
   } finally { x.dom.restore(); }
 });
 

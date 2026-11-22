@@ -2318,6 +2318,13 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .mgfs{flex:0 0 auto;color:var(--ink)}
 .mgroup.mgfolded > .mgrid{display:none}
 .mcard.mfeat{grid-column:1 / -1}
+/* A featured hotel takes the row as a calm wide card: its photo beside the facts (as on phones), never a tall hero. */
+@media (min-width:40.0625rem){
+  .hcard.mfeat .hsel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s-5);row-gap:var(--s-1);padding:var(--s-4) var(--s-4) var(--s-2);align-content:start}
+  .hcard.mfeat .hsel > :not(.hph):not(.mrw){grid-column:2}
+  .hcard.mfeat .hph{grid-column:1;grid-row:1 / span 9;margin:0;align-self:start}
+  .hcard.mfeat .hph .pimg{aspect-ratio:4 / 3;border-radius:var(--r-m)}
+}
 .mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .mwhy .ash{color:var(--ash)}
 .mg-big .mflights{grid-template-columns:minmax(0,1fr)}
@@ -2751,7 +2758,7 @@ const TR_AGAINST = {
  * (fewer stops, less travel, closer, a higher class or rating, free cancellation), or has a number the
  * line doesn't. The code line wins: the caller drops a line that doesn't fit.
  */
-function aiFits(line, t) {
+function aiFits(line, t, o = {}) {
   if (!line || !t) return false;
   const l = String(line).toLowerCase();
   if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
@@ -2767,6 +2774,9 @@ function aiFits(line, t) {
     const re = TR_AGAINST[f.k] && TR_AGAINST[f.k][f.dir];
     if (re && re.test(l)) return false;
   }
+  // o.numbers false (approved item 6: an arrangement's reason, its numbers already checked against the card's own
+  // facts): only the contradictions above count.
+  if (o.numbers === false) return true;
   const ok = new Set(tradeNumbers(t.line));
   return tradeNumbers(line).every((n) => ok.has(n));
 }
@@ -10222,8 +10232,10 @@ const ARR_FLIGHT_BASES = ['any', 'pick', 'nonstop', 'max_one_stop', 'no_overnigh
 const ARR_HOTEL_BASES = ['any', 'pick', 'closest', 'five', 'four', 'toprated', 'value', 'freecancel', 'family', 'underbudget', 'story'];
 const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])];
 /** Grouping by a fact instead: code forms the groups and their titles from the data. */
-const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'area', 'stars'] };
-const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'area', 'stars'];
+// No code grouping by neighbourhood: the source's "area" is mostly a street address (live: "Rua da Madalena",
+// "104"), so neighbourhoods are the model's own groups, titled by the neighbourhood it knows each address is in.
+const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'stars'] };
+const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'stars'];
 const ARR_SIZES = ['regular', 'big', 'compact'];
 const ARR_REST = ['show', 'fold'];
 /** Your plan's parts the arrangement can order or fold (the head, the total bar and Book stay where they are). */
@@ -10420,10 +10432,12 @@ function drawStep(arr, step) {
   const test = (basis) => (step.test ? step.test(basis) : flightTest(basis));
   let groups = [];
   const used = new Set();
-  if (arr.group_by && arr.group_by !== 'none') {
+  // Its own groups win; group_by (code's groups from a fact) only when it named none (live: "only the 5★ big" came
+  // as group_by stars plus a 5★ group: the group is what they asked). With rest "fold", the groups after the first fold.
+  if (!(arr.groups || []).length && arr.group_by && arr.group_by !== 'none') {
     const order = [...picks, ...(step.cards || []).map((c) => c.id).filter((id) => !picks.includes(id))].slice(0, ARR_LIMITS.cards);
     groups = byFact(arr.group_by, order.map((id) => byId.get(id))).slice(0, ARR_LIMITS.byGroups)
-      .map((g) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: false, size: 'regular' }));
+      .map((g, i) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: i > 0 && arr.rest === 'fold', size: 'regular' }));
     for (const g of groups) for (const c of g.cards) used.add(c.id);
   } else {
     let total = 0;
@@ -10556,7 +10570,7 @@ function stepSchema(kind, scopes, cards) {
     required: ['scope', 'group_by', 'groups', 'featured', 'rest'],
     properties: {
       scope: scopes && scopes.length ? { type: 'string', enum: scopes } : str('The grid\'s scope from "grids" (flights, flights-<leg>, hotels-<city>).'),
-      group_by: { type: 'string', enum: ARR_GROUP_BY[kind], description: kind === 'flight' ? 'Group every card by a fact instead of your own groups (stops, airline, departure time of day); "none" to use groups.' : 'Group every card by a fact instead (area = neighbourhood, stars = hotel class); "none" to use groups.' },
+      group_by: { type: 'string', enum: ARR_GROUP_BY[kind], description: kind === 'flight' ? 'With no groups of your own: every card grouped by a fact (stops, airline, departure time of day); else "none".' : 'With no groups of your own: every card grouped by hotel class (stars); else "none". Neighbourhoods are your own groups (basis any), titled by the neighbourhood each address is in.' },
       groups: {
         type: 'array', description: `Up to ${ARR_LIMITS.groups} groups, most useful to this traveler first. Code checks every card against its basis and drops what does not fit.`,
         items: {
@@ -18597,7 +18611,7 @@ const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []
  * lines folded away), or as usual.
  */
 const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
-const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade)) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
+const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">

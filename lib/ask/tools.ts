@@ -682,13 +682,19 @@ function arrangeTool(c: ToolCtx, input: any): ToolOut {
     return { label, content: { applied: true, note: 'Shown on the page now. Say so in one sentence.' } };
   }
   const norm = normStep(input, kind);
-  if (!norm) return err('Say how to arrange it: groups (each with a basis), group_by, or featured cards.', label);
+  if (!norm) return err(`Say how to arrange it: groups (each with a basis; a neighbourhood is a group with basis any, titled by the neighbourhood, its cards by ref), group_by (${kind === 'flight' ? 'stops, airline, depart' : 'stars'}), or featured cards.`, label);
   const step = stepFromResult(c.result, c.brief, c.data.config, scope, { stories: (c.result.layout && c.result.layout.stories) || {} });
   let groups: any[] = [];
   if (step) {
     const d = drawStep({ ...norm, by: 'chat' }, step);
-    if (isDefaultDraw(d)) {
-      const basis = (norm.groups[0] || {}).basis;
+    // A group they asked for that no card fits is said, not drawn around (live: "put the nonstops first" on a trip
+    // with no nonstop came back "nonstops first" over a 1-stop group).
+    const none = d.dropped.filter((x: string) => /^group:/.test(x)).map((x: string) => x.slice(6)).find((b: string) => b !== 'any' && b !== 'pick');
+    // Cards it named that are not in this grid (another city's, a name instead of a ref): said, so the next try fits.
+    const lost = d.dropped.filter((x: string) => /^card:/.test(x)).map((x: string) => x.slice(5));
+    if (isDefaultDraw(d) && lost.length) return err(`${lost.slice(0, 3).join(', ')} ${lost.length === 1 ? 'is' : 'are'} not in the ${thing}: name its cards by their refs from the page (${kind}:<id>).`, label);
+    if (isDefaultDraw(d) || none) {
+      const basis = none || (norm.groups[0] || {}).basis;
       return err(`None of these ${kind === 'flight' ? 'flights' : 'hotels'} fits${basis && basis !== 'any' ? ` "${basis}"` : ' that'}, so nothing changed. Say so, and offer what there is.`, label);
     }
     groups = d.groups.map((g: any) => ({ title: g.title, cards: g.count, ...(g.fold ? { folded: true } : {}) }));

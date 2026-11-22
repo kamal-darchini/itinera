@@ -234,7 +234,7 @@ const TR_AGAINST = {
  * (fewer stops, less travel, closer, a higher class or rating, free cancellation), or has a number the
  * line doesn't. The code line wins: the caller drops a line that doesn't fit.
  */
-export function aiFits(line, t) {
+export function aiFits(line, t, o = {}) {
   if (!line || !t) return false;
   const l = String(line).toLowerCase();
   if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
@@ -250,6 +250,9 @@ export function aiFits(line, t) {
     const re = TR_AGAINST[f.k] && TR_AGAINST[f.k][f.dir];
     if (re && re.test(l)) return false;
   }
+  // o.numbers false (approved item 6: an arrangement's reason, its numbers already checked against the card's own
+  // facts): only the contradictions above count.
+  if (o.numbers === false) return true;
   const ok = new Set(tradeNumbers(t.line));
   return tradeNumbers(line).every((n) => ok.has(n));
 }

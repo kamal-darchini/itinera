@@ -14,7 +14,8 @@ export const ASK_CABINS = ['unchanged', 'economy', 'premium_economy', 'business'
 export const ASK_TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds'] as const;
 // Thresholds the traveler can set in words (src/curation/prefs.js PREF_SPEC; the walk limit is the walkable toggle).
 export const ASK_PREFS = ['stay_max_min', 'max_stops', 'journey_ratio', 'max_layover_min', 'min_review'] as const;
-export const ASK_SOURCES = ['our_data', 'listing', 'guide', 'general', 'missing'] as const;
+// trip (hotfix, Kamal live): a line about their trip or what was done on the page, not a fact from the offers: no source line.
+export const ASK_SOURCES = ['our_data', 'listing', 'guide', 'general', 'missing', 'trip'] as const;
 export const ASK_CITE_KINDS = ['flight', 'hotel', 'plan', 'city'] as const;
 // What a reply says was changed (the guardrail checks it against the tools that ran: lib/ask/loop.ts).
 export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'search'] as const;
@@ -193,7 +194,7 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       type: 'array', description: '1 to 3 parts of the answer, plain text.',
       items: obj({
         text: str('1-3 calm sentences. Numbers only as copied from the snapshot or a tool result. When a tool changed something, say what changed in one sentence; when you proposed a new search, ask in words whether to run it.'),
-        source: { type: 'string', enum: [...ASK_SOURCES], description: 'our_data = from the snapshot, the page or a tool about the offers; listing = from the hotel\'s listing (get_hotel); guide = from city_guide; general = general knowledge; missing = we don\'t have it.' },
+        source: { type: 'string', enum: [...ASK_SOURCES], description: 'our_data = facts about the offers (prices, times, ratings) from the snapshot, the page or a tool; listing = from the hotel\'s listing (get_hotel); guide = from city_guide; general = general knowledge; missing = we don\'t have it; trip = about their trip or what you changed, proposed or did on the page (no offer facts).' },
       }),
     },
     cites: {

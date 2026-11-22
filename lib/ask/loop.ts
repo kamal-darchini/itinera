@@ -34,7 +34,7 @@ import { snapshotResult } from '../trip.ts';
 import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
-import { buildEvidence, checkParts, } from './guard.ts';
+import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
 export const ASK_MAX_TOKENS = 1200;
@@ -272,7 +272,11 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
 
   // G3: the facts check, against what we sent and what our tools returned this message.
   const ev = buildEvidence(snapshot, toolResults, message);
-  const checked = checkParts(reply.parts, ev);
+  // Hotfix (Kamal, live): a line about what was changed or proposed, with no figure from the offers, is about
+  // their trip: it carries no "From the offers" line.
+  const did = ctx.actions.length > 0 || Boolean(ctx.proposal) || reply.change_said !== 'none';
+  const relabelled = reply.parts.map((p) => (did && p.source === 'our_data' && !hasOfferFigure(p.text) ? { ...p, source: 'trip' } : p));
+  const checked = checkParts(relabelled, ev);
   log.dropped_parts = checked.dropped;
   // G2: the page's actions and the proposal are the tools' own (the model only chose to call them).
   log.actions = ctx.actions.map((a) => a.type);

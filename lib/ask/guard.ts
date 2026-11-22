@@ -98,6 +98,12 @@ export function unvouched(text: string, ev: Evidence): string[] {
 
 export type Part = { text: string; source: string };
 
+/** A price, clock time, duration or rating in the text: a fact from the offers (hotfix: only such parts say "From the offers"). */
+export function hasOfferFigure(text: string): boolean {
+  const t = String(text || '');
+  return [MONEY_RE, CLOCK_RE, DUR_RE, RATING_RE].some((re) => { re.lastIndex = 0; const hit = re.test(t); re.lastIndex = 0; return hit; });
+}
+
 /** G3 over the reply's parts: a part with an unvouched figure is dropped and the "We left out" line added once. */
 export function checkParts(parts: Part[], ev: Evidence): { parts: Part[]; dropped: number } {
   const kept: Part[] = [];

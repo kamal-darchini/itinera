@@ -4971,7 +4971,17 @@ function opStatus(html) {
  * he gave his dates three times). An AI question is done once answered in words.
  */
 function opOpenQuestions(b) {
-  return (b && b.questions ? b.questions : []).filter((q) => (q.ai ? !OP.aiDone.includes(q.ai) : !OP.answered.includes(q.id)));
+  return (b && b.questions ? b.questions : []).filter((q) => (q.ai ? !OP.aiDone.includes(q.ai) : !(OP.answered.includes(q.id) && opHasAnswer(b, q.id))));
+}
+
+/** Hotfix (Kamal, live 2026-11-22): an answered field counts only while the brief still holds its answer (a later change can clear the nights split). */
+function opHasAnswer(b, id) {
+  if (id === 'city_nights') return Array.isArray(b.cities) && b.cities.every((c) => Number.isInteger(c.nights));
+  if (id === 'between') return Boolean(b.between && b.between[0] && b.between[0].mode);
+  if (id === 'dates') return Boolean(b.dates && b.dates.start);
+  if (id === 'travelers') return Boolean(b.travelers && Number.isInteger(b.travelers.adults));
+  if (id === 'origin' || id === 'destination') return Boolean(b[id] && b[id].value);
+  return true;
 }
 
 /** The trip-check fields a change touches (ops from the chat's tools, or a pick). */
@@ -5339,8 +5349,13 @@ function opSearchEnded() {
     return;
   }
   const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
+  // Hotfix (Kamal, live 2026-11-22): after a search that didn't run, the next one waits for their go-ahead
+  // again (a trip change then never searches by itself), and the chat says plainly that it didn't run.
+  OP.ready = false;
+  opSaveDraft();
   opDraw();
-  opSayOutcome(`${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
+  const refused = /^This trip can't be searched/.test(String(S.searchMessage || ''));
+  opSayOutcome(`${refused ? 'The search didn\'t run. ' : ''}${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
 }
 
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */

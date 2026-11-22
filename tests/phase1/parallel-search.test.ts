@@ -242,6 +242,11 @@ test('First results in trip order even when the flight home lands first; each be
   const runs = (c: string) => r.ix((e: any) => e.type === 'step' && e.step === 'part' && e.part === `city:${c}` && e.status === 'running');
   assert.ok(first('leg:out') < runs('lisbon') && first('leg:between') < runs('porto'));
   assert.ok(first('leg:out') > done('leg:out'), 'a leg\'s first flights after its own row');
+  // Both cities ready together (the hop landed first): their hotels go in trip order, Lisbon's windows first (live, the
+  // first local run took Porto first and Lisbon waited for a free slot).
+  assert.ok(runs('lisbon') < runs('porto'));
+  const lists = r.spans.filter((s) => s.url.includes('/data/hotels?')).map((s) => (s.url.includes('latitude=38.') ? 'lisbon' : 'porto'));
+  assert.deepEqual(lists, ['lisbon', 'lisbon', 'porto', 'porto']);
   // A train between: Porto's dates are the change day, so its hotels start at once, before any flight lands.
   const g = await search({ mode: 'ground', legMs: { 'SEA>LIS': 40, 'OPO>SEA': 40 } });
   assert.ok(g.ix((e: any) => e.part === 'city:porto' && e.status === 'running') < g.ix((e: any) => e.part === 'leg:out' && e.status === 'done'));

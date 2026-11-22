@@ -717,13 +717,26 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     // SPEED-1: at most this many hotel searches in flight (1 when not parallel: one window at a time, as before).
     const slots = limiter(parallel ? settings.limits.staysConcurrency : 1);
     let staysBegun = false;
+    // In trip order: a city whose dates come from a leg queues its hotel searches after the city before it has
+    // queued its own (or is waiting on the re-check), so Lisbon goes first when both are ready together (live:
+    // the hop and the flight home landed before the out leg, and Porto took both slots).
+    const queued = cities.map(() => deferred());
     const searchCity = async (c: typeof cities[number], ci: number) => {
-      if (!parallel) await Promise.all([allLegs, rechecked]); // as before: every leg and the re-check first
-      else if (c.leg !== null) {
-        await legDone[c.leg];
-        await shown[c.leg].promise; // its leg's first flights are out before its hotels start
-        const l = legs[c.leg];
-        if (recheckMayAdd({ part: l.key, raws: legRaws[c.leg], leg: l }, await priorP, brief, { recheck: sources.recheck, sample: sources.sample, config, airports: data.airports })) await rechecked;
+      try {
+        if (!parallel) await Promise.all([allLegs, rechecked]); // as before: every leg and the re-check first
+        else if (c.leg !== null) {
+          await legDone[c.leg];
+          await shown[c.leg].promise; // its leg's first flights are out before its hotels start
+          const l = legs[c.leg];
+          if (ci > 0) await queued[ci - 1].promise;
+          if (recheckMayAdd({ part: l.key, raws: legRaws[c.leg], leg: l }, await priorP, brief, { recheck: sources.recheck, sample: sources.sample, config, airports: data.airports })) {
+            queued[ci].resolve();
+            await rechecked;
+          }
+        }
+      } catch (e) {
+        queued[ci].resolve();
+        throw e;
       }
       const windows = c.leg === null ? windowsFor([], c.checkOut, c.fixedIn) : windowsFor(legRaws[c.leg], c.checkOut);
       plan[ci].windows = windows;
@@ -738,12 +751,14 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
         mark(`city:${c.city}`, 0);
       };
       if (!windows.length) begin();
-      await Promise.all(windows.map((w) => slots(async () => {
+      const searched = windows.map((w) => slots(async () => {
         if (stopped) return;
         begin();
         try { cache.set(`${c.city}|${w.key}`, await sources.stays.search(cb, w, pctx)); }
         catch (e: any) { reuse.fail(); noteFailure(sources.stays.name, e, now()); failed.add(`${c.city}|${w.key}`); console.error(`[run ${runId}] stays ${c.city} ${w.key} failed: ${e?.message || e}`); }
-      })));
+      }));
+      queued[ci].resolve();
+      await Promise.all(searched);
       mark(`city:${c.city}`, 1);
       // Polish 3: the city's row says right away whether its stays loaded.
       const got = windows.filter((w) => cache.has(`${c.city}|${w.key}`));

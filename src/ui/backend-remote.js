@@ -166,7 +166,13 @@ export function remoteBackend({ sample, data, timing = null }) {
           if (!line) continue;
           const ev = JSON.parse(line);
           if (ev.type === 'step') onProgress(ev);
-          else if (ev.type === 'run') runId = ev.run_id || runId;
+          else if (ev.type === 'run') {
+            runId = ev.run_id || runId;
+            // The page keeps the id with its draft, so a reload picks this run up instead of searching again.
+            if (runId && opts.onRun) { try { opts.onRun(runId); } catch { /* the search goes on */ } }
+          }
+          // North-star #6, part 2: the first results (the flights that fit, before the hotels).
+          else if (ev.type === 'flights') { if (opts.onFlights) { try { opts.onFlights(ev); } catch { /* the search goes on */ } } }
           else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, message: ev.message };
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {
@@ -181,6 +187,15 @@ export function remoteBackend({ sample, data, timing = null }) {
           throw new Error('The search ended without a result.');
         }
       }
+    },
+
+    /**
+     * A reload during a search: pick the run up by its id (GET /api/runs/<id> until it is no longer running,
+     * then GET /api/runs/<id>/trip), as a dropped stream does. Reads only: never a second search.
+     * Resolves like search(); throws with a plain message when the run failed or was lost.
+     */
+    async resume(runId) {
+      return resumeRun(runId, t);
     },
 
     /**

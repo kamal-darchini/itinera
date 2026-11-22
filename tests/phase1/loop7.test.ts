@@ -161,7 +161,9 @@ test('P3: 2-city + AI layout → the plans first, then one Haiku call with fligh
   await runSearch(brief, {}, { settings, budget, store, sources, fetch: f.fn as any, data, now: () => NOW, newId: () => 'mc3' }, (e) => events.push(e));
   const first = events.find((e) => e.type === 'result').result;
   assert.ok(first.plans.length >= 1);
-  assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step'), ['result', 'layout']);
+  // North-star #6, part 2: each leg's first flights go out as it lands, before the plans.
+  assert.deepEqual(events.map((e) => e.type).filter((t) => t !== 'step' && t !== 'flights'), ['result', 'layout']);
+  assert.ok(events.findIndex((e) => e.type === 'flights') < events.findIndex((e) => e.type === 'result'));
   assert.equal('layout' in first, false);
   assert.equal(f.calls.length, 1);
   assert.equal(sent.multi, true);

@@ -241,6 +241,17 @@ export function flightPicks(flights, brief, opts = {}) {
   return { picks: cards, closest, weights: w, score: sc, held: sticky.held, key: flightKey(rec) };
 }
 
+/**
+ * North-star #6, part 2 (first results): what the page may show while the hotels are still being
+ * checked: the Flights step's own cards (flightPicks over the same judged flights, with the options the
+ * step reads before any layout), as plain JSON. pv: previewFlights / previewLeg's { flights, good }.
+ * → { looked, passed, closest, picks: [{ offer, labels, reason }] }. No call; never a price we didn't get.
+ */
+export function firstFlights(pv, brief, config) {
+  const fp = flightPicks(pv.flights, brief, rankOptsFor(null, brief, config));
+  return { looked: pv.flights.length, passed: pv.good.length, closest: Boolean(fp.closest), picks: fp.picks.map((p) => ({ offer: p.offer, labels: [...p.labels], reason: p.reason || '' })) };
+}
+
 function flightReason(c, cheap, fast, w) {
   const f = c.offer;
   const L = c.labels;

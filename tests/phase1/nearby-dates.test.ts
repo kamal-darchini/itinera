@@ -167,7 +167,7 @@ async function liveSearch(brief: any, settings = liveSettings()) {
 test('#3 the search: plans first, then one {type:"nearby"} event; 1 Travelpayouts month call, logged as a run step; never in the plans or the snapshot', async () => {
   const { events, calls, store, budget } = await liveSearch(await flexibleBrief());
   const types = events.filter((e) => e.type !== 'step').map((e) => e.type);
-  assert.deepEqual(types, ['result', 'nearby']);
+  assert.deepEqual(types, ['flights', 'result', 'nearby']); // north-star #6, part 2: the first flights come first
   assert.equal(calls.filter((c) => isMonthCall(c.url)).length, 1);
   const res = (events.find((e) => e.type === 'result') as any).result;
   const nb = (events.find((e) => e.type === 'nearby') as any).nearby;

@@ -68,7 +68,7 @@ import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangement
 // Calm motion, no jumps (approved backlog 3): every change of the one page moves the same short, soft way.
 import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 // Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
-import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, VERSIONS_MAX, VERSION_COPY } from './versions.js';
+import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, searchFailedOf, VERSIONS_MAX, VERSION_COPY } from './versions.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -6040,6 +6040,8 @@ function opSearchEnded() {
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
 function opTradeoffLine() {
   const r = S.result;
+  const failed = r && !r.plans.length ? searchFailedOf(r) : '';
+  if (failed) return `This search couldn't finish: ${failed}. You weren't charged. Tap Try again, or say "try again".`;
   if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
   const L = r.layout || null;
   const p0 = r.plans[0];
@@ -6150,6 +6152,13 @@ function opDropPlanSections() {
 /** The three plans as one table; the column heads are one radio group (arrows move, Enter or a tap chooses, AC-N8). */
 function opPlansTableHtml(chosen) {
   const r = S.result;
+  // UX-2 follow-up: a provider failed and there is no plan: the search couldn't run as asked (never "nothing fits").
+  const failed = !r.plans.length ? searchFailedOf(r) : '';
+  if (failed) {
+    return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>
+      <p class="ash opsub">${esc(`${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with. You weren't charged.`)}</p>
+      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button></p>`;
+  }
   if (!r.plans.length) {
     const rows = relaxationRows(r.relaxations);
     const dead = deadEndLine(r);
@@ -8108,6 +8117,8 @@ function startOnePage() {
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   document.addEventListener('click', opOnHome); // Kamal (Home): the mark and Home, one fresh start in every state
+  // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
+  document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VS.board && !e.defaultPrevented && !(e.target && e.target.closest && e.target.closest('#askPanel, .opcompose'))) { e.preventDefault(); vsCloseBoard(); } });
   wireShareMenu();
@@ -8309,8 +8320,9 @@ function vsStripHtml(models) {
   const onPlan = (models.find((m) => m.on) || {}).plan || null;
   const tiles = models.map((m) => {
     const t = tileModel({ ...m, total: m.total }, onPlan);
-    const off = m.state !== 'landed';
-    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc(vsTileAria(t))}">`
+    const off = m.state !== 'landed' && m.state !== 'failed';
+    const retry = m.state === 'failed' && Boolean(m.brief);
+    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off || (m.state === 'failed' && !retry) ? ' aria-disabled="true"' : ''}${retry ? ' data-paid="a new search"' : ''} aria-label="${esc(vsTileAria(t))}">`
       + `<span class="vlab">${esc(t.label)}</span><span class="vsub">${esc(t.sub || '')}</span>`
       + `<span class="vtot num${t.busy || t.quiet ? ' vtq' : ''}">${esc(t.main || '')}${t.d ? `<span class="vd${t.up ? ' up' : ''}">${esc(t.d)}</span>` : ''}</span>`
       + (t.busy ? '<span class="vprog" aria-hidden="true"></span>' : `<span class="vline">${esc(t.line || '')}</span>`)
@@ -8337,6 +8349,8 @@ function vsWire(box) {
   box.querySelectorAll('[data-vtile]').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-disabled') === 'true') return;
     const id = b.dataset.vtile;
+    const fv = vsById(id);
+    if (fv && fv.state === 'failed') { vsRetry(fv); return; } // UX-2 follow-up: "Try again" on the failed tile, the traveler's own tap
     if (id === VS.on && !VS.board) return;
     if (id === VS.on && VS.board) { vsCloseBoard(); return; }
     vsChoose(id);
@@ -8579,12 +8593,26 @@ function vsSearch(v) {
       if (!v.run) { v.state = 'failed'; return; }
       const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
       VS.runs.set(v.run, d);
-      v.state = res.result && (res.result.plans || []).length ? 'landed' : 'empty';
+      // UX-2 follow-up: no plan because a provider failed (Ignav or LiteAPI) is a search that couldn't run, never "No plans fit".
+      const failed = searchFailedOf(res.result);
+      v.state = res.result && (res.result.plans || []).length ? 'landed' : failed ? 'failed' : 'empty';
+      if (failed) { askSay(`${v.label} couldn't be searched just now: ${failed}. You weren't charged. Tap its tile or ask me to try it again.`); return; }
       vsFigures(v);
       vsSayLanded(v);
     })
-    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. You weren't charged. Ask me to try it again.`); } })
+    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. You weren't charged. Tap its tile or ask me to try it again.`); } })
     .finally(() => { VS.running = Math.max(0, VS.running - 1); if (VS.trip === trip) { vsSave(); vsDraw(); vsNoteTrip(); vsPump(); } });
+}
+
+/** UX-2 follow-up: a version that couldn't search, searched once more (the traveler's tap, or their yes in the chat). */
+function vsRetry(v) {
+  if (!v || v.state !== 'failed' || !v.brief || !S.result) return null;
+  ACT_GATE.until = 0;
+  Object.assign(v, { run: null, state: 'searching', stage: VERSION_COPY.searching });
+  if (!VS.queue.includes(v.id)) VS.queue.push(v.id);
+  vsDraw();
+  Promise.resolve(vsSave(true)).catch(() => {}).then(() => vsPump());
+  return { undo: () => {} };
 }
 
 /** A reload while a version searched: its run is read from the store until it is done (reads only, never a new search). */

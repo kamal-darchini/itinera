@@ -974,6 +974,8 @@ export function askPlaceOne() {
   body.classList.toggle('opphone', !dock && !center);
   body.classList.toggle('opcenter', center);
   panel.classList.toggle('opcentered', center);
+  // North-star #7: a thread drawn while the column was a phone bar (log collapsed) shows its end once it docks.
+  const docksNow = dock && !center && !panel.classList.contains('opdocked');
   panel.classList.toggle('opdocked', dock && !center);
   panel.classList.toggle('opbar', !dock && !center);
   // Moving the conversation keeps the traveler's focus in the composer.
@@ -1001,6 +1003,7 @@ export function askPlaceOne() {
   document.documentElement.style.setProperty('--ask-kb', `${Math.round(kb)}px`);
   const r = !dock && !center && compose.getBoundingClientRect ? compose.getBoundingClientRect() : null;
   document.documentElement.style.setProperty('--op-dock', `${r && r.height ? Math.round(r.height) : 0}px`);
+  if (docksNow) askScrollEnd();
 }
 
 /** The phone sheet: the whole conversation at 88%, focus kept inside; Esc or the strip again closes it. */

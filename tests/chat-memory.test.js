@@ -252,6 +252,29 @@ test('#7: a slow read never holds the trip back and never overwrites what the st
   } finally { slow.dom.restore(); }
 });
 
+test('#7: a thread that came back while the window was narrow shows its end once the column docks (the live check found it)', async () => {
+  const srv = server();
+  const be = backend(srv);
+  const own = start('#/', be);
+  let run;
+  try { run = await tripWithChat(srv, be, TRIP, ['is there a lift?']); } finally { own.dom.restore(); }
+  const dom = installFakeDom(PAGE);
+  askReset();
+  window.innerWidth = globalThis.innerWidth = 800; // the phone layout: the log is folded under the composer
+  localStorage.setItem('itinera.theme', 'classic');
+  onePageTestStart({ data: DATA, backend: be.b, onePage: true }, `#/trip/${run}`, {});
+  try {
+    await until(() => state() === 'results' && turns().some((t) => t === 'is there a lift?'), 'the thread from the store');
+    const log = document.getElementById('askLog');
+    Object.defineProperty(log, 'scrollHeight', { value: 900, configurable: true });
+    log.scrollTop = 0;
+    window.innerWidth = globalThis.innerWidth = 1280;
+    for (const fn of window.listeners.resize || []) fn();
+    assert.ok(document.getElementById('askPanel').classList.contains('opdocked'));
+    assert.equal(log.scrollTop, 900, 'scrolled to the end');
+  } finally { dom.restore(); }
+});
+
 test('#7: Home while a search runs: when it finishes, the conversation that led to it is that trip\'s own', async () => {
   const srv = server();
   const pending = [];

@@ -291,3 +291,18 @@ test('"start the search over" is the same trip searched again (a proposal, after
   assert.deepEqual(which.r.body.actions, []);
   assert.equal(which.r.body.proposal, null);
 });
+
+test('"remove this trip" from the trip itself: go_to your_trips with then; the page asks again with that page\'s controls (continuing); the Remove asks first', async () => {
+  const { store } = await oneCity();
+  const go = await ask({ store, message: 'remove this trip', page: pageWith(ALL.filter((x) => x.where !== 'Your trips')), script: [{ tools: [{ name: 'go_to', input: { place: 'your_trips', then: 'remove the Seattle → Lisbon trip' } }] }, { reply: 'Opening Your trips.', said: 'go' }] });
+  assert.deepEqual(go.r.body.actions.map((a: any) => [a.type, a.place, a.then]), [['go', 'your_trips', 'remove the Seattle → Lisbon trip']]);
+  assert.match(lastToolResult(go.m), /then you get its controls to finish/);
+  // The page's second request: same words, the new page's controls, and what is left.
+  const settings = liveSettings({});
+  const { budget } = budgetFor(settings, store);
+  const m = model([{ tools: [{ name: 'act', input: { steps: [{ ref: C.remove.ref, op: 'click', value: '' }] } }] }, { reply: 'Remove your Seattle → Lisbon trip from Your trips?' }]);
+  const r = await askItinera({ screen: 'plans', message: 'remove this trip', run_id: ID, page: pageWith(), view: view('page', { page: 'your_trips' }), continuing: 'remove the Seattle → Lisbon trip', today: '2026-11-16' }, { settings, budget, store, fetch: m.fn as any, sources: { sample: false }, data, env: { ITINERA_ONE_PAGE: 'true' }, now: () => NOW });
+  assert.match(JSON.stringify(m.reqs[0].messages[0].content), /The page has just moved there for them.*Finish what is left.*remove the Seattle → Lisbon trip/);
+  assert.deepEqual(r.body.actions, [], 'nothing removed before the yes');
+  assert.equal(r.body.confirm.what, 'Remove Seattle → Lisbon');
+});

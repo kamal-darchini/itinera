@@ -174,6 +174,7 @@ function onePageTools() {
       input_schema: obj({
         place: str('e.g. start, results, hotel_porto, hotel:<id>.'),
         view: str('hotel_<city>: map, grid or a category key; hotel:<id>: details; theme: a theme id; back: how many steps; else "".'),
+        then: str('What is left to do on the page you move to (you then get its controls); else "".'),
       }),
     },
     {
@@ -242,7 +243,7 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '8. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
       '9. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, the fields already answered, ready_to_search; never ask an answered field again): settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts once nothing is left to settle and they asked to plan or search; if they were only exploring, the page offers it and their go-ahead is plan_trip with ready_to_search true. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
       '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
-      '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.');
+      '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach; a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.');
   }
   return lines.join('\n');
 }

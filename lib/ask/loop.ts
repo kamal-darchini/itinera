@@ -185,7 +185,9 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
   const toolResults: any[] = [];
-  const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
+  // #94: a continuation: the page moved for them (go_to with then) and now shows the page to finish it on.
+  const continuing = onePage && typeof input.continuing === 'string' ? input.continuing.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+  const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }, ...(continuing ? [{ type: 'text', text: `The page has just moved there for them (your go_to). Finish what is left, on this page, with its controls: ${continuing}. Don't move the page again.` }] : [])] }];
   const totalMs = deps.totalMs ?? ASK_TOTAL_MS;
   const roundMs = deps.roundMs ?? ASK_ROUND_MS;
   let toolCalls = 0;

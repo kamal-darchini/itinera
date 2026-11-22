@@ -44,7 +44,7 @@ export type AskAction =
   // a move of the page (go_to: a place code checked, e.g. start, hotel_porto + map) and a trip to plan (plan_trip).
   | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
   | { type: 'share'; what: string; as: string }
-  | { type: 'go'; what: string; place: string; view: string }
+  | { type: 'go'; what: string; place: string; view: string; then?: string; back?: number }
   | { type: 'plan'; what: string; agreed: string; ready: boolean }
   // Anything else on the page, by the ref of a control the page drew (src/ui/act.js): paid only after a typed
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
@@ -666,8 +666,11 @@ async function goTo(c: ToolCtx, input: any): Promise<ToolOut> {
   const v = c.view || null;
   const state = v ? v.state : c.result ? 'results' : c.searching ? 'searching' : c.brief ? 'asking' : 'empty';
   const plans = Boolean(c.result && (c.result.plans || []).length);
+  // #94: what is left to do on the page it moves to; the page asks again with that page's controls.
+  const then = typeof input.then === 'string' ? input.then.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
   const go = (what: string, note = 'Done on the page now (free, undone by "undo"). Say so in one sentence.'): ToolOut => {
-    c.actions.push({ type: 'go', what, place, view });
+    c.actions.push({ type: 'go', what, place, view, ...(then ? { then } : {}) });
+    if (then) note = `The page moves now; then you get its controls to finish: ${then}. Say in one short sentence that you are opening it; don't claim the rest is done.`;
     return { label, content: { moved: place, ...(view ? { view } : {}), note } };
   };
   // "Go back two steps": where they were, from the page's own trail (oldest first, the last is where they are).

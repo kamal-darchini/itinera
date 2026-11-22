@@ -480,6 +480,57 @@ async function askApply(actions, c) {
   return notes;
 }
 
+/** Today in the traveler's own calendar (YYYY-MM-DD). */
+function askToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** The page as drawn now: its digest, the one page's arrangement, and every control act can press (#94). */
+function askPageNow() {
+  let page = null;
+  try { page = askPageDigest(document.getElementById('app'), window.innerHeight || 800); } catch { page = null; }
+  if (ASK.one && ASK.hooks.arrangement) { const a = ASK.hooks.arrangement(); if (a) page = { ...(page || { sections: [], in_view: null }), arrangement: a }; }
+  if (ASK.one) {
+    try {
+      const layout = Boolean(document.documentElement.getClientRects && document.documentElement.getClientRects().length);
+      const controls = pageControls(document, { layout, vh: window.innerHeight || 800, origin: location.origin }).list;
+      if (controls.length) page = { ...(page || { sections: [], in_view: null }), controls };
+    } catch { /* the other tools still work */ }
+  }
+  return page;
+}
+
+/** A reply: its turn in the conversation, its actions applied by the page. → what is left to do on the page it moved to ('' = nothing). */
+async function askTakeReply(b, c, message) {
+  const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
+  ASK.turns.push(turn);
+  askSaveNow();
+  if (ASK.open || ASK.one) askDraw();
+  const notes = await askApply(b.actions, c);
+  if (ASK.one) {
+    if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => (t && typeof t === 'object' ? { text: String(t.text || ''), href: String(t.link || ''), source: 'note' } : { text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
+    ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
+  }
+  const go = (b.actions || []).find((a) => a.type === 'go' && typeof a.then === 'string' && a.then.trim());
+  return go ? go.then.trim().slice(0, 160) : '';
+}
+
+/** #94: once the page has moved, the model finishes what the traveler asked, with the new page's controls (no new traveler turn). */
+async function askContinue(message, then) {
+  if (!ASK.live) return;
+  const c = ASK.hooks.ctx();
+  ASK.pending = true;
+  askDraw();
+  const token = ++ASK.token;
+  let res;
+  try { res = await ASK.backend.ask({ ...askRequest(c, ASK.turns, message, askChanges(), askToday(), askPageNow()), continuing: then }); } catch { res = null; }
+  if (token !== ASK.token) return;
+  ASK.pending = false;
+  if (!res || !res.ok) { askDraw(); return; }
+  await askTakeReply(res.body || {}, c, message); // no further continuation: one per message
+}
+
 async function askSend() {
   if (ASK.pending || (!ASK.live && !ASK.one)) return;
   const input = askById('askIn');
@@ -509,33 +560,15 @@ async function askSend() {
   askDraw();
   const token = ++ASK.token;
   const prior = ASK.turns.slice(0, -1);
-  const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  let page = null;
-  try { page = askPageDigest(document.getElementById('app'), window.innerHeight || 800); } catch { page = null; }
-  if (ASK.one && ASK.hooks.arrangement) { const a = ASK.hooks.arrangement(); if (a) page = { ...(page || { sections: [], in_view: null }), arrangement: a }; }
-  if (ASK.one) {
-    try {
-      const layout = Boolean(document.documentElement.getClientRects && document.documentElement.getClientRects().length);
-      const controls = pageControls(document, { layout, vh: window.innerHeight || 800, origin: location.origin }).list;
-      if (controls.length) page = { ...(page || { sections: [], in_view: null }), controls };
-    } catch { /* the other tools still work */ }
-  }
   let res;
-  try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), today, page)); } catch { res = { offline: true }; }
+  try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), askToday(), askPageNow())); } catch { res = { offline: true }; }
   if (token !== ASK.token) return;
   ASK.pending = false;
   if (res && res.ok) {
-    const b = res.body || {};
-    const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
-    ASK.turns.push(turn);
-    askSaveNow();
-    if (ASK.open || ASK.one) askDraw();
-    const notes = await askApply(b.actions, c);
-    if (ASK.one) {
-      if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => (t && typeof t === 'object' ? { text: String(t.text || ''), href: String(t.link || ''), source: 'note' } : { text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
-      ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
-    }
+    const then = await askTakeReply(res.body || {}, c, message);
+    // #94: the model moved the page to do something there ("remove this trip" from the trip: Your trips first).
+    // The page asks it once more with the new page's controls, to finish it (once per message).
+    if (ASK.one && then) await askContinue(message, then);
     return;
   }
   // One page, before the first results: Ask unavailable → the page reads the answer with the trip itself.

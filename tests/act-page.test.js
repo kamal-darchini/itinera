@@ -237,3 +237,24 @@ test('act from a stale snapshot: a control that is gone by the time the reply la
     await until(() => /"Ghost button" is no longer on the page/.test(turns().at(-1) || ''), 'said');
   } finally { x.dom.restore(); }
 });
+
+test('"remove this trip" from the trip: the chat opens Your trips, then (asked again with that page\'s controls) asks to confirm; "no" removes nothing', async () => {
+  const one = runSample(LISBON_TEXT, LISBON_DATES);
+  const x = start(`#/trip/${RUN}`, { trips: [[RUN, one]], script: (body, i) => {
+    if (i === 0) return reply('Opening Your trips.', [{ type: 'go', what: 'Opened Your trips', place: 'your_trips', view: '', then: 'remove the Seattle → Lisbon trip' }]);
+    if (i === 1) { refOf(body, /^Remove Seattle → Lisbon · Oct/); return { text: 'Remove your Seattle → Lisbon trip from Your trips?', confirm: { id: '55555555-6666-4777-8888-999999999999', what: 'Remove Seattle → Lisbon' } }; }
+    return reply('Alright, it stays.');
+  } });
+  try {
+    send('remove this trip');
+    await until(() => x.asks.length === 2 && /Remove your Seattle/.test(turns().at(-1) || ''), 'the question, asked on Your trips');
+    assert.equal(location.hash, '#/trips');
+    assert.equal(x.asks[1].continuing, 'remove the Seattle → Lisbon trip');
+    assert.equal(x.asks[1].message, 'remove this trip', 'the traveler\'s own words, not a new turn');
+    assert.equal(turns().filter((t) => t === 'remove this trip').length, 1);
+    send('no');
+    await until(() => x.asks.length === 3 && /it stays/.test(turns().at(-1) || ''), 'the answer');
+    assert.equal(x.asks[2].last_confirm_id, '55555555-6666-4777-8888-999999999999', 'only the previous reply\'s question can be confirmed');
+    assert.equal(readTrips(sessionStorage).length, 1, 'nothing removed');
+  } finally { x.dom.restore(); }
+});

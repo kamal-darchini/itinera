@@ -22,7 +22,7 @@ export const VERSION_COPY = {
   noPlans: 'No plans fit',
   noPlansSub: 'The chat offers what would',
   failed: "Couldn't search",
-  failedSub: 'Nothing was charged',
+  failedSub: "You weren't charged",
   onScreen: 'On screen',
   first: 'First search',
   sameIn: 'Same in all',

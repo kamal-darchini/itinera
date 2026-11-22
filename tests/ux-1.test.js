@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { onePageTestStart, flightSameKey, carryWords } from '../src/ui/app.js';
+import { onePageTestStart, flightSameKey, carryWords, opAskHooks, versionsTestState } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { parseTrip, setBriefField, multiCityDates, finishBrief } from '../src/intake/parse.js';
@@ -361,5 +361,33 @@ test('M1: "make it 5 nights" → yes keeps the flight and hotel the traveler cho
       assert.equal(hotelKey(stay(S.mix.s)), keptHotel, 'the same hotel, priced for the new nights');
       assert.ok(line.includes(hotelName), line);
     } else assert.match(line, new RegExp(`${hotelName} has no room priced for`));
+  } finally { dom.restore(); }
+});
+
+// ---- With compare plans (#97): the same on a chosen version ------------------------------------------------------
+
+test('UX-1 on a chosen version (#97): the nights follow the version\'s dates and flight, the bar still names the next step, and a version search carries no picks', async () => {
+  const { dom, S, searches } = onResults();
+  try {
+    const hooks = opAskHooks();
+    const VS = versionsTestState();
+    hooks.versions({ type: 'versions', do: 'add', add: [{ ops: [{ field: 'dates', value: { start: '2027-10-01', end: '2027-10-08' } }], label: '', sub: '', start: '2027-10-01', end: '2027-10-08', dest: 'lisbon' }] });
+    await until(() => VS.list.length === 2 && VS.list.every((v) => v.state !== 'searching'), 'the version lands');
+    assert.equal(searches.length, 1, 'the version\'s own search');
+    const v1 = VS.list[1];
+    hooks.versions({ type: 'versions', do: 'choose', version: v1.id });
+    await tick(5);
+    assert.equal(S.runId, v1.run);
+    assert.match(summary(), /Oct 1 – 8 · 6 nights in Lisbon, you land Sat Oct 2/, 'the chosen version\'s hotel nights');
+    click($('.opprog [data-opstep="flights"]'), 'Flights in the steps bar');
+    assert.equal(nowStep(), 'Flights');
+    assert.equal(bar().textContent, 'Continue to the Lisbon hotel →');
+    click(bar());
+    assert.match($('#mixWrap .mwin').textContent, /^Priced for Oct 2 – 8 · 6 nights: you land Sat Oct 2\./);
+    assert.equal(bar().textContent, 'See your plan →');
+    hooks.versions({ type: 'versions', do: 'choose', version: VS.list[0].id });
+    await tick(5);
+    assert.match(summary(), /Oct 4 – 11 · 6 nights in Lisbon, you land Tue Oct 5/, 'back on the first version, its own nights');
+    assert.ok(!turns().some((t) => /I kept your pick/.test(t)), 'switching versions is not a new search: no carried picks');
   } finally { dom.restore(); }
 });

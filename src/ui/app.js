@@ -8279,7 +8279,7 @@ function vsSearch(v) {
   Promise.resolve().then(() => search.call(BACKEND, v.brief, { config: DATA.config, relaxations: [], version: { trip, id: v.id }, onRun: (id) => { if (VS.trip === trip && vsById(v.id)) { v.run = id; vsSave(); } } }, onProgress))
     .then((res) => {
       if (VS.trip !== trip || !vsById(v.id)) return;
-      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'} Nothing was charged.`); return; }
+      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'} You weren't charged.`); return; }
       v.run = res.runId || v.run;
       if (!v.run) { v.state = 'failed'; return; }
       const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
@@ -8288,7 +8288,7 @@ function vsSearch(v) {
       vsFigures(v);
       vsSayLanded(v);
     })
-    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. Nothing was charged. Ask me to try it again.`); } })
+    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. You weren't charged. Ask me to try it again.`); } })
     .finally(() => { VS.running = Math.max(0, VS.running - 1); if (VS.trip === trip) { vsSave(); vsDraw(); vsNoteTrip(); vsPump(); } });
 }
 

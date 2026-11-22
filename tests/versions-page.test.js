@@ -139,7 +139,7 @@ test('the tile states: no plans fit (the chat offers what would) and failed (not
     await until(() => landed(x), 'both ended');
     const [, a, b] = tiles();
     assert.match(a.textContent, new RegExp(VERSION_COPY.failed));
-    assert.match(a.textContent, /Nothing was charged/);
+    assert.match(a.textContent, /You weren't charged/);
     assert.match(b.textContent, new RegExp(VERSION_COPY.failed));
     assert.equal(a.getAttribute('aria-disabled'), 'true');
     // An empty result: "No plans fit".

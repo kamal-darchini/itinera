@@ -1299,3 +1299,24 @@ test('#93: seats by chat after the search apply at once; the price breakdown ope
     await until(() => document.getElementById('photoDlg'), 'its photos and details');
   } finally { dom.restore(); }
 });
+
+test('#93: the Itinera mark (#/ with a trip on the page) is the same fresh start, with an empty conversation; Back brings the trip back as it was', async () => {
+  const { dom, S } = onResults(`#/trip/${RUN}`, { script: () => reply('Noted.') });
+  const fire = () => { for (const fn of window.listeners.hashchange || []) fn(); };
+  try {
+    click(document.querySelector('#mixWrap [data-step]'));
+    const step0 = nowStep();
+    const picks = { f: S.mix.f, s: S.mix.s };
+    location.hash = '#/';
+    fire();
+    assert.equal(state(), 'empty');
+    assert.equal(document.getElementById('sec-plans'), null);
+    assert.equal(turns().length, 0, 'a first-visit look: no conversation');
+    assert.equal(JSON.parse(sessionStorage.getItem('itinera.op.prev')).run_id, RUN);
+    location.hash = `#/trip/${RUN}`; // Back
+    fire();
+    assert.equal(state(), 'results');
+    assert.equal(nowStep(), step0);
+    assert.deepEqual({ f: S.mix.f, s: S.mix.s }, picks);
+  } finally { dom.restore(); }
+});

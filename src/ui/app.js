@@ -2630,11 +2630,11 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
 /**
- * Approved item 6: how the arrangement draws a card (look = { size, reason }): featured (the whole row, with the
- * AI's short reason, dropped when it disagrees with the trade-off line: code wins), compact (the secondary
- * lines folded away), or as usual.
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }). Kamal (2026-11-22, #99): every card is
+ * the standard card in the grid; a featured one is marked quietly (the AI's short reason, dropped when it disagrees
+ * with the trade-off line: code wins, and a thin ring in the theme's colour), never bigger.
  */
-const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
+const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : '');
 const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
@@ -5373,7 +5373,7 @@ async function opStartTrip(text, ready = true) {
   OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = ''; OP.answered = [];
   // Kamal (2026-11-22): the search runs only once the traveler asked for it (the model's plan_trip says; without Ask, the words were the trip).
   OP.ready = ready; OP.offered = '';
-  opDraw();
+  opReform(opDraw);
   askWaiting(themeOf(OP.theme).loading);
   const gen = OP.gen;
   let read = null;
@@ -5521,12 +5521,23 @@ function opSearchStarted() {
  * itself; "start over" by chat). Not on the page's first draw.
  */
 const opDockKey = () => ['opdock', 'opphone', 'opcenter'].map((c) => document.body.classList.contains(c)).join('|');
+const opHeroShown = () => { const h = opById('opHero'); return Boolean(h && !h.hidden); };
 function opReform(fn) {
   const first = !OP.was;
   const was = document.body ? opDockKey() : '';
+  const hero = opHeroShown();
   const out = fn();
-  if (!first && document.body && opDockKey() !== was) {
-    for (const el of [opById('op'), document.querySelector('header.site'), document.querySelector('.samplebar'), document.getElementById('askPanel')]) calmFade(el, { from: 0, ms: MOTION.ms });
+  if (first || !document.body) return out;
+  if (opDockKey() !== was) {
+    // Arranged audit: the whole page box, not its parts: at 1520 the centred page itself slides left as the chat
+    // docks (0.073 of layout shift at the search's start); the chat fades with it when it sits outside the page.
+    const page = document.querySelector('.page');
+    const chat = document.getElementById('askPanel');
+    for (const el of [page || opById('op'), chat && !(page && page.contains(chat)) ? chat : null]) calmFade(el, { from: 0, ms: MOTION.ms });
+  } else if (hero && !opHeroShown()) {
+    // The start page giving way to the trip (the chat's go-ahead, ~3 s after the Send: no tap starts it): the
+    // headline leaves, the summary comes, the centred chat moves up; the column re-forms in one fade (was 0.049–0.070).
+    for (const el of [opById('op'), document.querySelector('.opfoot')]) calmFade(el, { from: 0, ms: MOTION.ms });
   }
   return out;
 }
@@ -5648,8 +5659,10 @@ function opSearchEnded() {
     if (S.lateLayout) { opLateLayout(S.lateLayout); S.lateLayout = null; }
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
     // Backlog 3: the plans land where the traveler is: a flight they were reading among the first results
-    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself.
-    OP.landing = { anchor: calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) };
+    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself. Arranged audit:
+    // only when they scrolled to it: a first card peeking at the bottom of an unscrolled window isn't being read
+    // (held, it scrolled the first view 317 px down and hid the step's title).
+    OP.landing = { anchor: window.scrollY > 0 ? calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) : null };
     if (S.runId) opReplace(plansHash(S.runId));
     opRoute();
     OP.landing = null;
@@ -6234,7 +6247,15 @@ function opDrawResults() {
   opApplyArrangement({ still: true });
   opStatus(opStatusLine());
   const sec = opSecEl('plans');
-  if (land) { calmHold(land.anchor); return; } // a new section rises in by itself (opPlansSection)
+  if (land) {
+    // Arranged audit: the search's progress (5–7 rows, 400–750 px) gives way to the steps: what stays (the steps
+    // strip, the sections' box, the footer) re-forms in one fade from 0, so the swap is never a jump (it was
+    // 0.19–0.35 of layout shift on a first live search); the new section rises in by itself (opPlansSection).
+    for (const el of [opById('opProg'), opById('opSecs'), document.querySelector('.opfoot')]) calmFade(el, { from: 0, ms: MOTION.ms });
+    if (land.anchor) calmHold(land.anchor);
+    else if (window.scrollY > 0) calmScrollTo(0); // nothing of it was being read: the steps' top
+    return;
+  }
   if (had && sec) calmFade(sec, { from: 0.4 }); // the outline (or the steps before) fades into the steps
   calmScrollTo(0);
 }
@@ -6538,7 +6559,12 @@ function opApplyArrangement(o = {}) {
     if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
     if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push(OP.arr.order.indexOf(id) > def.indexOf(id) ? 'Moved down' : 'Moved up');
     let from = el.querySelector('.opfrom');
-    if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
+    // Arranged audit: a part with no heading of its own (the price breakdown is one "Price breakdown" line) says it
+    // moved on that line, after its name; on top of it, the mark stood alone 40 px above what it named.
+    const head = el.querySelector('h2, h3, h4');
+    const det = head || folded ? null : [...el.children].find((c) => c.localName === 'details');
+    const sum = det ? det.querySelector('summary') : null;
+    if (!from && words.length) { from = document.createElement(sum ? 'span' : 'p'); from.className = 'opfrom'; if (head) head.parentNode.insertBefore(from, head.nextElementSibling); else if (sum) sum.appendChild(from); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
   }
   // FLIP: the sections that moved glide to their new place (backlog 3: 220 ms, ease-out); others hold still.
@@ -6552,6 +6578,17 @@ function opApplyArrangement(o = {}) {
     const d = anchorEl.getBoundingClientRect().top - anchorTop;
     if (Math.abs(d) >= 1) window.scrollBy(0, d);
   }
+}
+
+/**
+ * Where a part is laid out on screen, without the glide it may be in (a FLIP glide starts at its old place). Arranged
+ * audit: a part the chat moved up was measured mid-glide, at the bottom of the plan, and the page went there.
+ */
+function opLayoutRect(el) {
+  const rc = el.getBoundingClientRect();
+  let dy = 0;
+  try { const m = /matrix\(([^)]+)\)/.exec(String(getComputedStyle(el).transform || '')); if (m) dy = Number(m[1].split(',')[5]) || 0; } catch { dy = 0; }
+  return dy ? { top: rc.top - dy, bottom: rc.bottom - dy, height: rc.height } : rc;
 }
 
 /** The one scroll of a reply: the section 96 px under the top, highlighted when focused (§6, §7). */
@@ -6568,7 +6605,7 @@ function opScrollTo(target, highlight) {
   if (!el) return;
   OP.lastShown = el;
   const reduce = reducedMotion();
-  const rc = el.getBoundingClientRect();
+  const rc = opLayoutRect(el);
   const off = Math.max(opPinned() + MOTION.gap, 64);
   const inView = rc.top >= off - 1 && rc.bottom <= (window.innerHeight || 0) && (rc.top || rc.bottom);
   // Backlog 3: one calm scroll (a short ease-out glide), landing just under the pinned strip; at once with reduced motion.
@@ -6731,7 +6768,7 @@ function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
 }
 
 /**
- * The groups of a grid as HTML: each group a titled radio group of cards (big, regular or compact), a folded one a
+ * The groups of a grid as HTML: each group a titled radio group of cards (all the standard card, #99), a folded one a
  * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
  * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
  */
@@ -6747,7 +6784,7 @@ function opGroupsHtml(scope, d, kind, hid, cardHtml) {
     const head = g.fold
       ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
       : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
-    return `<div class="mgroup mg-${esc(g.size || 'regular')}${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
+    return `<div class="mgroup${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
   }).join('')}</div>`;
 }
 

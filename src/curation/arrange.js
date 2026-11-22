@@ -26,7 +26,12 @@ export const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])]
 // "104"), so neighbourhoods are the model's own groups, titled by the neighbourhood it knows each address is in.
 export const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'stars'] };
 export const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'stars'];
-export const ARR_SIZES = ['regular', 'big', 'compact'];
+/**
+ * Kamal (2026-11-22, decision #99): cards stay small. The arrangement orders, groups, folds and gives a quiet emphasis
+ * (a featured card's reason line); it never changes a card's size ("make all small cards"). An older arrangement's
+ * size (big, compact: from the store or a chat) is read as the standard card.
+ */
+export const ARR_SIZES = ['regular'];
 export const ARR_REST = ['show', 'fold'];
 /** Your plan's parts the arrangement can order or fold (the head, the total bar and Book stay where they are). */
 export const ARR_PLAN_PARTS = ['journey', 'guides', 'flight', 'stay', 'costs', 'before-you-go'];
@@ -50,7 +55,7 @@ const ids = (v, max) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x
 
 /**
  * One scope's arrangement, shape only (from the model, the chat or the store). kind: 'flight' | 'hotel'.
- * → { group_by, groups: [{ title, basis, ids|null, fold, size }], featured: [{ id, reason }], rest } or null.
+ * → { group_by, groups: [{ title, basis, ids|null, fold, size: 'regular' }], featured: [{ id, reason }], rest } or null.
  * ids null = every card that fits the basis. Unknown enums fall back to their default, never to a guess.
  */
 export function normStep(raw, kind) {
@@ -62,7 +67,7 @@ export function normStep(raw, kind) {
     const basis = basesOf(kind).includes(g.basis) ? g.basis : 'any';
     const list = ids(g.cards ?? g.ids, ARR_LIMITS.perGroup * 2);
     if (basis === 'any' && !list.length) continue; // nothing to put in it
-    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: ARR_SIZES.includes(g.size) ? g.size : 'regular' });
+    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: 'regular' }); // #99: never a bigger or slimmer card
     if (groups.length >= ARR_LIMITS.groups) break;
   }
   const featured = [];
@@ -302,7 +307,7 @@ export function drawStep(arr, step) {
       else if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
       members.forEach((id) => used.add(id));
       total += members.length;
-      groups.push({ title, basis: g.basis, cards, fold: g.fold, size: g.size });
+      groups.push({ title, basis: g.basis, cards, fold: g.fold, size: 'regular' });
     }
     if (!groups.length) return fallback('empty');
   }
@@ -326,9 +331,9 @@ export function drawStep(arr, step) {
   groups = groups.map((g, i) => {
     // The chosen card and a card the traveler asked to see are never folded; nor is the first group.
     const fold = Boolean(g.fold) && i > 0 && !(sel && has(g, new Set([sel]))) && !has(g, asked);
-    const cards = g.cards.map((c) => ({ ...c, size: feat.has(c.id) ? 'featured' : g.size || 'regular', reason: feat.get(c.id) || '' }));
+    const cards = g.cards.map((c) => ({ ...c, size: feat.has(c.id) ? 'featured' : 'regular', reason: feat.get(c.id) || '' }));
     const labels = [...new Set(cards.flatMap((c) => c.labels || []))];
-    return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: g.size || 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
+    return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
   });
   return { groups, dropped, source: arr.by || 'ai', missed };
 }
@@ -415,18 +420,17 @@ export function stepSchema(kind, scopes, cards) {
       groups: {
         type: 'array', description: `Up to ${ARR_LIMITS.groups} groups, most useful to this traveler first. Code checks every card against its basis and drops what does not fit.`,
         items: {
-          type: 'object', additionalProperties: false, required: ['title', 'basis', 'cards', 'fold', 'size'],
+          type: 'object', additionalProperties: false, required: ['title', 'basis', 'cards', 'fold'],
           properties: {
             title: str(`A short heading in the traveler's terms (under ${ARR_LIMITS.title} characters), e.g. "Nonstop, as you asked". No numbers that are not in the cards' facts. "" for none.`),
             basis: { type: 'string', enum: basesOf(kind), description: 'What puts a card in this group (checked by code on each card). any = no fact (then name the cards); pick = our labelled picks.' },
             cards: cardList('The cards in this group, best first; [] = every card that fits the basis.'),
             fold: { type: 'boolean', description: 'true to fold it under "Show N more" (the first group never folds).' },
-            size: { type: 'string', enum: ARR_SIZES, description: 'big = larger cards for what matters most; compact = slim cards for the rest.' },
           },
         },
       },
       featured: {
-        type: 'array', description: `Up to ${ARR_LIMITS.featured} cards to make stand out, each with a short reason in the traveler's terms (under ${ARR_LIMITS.reason} characters, numbers only from its facts).`,
+        type: 'array', description: `Up to ${ARR_LIMITS.featured} cards to make stand out (quietly: a line with your reason; cards are all one size), each with a short reason in the traveler's terms (under ${ARR_LIMITS.reason} characters, numbers only from its facts).`,
         items: { type: 'object', additionalProperties: false, required: ['card', 'reason'], properties: { card: cards && cards.length ? { type: 'string', enum: cards } : str('A card id from that grid (f1, h3 …).'), reason: str('Why it suits them.') } },
       },
       rest: { type: 'string', enum: ARR_REST, description: 'Our labelled picks you did not place: shown after your groups, or folded (always reachable, with their count).' },

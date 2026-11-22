@@ -1,0 +1,67 @@
+# Arranged audit: the AI's arrangement, pixel by pixel (and a first search's layout shift)
+
+_Owner: designer-engineer, for the PL. 2026-11-22. Build audited: `origin/main` @ `09a4f7f` (rev 00186, the main URL), run on localhost with sample data and saved runs, **$0 spend**. Method and rules: `docs/design/polish-audit.md`. Kamal: "clean and sleek UI, with every detail at the right place, right size and right color"; minimum controls; calm._
+
+**Why.** Every audit so far ran on the default arrangement, but since AI-6 every traveler sees the AI's: titled groups, big / regular / compact cards, featured cards with a reason, fold rows, "Moved up" marks, the "No nonstop on this leg." line, the plan's parts reordered and folded.
+
+**Coverage.** `scripts/polish-shots.mjs` now draws the AI's arrangement (`--arrange FILE`: the arrangement the AI would send, added to the sample search's plans) and walks saved trips through every step (`--reopen FILE --reopen-walk`), opening each step's first fold (`<step>-open`), the plan's folded part (`plan-folded`) and a chat move of a part (`plan-moved`). Three trips: the 1-city sample with a 1-city arrangement (`tests/fixtures/arranged/one-city-arrange.json`: an empty nonstop group, two big flights, one featured with a reason, a folded compact group; hotels by "closest" big with a featured card; the plan reordered with 2 folded parts), the real AI-6c Lisbon + Porto run as the AI arranged it (3 legs, big nonstop cards, featured hotels, folds), and the same run re-arranged to reach the rest (flights grouped by departure time, a featured card in a regular group, compact flights and hotels shown, hotels grouped by class, 3 folded plan parts). 1280 / 1520 × light / dark × 5 themes: **520 shots**; plus the real-pixel contrast (`scripts/pixel-contrast.mjs --arrange --reopen`) and a first search replayed as its stream (`scripts/first-search-cls.mjs`, below).
+
+**Clean everywhere (before the fixes):** text contrast ≥ 4.5:1 in all 520 shots (DOM audit) on every theme and scheme; no sideways scroll; the logo and the column on one left line in every shot (dx 0); every font size and weight on the scale; layout shift per arranged state ≤ 0.011 (budget 0.02); cards in one row of a group are the same height (grid stretch); fold rows say what they hold ("Other one-stop options · 1 · Best times · Show") and open in place.
+
+## Findings (state · what's wrong · the fix · severity · status)
+
+| # | State | What's wrong | Fix | Sev. | Status |
+|---|---|---|---|---|---|
+| F | first search, every trip (start page → reading → trip check → searching → plans) | A live first search added up 0.25–0.49 of layout shift (0.276 live at 1280). Four moves, none started by a tap: see the next section. | Re-form in one fade where the page changes shape; hold a card only when it is being read. | High | Fixed |
+| A-1 | `plan-moved` (1 and 2 cities, every size and theme) | A chat move of a plan part ("put the price breakdown first") scrolled the page to where the part **was** (the bottom of the plan: 4,254 px at 1280 on 2 cities) instead of where it went: the scroll measured the part at the start of its glide (FLIP: it starts at its old place). | `opScrollTo` measures the part as laid out (its rect less the glide's translate, `opLayoutRect`). | High | Fixed |
+| A-9 | steps at 1024–1099 px (PL, live at 1024 × 768) | Below 1100 px the chat is the bar at the bottom of the window and the pick bar sat **under** it: "See your plan →" was covered (a click landed in the chat input). | The pick bar stands on the bottom chat (`body.opphone .mixbar{bottom:var(--op-dock)}`); phones keep both bars' height free at the page's end. From 1100 the chat is a column the page ends at (unchanged, checked). | High | Fixed |
+| A-2 | big and featured cards (both trips; Kamal on the live main URL: "outbound flights take all the page … make all small cards", "one hotel is all the page now") | A big group or a featured card took the whole row: a flight line ~690 px long, a 720 px filled Choose bar, a featured hotel 800 px tall; three big nonstops ~1,050 px; the return leg beside it in small cards. Loud, not calm. | **Decision #99:** card size is out of the arrangement. Every flight and hotel card is the standard card in one grid; the AI and the chat order, group, fold and feature (quietly: the reason line and a thin ring in the theme's colour); a size still sent is read as the standard card. | High | Fixed |
+| A-4 | compact cards (variant trip, "Later in the day", "Top rated, a little farther") | "Compact" changed nothing visible on a flight card, and compact hotels were 4 to a row (~178 px: names on 3 lines, Choose labels cut). | Gone with #99: compact cards are the standard card. | Medium | Fixed (#99) |
+| A-5 | every card grid, 1024–1520 | Hotels were 3 to 4 a row (~219–250 px; Kamal: "a bit wider, but not one in each row"); flights went to one a row at 1100 (300 px minimum in a 604 px column). | One grid for both: at least 280 px, as many as fit: 2 a row at 1024, 1100, 1280 and up to ~1366 (294–384 px), 3 at 1440 and 1520 (304–331 px), 1 only on phones; the hotel photo 16:9 so the wider card keeps its height; a featured card's reason takes the empty trade-off line so a row stays aligned. Measured: no card full width, rows equal height, no sideways scroll. | Medium | Fixed |
+| A-10 | `asking-dates` at 1024 (and 768) | 0.082 of layout shift on origin/main at 1024 (0.018 left at 768): the centred chat dropped 24 px when the summary took its second line (the 2-line reserve began at 1100). | The summary keeps two lines of room from 641 px: 0.082 → 0.016. | Medium | Fixed |
+| A-1b | `plan-moved`, the price breakdown | The "Moved up · from the chat" mark stood alone 40 px above "Price breakdown" (a part with no heading: the mark was put first), reading as a stray line. | On a heading-less part the mark follows its one line: "Price breakdown   Moved up · from the chat". | Medium | Fixed |
+| A-6 | `plan` (every arranged plan; also the default) | At ≥ 1100 px the footer (Your trips, How we pick, About, Sign out) ended under the pinned total bar: never readable or clickable (60 of 60 plan shots). | The page keeps the bar's height free at its end. | Medium | Fixed |
+| A-8 | `plan` part lines | The plan's own controls were 17–21 px tall on desktop (Price breakdown, Details, Swap in …, Check prices again, View on …): under the 24 px target. | 24 px tall at least on desktop (touch already had 44). | Medium | Fixed |
+| A-3 | stacked fold rows (flights grouped by time; the plan's 3 folded parts) | Fold rows that follow each other floated apart: 24 px between group rows, 48 px between folded plan parts, so a short list read as scattered boxes. | 8 px apart. | Low | Fixed |
+| L-1 | featured cards | The AI's reason restates facts already on the card ("5★, rated 9.8/10 from 2,645 reviews, 6 min away, free cancellation" above the same facts). | A prompt line in `lib/layout.ts`: a reason says why it suits this traveler, not the card's facts. | Low | Left (prompt, not render) |
+| L-2 | hotel rows | Prices sit on different baselines across a row when one card has "In N suggested plans" (old finding #13). | The "in plans" line above the price. | Low | Left |
+| L-3 | grouped by a fact | A pre-selected card can sit inside a folded group (the cheapest flight to Lisbon in "Afternoon departures"); the fold names its label, by design (AI-6). | Decide: the group holding the pre-selected card never folds. | Low | Left (decision) |
+| L-4 | off-token details | `.plabs` column gap 4.8 px, map credit and timeline chips 3 px radius, checkbox 4 px (old #13/#15). | Tokens. | Low | Left |
+| L-5 | 1024–1099 px steps | The pinned stack (pick bar 91 + bottom chat 101) is 192 px of a 768 px window, over the 120 px budget (A-9 stacked them instead of overlapping). | Fold the last-reply strip while the pick bar shows. | Low | Left |
+| L-6 | Porto hotel | "About 0 min walk to Ribeira" (data copy). | "On Ribeira" under 1 minute. | Low | Left |
+
+**Counts:** 4 high (the first-search shift counted once; A-2 raised to high by Kamal's live report), 6 medium, 9 low (L-7 and L-8 found in the re-check below). Fixed: all 4 high, all 6 medium, 1 low (A-3). Left: 8 lows (L-1…L-8). The featured hotel's wide layout (A-7 in the first round) went with #99.
+
+## The first search's layout shift (AI-6c's open item)
+
+**How it was found.** `scripts/first-search-cls.mjs` replays a saved trip as its `/api/search` stream with the live run's timings (the chat's go-ahead 3 s, the reading 2.6 s, the steps ticking, the first flights leg by leg, pings, the plans, the late layout 3 s later) on a local sample server, and attributes every layout shift to the state it happened in and the elements that moved. No paid call. `--read-early` scrolls to the first flights as a traveler reading them would; `--serial` replays the pace before SPEED-1.
+
+**Before (origin/main, rev 00186):** the 2-city run at 1280 added **0.266** (live: 0.276): reading 0.049 + plans landing 0.216. The 1-city run: 0.252 at 1280, **0.49** at 1520 (reading 0.069, searching 0.073, plans 0.347).
+
+**The four moves:**
+1. **Start page → reading (0.049–0.070).** The chat answers ~3 s after the Send (no tap within 0.5 s), the headline leaves and the summary comes: the centred chat card jumped 130 px up. Now the column (and the footer) re-forms in one 220 ms fade from 0, like the docking.
+2. **The docking at 1520 (0.073).** The centred page box itself slid left as the chat docked (its parts faded, the box didn't). Now the page box fades as a whole.
+3. **The plans landing (0.19–0.35).** The search's progress (5–7 rows, 392–749 px) gave way to the steps: the sections' box jumped up from below the fold. Now what stays (the steps strip, the sections' box, the footer) re-forms in one fade from 0 while the new step rises in.
+4. **A card "held" that nobody was reading.** The landing held the first card on screen even when it only peeked at the bottom of an unscrolled window: the first view opened 317 px down, the step's title and cabin row out of sight (shot 01). Now a card is held only when the traveler scrolled to the first flights; otherwise the steps open at their top.
+Also: while the search runs, the footer waits a window below the first flights, so it is never pushed down as the next leg lands (0.015 at 1520 when reading them).
+
+**After:** every state 0 on both trips at 1280 and 1520, light and dark (each run's only shift is 0.001 from the page's type arriving on the start page); reading the first flights (a held card): 0; the 2-city run at the old serial pace (the 0.276 run): 0.266 → 0.001.
+
+## Shots (light, coastal) in `docs/design/shots/arranged/`
+- `01-first-view-before.jpg` / `-after.jpg` (1280): the first view after a first search's plans land (held card → the step's top).
+- `02-chat-move-before.jpg` / `-after.jpg` (1280): "put the price breakdown first": the bottom of the plan → the moved part with its mark.
+- `03-pick-bar-1024-before.jpg` / `-after.jpg`: the pick bar under the bottom chat → standing on it.
+- `04-outbound-flights-{1280,1520}-{before,after}.jpg`: a 2-city outbound step the AI drew big (Kamal's report) → standard cards, 2 a row at 1280, 3 at 1520.
+- `05-hotel-step-{1280,1520}-{before,after}.jpg`: a featured hotel across the page → standard cards.
+
+## After the fixes (this branch, sample data and the saved runs, $0)
+- **Arranged walks** (the 1-city sample arranged + the real 2-city run + 2 variants, every step, its first fold, the plan folded and moved) at 1024, 1100, 1280, 1440 and 1520 (light, coastal) and 1280/1520 (dark, city): 252 shots; no sideways scroll; text contrast 0 under 4.5:1; no control covered ("See your plan" clickable at 1024 and 1100); every state ≤ 0.02 except a 2-city trip opened by its link at 1024 (0.021: its 3-line summary over the 2-line reserve; noted, L-7). Card grids measured: no card full width at any width; 2 a row at 1024 (324 px), 1100 (294), 1280 (384); 3 a row at 1440 (304) and 1520 (331); rows equal height.
+- **Default walk** (every state, 1024/1280/1520, light and dark, classic): 86 shots, all ≤ 0.02 but Your trips at 1024 (0.022, as before: the footer rises when the list draws; L-8).
+- **Real-pixel contrast** (`pixel-contrast.mjs --arrange --reopen`, 1280, light and dark, 5 themes): 410 views, 22,680 text lines, 0 under the line (the dev server's own badge, which sat on the plan's total, is now hidden like in the shots).
+- **First search**: 0.001 on both trips at 1280 and 1520 (only the type arriving on the start page).
+
+| L-7 | reopen by link at 1024 | 0.021: a 2-city summary is 3 lines at 664 px, one over the 2-line reserve. | Reserve 3 lines while a trip link opens (`body.opopen`) below 1100. | Low | Left |
+| L-8 | Your trips at 1024 | 0.022: the footer rises as the list draws (a plain page, no height reserve). | `#app` min-height on the trips page too. | Low | Left |
+
+## Re-run
+`node scripts/polish-shots.mjs --start --sizes 1280,1520 --states step,plan,reopen --arrange tests/fixtures/arranged/one-city-arrange.json --reopen TRIP.json[,…] --reopen-walk` · `node scripts/pixel-contrast.mjs --arrange … --reopen …` · `node scripts/first-search-cls.mjs --trip TRIP.json[,…] [--read-early] [--serial]` (a server on sample data must run; each refuses a server with paid calls on). Saved trips are `GET /api/runs/<id>/trip` bodies (kept out of the repo: real prices and names).

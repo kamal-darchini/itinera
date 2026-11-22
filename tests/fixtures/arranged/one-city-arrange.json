@@ -1,0 +1,25 @@
+{
+  "steps": {
+    "flights": {
+      "group_by": "none",
+      "groups": [
+        { "title": "Nonstop, as you asked", "basis": "nonstop", "cards": [], "fold": false, "size": "big" },
+        { "title": "Daytime arrivals", "basis": "max_one_stop", "cards": ["lis-ua", "lis-ac"], "fold": false, "size": "big" },
+        { "title": "Other one-stop options", "basis": "max_one_stop", "cards": [], "fold": true, "size": "compact" }
+      ],
+      "featured": [{ "card": "lis-ua", "reason": "One stop, and you land rested for your first evening in Lisbon" }],
+      "rest": "fold"
+    },
+    "hotels-lisbon": {
+      "group_by": "none",
+      "groups": [
+        { "title": "Walkable to Chiado, as you asked", "basis": "closest", "cards": [], "fold": false, "size": "big" },
+        { "title": "Top rated", "basis": "toprated", "cards": [], "fold": false, "size": "regular" },
+        { "title": "Other stays", "basis": "any", "cards": ["lis-miradouro", "lis-alfama-rooms", "lis-baixa-hostel", "lis-parque-riverside"], "fold": true, "size": "compact" }
+      ],
+      "featured": [{ "card": "lis-chiado-terrace", "reason": "3 min from Chiado, rated 9.3/10, on a quiet street for food lovers" }],
+      "rest": "fold"
+    }
+  },
+  "plan": { "order": ["stay", "flight", "journey", "costs", "guides", "before-you-go"], "folded": ["before-you-go", "guides"] }
+}

@@ -268,7 +268,7 @@ test('Eval · "put the nonstops first" (Mexico City: all nonstop): an arrangemen
   assert.match(none.errors[0], /^None of these flights fits "nonstop", so nothing changed/);
 });
 
-test('Eval · "show me only the 5★ hotels big": no 5★ in Lisbon (said so, nothing changes); "the top rated ones big" draws, the rest folded', async () => {
+test('Eval · "show me only the 5★ hotels big": no 5★ in Lisbon (said so, nothing changes); "the top rated ones big" draws them first in standard cards (#99: no card size), the rest folded', async () => {
   const run = await storedRun();
   const five = await ask('show me only the 5★ hotels big', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', groups: [{ title: '5★ hotels', basis: 'five', cards: [], size: 'big' }], rest: 'fold' } }] }, { reply: 'None of these hotels is 5★.', said: 'none' }], { run });
   assert.equal(five.r.body.actions.length, 0);
@@ -276,7 +276,7 @@ test('Eval · "show me only the 5★ hotels big": no 5★ in Lisbon (said so, no
   const top = await ask('the top rated ones big', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', groups: [{ title: 'Top rated', basis: 'toprated', cards: [], size: 'big' }], rest: 'fold' } }] }, { reply: 'The top rated hotels are big at the top.', said: 'show' }], { run });
   const act = top.r.body.actions[0];
   assert.equal(act.type, 'arrange');
-  assert.equal(act.arrange.groups[0].size, 'big');
+  assert.equal(act.arrange.groups[0].size, 'regular', 'a size the model still sends is read as the standard card (#99)');
   const said = JSON.parse(top.results[0].content);
   assert.deepEqual(said.groups, [{ title: 'Top rated', cards: 3 }, { title: 'More hotels', cards: 1, folded: true }], 'the model hears what the page will draw');
 });

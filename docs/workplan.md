@@ -1,6 +1,6 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-22 (SPEED-1: faster 2-city plans, the legs at once and each city's hotels as soon as its dates are known, same calls; on `next` rev 00188, no traffic; main is rev 00186; the AI one-page version is main, #92)._
+_Owner: PL. Last updated 2026-11-22 (ARR-1: cards one size in one wider grid (#99, Kamal), a first search that holds still, the arranged page audited, the pick bar never under the chat; on `next` rev 00190, no traffic; main is rev 00188; the AI one-page version is main, #92)._
 
 ## Assumptions to confirm with Kamal
 - **Backlog 3, the AI layout's own plans (2026-11-22):** on the one page the late AI layout no longer swaps in its own choice of the 2 alternative plans (it lands ~13 s in, when the traveler is already picking from the plans on screen; taking it would change cards and labels under them). Its words, order and emphasis still apply where a part is drawn next, and the server keeps the plans that were shown, so a reopened trip matches. Item 6 (the AI owns the page) is the place to let the AI choose before the plans are drawn.
@@ -22,6 +22,16 @@ _Owner: PL. Last updated 2026-11-22 (SPEED-1: faster 2-city plans, the legs at o
 - **Round 5 "stopped twice":** the logs show one 90 s stop in Kamal's rev-00156 test (run 494639af, 23:14 UTC, 90.3 s; LiteAPI rates timed out and were retried) and the same 90.2 s stop twice earlier the same day (07:03 and 07:05 UTC, revs 00082/00083, "LiteAPI timed out twice (rates)"); his later 2-city runs took 77–83 s. Neither the 120 s request timeout nor the page's 150 s give-up was reached.
 
 ## Status (pick up here)
+
+- **2026-11-22: rev 00190 is on the MAIN URL (100%)**: ARR-1, cards one size (#99; 2 a row up to ~1366 px, 3 at 1440+), first-search shift 0.25–0.49 → 0.001, the pick bar above the chat at 1024, 4 high + 6 medium audit findings fixed. Rollback: `--to-revisions itinera-00188-caf=100`. Not verified: a live search with the AI's real arrangement after #99. Building: compare plans phase 1 (#97); running: the first UX review (#98).
+- **2026-11-22: ARR-1 on `next` rev 00190 (itinera-00190-xoh) (image `8d76f60`), no traffic; main traffic unchanged (00188); `classic` untouched. Branch from origin/main (00186 → merged 00188 and the compare-plans spec).**
+  - **Kamal's report (#99):** every flight and hotel card is the standard card; the AI and the chat order, group, fold and feature (quietly: reason line + thin theme ring), never resize. One grid: 2 a row 1024–1366, 3 at 1440/1520. Before/after: `docs/design/shots/arranged/04-*`, `05-*` (1280, 1520).
+  - **First search holds still:** 0.25–0.49 → 0.001 over a whole run (causes and fixes in `docs/design/arranged-audit.md`); the plans open at the step's top unless the traveler scrolled to the first flights.
+  - **PL's 1024 finding:** the pick bar stands on the bottom chat below 1100 ("See your plan" clickable at 1024 and 1100; test). Also the dates question at 1024 (0.082 → 0.016).
+  - **Audit:** `docs/design/arranged-audit.md`: 4 high, 6 medium (all fixed), 9 low (1 fixed, 8 left: AI reasons that restate facts, price baselines, a pre-selected card inside a fold, off-token radii/gaps, the 192 px pinned stack below 1100, "0 min walk", reopen-by-link at 1024 0.021, Your trips at 1024 0.022).
+  - Tests 1246/1246 (+ Node 22 image-style copy), tsc, next build. Spend $0. `next` checked without a session: health 200, /login 200, / 307, every API 401 (GET and POST); ONE_PAGE, AI_LAYOUT, MULTI_CITY, SEARCH_ENABLED true; Cloud Build (Node 22, tests inside) passed first time.
+  - Not verified: on the deployed URL with a signed-in session (no password typed); a live search with the AI's real arrangement after #99 (the layout prompt and schema changed; replays and the stored arrangements only). UX review as a typical user (#98) is due once this is promoted.
+  - Promote (PL): `gcloud run services update-traffic itinera --region us-west1 --to-tags next=100`. Rollback: `--to-revisions itinera-00188-caf=100`.
 
 - **2026-11-22: rev 00188 is on the MAIN URL (100%)**: faster 2-city plans (SPEED-1; legs in parallel, hotels as soon as their dates are known, 2 at a time; live plans at 36 s; same calls). Off switches: `ITINERA_PARALLEL_SEARCH=false`, `ITINERA_STAYS_CONCURRENCY=1`. Rollback: `--to-revisions itinera-00186-hiw=100`. Started on the PL's assumption (Kamal said don't wait): proposed items 2 and 4; items 1, 5–10 wait for his approval. Building: design pass on the arranged page.
 - **2026-11-22: faster 2-city plans (SPEED-1) on `next` rev 00188 (itinera-00188-caf) (image `93a3e72`), no traffic; main traffic unchanged (00186); `classic` untouched. Branch from origin/main (00186), fast-forwarded into main.**

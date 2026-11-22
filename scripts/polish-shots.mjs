@@ -16,6 +16,10 @@
 //              drew it: a shared link, another device; the type not cached yet) and `reopen-<name>-listed` (opened
 //              again, now in this browser's Your trips). The store's answer is the file (no store, no search).
 //
+//   --arrange  FILE an arrangement ({ steps, plan }) added to the sample search's plans, as the AI layout sends it;
+//              each step is then also shot with its first folded group open, and the plan after a chat move.
+//   --reopen-walk  walk each --reopen trip through its steps (flights, each hotel, the plan) like the main walk.
+//
 //   --start    starts `next dev` in the current directory (the build to audit) with a clean env:
 //              ITINERA_AUTH=off ITINERA_ONE_PAGE=true ITINERA_SEARCH_ENABLED=false ITINERA_STORE=memory
 //              ITINERA_MULTI_CITY=true and NO API keys, so no paid call can happen (keyword intake,
@@ -57,6 +61,13 @@ const REOPEN = list('reopen', '').map((f) => {
   return { name: path.basename(f).replace(/\.json$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), body };
 });
 const FULL = !flag('no-full');
+// Arranged audit (2026-11-22): every traveler now sees the AI's arrangement, so the audit can draw it. --arrange FILE
+// ({ steps, plan }, card ids of the sample data) is what the AI would send with the sample search's plans; with it
+// (or --reopen-walk) each step is shot, then its first folded group opened (`<step>-open`), the plan's folded part
+// (`plan-folded`) and a chat move of the plan's parts ("Moved up": `plan-moved`). --reopen-walk walks each --reopen
+// trip through its steps the same way (`reopen-<name>-step-…`).
+const ARRANGE = opt('arrange', '') ? JSON.parse(fs.readFileSync(path.resolve(opt('arrange', '')), 'utf8')) : null;
+const REOPEN_WALK = flag('reopen-walk');
 const HEIGHT = (w) => (w <= 400 ? 812 : w <= 800 ? 1024 : w <= 1300 ? 800 : 950);
 // Backlog 3 (calm motion, no jumps): the layout shift a state may add since the last shot (Chrome's own CLS,
 // shifts within 0.5 s of an input excluded). The summary lists every shot over it.
@@ -340,6 +351,7 @@ function audit(o) {
 
   // 12 · Layout shift since the last shot (PerformanceObserver set up by the init script).
   out.cls = Math.round((window.__cls || 0) * 1000) / 1000; window.__cls = 0;
+  out.clsSrc = (window.__clsSrc || []).slice(0, 6); window.__clsSrc = [];
   return out;
 }
 
@@ -411,7 +423,9 @@ async function newPage(ctx, { theme, route } = {}) {
   const page = await ctx.newPage();
   await page.addInitScript((t) => {
     window.__cls = 0;
-    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch { /* old browser */ }
+    window.__clsSrc = []; // arranged audit: what moved, so a shot over the budget names its cause
+    const tag = (n) => { const d = n && n.nodeType === 1 ? n : n && n.parentElement; return d ? `${d.tagName.toLowerCase()}${d.id ? `#${d.id}` : ''}${typeof d.className === 'string' && d.className.trim() ? `.${d.className.trim().split(/\s+/)[0]}` : ''}` : '?'; };
+    try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; window.__clsSrc.push(`${Math.round(e.value * 1000) / 1000} ${(e.sources || []).slice(0, 2).map((s) => `${tag(s.node)} y ${Math.round(s.previousRect.y)}→${Math.round(s.currentRect.y)}`).join(' | ')}`); } }).observe({ type: 'layout-shift', buffered: true }); } catch { /* old browser */ }
     try { sessionStorage.clear(); if (t) localStorage.setItem('itinera.theme', t); else localStorage.removeItem('itinera.theme'); } catch { /* fine */ }
   }, theme || null);
   await page.route('**/api/prefs', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: theme ? { theme } : {} }) : r.fulfill({ status: 204, body: '' })));
@@ -474,9 +488,72 @@ async function reopenSaved(browser, combo, trip) {
       await p.goto(`${BASE}/#/trip/${id}`);
       await waitState(p, ['results', 'plan']);
       await shoot(p, combo, `reopen-${trip.name}-${how}`);
+      if (how === 'link' && REOPEN_WALK) await walkSteps(p, combo, `reopen-${trip.name}-`, { arranged: true });
       await p.close();
     }
   } finally { await ctx.close(); }
+}
+
+/** The sample search's answer with the arrangement in its plans (and in a late layout's result), as the AI sends it. */
+function withArrangement(ndjson) {
+  return ndjson.split('\n').map((line) => {
+    if (!line.trim()) return line;
+    try {
+      const e = JSON.parse(line);
+      if ((e.type === 'result' || e.type === 'layout') && e.result && !e.result.arrange) e.result.arrange = ARRANGE;
+      return JSON.stringify(e);
+    } catch { return line; }
+  }).join('\n');
+}
+
+/** Arranged audit: a step as drawn, then its first folded group opened (the fold row's own state). */
+async function shootStep(page, combo, id, arranged) {
+  await shoot(page, combo, id, { scrolls: true });
+  if (!arranged || !wanted(`${id}-open`)) return;
+  const fold = page.locator('#mixWrap .mgfold[aria-expanded="false"]').first();
+  if (!(await fold.count())) return;
+  await fold.scrollIntoViewIfNeeded().catch(() => {});
+  await page.evaluate(() => window.scrollBy(0, -160)); // the row and what it opens, below the pinned strip
+  await tap(page, fold, combo, `${id}: open a folded group`);
+  await shoot(page, combo, `${id}-open`, { viewportOnly: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+/** The steps from the Flights step to the plan (each hotel step on the way), shot at each; pre names a saved trip. */
+async function walkSteps(page, combo, pre, { arranged = false } = {}) {
+  await shootStep(page, combo, `${pre}step-flights`, arranged);
+  for (let i = 1; i <= 3; i++) {
+    const review = page.locator('#mixReview');
+    if ((await review.count()) && (await review.isEnabled())) break;
+    const cont = page.locator('#mixWrap [data-step^="hotel"]').last();
+    if (!(await cont.count())) break;
+    await tap(page, cont, combo, `continue to hotel ${i}`); await page.waitForTimeout(600);
+    await shootStep(page, combo, `${pre}step-hotel-${i}`, arranged);
+  }
+  const review = page.locator('#mixReview');
+  if ((await review.count()) && (await review.isEnabled())) await tap(page, review, combo, 'See your plan');
+  if ((await waitState(page, ['plan'], 8000)) !== 'plan') return;
+  await shoot(page, combo, `${pre}plan`, { scrolls: true });
+  const strip = page.locator('.opstrip:not([hidden])');
+  if (!pre && combo.w < 1100 && (await strip.count()) && (await strip.first().isVisible())) { await tap(page, strip.first(), combo, 'last-reply strip'); await shoot(page, combo, 'chat-sheet', { viewportOnly: true }); await page.keyboard.press('Escape'); }
+  if (!arranged) return;
+  // A folded part of the plan: one calm row.
+  const row = page.locator('.opsecfold:not([hidden])').first();
+  if ((await row.count()) && wanted(`${pre}plan-folded`)) {
+    await row.scrollIntoViewIfNeeded().catch(() => {});
+    await page.evaluate(() => window.scrollBy(0, -200));
+    await shoot(page, combo, `${pre}plan-folded`, { viewportOnly: true });
+  }
+  // The chat moves a part (the price breakdown above the first part): "Moved up" on it, the parts glide.
+  if (!wanted(`${pre}plan-moved`)) return;
+  const parts = await page.evaluate(() => [...document.querySelectorAll('#opSecs > [data-sec]')].map((el) => el.dataset.sec).filter((x) => x !== 'plans'));
+  if (!parts.includes('costs') || parts[0] === 'costs') return;
+  await page.route('**/api/ask', (r) => r.fulfill({ json: { parts: [{ text: 'Moved the price breakdown up.', source: 'our_data' }], cites: [], actions: [{ type: 'arrange', scope: 'plan', plan: { move: 'costs', before: parts[0] }, what: 'Moved the price breakdown up' }], proposal: null, tools: ['arrange'], heard: 'other' } }));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await typeAndSend(page, 'Put the price breakdown first');
+  await page.locator('#sec-costs .opfrom:not([hidden])').first().waitFor({ timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(700);
+  await shoot(page, combo, `${pre}plan-moved`, { viewportOnly: true });
 }
 
 /** One full walk for one size × scheme × theme. */
@@ -500,7 +577,7 @@ async function walk(browser, combo) {
     let release = null;
     const page = await newPage(ctx, { theme: combo.theme, route: async (p) => {
       await p.route('**/api/trips', async (r) => { if (r.request().method() !== 'POST') return r.continue(); await new Promise((x) => setTimeout(x, 1500)); return r.continue(); });
-      await p.route('**/api/search', async (r) => { const res = await r.fetch(); const body = await res.body(); await new Promise((x) => { release = x; setTimeout(x, 6000); }); return r.fulfill({ response: res, body }); });
+      await p.route('**/api/search', async (r) => { const res = await r.fetch(); const body = ARRANGE ? withArrangement(String(await res.body())) : await res.body(); await new Promise((x) => { release = x; setTimeout(x, 6000); }); return r.fulfill({ response: res, body }); });
     } });
     await page.goto(`${BASE}/#/`);
     await waitState(page, ['empty']);
@@ -523,22 +600,7 @@ async function walk(browser, combo) {
     if ((await waitState(page, ['results', 'plan'], 30000)) === 'results') {
       runHash = await page.evaluate(() => location.hash);
       if (!(await page.locator('#mixWrap').count())) await shoot(page, combo, 'no-plans');
-      else await shoot(page, combo, 'step-flights', { scrolls: true });
-      for (let i = 1; i <= 3; i++) {
-        const review = page.locator('#mixReview');
-        if ((await review.count()) && (await review.isEnabled())) break;
-        const cont = page.locator('#mixWrap [data-step^="hotel"]').last();
-        if (!(await cont.count())) break;
-        await tap(page, cont, combo, `continue to hotel ${i}`); await page.waitForTimeout(600);
-        await shoot(page, combo, `step-hotel-${i}`, { scrolls: true });
-      }
-      const review = page.locator('#mixReview');
-      if ((await review.count()) && (await review.isEnabled())) await tap(page, review, combo, 'See your plan');
-      if ((await waitState(page, ['plan'], 8000)) === 'plan') {
-        await shoot(page, combo, 'plan', { scrolls: true });
-        const strip = page.locator('.opstrip:not([hidden])');
-        if (combo.w < 1100 && (await strip.count()) && (await strip.first().isVisible())) { await tap(page, strip.first(), combo, 'last-reply strip'); await shoot(page, combo, 'chat-sheet', { viewportOnly: true }); await page.keyboard.press('Escape'); }
-      }
+      else await walkSteps(page, combo, '', { arranged: Boolean(ARRANGE) });
     }
     await page.close();
 

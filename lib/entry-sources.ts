@@ -21,8 +21,8 @@ import type { Budget } from './cost.ts';
 import { llmUsd, llmUsdCached } from './cost.ts';
 import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
-import { HttpError, fetchJson } from './http.ts';
-import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
+import { HttpError } from './http.ts';
+import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from './intake/haiku.ts';
 
 export const ENTRY_MAX_TOKENS = 300;
 export const ENTRY_TIMEOUT_MS = 12_000;
@@ -144,14 +144,14 @@ export async function lookupEntry(cc: string, deps: EntryDeps): Promise<{ ok: tr
   const started = Date.now();
   let body: any;
   try {
-    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+    body = await fetchAnthropic(deps.fetch, {
       method: 'POST',
       headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
       body: JSON.stringify(req),
-    }, ENTRY_TIMEOUT_MS);
+    }, ENTRY_TIMEOUT_MS, 'entry');
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
-    if (e instanceof HttpError) console.warn(`[entry] Anthropic HTTP ${e.status}`);
+    logAnthropicError('entry', e);
     const reason = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
     console.log(llmLogLine('entry', cc, Date.now() - started, undefined, 0, reason));
     return { ok: false, reason, usd: 0 };

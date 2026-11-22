@@ -33,8 +33,8 @@ import type { Budget } from '../cost.ts';
 import { dayKey } from '../cost.ts';
 import type { Store } from '../store/types.ts';
 import type { FetchLike } from '../http.ts';
-import { HttpError, fetchJson, isRetryable } from '../http.ts';
-import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
+import { HttpError, isRetryable } from '../http.ts';
+import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
@@ -226,11 +226,11 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
       if (!r.ok) throw new Error(r.reason === 'kill_switch' ? 'paused' : 'llm_cap');
       try {
         const left = Math.max(1000, Math.min(roundMs, started + totalMs - now()));
-        const body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+        const body = await fetchAnthropic(deps.fetch, {
           method: 'POST',
           headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
           body: JSON.stringify(req),
-        }, left);
+        }, left, 'ask');
         const usd = body.usage ? askRoundUsd(body.usage, s) : worst;
         await deps.budget.settleLlm(r.reserved!, usd);
         log.usd += usd;
@@ -241,7 +241,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         return body;
       } catch (e: any) {
         await deps.budget.settleLlm(r.reserved!, 0); // a failed request isn't billed
-        if (e instanceof HttpError) console.warn(`[ask] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+        logAnthropicError('ask', e);
         if (attempt === 2 || !isRetryable(e) || now() - started > totalMs - 1000) throw e;
       }
     }

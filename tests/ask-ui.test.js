@@ -58,13 +58,15 @@ test('AC-C3: a reply is plain text under "AI answer", each part with its source 
   assert.doesNotMatch(trip, /asksrc|From the offers/);
 });
 
-test('the panel: title, close, the conversation, the input and Send; the states are words only', () => {
+test('the panel: title, close, the conversation, the input and Send; the states are words (a failed answer adds one small Try again)', () => {
   const panel = askPanelHtml({ turns: [{ role: 'traveler', text: 'hi' }, { role: 'itinera', ...REPLY }] });
   assert.equal((panel.match(/<button/g) || []).length, 2, 'close and Send only');
   assert.match(panel, /<textarea id="askIn"/);
-  for (const k of ['error', 'offline', 'limit', 'paused', 'live']) assert.doesNotMatch(askStateHtml(k), /<button/, k);
-  assert.match(askStateHtml('error'), /We couldn&#39;t answer that just now\. Press Send to try again\./);
-  assert.match(askStateHtml('offline'), /Check your connection, then press Send again\./);
+  for (const k of ['limit', 'paused', 'live']) assert.doesNotMatch(askStateHtml(k), /<button/, k);
+  // HF-403: a failed answer (the AI unreachable, or the connection) has one Try again, nothing else.
+  for (const k of ['error', 'offline']) assert.deepEqual(askStateHtml(k).match(/<button[^>]*>[^<]*<\/button>/g), ['<button class="ul askagain" type="button" data-askact="again">Try again</button>'], k);
+  assert.match(askStateHtml('error'), /I can&#39;t reach the AI right now\. Your trip is safe; try again in a minute\./);
+  assert.match(askStateHtml('offline'), /Check your connection, then try again\./);
   for (const l of ASK_COPY.limit) assert.ok(askStateHtml('limit').includes(l.replace(/'/g, '&#39;')), l);
   assert.match(askStateHtml('paused'), /Ask is paused\.[\s\S]*Your trip is still here\./);
   assert.match(askPanelHtml({ turns: [] }, { live: false }), /Ask works on the live app\./);
@@ -276,7 +278,7 @@ test('page: on a phone the handle is pinned while closed; the sheet keeps focus 
     input.value = 'Is Lisbon good for kids in winter?';
     document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
     await tick();
-    assert.match(panel.innerHTML, /We couldn't answer that just now\./);
+    assert.match(panel.innerHTML, /I can't reach the AI right now\./);
     assert.equal(input.value, 'Is Lisbon good for kids in winter?');
     document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
     await tick();

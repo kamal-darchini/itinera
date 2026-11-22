@@ -499,6 +499,22 @@ test('Your plan opens in the AI\'s order and folds: a folded part is one row tha
   } finally { x.dom.restore(); }
 });
 
+test('Book opens after the plan is drawn again (live: a second draw wired Book to the old button, and Book did nothing)', async () => {
+  const made = twoCity(null);
+  const script = () => ({ text: 'Any seat is fine, noted.', actions: [{ type: 'brief', what: 'Seats: any seat', ops: [{ field: 'pref:seats', value: 'any' }] }] });
+  const x = start(`#/trip/${RUN}/plan/cheapest`, { script, state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    await until(() => document.getElementById('bookBtn'), 'the plan');
+    send('any seat is fine'); // a change that draws the plan again
+    await until(() => x.asks.length === 1, 'the reply');
+    await tick(30);
+    assert.equal(document.querySelectorAll('#bookBtn').length, 1);
+    click(document.getElementById('bookBtn'));
+    assert.ok(document.getElementById('book').classList.contains('open'), 'the drawer opens');
+    assert.equal(document.getElementById('bookBtn').getAttribute('aria-expanded'), 'true');
+  } finally { x.dom.restore(); }
+});
+
 test('The chat sees the grids: each one\'s id, whether it is on screen, who arranged it and its groups', async () => {
   const x = onTrip(lisbon(() => ({ steps: { flights: NONSTOP } })), { script: () => ({ text: 'Noted.' }) });
   try {

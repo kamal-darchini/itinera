@@ -6233,12 +6233,17 @@ function opDrawPlan(key) {
   opSetState('plan');
   opDrawSummary();
   const scratch = opById('opmain');
+  // AI-6 live check: the plan drawn again (its hotels' details landing) wired Book to the old button: the old Book
+  // bar comes before the scratch box, so getElementById found it, and the new Book did nothing. The old parts go
+  // first (same task: nothing is painted in between), so every id the plan wires is the new one.
+  opDropPlanSections();
+  const oldHead = opSecEl('plans');
+  if (oldHead) oldHead.innerHTML = '';
   OP.harvesting = true;
   try { renderPlan(key); } finally { OP.harvesting = false; }
   const body = scratch.querySelector('.pbody');
   const panel = scratch.querySelector('.panel');
   const ph = scratch.querySelector('.ph');
-  opDropPlanSections();
   // Round 4: the plan's one flourish: the theme's emoji and a short rule in its colour (decorative).
   const plans = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your plan</h2><p class="opflourish" aria-hidden="true">${esc(themeOf(OP.theme).emoji)}</p>`);
   opShowProgress();

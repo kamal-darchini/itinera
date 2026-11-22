@@ -33,6 +33,14 @@ const trStars = (s) => (s && trFin(s.stars) ? s.stars : null);
 const trFree = (s) => Boolean(s && s.cancellation && s.cancellation.free === true);
 /** The walk the card shows (present.js anchorMinutes): the walk when shown, else the time to the anchor and how. */
 const trWalk = (s) => (s.walk_shown ? { min: s.walk_min, mode: 'walk' } : { min: s.minutes_to_anchor, mode: s.anchor_mode || 'walk' });
+/** Stops as the card counts them, per direction: "1 stop" (one way), "1 stop each way", "1 stop out, nonstop back". */
+function trStopsWord(f) {
+  const word = (n) => (n === 0 ? 'nonstop' : `${n} stop${n === 1 ? '' : 's'}`);
+  const ds = (f.directions || []).map((d) => d.stops || 0);
+  if (ds.length < 2) return word(ds[0] || 0);
+  if (ds.every((x) => x === ds[0])) return ds[0] === 0 ? 'nonstop' : `${word(ds[0])} each way`;
+  return `${word(ds[0])} out, ${word(ds[ds.length - 1])} back`;
+}
 /** A local time's part of the day: night (a red-eye's hours), early (before the good times), day. */
 function trHourKind(local) {
   const h = Number(String(local || '').slice(11, 13));
@@ -55,7 +63,7 @@ export function flightTradeFacts(f, b, o = {}) {
   const sf = trStops(f);
   const sb = trStops(b);
   if (sf !== sb) {
-    const text = sf === 0 ? 'nonstop' : sb === 0 ? `${sf} stop${sf === 1 ? '' : 's'}` : `${Math.abs(sb - sf)} ${sf < sb ? 'fewer' : 'more'} stop${Math.abs(sb - sf) === 1 ? '' : 's'}`;
+    const text = sf === 0 ? 'nonstop' : sb === 0 ? trStopsWord(f) : `${Math.abs(sb - sf)} ${sf < sb ? 'fewer' : 'more'} stop${Math.abs(sb - sf) === 1 ? '' : 's'}`;
     out.push({ k: 'stops', dir: sf < sb ? 'fewer' : 'more', text });
   }
   const saved = trJourney(b) - trJourney(f);
@@ -74,6 +82,13 @@ export function flightTradeFacts(f, b, o = {}) {
       const kb = trHourKind(x[k]);
       if (!kf || !kb || kf === kb) return;
       out.push({ k, dir: kf, text: `${i > 0 ? 'back ' : ''}${word} ${fmtTime(d[k])}` });
+    });
+  }
+  // Nothing else differs (live: three TAP nonstops at one price): the departure is what tells them apart.
+  if (!out.length) {
+    fd.forEach((d, i) => {
+      const x = bd[i];
+      if (x && d.dep && x.dep && String(d.dep).slice(11, 16) !== String(x.dep).slice(11, 16)) out.push({ k: 'dep', dir: trHourKind(d.dep) || 'day', text: `${i > 0 ? 'back ' : ''}departs ${fmtTime(d.dep)}` });
     });
   }
   return out;
@@ -149,13 +164,19 @@ export function stayTrade(s, base, o = {}) {
 /**
  * The trade-offs of one group of options (the cards drawn together): the base is the cheapest option
  * that passes every check, else the cheapest priced one. items: [{ offer, total, ok }] (total: the price
- * shown, ok: passes every check). → Map(offer id → trade | null); the base and unpriced options are null.
+ * shown, ok: passes every check). o.baseId: the card the page already calls the cheapest ("Cheapest",
+ * "Best value"), so a tie never puts the silent line on another card; else ties go to the shorter journey
+ * (flights) or the better rating (stays), then the id. → Map(offer id → trade | null); the base and
+ * unpriced options are null.
  */
 export function groupTrades(items, kind, o = {}) {
   const out = new Map();
   const priced = items.filter((x) => x && x.offer && trFin(x.total));
   const pool = priced.some((x) => x.ok) ? priced.filter((x) => x.ok) : priced;
-  const base = [...pool].sort((a, b) => a.total - b.total || String(a.offer.id).localeCompare(String(b.offer.id)))[0] || null;
+  const tie = (a, b) => (kind === 'flight' ? trJourney(a.offer) - trJourney(b.offer) : (trScore(b.offer) ?? -1) - (trScore(a.offer) ?? -1)) || String(a.offer.id).localeCompare(String(b.offer.id));
+  const sorted = [...pool].sort((a, b) => a.total - b.total || tie(a, b));
+  const named = o.baseId !== undefined ? pool.find((x) => x.offer.id === o.baseId) : null;
+  const base = (named && named.total === (sorted[0] || {}).total ? named : sorted[0]) || null;
   for (const x of items) {
     if (!x || !x.offer) continue;
     if (!base || !trFin(x.total) || x.offer.id === base.offer.id) { out.set(x.offer.id, null); continue; }

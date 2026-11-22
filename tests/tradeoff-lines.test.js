@@ -50,8 +50,16 @@ test('flights, 1 city: each card against the cheapest that passes; the cheapest 
   assert.deepEqual(t.get('f-nonstop').facts.map((f) => [f.k, f.dir]), [['stops', 'fewer'], ['travel', 'less']]);
   // Cheaper but misses a check: a minus sign, one more stop, longer, and the night arrival.
   assert.equal(t.get('f-late').line, '−$80 · 1 more stop, 1 h 50 m more travel, arrives 9:40 pm');
-  // Same stops, a minute apart, same parts of the day: only the price.
-  assert.equal(t.get('f-same').line, '+$30');
+  // Same stops, a minute apart, same parts of the day: nothing else differs, so the departures tell them apart.
+  assert.equal(t.get('f-same').line, '+$30 · departs 7:10 am, back departs 10:45 am');
+  // A tie on price: the card the page labels Cheapest stays the silent one (live: three TAP nonstops at $253).
+  const twin = { ...NONSTOP, id: 'f-twin', total: 1840, directions: [{ ...NONSTOP.directions[0], dep: '2027-10-04T15:10' }, NONSTOP.directions[1]] };
+  const byLabel = groupTrades(items(twin, CHEAP), 'flight', { baseId: 'f-twin' });
+  assert.equal(byLabel.get('f-twin'), null);
+  assert.equal(byLabel.get('f-cheap').line, 'Same price · 1 stop each way, 5 h 55 m more travel, departs 7:05 am');
+  // With no label, a tie goes to the shorter journey, never to the order the source sent.
+  assert.equal(groupTrades(items(CHEAP, twin), 'flight').get('f-twin'), null);
+  assert.equal(groupTrades(items(twin, CHEAP), 'flight').get('f-twin'), null);
   // Deterministic: the same group gives the same lines in any order.
   const again = groupTrades(items(SAME, LATE, CHEAP, NONSTOP), 'flight');
   for (const [id, x] of t) assert.deepEqual(again.get(id), x, id);
@@ -79,7 +87,7 @@ test('flights, per leg (2 cities): each leg is its own group', () => {
   assert.equal(leg1.get('l1-a'), null);
   assert.equal(leg1.get('l1-b').line, '+$110 · nonstop, 4 h 30 m less travel, departs 1:00 pm');
   assert.equal(leg2.get('l2-a'), null);
-  assert.equal(leg2.get('l2-b').line, '+$50', 'both leave in the day: only the price');
+  assert.equal(leg2.get('l2-b').line, '+$50 · departs 6:30 pm', 'both leave in the day: the departure is all that differs');
 });
 
 test('hotels, per city: against the cheapest card shown; class, rating, the walk, free cancellation; at most 3', () => {

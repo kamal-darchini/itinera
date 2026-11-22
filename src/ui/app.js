@@ -2613,7 +2613,9 @@ const tradeLineHtml = (t) => (t && t.line
   : '<small class="mtrade" aria-hidden="true"></small>');
 
 /** The trade-offs of one group of flight cards (picks), against its cheapest that passes every check. */
-const flightTrades = (offers) => groupTrades(offers.map((f) => ({ offer: f, total: f.total, ok: !(f.failures || []).length })), 'flight', { brief: S.brief });
+const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, total: p.offer.total, ok: !(p.offer.failures || []).length })), 'flight', { brief: S.brief, baseId: labelled(picks, 'Cheapest') });
+/** The id of the pick the page labels so ("Cheapest", "Best value"): the silent card on a tie. */
+const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
@@ -3197,7 +3199,7 @@ function mixHtml() {
     // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
-    const trades = flightTrades(picks.map((p) => p.offer)); // backlog 5: each card against the cheapest of these
+    const trades = flightTrades(picks); // backlog 5: each card against the cheapest of these
     const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
@@ -3252,7 +3254,7 @@ function mixHtml() {
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
     // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
-    const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay');
+    const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
     const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
@@ -5468,7 +5470,7 @@ function opEarlyHtml() {
   const n = partyCount(b);
   const cards = (ev) => {
     let trades = new Map();
-    try { trades = flightTrades(ev.picks.map((p) => p.offer)); } catch { /* the cards still show */ }
+    try { trades = flightTrades(ev.picks); } catch { /* the cards still show */ }
     return `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
       try { return flightStillHtml(flightCard(p.offer, c), n, p, trades.get(p.offer.id)); } catch { return ''; }
     }).join('')}</div>`;

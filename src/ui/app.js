@@ -5104,7 +5104,7 @@ function opDrawArt(id) {
 // The theme's emoji and name at the right of the header (ash; the theme's ink on hover and focus). It opens
 // the five looks as one radio group; a pick applies at once and is kept like a pick in the chat (this tab and
 // /api/prefs). Shown on the start page only (CSS): later, "change theme" in the chat does it.
-const OP_SWITCH_CHEVRON = '<svg class="opthbc" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const OP_SWITCH_CHEVRON = '<svg class="opthbc" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 6.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function opThemeSwitch() {
   const head = document.querySelector('header.site');
   if (!head || opById('opThemeSw')) return;

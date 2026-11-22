@@ -2227,13 +2227,14 @@ html:not([data-op-theme]) .smk .sm-classic,html[data-op-theme="classic"] .smk .s
 /* (5) A quiet look switch on the start page: the theme's emoji and name at the right of the header, ash; it opens
    the five looks as a small list (one radio group); a pick applies at once and is kept like the chat's. 44 px target,
    no height of its own in the header (no layout shift); only on the start page. */
-.opthsw{position:relative;margin-left:auto}
+.opthsw{position:relative}
+.site:has(.opthsw){justify-content:space-between}
 body:not([data-op-state="empty"]) .opthsw{display:none}
 .opthb{display:inline-flex;align-items:center;gap:var(--s-2);min-height:44px;margin:calc(-1 * var(--s-2)) calc(-1 * var(--s-3));padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--fs-ui);color:var(--ash);transition:color var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
 .opthb:hover,.opthb[aria-expanded="true"]{color:var(--op-btn);box-shadow:var(--ring)}
 .opthb:focus-visible{color:var(--op-btn)}
 .opthbe{font-size:var(--fs-body);line-height:1}
-.opthbc{width:12px;height:12px;flex:none}
+.opthbc{width:16px;height:16px;flex:none}
 .opthpop{position:absolute;right:calc(-1 * var(--s-3));top:calc(100% + var(--s-2));z-index:20;width:15rem;margin:0;padding:var(--s-2);border:0;background:var(--sheet-2);border-radius:var(--r-m);box-shadow:var(--shadow-3);animation:popin var(--dur-hover) var(--ease-out)}
 .opthpop[hidden]{display:none}
 .opthpi{display:flex;align-items:center;gap:var(--s-3);min-height:44px;padding:0 var(--s-3);border-radius:var(--r-s);font-size:var(--fs-ui);color:var(--ink);cursor:pointer}

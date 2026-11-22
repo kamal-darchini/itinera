@@ -251,8 +251,10 @@ function audit(o) {
     if (s.boxShadow !== 'none' && !shOk.has(s.boxShadow)) (shOff[s.boxShadow.slice(0, 90)] ||= []).push(sel(el));
     const durs = s.transitionDuration.split(',').map((x) => x.trim()); const eases = s.transitionTimingFunction.replace(/\s+/g, '').split(/,(?![^(]*\))/);
     durs.forEach((d, i) => { if (d === '0s') return; const e = ez(eases[i] || eases[0]); if (!durOk.has(d) || !easeOk.has(e)) (mOff[`${d} ${e}`] ||= []).push(sel(el)); });
-    if (s.animationName !== 'none' && !durOk.has(s.animationDuration)) (mOff[`anim ${s.animationName} ${s.animationDuration}`] ||= []).push(sel(el));
-    if (el.tagName.toLowerCase() === 'svg') { const r = el.getBoundingClientRect(); (icons[`${Math.round(r.width)}x${Math.round(r.height)}`] ||= []).push(sel(el)); }
+    // A loop (the search round, the skeleton's shimmer) is not a transition: its pace is by design (round 6).
+    if (s.animationName !== 'none' && s.animationIterationCount !== 'infinite' && !durOk.has(s.animationDuration)) (mOff[`anim ${s.animationName} ${s.animationDuration}`] ||= []).push(sel(el));
+    // The theme's picture behind the page (round 6, #opArt) is a backdrop, not an icon.
+    if (el.tagName.toLowerCase() === 'svg' && !el.closest('#opArt')) { const r = el.getBoundingClientRect(); (icons[`${Math.round(r.width)}x${Math.round(r.height)}`] ||= []).push(sel(el)); }
   }
   out.spacingOff = top3(spOff); out.radiusOff = top3(rOff); out.shadowOff = top3(shOff); out.motionOff = top3(mOff);
   out.icons = top3(icons); out.iconOff = Object.keys(icons).filter((k) => !o.iconSizes.includes(k));

@@ -1,6 +1,8 @@
 # Itinera roadmap
 
 ## Next priority (Kamal, 2026-11-22): compare across plans
+**Phase 1 done (2026-11-22, on `next` rev 00192 (itinera-00192-rif), COMPARE-1, decision #97):** versions by chat (dates; on 1 city another place), the tile strip and the side-by-side board, choosing with the picks carried, drop, one row and one thread per trip, the limits. Phase 2 (spec §6): wider AI offers from cached fares, the price calendar, sharing the board, 2-city structure as versions, "check prices again" for all versions; also the free cached-fare preview line, not built in phase 1.
+
 Kamal: "Next priority is I want plan comparison … compare dates for example (if I fly a few days earlier and come back a few days earlier), or same plan the week after, or same dates another destination. … that's how people plan their trips, play with dates, maybe even destinations, and compare across the plans." A PM designs the user flow and how to show the comparison (docs/specs/compare-plans.md), then Kamal approves before building. Variations that need new searches are a cost question for Kamal.
 
 The PL's proposed 10 (2026-11-22) are dropped except what was already built: faster 2-city plans (live, rev 00188) and the design pass on the arranged page (building). Kamal: "none of your top 10 should go."

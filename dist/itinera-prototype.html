@@ -1951,6 +1951,9 @@ body.opopen #app,body.opfirst #app,body[data-op-state]:not([data-op-state="empty
    phones the summary line keeps the height of its usual 4 lines the same way. */
 body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
 @media (max-width:640px){body[data-op-state="reading"] .opsumline,body[data-op-state="asking"] .opsumline{min-height:calc(4em * var(--lh-ui))}}
+/* Arranged audit (1024 px, origin/main 0.082 at the dates question): between phones and the docked layout the summary
+   keeps two lines of room too (as from 1100), so the centred chat doesn't drop a line when the trip's items arrive. */
+@media (min-width:40.0625rem) and (max-width:68.6875em){.opsumline{min-height:3em}}
 .opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
 .opsec.ophls{border-left-color:var(--terra)}
 .opsec.opcollapsed > :not(h2):not(h3):not(.opfrom):not(.opsecfold){display:none}
@@ -1958,6 +1961,8 @@ body[data-op-state="reading"] .askp.opcentered .askwait{min-height:11rem}
 .oph3{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0 0 var(--s-3)}
 .opsub{margin-top:var(--s-2);font-size:var(--fs-ui)}
 .opfrom{margin:var(--s-1) 0 var(--s-3);font-size:var(--fs-meta);color:var(--ash)}
+/* Arranged audit: on a part named by its one line (Price breakdown), the mark follows the name on that line. */
+summary > .opfrom{display:inline-block;margin:0 0 0 var(--s-3);text-decoration:none;cursor:default}
 .opfrom[hidden]{display:none}
 .opscroll{overflow-x:auto;margin-top:var(--s-4);position:relative}
 .opcmp{width:100%}
@@ -2113,6 +2118,9 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opsumline{min-height:3em}
 }
 .op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */
+/* Arranged audit: the first flights arrive leg by leg under the progress; the footer waits a window below them from
+   the search's start (the page re-forms then), so it is never pushed down as the next leg lands (0.015 at 1520). */
+.op[data-state="searching"] #opSecs{min-height:100vh}
 /* ---- Kamal, round 3 (desktop; phones unchanged) ---- */
 /* (2) finished steps as one calm row each; the row opens its step again. */
 .opfolds{display:flex;flex-direction:column;gap:var(--s-2);margin:0 0 var(--s-4)}
@@ -2304,8 +2312,9 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opprogrow .oppk{min-width:0}
 .opprogrow .opmini{flex:1 1 0}
 /* Approved item 6 (the AI owns the page): a grid as the AI or the chat arranged it. Groups under a quiet heading,
-   a folded group as one calm row (what it holds, its labels, Show), a featured card across the row with the AI's
-   reason, slim cards for the rest. Tokens only; the same ink and ash as the cards (contrast holds in every theme). */
+   a folded group as one calm row (what it holds, its labels, Show), a featured card marked quietly (the AI's reason
+   line and a thin ring in the theme's colour); every card the standard card in the grid (Kamal, #99). Tokens only;
+   the same ink and ash as the cards (contrast holds in every theme). */
 .mgroups{display:flex;flex-direction:column;gap:var(--s-5);margin-top:var(--s-4)}
 .mgroup > .mgrid{margin-top:var(--s-3)}
 .mgroup:first-child > .mgrid:first-child{margin-top:0}
@@ -2317,27 +2326,100 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .mgfn{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .mgfs{flex:0 0 auto;color:var(--ink)}
 .mgroup.mgfolded > .mgrid{display:none}
-.mcard.mfeat{grid-column:1 / -1}
-/* A featured hotel takes the row as a calm wide card: its photo beside the facts (as on phones), never a tall hero. */
-@media (min-width:40.0625rem){
-  .hcard.mfeat .hsel{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);column-gap:var(--s-5);row-gap:var(--s-1);padding:var(--s-4) var(--s-4) var(--s-2);align-content:start}
-  .hcard.mfeat .hsel > :not(.hph):not(.mrw){grid-column:2}
-  .hcard.mfeat .hph{grid-column:1;grid-row:1 / span 9;margin:0;align-self:start}
-  .hcard.mfeat .hph .pimg{aspect-ratio:4 / 3;border-radius:var(--r-m)}
-}
+/* AI-6c: "No nonstop on this leg." said once above the grid when a nonstop was wished and none is there. */
+.mnonstop{margin:var(--s-4) 0 0}
+.mnonstop + .mgroups,.mnonstop + .mgrid{margin-top:var(--s-3)}
 .mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .mwhy .ash{color:var(--ash)}
-.mg-big .mflights{grid-template-columns:minmax(0,1fr)}
-.mcatp .mg-big .mhotels{grid-template-columns:minmax(0,1fr)}
-@container (min-width:26.25rem){.mcatp .mg-big .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.mcard.mcompact .mcav,.mcard.mcompact .mseat,.mcard.mcompact .mrechk,.mcard.mcompact .hph,.mcard.mcompact .msnap,.mcard.mcompact .hfacts,.mcard.mcompact .hnote,.mcard.mcompact .hstory{display:none}
-@container (min-width:40rem){.mcatp .mg-compact .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* #99: featured, quietly: a thin ring in the theme's colour (the chosen card's is 2 px, with its filled radio). */
+.op .mcard.mfeat:not(.sel){box-shadow:var(--ring-op)}
+/* Its reason takes the line the cheapest card keeps empty for the trade-off, so the cards of a row stay aligned. */
+.mcard .mwhy + .mtrade:empty{display:none}
 /* Your plan: a folded part is one calm row (its name, Show), never hidden. */
 .opsecfold{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border:0;border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
 .opsecfold[hidden]{display:none}
 .opsecfold:hover{box-shadow:var(--ring-strong)}
 .opsecfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opsecfn{font-weight:500}
+
+/* ---- Compare plans, phase 1 (decision #97, docs/design/compare-plans-mock.html; desktop first) ----
+   The strip: 2–4 compact tiles above the steps, one radio group; a tile never changes size once drawn (its total
+   line is the only part that fills in). The board: the tiles unfolded into column heads, aligned rows, the same
+   as on screen in ash, the change against it (+ terra, − ink), a quiet dot for the best in a row. Tokens only. */
+.opvers{margin-top:var(--s-4)}
+.opvers[hidden]{display:none}
+.vstrip{display:flex;align-items:stretch;gap:var(--s-3);min-width:0}
+.vtiles{display:flex;gap:var(--s-3);flex:1 1 auto;min-width:0}
+.vtile{flex:1 1 0;min-width:0;max-width:11.5rem;height:6rem;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:var(--s-2) var(--s-3) var(--s-3);border:0;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.vtile:hover{box-shadow:var(--ring-strong)}
+.vtile.on{box-shadow:var(--ring-sel, 0 0 0 2px var(--ink));cursor:default}
+.vtile[aria-disabled="true"]{cursor:default}
+.vtile:focus-visible,.vhead:focus-visible,.vbtn:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.vlab,.vsub,.vline,.vtot{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vlab{font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-ui)}
+.vsub{font-size:var(--fs-micro);color:var(--ash);line-height:var(--lh-ui)}
+.vtot{margin-top:auto;font-size:var(--fs-body);font-weight:500;line-height:var(--lh-ui);font-variant-numeric:tabular-nums}
+.vtot.vtq{font-size:var(--fs-meta);color:var(--ash);font-weight:400}
+.vtile.quiet .vtot.vtq{color:var(--ink);font-weight:500}
+.vd{font-size:var(--fs-meta);font-weight:500;margin-left:var(--s-2);color:var(--ink);font-variant-numeric:tabular-nums}
+.vd.up{color:var(--terra)}
+.vline{font-size:var(--fs-micro);color:var(--ash);line-height:var(--lh-ui)}
+.vprog{display:block;align-self:stretch;height:2px;border-radius:var(--r-pill);background:var(--mist);position:relative;overflow:hidden;margin-top:var(--s-1)}
+.vprog::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;border-radius:var(--r-pill);background:var(--ink);animation:vprog 2.4s var(--ease) infinite}
+@keyframes vprog{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.vprog::after{animation:none;width:45%}}
+.vbtn{flex:none;align-self:center;min-height:44px;padding:0 var(--s-1);border:0;background:none;color:var(--ink);font:500 var(--fs-ui)/1 var(--f);white-space:nowrap;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;cursor:pointer;transition:text-decoration-color var(--dur-hover) var(--ease)}
+.vbtn:hover{text-decoration-color:var(--ink)}
+/* The board: its head takes the steps strip's place (Home stays); the steps, the plan and the total bar step aside. */
+.opvers.vsboard{margin-top:var(--s-2)}
+.vbhead{display:flex;align-items:center;gap:var(--s-3);min-height:2.75rem;border-bottom:1px solid var(--mist);margin-bottom:var(--s-4)}
+.vbhead .ophome{border-right:0;margin-right:0}
+.vbvr{width:1px;height:1.125rem;background:var(--mist);flex:none}
+.vbttl{margin:0;flex:1 1 auto;min-width:0;font-size:var(--fs-ui);font-weight:500;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:var(--s-4);min-width:0}
+.vgrid.vc2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.vgrid.vc4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.vheads{display:contents}
+.vhead{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0;min-height:5.25rem;box-sizing:border-box;padding:var(--s-2) var(--s-6) var(--s-2) var(--s-3);margin-bottom:var(--s-1);border:0;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.vhead:hover{box-shadow:var(--ring-strong)}
+.vhead.on{box-shadow:var(--ring-sel, 0 0 0 2px var(--ink))}
+.vhead[aria-disabled="true"]{cursor:default}
+.vbasis{display:block;max-width:100%;margin-top:var(--s-1);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vradio{position:absolute;top:var(--s-3);right:var(--s-3);width:18px;height:18px;border-radius:var(--r-pill);box-shadow:var(--ring-ash)}
+.vhead.on .vradio{box-shadow:var(--ring-sel-in, inset 0 0 0 2px var(--ink))}
+.vhead.on .vradio::after{content:"";position:absolute;top:4px;right:4px;bottom:4px;left:4px;border-radius:var(--r-pill);background:var(--op-btn, var(--ink))}
+.vrl{grid-column:1 / -1;margin:var(--s-1) 0 0;padding:var(--s-2) 0 0;border-top:1px solid var(--mist);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.vc{min-width:0;padding-bottom:var(--s-1);font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-snug);overflow-wrap:anywhere}
+.vc small{display:block;font-size:var(--fs-micro);font-weight:400;color:var(--ash);line-height:var(--lh-ui)}
+.vc.same,.vc.none{color:var(--ash);font-weight:400}
+.vc.vct .vm{font-size:var(--fs-title);font-weight:500}
+.vc.vct.none .vm{font-size:var(--fs-ui)}
+.vbest{display:flex;align-items:center;gap:var(--s-1);margin-top:0;font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.vbest::before{content:"";width:5px;height:5px;border-radius:var(--r-pill);background:var(--ash);flex:none}
+.vsame{margin:var(--s-3) 0 0;padding-top:var(--s-3);border-top:1px solid var(--mist);font-size:var(--fs-micro);color:var(--ash)}
+body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
+
+/* ---- Arranged audit (docs/design/arranged-audit.md): the AI's arrangement, calm at every size ---- */
+/* A-3: folded rows that follow each other read as one short list (8 px apart, not 24 or 48). */
+.mgroups > .mgfolded + .mgfolded{margin-top:calc(var(--s-2) - var(--s-5))}
+.opsecs > .opsec.opcollapsed + .opsec.opcollapsed{margin-top:var(--s-2)}
+/* Kamal (2026-11-22, #99): "make all small cards" … "a bit wider, but not one in each row". One grid for flights and
+   hotels in every step and arrangement: cards at least 17.5rem (280 px) wide, as many as fit, so two a row from 1100
+   to 1366 px with the chat docked (and at 1024), three from about 1380 (1440, 1520); one only on phones. Empty tracks
+   stay empty (auto-fill): a group of one card keeps the standard card. */
+.op .mgrid.mflights,.op .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,17.5rem),1fr))}
+/* The wider hotel card keeps its height: the photo a calmer 16:9 (3:2 at 384 px made it 256 px tall). */
+@media (min-width:40.0625rem){.op .mhotels .hcard .hph .pimg{aspect-ratio:16 / 9}}
+/* A-9 (PL, live at 1024 × 768): below 1100 px the chat is the bar at the bottom of the window; the pick bar stands on
+   it, never under it ("See your plan →" was under the chat box: a click landed in the chat input). Phones: the page
+   keeps both bars' height free at its end. */
+body.opphone .mixbar{bottom:var(--op-dock,0px)}
+@media (max-width:640px){body.opphone .page:has(.mixbar){padding-bottom:calc(var(--ibar-h,160px) + var(--op-dock,0px))}}
+/* A-6: the plan's pinned total bar never sits over the footer at the end of the page (Your trips, Sign out). */
+@media (min-width:68.75em){body.opbooked .page{padding-bottom:var(--pbar-h,72px)}}
+/* A-8: the plan's part lines are controls of their own (Price breakdown, Details, Swap in …, Check prices again, the
+   provider's link): 24 px tall at least on desktop (they were 17–21 px; touch already has 44). */
+@media (min-width:68.75em){.op .brk > summary.ul,.op .sdet > summary.ul,.op .acts > button.ul,.op .small > button.ul,.op dd > a.ext{display:inline-block;min-height:24px;line-height:24px}}
 
 </style>
 </head>
@@ -5664,22 +5746,29 @@ function searchChatLines(rows, words = {}) {
     }
     return out;
   }
-  // Two cities: one line for every flight leg, one for both cities' stays.
+  // Two cities: one line for every flight leg, one for both cities' stays. SPEED-1: the legs are searched side
+  // by side and a city's hotels start once its leg is in, so both lines can be working at once; each says
+  // what is working now (one leg by its route, several by their number; one city or both by name).
   const leg = (r) => (words.legs || {})[r.key.slice(4)] || {};
   const sum = (list, k) => (list.every((r) => num(r[k]) !== null) ? list.reduce((t, r) => t + r[k], 0) : null);
-  const flying = legs.find((r) => r.state === 'now');
+  const flying = legs.filter((r) => r.state === 'now');
   const landed = legs.filter((r) => r.state === 'done' && num(r.looked) !== null);
-  if (flying) out.push({ key: 'flights', live: true, text: `Looking at flights from ${leg(flying).from} to ${leg(flying).to}…` });
-  else if (landed.length && landed.length === legs.length) {
+  if (flying.length === 1) out.push({ key: 'flights', live: true, text: `Looking at flights from ${leg(flying[0]).from} to ${leg(flying[0]).to}…` });
+  else if (flying.length) {
+    const which = flying.length < legs.length ? `${flying.length} more legs` : legs.length === 2 ? 'both legs' : `all ${legs.length} legs`;
+    out.push({ key: 'flights', live: true, text: `Looking at flights for ${which}…` });
+  } else if (landed.length && landed.length === legs.length) {
     const k = sum(landed, 'looked');
     out.push({ key: 'flights', live: false, text: `Found ${n(k, 'flight', 'flights')} across ${n(legs.length, 'leg', 'legs')}${fit(sum(landed, 'passed'))}.` });
   } else if (landed.length) out.push({ key: 'flights', live: true, text: `Found ${n(sum(landed, 'looked'), 'flight', 'flights')} so far…` });
   const city = (r) => (words.cities || {})[r.key.slice(5)] || {};
-  const staying = cities.find((r) => r.state === 'now');
+  const staying = cities.filter((r) => r.state === 'now');
   const checked = cities.filter((r) => r.state === 'done' && num(r.looked) !== null);
-  if (staying) {
-    const c = city(staying);
+  if (staying.length === 1) {
+    const c = city(staying[0]);
     out.push({ key: 'stays', live: true, text: `Checking hotels in ${c.name}${c.anchor && c.anchor !== c.name ? `, near ${c.anchor}` : ''}…` });
+  } else if (staying.length) {
+    out.push({ key: 'stays', live: true, text: `Checking hotels in ${staying.map((r) => city(r).name).join(' and ')}…` });
   } else if (checked.length && checked.length === cities.length) {
     const k = sum(checked, 'looked');
     const p = sum(checked, 'passed');
@@ -6413,9 +6502,10 @@ function multiSearchRows(brief, places, dates, progress, result) {
   else rows.push({ key: 'leg:between', name: `${cities[0].name} to ${cities[1].name}`, sub: dates ? fmtDay(dates.change) : '', state: 'skip', looked: '—', passed: mode === 'ground' ? 'Not searched: train or bus' : 'Not searched: you arrange it', note: '' });
   rows.push(row(`city:${cities[1].key}`, `Places to stay in ${cities[1].name}`, `Near ${cities[1].anchor}${dates ? ` · ${win(cities[1].key, dates.change, dates.end)}` : ''}`, 'stays'));
   rows.push(row('leg:home', 'Flight home', `${cities[1].name} → ${origin}${dates ? ` · ${fmtDay(dates.end)}` : ''}`, 'flights'));
-  // North-star #6, part 2 (one stage, one truth): the legs and the cities run one at a time, so while the
-  // search's generic "flights" or "stays" step runs, only the part it is on is working: the one with its own
-  // running event, else the first one not started. The others wait (the chat names that same part).
+  // North-star #6, part 2 (one stage, one truth): a part is working only once its own running event says so
+  // (SPEED-1: the legs run side by side and a city once its leg is in, so several can; a city waiting for its
+  // flights or a free slot has none yet). While the generic "flights" or "stays" step runs with no part's own
+  // event, the first one not started is shown working. The others wait (the chat names the same parts).
   for (const kind of ['leg:', 'city:']) {
     const mine = rows.filter((r) => r.key.startsWith(kind) && r.state !== 'skip');
     const own = (r) => Boolean(progress[r.key]);
@@ -10236,7 +10326,12 @@ const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])];
 // "104"), so neighbourhoods are the model's own groups, titled by the neighbourhood it knows each address is in.
 const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'stars'] };
 const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'stars'];
-const ARR_SIZES = ['regular', 'big', 'compact'];
+/**
+ * Kamal (2026-11-22, decision #99): cards stay small. The arrangement orders, groups, folds and gives a quiet emphasis
+ * (a featured card's reason line); it never changes a card's size ("make all small cards"). An older arrangement's
+ * size (big, compact: from the store or a chat) is read as the standard card.
+ */
+const ARR_SIZES = ['regular'];
 const ARR_REST = ['show', 'fold'];
 /** Your plan's parts the arrangement can order or fold (the head, the total bar and Book stay where they are). */
 const ARR_PLAN_PARTS = ['journey', 'guides', 'flight', 'stay', 'costs', 'before-you-go'];
@@ -10260,7 +10355,7 @@ const ids = (v, max) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x
 
 /**
  * One scope's arrangement, shape only (from the model, the chat or the store). kind: 'flight' | 'hotel'.
- * → { group_by, groups: [{ title, basis, ids|null, fold, size }], featured: [{ id, reason }], rest } or null.
+ * → { group_by, groups: [{ title, basis, ids|null, fold, size: 'regular' }], featured: [{ id, reason }], rest } or null.
  * ids null = every card that fits the basis. Unknown enums fall back to their default, never to a guess.
  */
 function normStep(raw, kind) {
@@ -10272,7 +10367,7 @@ function normStep(raw, kind) {
     const basis = basesOf(kind).includes(g.basis) ? g.basis : 'any';
     const list = ids(g.cards ?? g.ids, ARR_LIMITS.perGroup * 2);
     if (basis === 'any' && !list.length) continue; // nothing to put in it
-    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: ARR_SIZES.includes(g.size) ? g.size : 'regular' });
+    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: 'regular' }); // #99: never a bigger or slimmer card
     if (groups.length >= ARR_LIMITS.groups) break;
   }
   const featured = [];
@@ -10397,7 +10492,45 @@ function byFact(groupBy, cards) {
   if (groupBy === 'stars') keys.sort((a, b) => (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0));
   // A catch-all ("Other areas") goes last; the rest keep the order of their best card.
   keys = [...keys.filter((k) => !/^Other /.test(k)), ...keys.filter((k) => /^Other /.test(k))];
-  return keys.map((k) => ({ title: k, basis: 'any', cards: m.get(k) }));
+  return keys.map((k) => ({ title: k, basis: 'any', cards: m.get(k), ...(/^Other /.test(k) ? { fallback: true } : {}) }));
+}
+
+/**
+ * AI-6c: the title of a grid's first group when the title it came with can't stand first: a group the arrangement
+ * put before it found no card (its title was written to follow that one: "Other connecting options" under
+ * "Nonstop, as you asked"), or it is code's own catch-all ("Other times"). From the cards' facts or the basis code
+ * verified on each of them, never from the words it came with; '' when the facts don't share one.
+ */
+function neutralTitle(g, kind) {
+  const cards = g.cards || [];
+  if (!cards.length) return '';
+  if (kind === 'flight') {
+    if (['depart_morning', 'depart_afternoon', 'depart_evening', 'no_overnight'].includes(g.basis)) return BASIS_TITLE[g.basis];
+    if (g.basis === 'one_airline') return cards[0].airline || '';
+    const stops = new Set(cards.map((c) => Math.min(Number.isFinite(c.stops) ? c.stops : 0, 2)));
+    if (stops.size === 1) return STOP_TITLE([...stops][0]).replace('2 stops', '2+ stops');
+    return [...stops].every((n) => n > 0) ? 'Connecting flights' : '';
+  }
+  if (!['any', 'pick'].includes(g.basis)) return BASIS_TITLE[g.basis] || '';
+  const stars = new Set(cards.map((c) => c.stars || 0));
+  return stars.size === 1 && !stars.has(0) ? `${[...stars][0]}★ hotels` : '';
+}
+
+/**
+ * AI-6c: the one calm line a flight grid says when a nonstop was wished (the traveler's toggle, or a group the
+ * arrangement asked for) and none of its flights is one: from the flights themselves, said once above the grid,
+ * instead of a title that reads as if there were nonstops above it. offers: the grid's flights (priced);
+ * o: { wished, missed: drawStep's missed bases, leg: true on a 2-city trip's one-way leg }. → '' or the line.
+ */
+function nonstopLine(offers, o = {}) {
+  const list = (offers || []).filter((f) => f && Number.isFinite(f.total));
+  if (!list.length || !(o.wished || (o.missed || []).includes('nonstop'))) return '';
+  const dirs = (f) => (Array.isArray(f.directions) && f.directions.length ? f.directions : [{ layovers: Array.from({ length: Number(f.stops_max) || 0 }) }]);
+  const stopsOf = (d) => (Array.isArray(d.layovers) ? d.layovers.length : Array.isArray(d.segments) ? Math.max(0, d.segments.length - 1) : 0);
+  const both = (f) => (Number.isFinite(f.stops_max) ? f.stops_max === 0 : dirs(f).every((d) => stopsOf(d) === 0));
+  if (list.some(both)) return '';
+  if (o.leg) return 'No nonstop on this leg';
+  return list.some((f) => dirs(f).some((d) => stopsOf(d) === 0)) ? 'No nonstop both ways' : 'No nonstop on this route';
 }
 
 /**
@@ -10413,10 +10546,12 @@ function byFact(groupBy, cards) {
  *   words: string     the traveler's own words (their numbers may be repeated in a title),
  * }
  * arr: normStep's object (+ by), or null for the default.
- * → { groups: [{ key, title, basis, cards: [card + { size, reason }], fold, size, count, labels, rest? }], dropped, source }
+ * → { groups: [{ key, title, basis, cards: [card + { size, reason }], fold, size, count, labels, rest? }], dropped, source,
+ *     missed: [bases of groups no card of the whole grid fits, e.g. 'nonstop' on a leg with none] }
  */
 function drawStep(arr, step) {
   const dropped = [];
+  const missed = [];
   const byId = new Map((step.cards || []).map((c) => [c.id, c]));
   const resolve = (id) => (byId.has(id) ? id : step.resolve ? step.resolve(id) : null);
   const picks = (step.picks || []).filter((id) => byId.has(id));
@@ -10425,7 +10560,7 @@ function drawStep(arr, step) {
   const base = (list) => list.map((c) => ({ ...c, size: 'regular', reason: '' }));
   const fallback = (why) => {
     if (why) dropped.push(why);
-    return { groups: picks.length ? [{ key: 'g0', title: '', basis: 'pick', cards: base(picks.map((id) => byId.get(id))), fold: false, size: 'regular', count: picks.length, labels: [] }] : [], dropped, source: 'default' };
+    return { groups: picks.length ? [{ key: 'g0', title: '', basis: 'pick', cards: base(picks.map((id) => byId.get(id))), fold: false, size: 'regular', count: picks.length, labels: [] }] : [], dropped, source: 'default', missed };
   };
   if (!arr) return { ...fallback(null), dropped: [] };
   const words = numbersOf(step.words || '');
@@ -10439,8 +10574,11 @@ function drawStep(arr, step) {
     groups = byFact(arr.group_by, order.map((id) => byId.get(id))).slice(0, ARR_LIMITS.byGroups)
       .map((g, i) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: i > 0 && arr.rest === 'fold', size: 'regular' }));
     for (const g of groups) for (const c of g.cards) used.add(c.id);
+    // AI-6c: code's own catch-all ("Other times", "Other hotels") is never the first title (it is the only group).
+    if (groups[0] && groups[0].fallback) groups[0] = { ...groups[0], title: neutralTitle(groups[0], step.kind) };
   } else {
     let total = 0;
+    let gone = false; // a group before the first one kept found no card: the first kept one's title can't stand first
     for (const g of arr.groups || []) {
       const t = test(g.basis);
       const want = g.ids ? g.ids.map((x) => { const r = resolve(x); if (!r) dropped.push(`card:${String(x).slice(0, 30)}`); return r; }).filter(Boolean)
@@ -10452,16 +10590,24 @@ function drawStep(arr, step) {
         if (members.length >= ARR_LIMITS.perGroup || total + members.length >= ARR_LIMITS.cards) break;
         members.push(id);
       }
-      if (!members.length) { dropped.push(`group:${g.basis}`); continue; }
+      if (!members.length) {
+        dropped.push(`group:${g.basis}`);
+        // An empty group is dropped (an "Other …" title after it is retitled below); a wish no card of the grid fits is said once.
+        if (!groups.length) gone = true;
+        if (g.basis !== 'any' && g.basis !== 'pick' && !(step.cards || []).some((c) => t(c)) && !missed.includes(g.basis)) missed.push(g.basis);
+        continue;
+      }
       const cards = members.map((id) => byId.get(id));
       const allowed = new Set([...words, ...cards.flatMap((c) => [...numbersOf(c.text)])]);
       let title = honest(g.title, allowed, ARR_LIMITS.title);
       if (title === null) { dropped.push(`title:${g.basis}`); title = ''; }
       if (title && !claimsFit(title, cards, g.basis, step.kind)) { dropped.push(`claim:${g.basis}`); title = ''; }
-      if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
+      // AI-6c: the first group shown, when the arrangement's own first group found no card: a title from data.
+      if (!groups.length && gone) { if (title) dropped.push(`after-empty:${g.basis}`); title = neutralTitle({ basis: g.basis, cards }, step.kind); }
+      else if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
       members.forEach((id) => used.add(id));
       total += members.length;
-      groups.push({ title, basis: g.basis, cards, fold: g.fold, size: g.size });
+      groups.push({ title, basis: g.basis, cards, fold: g.fold, size: 'regular' });
     }
     if (!groups.length) return fallback('empty');
   }
@@ -10485,11 +10631,11 @@ function drawStep(arr, step) {
   groups = groups.map((g, i) => {
     // The chosen card and a card the traveler asked to see are never folded; nor is the first group.
     const fold = Boolean(g.fold) && i > 0 && !(sel && has(g, new Set([sel]))) && !has(g, asked);
-    const cards = g.cards.map((c) => ({ ...c, size: feat.has(c.id) ? 'featured' : g.size || 'regular', reason: feat.get(c.id) || '' }));
+    const cards = g.cards.map((c) => ({ ...c, size: feat.has(c.id) ? 'featured' : 'regular', reason: feat.get(c.id) || '' }));
     const labels = [...new Set(cards.flatMap((c) => c.labels || []))];
-    return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: g.size || 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
+    return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
   });
-  return { groups, dropped, source: arr.by || 'ai' };
+  return { groups, dropped, source: arr.by || 'ai', missed };
 }
 
 /** True when the groups are the default (one untitled group of the picks): the page draws exactly as before. */
@@ -10574,18 +10720,17 @@ function stepSchema(kind, scopes, cards) {
       groups: {
         type: 'array', description: `Up to ${ARR_LIMITS.groups} groups, most useful to this traveler first. Code checks every card against its basis and drops what does not fit.`,
         items: {
-          type: 'object', additionalProperties: false, required: ['title', 'basis', 'cards', 'fold', 'size'],
+          type: 'object', additionalProperties: false, required: ['title', 'basis', 'cards', 'fold'],
           properties: {
             title: str(`A short heading in the traveler's terms (under ${ARR_LIMITS.title} characters), e.g. "Nonstop, as you asked". No numbers that are not in the cards' facts. "" for none.`),
             basis: { type: 'string', enum: basesOf(kind), description: 'What puts a card in this group (checked by code on each card). any = no fact (then name the cards); pick = our labelled picks.' },
             cards: cardList('The cards in this group, best first; [] = every card that fits the basis.'),
             fold: { type: 'boolean', description: 'true to fold it under "Show N more" (the first group never folds).' },
-            size: { type: 'string', enum: ARR_SIZES, description: 'big = larger cards for what matters most; compact = slim cards for the rest.' },
           },
         },
       },
       featured: {
-        type: 'array', description: `Up to ${ARR_LIMITS.featured} cards to make stand out, each with a short reason in the traveler's terms (under ${ARR_LIMITS.reason} characters, numbers only from its facts).`,
+        type: 'array', description: `Up to ${ARR_LIMITS.featured} cards to make stand out (quietly: a line with your reason; cards are all one size), each with a short reason in the traveler's terms (under ${ARR_LIMITS.reason} characters, numbers only from its facts).`,
         items: { type: 'object', additionalProperties: false, required: ['card', 'reason'], properties: { card: cards && cards.length ? { type: 'string', enum: cards } : str('A card id from that grid (f1, h3 …).'), reason: str('Why it suits them.') } },
       },
       rest: { type: 'string', enum: ARR_REST, description: 'Our labelled picks you did not place: shown after your groups, or folded (always reachable, with their count).' },
@@ -12279,8 +12424,18 @@ function localBackend(data, opts = {}) {
       }
       await pause(wait);
       later(result, opts);
-      return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+      return { result, sample: true, now, runId: keepRun(brief, opts, result, now, opts.version ? { version_of: opts.version.trip } : {}) };
     },
+
+    /** Compare plans (#97): the trip's versions, kept in this tab (the prototype has no store). */
+    async loadVersions(trip) {
+      try { const v = JSON.parse(sessionStorage.getItem(`itinera-versions-${trip}`) || 'null'); return v && Array.isArray(v.versions) ? { ok: true, versions: v.versions, chosen: v.chosen || null, at: v.at || 0 } : { ok: true, versions: [], chosen: null, at: 0 }; } catch { return { ok: true, versions: [], chosen: null, at: 0 }; }
+    },
+    async saveVersions(trip, body) {
+      try { sessionStorage.setItem(`itinera-versions-${trip}`, JSON.stringify(body)); return { ok: true, status: 200 }; } catch { return { ok: false, status: 0 }; }
+    },
+    /** Sample data has no AI layout: nothing to arrange later. */
+    async layoutLater() { return { ok: true, layout: null, result: null }; },
 
     /** Share link: reopen a search from this tab (no new search). Same answer shape as the remote backend. */
     async loadRun(id) {
@@ -12376,7 +12531,7 @@ function localBackend(data, opts = {}) {
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
     later(result, opts);
-    return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+    return { result, sample: true, now, runId: keepRun(brief, opts, result, now, opts.version ? { version_of: opts.version.trip } : {}) };
   }
 }
 
@@ -12555,10 +12710,11 @@ function moveDay(date, key) {
 // a plan", kept out of app.js so they can be tested in Node.
 //   #/trip/<run_id>              the Plans page of a finished search
 //   #/trip/<run_id>/plan/<key>   one plan of it
+//   #/trip/<run_id>/compare      compare plans (#97): the trip's versions side by side, from that version (Back closes it)
 // Reopening reads the stored run: no new search, no paid call.
 
 const RUN_ID = '[0-9a-f-]{36}';
-const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?(?:\\?([^#]*))?$`);
+const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?(/compare)?/?(?:\\?([^#]*))?$`);
 
 // Roadmap #18: the Plans link may carry the chosen pair, ids only (never names, dates or
 // prices): #/trip/<id>?f=<flightId>&s=<stayId>&c=<cabin>. Two cities: comma-joined ids.
@@ -12635,8 +12791,8 @@ function parseRoute(hash) {
   const h = hash || '#/';
   const m = TRIP_RE.exec(h);
   if (m) {
-    const pick = m[2] ? null : parsePick(m[3]);
-    return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null, ...(pick ? { pick } : {}) };
+    const pick = m[2] ? null : parsePick(m[4]);
+    return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null, ...(pick ? { pick } : {}), ...(m[3] ? { compare: true } : {}) };
   }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
@@ -12915,7 +13071,33 @@ function cleanTrip(raw) {
   }
   // Roadmap #23: after Check prices again, the move since the earlier check (whole dollars).
   if (raw.change && typeof raw.change === 'object' && tpFinite(raw.change.delta)) t.change = { delta: Math.round(raw.change.delta) };
+  const sum = cleanSummary(raw.sum);
+  if (sum) t.sum = sum;
+  // Compare plans (#97): a trip with versions keeps one row: how many, the chosen one (its run opens), its label and total.
+  const v = raw.versions;
+  if (v && typeof v === 'object' && Number.isInteger(v.n) && v.n >= 2 && v.n <= 4 && typeof v.open === 'string' && TP_RUN_RE.test(v.open)) {
+    t.versions = { n: v.n, open: v.open };
+    if (tpText(v.label)) t.versions.label = v.label.slice(0, 40);
+    if (tpFinite(v.total) && v.total >= 0) t.versions.total = Math.round(v.total);
+  }
   return t;
+}
+
+const TP_SUM_MAX = 24;
+const TP_SUM_TEXT = 120;
+/**
+ * AI-6c: the trip's summary line as the page last drew it ([{ t: text, s: 'set' | 'guess' }]), so reopening it from
+ * this browser draws the line whole before the store answers (no line added under the first ones when it lands).
+ * Only what the page already showed; null when it can't be one.
+ */
+function cleanSummary(raw) {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const out = [];
+  for (const x of raw.slice(0, TP_SUM_MAX)) {
+    if (!x || typeof x !== 'object' || !tpText(x.t) || !['set', 'guess'].includes(x.s)) return null;
+    out.push({ t: x.t.slice(0, TP_SUM_TEXT), s: x.s });
+  }
+  return out;
 }
 
 /** The list, newest first, at most 10, one row per run. A corrupt or foreign value reads as []. Never throws. */
@@ -13065,8 +13247,10 @@ function resolvePick(result, chosen) {
  * The row to keep for a run: { run_id, title, checked_at, cheapest, chosen?, change?, replaces? }.
  * Roadmap #23: change = { delta, of_run } from Check prices again (delta in whole dollars, null when a part is gone).
  */
-function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change }) {
+function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change, summary }) {
   const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
+  const sum = cleanSummary((summary || []).map((x) => ({ t: x && x.text, s: x && x.state })));
+  if (sum) e.sum = sum;
   if (change && tpFinite(change.delta)) e.change = { delta: change.delta };
   if (change && typeof change.of_run === 'string' && TP_RUN_RE.test(change.of_run)) e.replaces = change.of_run;
   const c = cheapestTotal(result);
@@ -13092,6 +13276,8 @@ function checkedAgo(checkedAt, nowMs) {
 function tripMeta(t, nowMs) {
   const checked = checkedAgo(t.checked_at, nowMs);
   const moved = t.change ? pwTripWords(t.change.delta) : '';
+  // Compare plans (#97): "3 versions · Sep 28 – Oct 5 chosen · $2,286 · Prices checked 2 h ago".
+  if (t.versions) return [`${t.versions.n} versions`, t.versions.label ? `${t.versions.label} chosen` : '', tpFinite(t.versions.total) ? fmtMoney(t.versions.total) : '', checked].filter(Boolean).join(' · ');
   return [
     tpFinite(t.cheapest) ? `From ${fmtMoney(t.cheapest)}` : '',
     t.chosen && (t.chosen.flight || t.chosen.stay) ? `Your pick: ${[t.chosen.flight, t.chosen.stay].filter(Boolean).join(', ')}` : '',
@@ -14820,6 +15006,322 @@ function calmHold(a) {
   return 0;
 }
 
+// ---- src/ui/versions.js ----------------------------------------------------
+// Compare plans, phase 1 (decision #97, docs/specs/compare-plans.md): the pure parts of a trip's versions,
+// kept out of app.js so the server (the chat's tool) and the tests use the same code.
+//
+// A version is the same trip with other dates (both ends, one end, another length) or, on 1 city, the same
+// dates in another place. Code owns every figure here: the label and its line ("3 days earlier"), each
+// version's plan (the traveler's picks where they still fit, else that version's Recommended), the totals and
+// the change against the version on screen, the board's rows, which values are the same as on screen, the
+// best in each row, and what folds into "Same in all". The AI may only order the rows (checked here) and say
+// the trade-off in the chat (checked like every AI line).
+
+
+const VERSIONS_MAX = 4;
+const VERSION_BATCH_MAX = 3;
+/** The board's rows the AI may order (all are drawn; an unknown or missing key keeps the default order). */
+const VERSION_ROWS = ['total', 'dates', 'flight_out', 'flight_back', 'hotel', 'split', 'cancel', 'checked'];
+const VERSION_ROW_NAMES = { total: 'Total', dates: 'Dates', flight_out: 'Flights out', flight_back: 'Flights back', hotel: 'Hotel', split: 'Flights · hotel', cancel: 'Cancellation', checked: 'Prices checked' };
+const VERSION_COPY = {
+  board: 'Side by side',
+  close: 'Close',
+  searching: 'Searching…',
+  noPlans: 'No plans fit',
+  noPlansSub: 'The chat offers what would',
+  failed: "Couldn't search",
+  failedSub: 'Nothing was charged',
+  onScreen: 'On screen',
+  first: 'First search',
+  sameIn: 'Same in all',
+};
+
+const vrKnown = (v) => v !== undefined && v !== null && v !== 'missing' && v !== '';
+const vrFin = (n) => typeof n === 'number' && Number.isFinite(n);
+const vrPlural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const vrCityName = (places, k) => (k && places && places.cities && places.cities[k] ? places.cities[k].name : k || '');
+
+/** "−$312" (ink) / "+$312" (terra) / "" when the same. Whole dollars. */
+function deltaText(d) {
+  if (!vrFin(d) || Math.round(d) === 0) return '';
+  return `${d > 0 ? '+' : '−'}${fmtMoney(Math.abs(d))}`;
+}
+
+/** The trip a brief is: its dates and its one destination (2 cities: the first city, and the cities joined). */
+function vrTripOf(b) {
+  const d = (b && b.dates) || {};
+  const cities = Array.isArray(b && b.cities) && b.cities.length > 1 ? b.cities.map((c) => c.value) : null;
+  return { start: d.start || '', end: d.end || '', nights: vrFin(d.nights) ? d.nights : (d.start && d.end ? nightsBetween(d.start, d.end) : 0), dest: cities ? cities.join('+') : (b && b.destination && b.destination.value) || '' };
+}
+
+/**
+ * A version's label and its line, from its brief against the trip's first one (code-built, never the AI's words):
+ * dates → { label: 'Sep 28 – Oct 5', sub: '3 days earlier' }; a place → { label: 'Barcelona', sub: 'Same dates' | 'Oct 1 – 8' }.
+ */
+function versionLabel(base, next, places) {
+  const a = vrTripOf(base);
+  const b = vrTripOf(next);
+  const range = b.start && b.end ? fmtDateRange(b.start, b.end) : 'Other dates';
+  if (b.dest && a.dest && b.dest !== a.dest) {
+    const name = b.dest.split('+').map((k) => vrCityName(places, k)).join(' + ');
+    return { label: name || 'Another place', sub: a.start === b.start && a.end === b.end ? 'Same dates' : range };
+  }
+  if (!a.start || !b.start) return { label: range, sub: '' };
+  const ds = nightsBetween(a.start, b.start);
+  const de = nightsBetween(a.end, b.end);
+  let sub = 'Same dates';
+  const days = (n) => vrPlural(Math.abs(n), 'day');
+  if (ds === de && ds !== 0) {
+    const w = Math.abs(ds) / 7;
+    if (Number.isInteger(w) && w >= 1 && w <= 3) sub = `${w === 1 ? 'The week' : w === 2 ? 'Two weeks' : 'Three weeks'} ${ds > 0 ? 'after' : 'before'}`;
+    else sub = `${days(ds)} ${ds > 0 ? 'later' : 'earlier'}`;
+  } else if (ds === 0 && de !== 0) sub = `Back ${days(de)} ${de > 0 ? 'later' : 'earlier'}`;
+  else if (de === 0 && ds !== 0) sub = `Leave ${days(ds)} ${ds > 0 ? 'later' : 'earlier'}`;
+  else if (ds !== 0) sub = vrPlural(b.nights, 'night');
+  return { label: range, sub };
+}
+
+// ---- One version's plan: the picks on screen where they still fit, else its Recommended ----------------
+
+/** A flight's flight numbers, both ways ("UA 1288+UA 64|UA 65+UA 2131"); '' when the source doesn't list them. */
+function versionFlightKey(f) {
+  if (!f || !Array.isArray(f.directions)) return '';
+  const k = f.directions.map((d) => (d.segments || []).map((s) => String(s.flight_no || '').replace(/\s+/g, '')).join('+')).join('|');
+  return /[A-Z0-9]/i.test(k.replace(/[|+]/g, '')) ? k : '';
+}
+/** A hotel's key: the source's hotel id when it lists one, else the stay's id. */
+function versionHotelKey(s) {
+  if (!s) return '';
+  return vrKnown(s.hotel_id) ? `h:${s.hotel_id}` : `id:${s.id}`;
+}
+const vrFlightsOf = (r) => [...((r && r.flights) || []), ...((r && r.upgrade_flights) || [])];
+function vrStaysFor(r, f) {
+  if (!r || !f) return [];
+  if (typeof r.staysFor === 'function') { try { return r.staysFor(f) || []; } catch { return []; } }
+  const k = f.stay_window && f.stay_window.key;
+  return (k && r.stays_by_window && r.stays_by_window[k]) || [];
+}
+const vrPriced = (o) => o && vrFin(o.total);
+const vrParty = (b) => ((b && b.travelers && b.travelers.adults) || 1) + (((b && b.travelers && b.travelers.children) || []).length);
+
+/**
+ * The plan a version gives when the traveler switches to it: their picks where the same ones are there (the
+ * same flight numbers on the new dates, the same hotel), else that version's Recommended (its first plan).
+ * picks = { flights: [the flights on screen], stays: [the hotels on screen] } (1 city: one of each).
+ * → { flights, stays, total, per, kept: { flight, hotel }, basis } | null when the version has no plan.
+ */
+function versionPlan(result, brief, picks) {
+  const plans = (result && result.plans) || [];
+  if (!plans.length) return null;
+  const base = plans[0];
+  const want = picks || { flights: [], stays: [] };
+  if (!result.multi) {
+    const fk = versionFlightKey((want.flights || [])[0]);
+    const hk = versionHotelKey((want.stays || [])[0]);
+    const f = (fk && vrFlightsOf(result).find((x) => vrPriced(x) && versionFlightKey(x) === fk)) || null;
+    const flight = f || base.flight;
+    const pool = vrStaysFor(result, flight);
+    const h = hk ? pool.find((x) => vrPriced(x) && versionHotelKey(x) === hk) : null;
+    const stay = h || (flight === base.flight ? base.stay : pool.filter(vrPriced).sort((x, y) => x.total - y.total)[0] || base.stay);
+    const total = flight.total + stay.total;
+    return { flights: [flight], stays: [stay], total, per: Math.round(total / vrParty(brief)), kept: { flight: Boolean(f), hotel: Boolean(h) }, basis: vrBasisText(Boolean(f), Boolean(h)) };
+  }
+  // 2 cities: each leg's flight by its numbers, each city's hotel by its key within that city's stays.
+  const legs = result.legs || [];
+  const wantF = want.flights || [];
+  const found = legs.map((l, i) => { const k = versionFlightKey(wantF[i]); return (k && (l.flights || []).find((x) => vrPriced(x) && versionFlightKey(x) === k)) || null; });
+  const allF = found.every(Boolean) && found.length === base.flights.length;
+  const flights = allF ? found : base.flights;
+  const wantS = want.stays || [];
+  const stays = (result.cities || []).map((c, i) => {
+    const k = versionHotelKey(wantS[i]);
+    const rec = base.stays[i];
+    const pool = (c.stays || []).filter((s) => vrPriced(s) && rec && s.check_in_date === rec.check_in_date && s.check_out_date === rec.check_out_date);
+    return (!allF && k && pool.find((s) => versionHotelKey(s) === k)) || (allF && k && (c.stays || []).find((s) => vrPriced(s) && versionHotelKey(s) === k)) || rec;
+  });
+  const keptH = stays.length > 0 && stays.every((s, i) => wantS[i] && versionHotelKey(s) === versionHotelKey(wantS[i]));
+  const total = flights.reduce((t, f) => t + f.total, 0) + stays.reduce((t, s) => t + s.total, 0);
+  return { flights, stays, total, per: Math.round(total / vrParty(brief)), kept: { flight: allF, hotel: keptH }, basis: vrBasisText(allF, keptH) };
+}
+function vrBasisText(f, h) {
+  if (f && h) return 'Your picks, moved';
+  if (h) return 'Your hotel · new flights';
+  if (f) return 'Your flights · new hotel';
+  return 'Recommended';
+}
+
+/** What a switch kept, in one status line ("Kept your hotel and flights: Casa Graça, the same United flights"). */
+function keptLine(plan) {
+  if (!plan) return '';
+  const air = vrAirlineOf(plan.flights);
+  const hotel = plan.stays.map((s) => s.name).filter(Boolean).join(' and ');
+  if (plan.kept.flight && plan.kept.hotel) return `Kept your hotel and flights: ${hotel}, the same ${air} flights`;
+  if (plan.kept.hotel) return `Kept your hotel, ${hotel}; new flights for these dates`;
+  if (plan.kept.flight) return `Kept the same ${air} flights; a new hotel for these dates`;
+  return 'Our recommended picks for these dates: your earlier ones aren\'t here';
+}
+
+// ---- What the tile and the board say ---------------------------------------------------------------
+
+const vrAirlineOf = (flights) => [...new Set((flights || []).map((f) => f && f.airline).filter(Boolean))].join(' + ') || 'the';
+const vrStopsOf = (d) => (d && vrFin(d.stops) ? d.stops : Math.max(0, ((d && d.segments) || []).length - 1));
+const vrStopsWord = (n) => (n === 0 ? 'nonstop' : vrPlural(n, 'stop'));
+const vrViaOf = (d) => { const l = d && (d.layovers || [])[0]; return l ? l.city || l.airport || '' : ''; };
+const vrJourneyOf = (f) => (f && Array.isArray(f.directions) ? f.directions.reduce((t, d) => t + (vrFin(d.journey_min) ? d.journey_min : 0), 0) : 0);
+const vrStopsTotal = (f) => (f && Array.isArray(f.directions) ? f.directions.reduce((t, d) => t + vrStopsOf(d), 0) : 0);
+const vrRatingOf = (s) => (s && s.review && vrFin(s.review.score10) ? s.review.score10 : null);
+const vrWalkOf = (s) => (s && vrFin(s.walk_min) ? s.walk_min : s && vrFin(s.minutes_to_anchor) ? s.minutes_to_anchor : null);
+const vrSameFlights = (a, b) => a.length === b.length && a.every((f, i) => versionFlightKey(f) && versionFlightKey(f) === versionFlightKey(b[i]));
+const vrSameHotels = (a, b) => a.length === b.length && a.every((s, i) => versionHotelKey(s) === versionHotelKey(b[i]));
+
+/** The tile's one line of what differs from the version on screen (code-built). */
+function diffLine(plan, onPlan) {
+  if (!plan) return '';
+  if (!onPlan) return '';
+  const sf = vrSameFlights(plan.flights, onPlan.flights);
+  const sh = vrSameHotels(plan.stays, onPlan.stays);
+  if (sf && sh) return 'Same flights and hotel';
+  const d = plan.flights[0] && plan.flights[0].directions && plan.flights[0].directions[0];
+  const via = vrViaOf(d);
+  const air = vrAirlineOf(plan.flights);
+  const fl = vrStopsOf(d) === 0 ? `${air} nonstop` : via ? `${air} via ${via}` : air;
+  if (sf) return 'Same flights · new hotel';
+  if (sh) return fl;
+  return `${air} · new hotel`;
+}
+
+/** One direction of a flight in the board's words: main "Air Canada · 1 stop", sub "via Vancouver · 14 h 05 m · leaves 10:15 am". */
+function vrDirectionCell(f, i) {
+  const d = f && f.directions && f.directions[i];
+  if (!d) return { main: 'Not listed', sub: '', key: '' };
+  const n = vrStopsOf(d);
+  const via = vrViaOf(d);
+  const time = typeof d.dep === 'string' && d.dep.length > 10 ? d.dep.slice(11, 16) : '';
+  const clock = time ? (() => { let [h, m] = time.split(':').map(Number); const ap = h >= 12 ? 'pm' : 'am'; h = h % 12 === 0 ? 12 : h % 12; return `${h}:${String(m).padStart(2, '0')} ${ap}`; })() : '';
+  const sub = [n && via ? `via ${via}` : '', vrFin(d.journey_min) ? fmtDuration(d.journey_min) : '', clock ? `leaves ${clock}` : ''].filter(Boolean).join(' · ');
+  return { main: `${f.airline || 'Flight'} · ${vrStopsWord(n)}`, sub, key: `${versionFlightKey(f)}|${i}` };
+}
+
+function vrCancelText(stays) {
+  const one = (s) => {
+    const c = s && s.cancellation;
+    if (c && c.free === true) return c.deadline ? `Free until ${fmtShortDate(c.deadline)}` : 'Free cancellation';
+    if (c && c.free === false) return 'Non-refundable';
+    return 'Not listed';
+  };
+  return [...new Set((stays || []).map(one))].join(' · ');
+}
+
+/**
+ * The side-by-side board (Frame 1 of the mock): one column per version (≤ 4), aligned rows, each cell's value,
+ * whether it is the same as on screen (grey), the change against the version on screen, and the best in each
+ * row (a quiet mark, only when one column is best). Rows the same in every column fold into "Same in all".
+ * cols: [{ id, label, sub, on, state, plan, brief, checkedAt }]; o: { places, now, order: [row keys] }.
+ */
+function boardModel(cols, o = {}) {
+  const now = vrFin(o.now) ? o.now : Date.now();
+  const on = cols.find((c) => c.on) || cols[0];
+  const onPlan = on && on.plan;
+  const live = cols.filter((c) => c.plan);
+  const rows = {};
+  // A version with no plan (searching, no plans fit, couldn't search) says so once, in its total; its other cells stay empty.
+  const cell = (c, f, say = false) => (c.plan ? f(c) : { main: say ? (c.state === 'searching' ? VERSION_COPY.searching : c.state === 'empty' ? VERSION_COPY.noPlans : c.state === 'failed' ? VERSION_COPY.failed : '') : '', sub: say && c.state === 'failed' ? VERSION_COPY.failedSub : '', key: `none:${c.id}`, none: true });
+  rows.total = cols.map((c) => cell(c, (x) => ({ main: fmtMoney(x.plan.total), sub: `${fmtMoney(x.plan.per)} each`, key: String(Math.round(x.plan.total)), d: x.on || !onPlan ? '' : deltaText(x.plan.total - onPlan.total), up: Boolean(onPlan && x.plan.total > onPlan.total), n: x.plan.total }), true));
+  rows.dates = cols.map((c) => { const t = vrTripOf(c.brief); return { main: t.start ? `${fmtDay(t.start)} → ${fmtDay(t.end)}` : 'Not set', sub: vrPlural(t.nights, 'night'), key: `${t.start}|${t.end}` }; });
+  if (cols.some((c) => c.brief && c.brief.destination && on.brief && on.brief.destination && c.brief.destination.value !== on.brief.destination.value)) {
+    rows.place = cols.map((c) => { const t = vrTripOf(c.brief); const name = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + '); return { main: name || 'Not set', sub: '', key: t.dest }; });
+  }
+  const multi = cols.some((c) => c.plan && c.plan.flights.length > 1);
+  rows.flight_out = cols.map((c) => cell(c, (x) => ({ ...vrDirectionCell(x.plan.flights[0], 0), n: vrJourneyOf(x.plan.flights[0]), stops: vrStopsTotal(x.plan.flights[0]) })));
+  rows.flight_back = cols.map((c) => cell(c, (x) => { const last = x.plan.flights[x.plan.flights.length - 1]; return { ...vrDirectionCell(last, multi ? 0 : 1), n: vrJourneyOf(last), stops: vrStopsTotal(last) }; }));
+  rows.hotel = cols.map((c) => cell(c, (x) => {
+    const s = x.plan.stays;
+    const r = vrRatingOf(s[0]);
+    const w = vrWalkOf(s[0]);
+    const stars = s[0] && vrFin(s[0].stars) ? `${s[0].stars}★` : '';
+    return { main: [s.map((y) => y.name).join(' + '), ...(s.length === 1 ? [stars, r !== null ? String(r) : ''] : [])].filter(Boolean).join(' · '), sub: s.length === 1 && w !== null ? `${w} min to ${(c.brief && c.brief.anchor && c.brief.anchor.value) || 'the centre'}` : '', key: s.map(versionHotelKey).join('|'), rating: r, walk: w };
+  }));
+  rows.split = cols.map((c) => cell(c, (x) => { const fl = x.plan.flights.reduce((t, f) => t + f.total, 0); const st = x.plan.stays.reduce((t, s) => t + s.total, 0); return { main: `${fmtMoney(fl)} · ${fmtMoney(st)}`, sub: '', key: `${Math.round(fl)}|${Math.round(st)}` }; }));
+  rows.cancel = cols.map((c) => cell(c, (x) => ({ main: vrCancelText(x.plan.stays), sub: '', key: vrCancelText(x.plan.stays) })));
+  rows.checked = cols.map((c) => { const t = Date.parse(c.checkedAt || ''); const m = vrFin(t) ? Math.max(0, (now - t) / 60000) : NaN; const v = vrFin(m) ? (m < 1 ? 'Just now' : `${fmtAge(m)} ago`) : ''; return { main: v, sub: '', key: v || `none:${c.id}`, none: !v }; });
+
+  // Same as on screen: grey (the on-screen column itself is ink). The same value in every column: "Same in all".
+  const onIdx = cols.indexOf(on);
+  for (const k of Object.keys(rows)) for (const [i, x] of rows[k].entries()) x.same = i !== onIdx && !x.none && !rows[k][onIdx].none && x.key === rows[k][onIdx].key;
+  // The best in each row (code's own ranking), only when exactly one column is best and they differ.
+  const mark = (k, words, val, better) => {
+    const xs = rows[k].map((x, i) => ({ i, v: cols[i].plan ? val(x) : null })).filter((x) => x.v !== null && vrFin(x.v));
+    if (xs.length < 2) return;
+    const best = xs.reduce((b, x) => (better(x.v, b.v) ? x : b), xs[0]);
+    if (xs.filter((x) => x.v === best.v).length > 1) return;
+    rows[k][best.i].best = [...(rows[k][best.i].best || []), words];
+  };
+  mark('total', 'Lowest', (x) => x.n, (a, b) => a < b);
+  mark('flight_out', 'Shortest', (x) => x.n || null, (a, b) => a < b);
+  mark('flight_back', 'Shortest', (x) => x.n || null, (a, b) => a < b);
+  mark('hotel', 'Top rated', (x) => x.rating, (a, b) => a > b);
+  mark('hotel', 'Closest', (x) => x.walk, (a, b) => a < b);
+
+  // The order: the AI's for this traveler (vrKnown keys only), then the rest in the default order.
+  const keys = Object.keys(rows);
+  const order = [...new Set([...(Array.isArray(o.order) ? o.order : []).filter((k) => keys.includes(k)), ...['total', 'place', 'dates', ...VERSION_ROWS].filter((k) => keys.includes(k))])];
+  const shown = [];
+  const sameIn = [];
+  for (const k of order) {
+    const cells = rows[k];
+    const allSame = live.length === cols.length && cols.length > 1 && cells.every((x) => !x.none && x.key === cells[0].key);
+    if (allSame && k !== 'total') sameIn.push(`${VERSION_ROW_NAMES[k] || k}: ${cells[0].main}`);
+    else shown.push({ key: k, name: k === 'total' ? `Total for ${vrPartyWords(on && on.brief)}` : k === 'place' ? 'Place' : VERSION_ROW_NAMES[k], cells });
+  }
+  const b = on && on.brief;
+  const common = b ? [vrPartyWords(b), vrCabinWord(b), 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
+  return { cols: cols.map((c) => ({ id: c.id, label: c.label, sub: c.on ? VERSION_COPY.onScreen : c.sub, basis: c.on ? 'Your picks' : c.plan ? c.plan.basis : '', on: Boolean(c.on), state: c.state })), rows: shown, same: [...common, ...sameIn] };
+}
+const vrPartyWords = (b) => {
+  const t = (b && b.travelers) || {};
+  const kids = (t.children || []).length;
+  return `${vrPlural(t.adults || 1, 'adult')}${kids ? `, ${vrPlural(kids, 'child').replace('childs', 'children')}` : ''}`;
+};
+const vrCabinWord = (b) => ({ economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' })[(b && b.cabin && b.cabin.value) || 'economy'] || 'Economy';
+
+/** The tile's figures: total, change against the version on screen, the line of what differs. */
+function tileModel(v, onPlan, o = {}) {
+  if (v.state === 'proposed') return { label: v.label, sub: v.sub, main: '', line: '' };
+  if (v.state === 'searching') return { label: v.label, sub: v.sub, main: v.stage || VERSION_COPY.searching, busy: true };
+  if (v.state === 'empty') return { label: v.label, sub: v.sub, main: VERSION_COPY.noPlans, line: VERSION_COPY.noPlansSub, quiet: true };
+  if (v.state === 'failed') return { label: v.label, sub: v.sub, main: VERSION_COPY.failed, line: VERSION_COPY.failedSub, quiet: true };
+  const p = v.plan;
+  if (!p) return { label: v.label, sub: v.sub, main: vrFin(v.total) ? fmtMoney(v.total) : '', line: v.on ? VERSION_COPY.onScreen : '' };
+  return { label: v.label, sub: v.sub, main: fmtMoney(p.total), d: v.on || !onPlan ? '' : deltaText(p.total - onPlan.total), up: Boolean(onPlan && !v.on && p.total > onPlan.total), line: v.on ? VERSION_COPY.onScreen : diffLine(p, onPlan) };
+}
+
+/** The versions as the chat's snapshot sees them (figures copied from code, never written by the model). */
+function versionsDigest(list, onId, o = {}) {
+  const on = list.find((v) => v.id === onId);
+  const onPlan = on && on.plan;
+  return list.map((v) => {
+    const t = vrTripOf(v.brief);
+    const p = v.plan;
+    const out = { id: v.id, label: v.label, sub: v.sub, state: v.state, on_screen: v.id === onId };
+    if (t.start) Object.assign(out, { dates: `${t.start} to ${t.end}`, nights: t.nights });
+    if (t.dest) out.place = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + ');
+    if (p) {
+      Object.assign(out, { total: Math.round(p.total), total_per_person: p.per, basis: p.basis });
+      if (onPlan && v.id !== onId) out.delta_vs_on_screen = Math.round(p.total - onPlan.total);
+      const d0 = p.flights[0] && p.flights[0].directions && p.flights[0].directions[0];
+      out.flights = `${vrAirlineOf(p.flights)}, ${vrStopsWord(vrStopsOf(d0))}${vrViaOf(d0) && vrStopsOf(d0) ? ` via ${vrViaOf(d0)}` : ''}`;
+      out.hotel = p.stays.map((s) => s.name).join(' + ');
+      if (onPlan && v.id !== onId) out.differs = diffLine(p, onPlan);
+    }
+    return out;
+  });
+}
+
+/** "2 new searches · 96 left today" (code-made, under the chat's proposal). */
+function searchesLine(n, left) {
+  return `${vrPlural(n, 'new search').replace('searchs', 'searches')}${vrFin(left) ? ` · ${left} left today` : ''}`;
+}
+
 // ---- src/ui/chat.js --------------------------------------------------------
 // Ask Itinera (docs/specs/ask-itinera.md, roadmap #29): the chat on Home, Check your trip, Plans
 // and Plan. One conversation follows the traveler through the flow.
@@ -15522,6 +16024,13 @@ async function askApply(actions, c) {
       else if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
     else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true);
+    // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).
+    else if (a.type === 'versions' && ASK.hooks.versions) {
+      let r = ASK.hooks.versions(a) || {};
+      if (r && typeof r.then === 'function') { try { r = (await r) || {}; } catch { r = {}; } }
+      if (r.note) notes.push(r.note);
+      if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
+    }
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
     else if (a.type === 'undo') {
       const last = list.pop();
@@ -15564,6 +16073,8 @@ async function askTakeReply(b, c, message) {
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
   const notes = await askApply(b.actions, c);
+  // Compare plans (#97): the code-made line under a versions proposal ("2 new searches · 96 left today").
+  if (ASK.one && b.proposal && typeof b.proposal.note === 'string' && b.proposal.note) notes.push(b.proposal.note);
   if (ASK.one) {
     if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => (t && typeof t === 'object' ? { text: String(t.text || ''), href: String(t.link || ''), source: 'note' } : { text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
     ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
@@ -15616,17 +16127,24 @@ async function askSend() {
   askDraw();
   const token = ++ASK.token;
   const prior = ASK.turns.slice(0, -1);
+  // Compare plans (#97): an answer to a versions proposal: the page draws its tiles at the typed answer (input, so
+  // nothing shifts later); a yes makes them searches, any other reply takes them away.
+  const asked = ASK.one && ASK.hooks.reserve && !retry && prior.length && prior[prior.length - 1].role === 'itinera' ? prior[prior.length - 1].proposal : null;
+  if (asked && asked.note) ASK.hooks.reserve(asked);
+  const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;
   try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), askToday(), askPageNow())); } catch { res = { offline: true }; }
-  if (token !== ASK.token) return;
+  if (token !== ASK.token) { unreserve(); return; }
   ASK.pending = false;
   if (res && res.ok) {
     const then = await askTakeReply(res.body || {}, c, message);
+    unreserve();
     // #94: the model moved the page to do something there ("remove this trip" from the trip: Your trips first).
     // The page asks it once more with the new page's controls, to finish it (once per message).
     if (ASK.one && then) await askContinue(message, then);
     return;
   }
+  unreserve();
   // One page, before the first results: Ask unavailable → the page reads the answer with the trip itself.
   if (ASK.one && ASK.hooks.fallback(message)) { ASK.status = ''; askSaveNow(); askDraw(); return; }
   ASK.status = askStatusFor(res);
@@ -15757,7 +16275,8 @@ function startAskOnePage({ backend, hooks }) {
 function askRouteOne() {
   if (!ASK.started || !ASK.one) return;
   const c = ASK.hooks.ctx();
-  const key = askKey(c.runId);
+  // Compare plans (#97): every version of a trip shares the trip's one thread (keyed by its first run).
+  const key = askKey(c.thread || c.runId);
   if (key !== ASK.key) {
     const store = askStore();
     // A fresh page with no trip yet starts a fresh conversation (the draft lived in the page, not the tab).
@@ -16048,6 +16567,7 @@ function askUnsay(text) {
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 // Calm motion, no jumps (approved backlog 3): every change of the one page moves the same short, soft way.
+// Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -17192,6 +17712,8 @@ function searchBegins() {
   S.early = {}; // north-star #6, part 2: the first results (flights before hotels), by part
   S.liveRun = null; // the run the server named for this search (kept with the draft: a reload picks it up)
   S.lateLayout = null; // backlog 3: a layout that came before the plans were drawn (applied when they are)
+  S.versionOf = null; // a new search is a trip of its own (compare plans: versions search beside it, not here)
+  S.lazyLayout = false;
   return token;
 }
 
@@ -17851,6 +18373,8 @@ function useStoredRun(run) {
   S.checkedAt = run.checked_at;
   S.priceChange = run.price_change || null; // roadmap #23: the compare this run made, as stored
   S.ratingOpen = run.rating_open === true;
+  S.versionOf = typeof run.version_of === 'string' ? run.version_of : null; // compare plans (#97): the trip this run is a version of
+  S.lazyLayout = run.lazy_layout === true;
   S.rate = { ...rateStart(run.id), value: (run.rated && run.rated.value) || null, chosen: (run.rated && run.rated.chosen) || null };
   S.reopened = true;
   S.plansTouched = true; // a reopened page never re-arranges itself
@@ -18606,11 +19130,11 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
 /**
- * Approved item 6: how the arrangement draws a card (look = { size, reason }): featured (the whole row, with the
- * AI's short reason, dropped when it disagrees with the trade-off line: code wins), compact (the secondary
- * lines folded away), or as usual.
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }). Kamal (2026-11-22, #99): every card is
+ * the standard card in the grid; a featured one is marked quietly (the AI's short reason, dropped when it disagrees
+ * with the trade-off line: code wins, and a thin ring in the theme's colour), never bigger.
  */
-const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : look && look.size === 'compact' ? ' mcompact' : '');
+const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : '');
 const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
@@ -19200,6 +19724,11 @@ function mixHtml() {
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
     // Approved item 6: the grid as the AI (or the traveler, through the chat) arranged it; the default draws as before.
     const drawn = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    // AI-6c: a nonstop wished (the traveler's own toggle, or a group the arrangement asked for) and none among these
+    // flights: one calm line from the flights themselves, once above the grid (never a title that implies nonstops above).
+    const offerable = all.filter(opOkOffer);
+    const tgN = S.brief.toggles && S.brief.toggles.nonstop_only;
+    const noNonstop = ONE ? nonstopLine(offerable.length ? offerable : all, { wished: Boolean(tgN && tgN.on), missed: OP.stepMissed[opScopeOf(name)] || [], leg: Boolean(r.multi) }) : '';
     const onPage = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) : picks;
     const trades = flightTrades(onPage); // backlog 5: each card against the cheapest of these
     const one = (p, look = null) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
@@ -19216,7 +19745,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -19934,7 +20463,11 @@ function reviewMix() {
   const r = S.result;
   const plans = r.plans;
   const b = S.brief;
-  const go = (key) => { location.hash = planHash(S.runId, key); if (ONE && !opFiresHashchange()) opRoute(); };
+  const go = (key) => {
+    // Compare plans (#97): a version chosen from the board lands on its plan in place of the board's entry (Back returns).
+    if (ONE && S.hashReplace) { S.hashReplace = false; opReplace(planHash(S.runId, key)); opRoute(); return; }
+    location.hash = planHash(S.runId, key); if (ONE && !opFiresHashchange()) opRoute();
+  };
   if (!r.multi) {
     const f = cabinAll(st).find((x) => x.id === st.f);
     if (!f) return false;
@@ -20723,10 +21256,12 @@ const myTripsStore = () => tripsStore(Boolean(BACKEND && BACKEND.runsInTab));
 /** Keep the trip on screen in Your trips (a search finished, or a share link opened). Never throws. */
 function noteTrip() {
   if (!S.runId || !S.result || !S.brief) return;
+  // Compare plans (#97): one row per trip: a version updates its trip's row (vsNoteTrip), never a row of its own.
+  if (ONE && (S.versionOf || (vsOnScreen() && VS.list.length > 1))) { vsNoteTrip(); return; }
   try {
     // Roadmap #23: a re-checked trip keeps one row (it replaces the run it compared with), with its move.
     const change = S.priceChange && !S.sample ? { delta: pwMove(S.priceChange), of_run: S.priceChange.of_run } : null;
-    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), change }));
+    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), change, summary: ONE ? opSummaryItems() : null }));
   } catch { /* the list is a convenience: the trip itself is unaffected */ }
 }
 
@@ -20747,7 +21282,7 @@ function tripRowHtml(t, now, sel) {
   const id = `tr_${t.run_id.slice(0, 8)}`;
   return `<li class="trow${on ? ' on' : ''}">
     <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare</span></label>
-    <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc(t.run_id)}">${esc(t.title)}</a>
+    <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc((t.versions && t.versions.open) || t.run_id)}">${esc(t.title)}</a>
       <p class="tmeta num">${esc(tripMeta(t, now))}</p></div>
     <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" data-confirm="${esc(`Remove ${t.title} from Your trips`)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
   </li>`;
@@ -20983,6 +21518,7 @@ const OP = {
   gopen: new Set(), // 'scope|group' folds the traveler opened
   askedRefs: new Set(), // cards the traveler asked the chat to show (never folded)
   stepGroups: {}, // scope → its groups as drawn (titles, counts, folds), for the chat
+  stepMissed: {}, // AI-6c: scope → the bases its arrangement asked for that no card of the grid fits ('nonstop' on a leg with none)
   pickedRefs: new Set(), // cards the traveler chose themselves (a tick, Choose, the chat): never folded
   stepResult: null, // the result the grids' state above was drawn for
   reread: "", // (c): the traveler words already read again with the trip after a go-ahead (once each)
@@ -21004,6 +21540,7 @@ function opShell() {
     </section>
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
+    <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
     <div class="opsecs" id="opSecs"></div>
@@ -21058,9 +21595,14 @@ function opDrawSummary() {
     return;
   }
   box.hidden = false;
-  const qs = S.result ? [] : opOpenQuestions(S.brief);
-  opById('opSumLine').innerHTML = summaryHtml(summaryItems(briefChips(S.brief), qs));
+  opById('opSumLine').innerHTML = summaryHtml(opSummaryItems());
   opPinOffset();
+}
+
+/** The summary line's items for the brief now (drawn above, and kept with the trip in Your trips: AI-6c). */
+function opSummaryItems() {
+  if (!S.brief) return [];
+  return summaryItems(briefChips(S.brief), S.result ? [] : opOpenQuestions(S.brief));
 }
 
 /** The status line's contents (one quiet line, or the search's steps while it runs). */
@@ -21331,7 +21873,7 @@ async function opStartTrip(text, ready = true) {
   OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = ''; OP.answered = [];
   // Kamal (2026-11-22): the search runs only once the traveler asked for it (the model's plan_trip says; without Ask, the words were the trip).
   OP.ready = ready; OP.offered = '';
-  opDraw();
+  opReform(opDraw);
   askWaiting(themeOf(OP.theme).loading);
   const gen = OP.gen;
   let read = null;
@@ -21479,12 +22021,23 @@ function opSearchStarted() {
  * itself; "start over" by chat). Not on the page's first draw.
  */
 const opDockKey = () => ['opdock', 'opphone', 'opcenter'].map((c) => document.body.classList.contains(c)).join('|');
+const opHeroShown = () => { const h = opById('opHero'); return Boolean(h && !h.hidden); };
 function opReform(fn) {
   const first = !OP.was;
   const was = document.body ? opDockKey() : '';
+  const hero = opHeroShown();
   const out = fn();
-  if (!first && document.body && opDockKey() !== was) {
-    for (const el of [opById('op'), document.querySelector('header.site'), document.querySelector('.samplebar'), document.getElementById('askPanel')]) calmFade(el, { from: 0, ms: MOTION.ms });
+  if (first || !document.body) return out;
+  if (opDockKey() !== was) {
+    // Arranged audit: the whole page box, not its parts: at 1520 the centred page itself slides left as the chat
+    // docks (0.073 of layout shift at the search's start); the chat fades with it when it sits outside the page.
+    const page = document.querySelector('.page');
+    const chat = document.getElementById('askPanel');
+    for (const el of [page || opById('op'), chat && !(page && page.contains(chat)) ? chat : null]) calmFade(el, { from: 0, ms: MOTION.ms });
+  } else if (hero && !opHeroShown()) {
+    // The start page giving way to the trip (the chat's go-ahead, ~3 s after the Send: no tap starts it): the
+    // headline leaves, the summary comes, the centred chat moves up; the column re-forms in one fade (was 0.049–0.070).
+    for (const el of [opById('op'), document.querySelector('.opfoot')]) calmFade(el, { from: 0, ms: MOTION.ms });
   }
   return out;
 }
@@ -21606,8 +22159,10 @@ function opSearchEnded() {
     if (S.lateLayout) { opLateLayout(S.lateLayout); S.lateLayout = null; }
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
     // Backlog 3: the plans land where the traveler is: a flight they were reading among the first results
-    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself.
-    OP.landing = { anchor: calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) };
+    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself. Arranged audit:
+    // only when they scrolled to it: a first card peeking at the bottom of an unscrolled window isn't being read
+    // (held, it scrolled the first view 317 px down and hid the step's title).
+    OP.landing = { anchor: window.scrollY > 0 ? calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) : null };
     if (S.runId) opReplace(plansHash(S.runId));
     opRoute();
     OP.landing = null;
@@ -21803,12 +22358,17 @@ function opChoose(key) {
   opDrawPlan(key);
 }
 
+/** "Prices checked Nov 22, 8:01 am, may have changed." (with the age first when they are old): the status line's first part. */
+function opPricesLine(checkedAt) {
+  const stale = staleHead(checkedAt, Date.now());
+  return `${stale ? `${stale} ` : ''}${pricesCheckedLine(checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`;
+}
+
 function opStatusLine() {
   const parts = [];
-  if (S.result && S.checkedAt && (S.reopened || S.priceChange)) {
-    const stale = staleHead(S.checkedAt, Date.now());
-    parts.push(`${stale ? `${stale} ` : ''}${pricesCheckedLine(S.checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`);
-  }
+  // Compare plans (#97): after switching versions, what was kept, said once.
+  if (VS.kept && VS.kept.run === S.runId && VS.kept.text) parts.push(VS.kept.text);
+  if (S.result && S.checkedAt && (S.reopened || S.priceChange)) parts.push(opPricesLine(S.checkedAt));
   if (S.relaxed.length) parts.push(relaxedNote(S.relaxed, S.brief));
   const hid = OP.arr ? OP.arr.hidden.filter((id) => opSecEl(id)) : [];
   if (hid.length) parts.push(OP_COPY.hidden(hid.map((id) => sectionName(id, opCityNames())).join(', ')));
@@ -21906,6 +22466,7 @@ function opWireProgress(el) {
  * names too ('flight', 'hotel', 'hotel1'). Picks are kept; nothing is searched. Returns the step it left.
  */
 function opGoToStep(step) {
+  if (VS.kept && !VS.kept.hold) VS.kept = null; // compare plans: what a switch kept is said once, until the traveler moves on
   const r = S.result;
   if (!r || !r.plans.length) return null;
   const was = opStepNow();
@@ -22138,6 +22699,7 @@ function opShowProgress(st = opState()) {
   if (stepsHtml) opWireProgress(bar);
   opPinOffset();
   opTrail();
+  vsDraw(); // compare plans (#97): the versions strip (or the board) beside the steps
 }
 
 /**
@@ -22152,7 +22714,7 @@ function opHomeHtml() {
 
 /** The Itinera mark and Home, in every state: a fresh start (a modified click opens the start page elsewhere, as a link does). */
 function opOnHome(e) {
-  const a = e && e.target && e.target.closest ? e.target.closest('#opHome, header.site .mark') : null;
+  const a = e && e.target && e.target.closest ? e.target.closest('#opHome, #vbHome, header.site .mark') : null;
   if (!a || e.defaultPrevented || (e.button && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   opStartOver({ quiet: true });
@@ -22185,7 +22747,15 @@ function opDrawResults() {
   opApplyArrangement({ still: true });
   opStatus(opStatusLine());
   const sec = opSecEl('plans');
-  if (land) { calmHold(land.anchor); return; } // a new section rises in by itself (opPlansSection)
+  if (land) {
+    // Arranged audit: the search's progress (5–7 rows, 400–750 px) gives way to the steps: what stays (the steps
+    // strip, the sections' box, the footer) re-forms in one fade from 0, so the swap is never a jump (it was
+    // 0.19–0.35 of layout shift on a first live search); the new section rises in by itself (opPlansSection).
+    for (const el of [opById('opProg'), opById('opSecs'), document.querySelector('.opfoot')]) calmFade(el, { from: 0, ms: MOTION.ms });
+    if (land.anchor) calmHold(land.anchor);
+    else if (window.scrollY > 0) calmScrollTo(0); // nothing of it was being read: the steps' top
+    return;
+  }
   if (had && sec) calmFade(sec, { from: 0.4 }); // the outline (or the steps before) fades into the steps
   calmScrollTo(0);
 }
@@ -22377,7 +22947,7 @@ function opBuild(id) {
   }
   if (base === 'nearby-dates') {
     const lines = nearbyLines(S.nearby, S.brief);
-    return { title: 'Nearby dates', html: `<ul class="oplist">${lines.map((l) => `<li class="oprow"><span>${esc(l.text)}</span><small class="ash">${esc(l.sub)}</small></li>`).join('')}</ul><p class="small ash">Say which dates to try, and we'll ask before searching them.</p>` };
+    return { title: 'Nearby dates', html: `<ul class="oplist">${lines.map((l) => `<li class="oprow"><span>${esc(l.text)}</span><small class="ash">${esc(l.sub)}</small></li>`).join('')}</ul><p class="small ash">Say which dates to try: we'll add them beside this trip and ask before searching.</p>` };
   }
   if (base === 'guide') {
     const city = rest;
@@ -22489,7 +23059,12 @@ function opApplyArrangement(o = {}) {
     if (el.dataset.filtered === '1') words.push(opFilterWords(OP.filters));
     if (OP.arr.moved.includes(id) && def.includes(id) && OP.arr.order.indexOf(id) !== def.indexOf(id)) words.push(OP.arr.order.indexOf(id) > def.indexOf(id) ? 'Moved down' : 'Moved up');
     let from = el.querySelector('.opfrom');
-    if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
+    // Arranged audit: a part with no heading of its own (the price breakdown is one "Price breakdown" line) says it
+    // moved on that line, after its name; on top of it, the mark stood alone 40 px above what it named.
+    const head = el.querySelector('h2, h3, h4');
+    const det = head || folded ? null : [...el.children].find((c) => c.localName === 'details');
+    const sum = det ? det.querySelector('summary') : null;
+    if (!from && words.length) { from = document.createElement(sum ? 'span' : 'p'); from.className = 'opfrom'; if (head) head.parentNode.insertBefore(from, head.nextElementSibling); else if (sum) sum.appendChild(from); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
   }
   // FLIP: the sections that moved glide to their new place (backlog 3: 220 ms, ease-out); others hold still.
@@ -22503,6 +23078,17 @@ function opApplyArrangement(o = {}) {
     const d = anchorEl.getBoundingClientRect().top - anchorTop;
     if (Math.abs(d) >= 1) window.scrollBy(0, d);
   }
+}
+
+/**
+ * Where a part is laid out on screen, without the glide it may be in (a FLIP glide starts at its old place). Arranged
+ * audit: a part the chat moved up was measured mid-glide, at the bottom of the plan, and the page went there.
+ */
+function opLayoutRect(el) {
+  const rc = el.getBoundingClientRect();
+  let dy = 0;
+  try { const m = /matrix\(([^)]+)\)/.exec(String(getComputedStyle(el).transform || '')); if (m) dy = Number(m[1].split(',')[5]) || 0; } catch { dy = 0; }
+  return dy ? { top: rc.top - dy, bottom: rc.bottom - dy, height: rc.height } : rc;
 }
 
 /** The one scroll of a reply: the section 96 px under the top, highlighted when focused (§6, §7). */
@@ -22519,7 +23105,7 @@ function opScrollTo(target, highlight) {
   if (!el) return;
   OP.lastShown = el;
   const reduce = reducedMotion();
-  const rc = el.getBoundingClientRect();
+  const rc = opLayoutRect(el);
   const off = Math.max(opPinned() + MOTION.gap, 64);
   const inView = rc.top >= off - 1 && rc.bottom <= (window.innerHeight || 0) && (rc.top || rc.bottom);
   // Backlog 3: one calm scroll (a short ease-out glide), landing just under the pinned strip; at once with reduced motion.
@@ -22594,6 +23180,7 @@ function opStepChat() {
     OP.stepResult = S.result;
     OP.stepUsed = {};
     OP.stepGroups = {};
+    OP.stepMissed = {};
     OP.stepNow = new Set();
     OP.stepPrev = new Set();
     OP.gopen = new Set();
@@ -22643,6 +23230,7 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   if (!scope) return null;
   const arr = opArrFor(scope);
   OP.stepGroups[scope] = [];
+  OP.stepMissed[scope] = [];
   if (!arr) return null;
   const labels = new Map(picks.map((p) => [p.offer.id, p.labels || []]));
   const pool = opUniq([...picks.map((p) => p.offer), ...all.filter(opOkOffer)]);
@@ -22650,6 +23238,7 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
   const cards = sorted.map((f) => ({ id: f.id, offer: f, labels: labels.get(f.id) || [], ...arrFlightFacts(f, flightCard(f, c).airline) }));
   const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel && OP.pickedRefs.has(sel.id) ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
+  OP.stepMissed[scope] = d.missed || [];
   if (isDefaultDraw(d)) return null;
   OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
   return d;
@@ -22679,7 +23268,7 @@ function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
 }
 
 /**
- * The groups of a grid as HTML: each group a titled radio group of cards (big, regular or compact), a folded one a
+ * The groups of a grid as HTML: each group a titled radio group of cards (all the standard card, #99), a folded one a
  * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
  * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
  */
@@ -22695,7 +23284,7 @@ function opGroupsHtml(scope, d, kind, hid, cardHtml) {
     const head = g.fold
       ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
       : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
-    return `<div class="mgroup mg-${esc(g.size || 'regular')}${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
+    return `<div class="mgroup${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
   }).join('')}</div>`;
 }
 
@@ -22835,6 +23424,14 @@ function opRouteNow() {
   opShell();
   if (r.name === 'trip_missing') { const m = tripUnavailable('missing'); opSetState('asking'); opStatus(`<p class="opline">${esc(m.title)} ${esc(m.message)}</p>`); opTrail(); askRouteOne(); return; }
   if (r.runId) {
+    // Compare plans (#97): Back and Forward between versions come from memory (0 calls); the board is #/trip/<run>/compare.
+    if (!(S.runId === r.runId && S.result) && VS.list.some((v) => v.run === r.runId)) vsShowRun(r.runId);
+    if (S.runId === r.runId && S.result) {
+      if (r.compare) vsSync(); // a reload on the board: the versions read with the trip (vsPreload)
+      if (r.compare && VS.list.length >= 2) { VS.board = true; opSetState(OP.chosen ? 'plan' : 'results'); opDrawSummary(); opShowProgress(); opTrail(); askRouteOne(); return; }
+      if (r.compare) { opReplace(plansHash(r.runId)); return opRouteNow(); }
+      if (VS.board) { VS.board = false; VS.boardPushed = false; }
+    }
     // The trip a fresh start left, still in this tab (Back, or a link to it): as it was, no store read.
     if (!(S.runId === r.runId && S.result) && OP.prev && OP.prev.runId === r.runId && OP.prev.s) { opRestoreState(); askThreadFor(r.runId, false); }
     if (!(S.runId === r.runId && S.result)) { opOpenTrip(r.runId, h); return; }
@@ -22853,11 +23450,17 @@ function opRouteNow() {
 function opOpenTrip(runId, hash) {
   const token = ++S.tripToken;
   clearTimers();
+  const fonts = opFontsReady(OP_FONT_WAIT_MS); // AI-6c: asked now, beside the store
   opSetState('searching');
-  opStatus('<p class="opline" role="status">Opening your trip…</p>');
+  // AI-6c: a trip this browser has drawn before (Your trips keeps its summary line and when its prices were checked)
+  // opens with its summary and status lines whole, before the store answers: nothing is added under them when it lands.
+  const kept = opKeptTrip(runId);
+  opStatus(kept && kept.checked_at
+    ? `<p class="opline" role="status"><span class="sr">Opening your trip… </span>${esc(opPricesLine(kept.checked_at))}</p>`
+    : '<p class="opline" role="status">Opening your trip…</p>');
   // Polish #10: the summary line and the steps strip hold their places while the trip loads (no jump when it lands).
   const sum = opById('sec-summary');
-  if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = '<span class="opsi op-open">Opening your trip…</span>'; }
+  if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = kept && kept.sum ? summaryHtml(kept.sum.map((x) => ({ text: x.t, state: x.s }))) : '<span class="opsi op-open">Opening your trip…</span>'; }
   const prog = opById('opProg');
   if (prog) { prog.hidden = false; prog.innerHTML = `<div class="opprogrow">${opHomeHtml()}<ol class="opprog" aria-hidden="true"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>`; }
   // Round 5 (2): the outline holds the page's height while the trip loads (a blank line where a heading sits, so
@@ -22865,17 +23468,43 @@ function opOpenTrip(runId, hash) {
   opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
   const chat = askPull(runId); // north-star #7: the traveler's own conversation about it, read from the store beside it
-  OP.opening = Promise.all([load.catch(() => ({ ok: false, reason: 'offline' })), chat]).then(([res]) => {
+  OP.opening = Promise.all([load.catch(() => ({ ok: false, reason: 'offline' })), chat, fonts]).then(async ([res]) => {
     if (token !== S.tripToken || location.hash !== hash) return;
+    // Compare plans (#97): a version of a trip shares the trip's one conversation (#95), kept with its first run.
+    const thread = res.ok && res.run && typeof res.run.version_of === 'string' ? res.run.version_of : runId;
+    // Compare plans (#97): the trip's thread and its versions record, read before the trip is drawn (no shift when they come).
+    if (res.ok) { await Promise.all([thread !== runId ? askPull(thread) : null, vsPreload(thread)]); if (token !== S.tripToken || location.hash !== hash) return; }
     if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
     OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
     noteTrip();
-    const had = askOpenThread(runId); // the trip's thread as it was (this tab's, or the store's when newer)
+    const had = askOpenThread(thread); // the trip's thread as it was (this tab's, or the store's when newer)
     opRoute();
     if (!had) askSay(opOpenerLine(res.run), { opener: true });
   });
   return OP.opening;
+}
+
+/** This browser's Your trips row for a run (its summary line as last drawn, when its prices were checked), or null. */
+function opKeptTrip(runId) {
+  try { return readTrips(myTripsStore()).find((t) => t.run_id === runId || (t.versions && t.versions.open === runId)) || null; } catch { return null; }
+}
+
+/**
+ * AI-6c: the page's type (the web font's weights), loaded or given up on after `ms`. A saved trip lands after it,
+ * so its lines are never drawn in the stand-in font and wrapped again when the web font swaps in (that moved the
+ * whole page down or up a line on a cold open). Never rejects; nothing to wait for without the Font Loading API.
+ */
+const OP_FONT_WAIT_MS = 1200;
+function opFontsReady(ms) {
+  try {
+    const f = typeof document !== 'undefined' ? document.fonts : null;
+    if (!f || typeof f.load !== 'function') return Promise.resolve();
+    const fam = (getComputedStyle(document.documentElement).getPropertyValue('--f') || '').split(',')[0].trim() || '"Hanken Grotesk"';
+    const all = Promise.all([300, 400, 500, 600].map((w) => f.load(`${w} 16px ${fam}`).catch(() => null)));
+    let t = 0;
+    return Promise.race([all, new Promise((r) => { t = setTimeout(r, ms); })]).then(() => clearTimeout(t));
+  } catch { return Promise.resolve(); }
 }
 
 /** "Your Lisbon trip from Nov 20. Prices checked 1 day ago. Ask anything, or say what to change." (§10) */
@@ -23072,6 +23701,7 @@ function opGoToItem(kind, id, view) {
 
 /** After the chat chose a flight or hotel: the plan rebuilds from the picks, or the step shows the new pick. */
 function opAfterPick(kind, id) {
+  if (VS.kept && !VS.kept.hold) VS.kept = null;
   if (OP.chosen) {
     const h = location.hash;
     if (!reviewMix()) {
@@ -23091,7 +23721,7 @@ function opAfterPick(kind, id) {
 /** The saved trips go_to can open (Your trips, this browser), the trip on the page left out. */
 function opSavedTrips() {
   const day = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(t) : ''; };
-  try { return readTrips(myTripsStore()).filter((t) => t.run_id !== S.runId).slice(0, 6).map((t) => ({ id: t.run_id, title: t.title, ...(day(t.checked_at) ? { when: `searched ${day(t.checked_at)}` } : {}) })); } catch { return []; }
+  try { return readTrips(myTripsStore()).filter((t) => t.run_id !== S.runId && !(t.versions && t.versions.open === S.runId)).slice(0, 6).map((t) => ({ id: (t.versions && t.versions.open) || t.run_id, title: t.title, ...(day(t.checked_at) ? { when: `searched ${day(t.checked_at)}` } : {}) })); } catch { return []; }
 }
 
 /** Where the traveler is now, in go_to's words (null while reading, asking or searching). */
@@ -23133,6 +23763,8 @@ function opViewInfo() {
   // Where they have been: a place of another trip goes back through that trip (trip_<id>).
   const other = (x) => x.run && x.run !== S.runId;
   out.trail = OP.trail.map((x) => (other(x) ? { place: `trip_${x.run}`, label: `${x.label} of your ${x.trip}` } : { place: x.place, label: x.label }));
+  const versions = st === 'results' || st === 'plan' ? vsView() : null; // compare plans (#97)
+  if (versions) out.versions = versions;
   return out;
 }
 
@@ -23239,11 +23871,13 @@ const OP_PAID = ['search', 'searchCabin', 'shiftSplit'];
 const actGateUp = () => ACT_GATE.on || Date.now() < ACT_GATE.until;
 
 /** Wrap the backend's paid calls once: refused while the chat presses a free control. */
+const OP_RAW = {}; // compare plans (#97): the ungated calls (a version's search runs after the traveler's typed yes)
 function opGateBackend() {
   if (!BACKEND) return;
   for (const k of OP_PAID) {
     const f = BACKEND[k];
     if (typeof f !== 'function' || f.actGated) continue;
+    OP_RAW[k] = f;
     const g = function gated(...a) {
       if (actGateUp()) {
         ACT_GATE.hit = k;
@@ -23363,7 +23997,9 @@ function opAskHooks() {
       // Round 2 (A): while the first search runs, the chat stays live; a trip change there is a
       // proposal, and the typed yes restarts the search (the running one is cancelled cleanly).
       const searching = st === 'searching';
-      return { screen, runId: S.result ? S.runId || null : null, brief: S.brief, picked, view: opViewInfo(), ...(tripCheck && !searching ? { tripCheck } : {}), ...(searching ? { searching: true } : {}) };
+      // Compare plans (#97): a version's conversation is the trip's (one thread per trip, keyed by its first run).
+      const thread = S.result && S.runId && vsOnScreen() && VS.trip ? VS.trip : (S.result && S.versionOf) || null;
+      return { screen, runId: S.result ? S.runId || null : null, ...(thread && thread !== S.runId ? { thread } : {}), brief: S.brief, picked, view: opViewInfo(), ...(tripCheck && !searching ? { tripCheck } : {}), ...(searching ? { searching: true } : {}) };
     },
     arrangement() {
       if (!OP.arr || !S.result) return null;
@@ -23454,6 +24090,9 @@ function opAskHooks() {
       return true;
     },
     show: opShow,
+    versions: vsHook, // compare plans (#97): add, side by side, close, choose, drop
+    reserve: vsReserve, // the answer to a versions proposal: its tiles drawn at the typed answer
+    unreserve: vsUnreserve,
     arrange: opArrange, // approved item 6: a grid or the plan arranged as the traveler asked
     go: opGo,
     act: opAct,
@@ -23476,6 +24115,8 @@ function startOnePage() {
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   document.addEventListener('click', opOnHome); // Kamal (Home): the mark and Home, one fresh start in every state
+  // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VS.board && !e.defaultPrevented && !(e.target && e.target.closest && e.target.closest('#askPanel, .opcompose'))) { e.preventDefault(); vsCloseBoard(); } });
   wireShareMenu();
   opShell();
   opThemeSwitch(); // Kamal, round 6 (5)
@@ -23505,10 +24146,565 @@ function onePageTestStart(env, hash, state = {}) {
   S.sample = BACKEND.sample;
   Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
+  vsReset(null); Object.assign(VS, { running: 0, asked: new Set(), flips: 0 }); // compare plans: a fresh page has no versions
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
   startOnePage();
   return { S, OP };
+}
+
+// ---- Compare plans, phase 1: versions of a trip (decision #97, docs/specs/compare-plans.md) ------------
+// The one-trip steps stay the default view. With 2+ versions the page gains exactly two controls: the tiles
+// (one radio group: arrows move, Enter or a click chooses) and one text control, Side by side / Close. The
+// board is the tiles unfolded: one column per version, aligned rows, code's figures (src/ui/versions.js).
+// Versions start in the chat (a proposal, then a typed yes: each is a normal search, at most 2 at once);
+// switching is from memory or the store (0 provider calls) and keeps the picks that still fit.
+
+const VS = { trip: null, list: [], runs: new Map(), on: null, board: false, rows: null, queue: [], running: 0, kept: null, n: 0, boardFrom: '', boardPushed: false, loaded: '', asked: new Set(), saveTimer: 0 };
+const VS_STAGE = { flights: 'Checking flights…', stays: 'Checking hotels…', plans: 'Building plans…', live_check: 'Checking flights…' };
+const vsRun0 = (v) => v && v.run && VS.runs.get(v.run);
+const vsById = (id) => VS.list.find((v) => v.id === id) || null;
+const vsOnScreen = () => VS.list.find((v) => v.run && v.run === S.runId) || null;
+
+function vsReset(trip) {
+  if (VS.saveTimer) clearTimeout(VS.saveTimer);
+  Object.assign(VS, { trip, list: [], runs: new Map(), on: null, board: false, rows: null, queue: [], kept: null, n: 0, p: 0, saved: false, boardFrom: '', boardPushed: false, loaded: '', saveTimer: 0 });
+}
+
+/** The trip on screen, kept in memory (its picks and place too), so switching back is instant and free. */
+function vsKeep() {
+  if (!S.runId || !S.result) return;
+  const was = VS.runs.get(S.runId) || {};
+  VS.runs.set(S.runId, { ...was, result: S.result, brief: S.brief, checkedAt: S.checkedAt, sample: S.sample, relaxations: S.relaxed || [], text: S.text, priceChange: S.priceChange, nearby: S.nearby, reopened: S.reopened, ratingOpen: S.ratingOpen, mix: S.mix && S.mix.for === S.result ? S.mix : was.mix || null, lazy: was.lazy ?? (S.lazyLayout === true) });
+}
+
+/** Which trip the run on screen belongs to; a new trip (another search, start over) starts its own versions. */
+function vsSync() {
+  if (!S.runId || !S.result) return;
+  const mine = vsOnScreen();
+  if (mine) { VS.on = mine.id; vsKeep(); return; }
+  const trip = S.versionOf || S.runId;
+  if (VS.trip !== trip) { vsReset(trip); vsKeep(); vsLoad(trip); return; }
+  vsKeep();
+}
+
+/** The trip's versions from the store (its owner only): a reopened trip draws its strip; a shared link has none. */
+function vsLoad(trip) {
+  if (!BACKEND || typeof BACKEND.loadVersions !== 'function' || VS.loaded === trip) return;
+  VS.loaded = trip;
+  // A reopened trip read its versions beside its run (vsPreload): drawn with the trip, so nothing shifts when they come.
+  const pre = VS.pre && VS.pre.trip === trip ? VS.pre.r : null;
+  VS.pre = null;
+  if (pre) { vsTake(trip, pre); return; }
+  Promise.resolve().then(() => BACKEND.loadVersions(trip)).then((r) => vsTake(trip, r)).catch(() => {});
+}
+
+/** A trip opening from the store: its versions record is read before the trip is drawn (at most 1.5 s). */
+async function vsPreload(trip) {
+  if (!trip || !BACKEND || typeof BACKEND.loadVersions !== 'function' || (VS.trip === trip && VS.list.length)) return;
+  let t = 0;
+  let r = null;
+  try { r = await Promise.race([Promise.resolve().then(() => BACKEND.loadVersions(trip)), new Promise((res) => { t = setTimeout(() => res(null), 1500); })]); } catch { r = null; }
+  clearTimeout(t);
+  if (r) VS.pre = { trip, r };
+}
+
+/** The record read: the trip's versions (a version still searching after a reload is picked up by its run). */
+function vsTake(trip, r) {
+  if (VS.trip !== trip || !r || !r.ok || !Array.isArray(r.versions) || r.versions.length < 2 || VS.list.length) return;
+  VS.list = r.versions.map((v) => ({ ...v, brief: null }));
+  VS.saved = true;
+  VS.n = Math.max(0, ...VS.list.map((v) => Number(String(v.id).slice(1)) || 0));
+  const on = vsOnScreen();
+  VS.on = on ? on.id : null;
+  for (const v of VS.list) if (v.state === 'searching') { if (v.run && BACKEND.resume) vsResume(v); else v.state = 'failed'; }
+  if (parseRoute(location.hash || '#/').compare && VS.list.length > 1 && on) VS.board = true;
+  vsDraw();
+  vsFetchRuns();
+}
+
+/** The other versions' saved results (store reads only), for their figures and the board. */
+function vsFetchRuns() {
+  for (const v of VS.list) {
+    if (!v.run || VS.runs.has(v.run) || v.state !== 'landed' || !BACKEND.loadRun) continue;
+    const trip = VS.trip;
+    Promise.resolve().then(() => BACKEND.loadRun(v.run)).then((r) => {
+      if (VS.trip !== trip || !r || !r.ok || VS.runs.has(v.run)) return;
+      VS.runs.set(v.run, vsFromRun(r.run));
+      v.brief = r.run.brief;
+      vsDraw();
+    }).catch(() => {});
+  }
+}
+const vsFromRun = (run) => ({ result: run.result, brief: run.brief, checkedAt: run.checked_at, sample: run.sample, relaxations: run.relaxations || [], text: run.text || '', priceChange: run.price_change || null, reopened: true, ratingOpen: run.rating_open === true, lazy: run.lazy_layout === true, mix: null });
+
+/** The picks on screen: the chosen plan's parts, else the step's picks. */
+function vsPicksNow() {
+  const r = S.result;
+  if (!r || !(r.plans || []).length) return null;
+  try {
+    if (OP.chosen) {
+      const p = currentPlan(OP.chosen);
+      if (p) return { flights: (Array.isArray(p.flights) ? p.flights : [p.flight]).filter(Boolean), stays: (Array.isArray(p.stays) ? p.stays : [p.stay]).filter(Boolean) };
+    }
+    const st = mixState();
+    if (r.multi) return { flights: st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean), stays: st.s.map((id) => stayById(st, id)).filter(Boolean) };
+    return { flights: [cabinAll(st).find((f) => f.id === st.f)].filter(Boolean), stays: [stayById(st, st.s)].filter(Boolean) };
+  } catch { return null; }
+}
+
+/** Each version with its plan for the picks on screen (the one on screen: its own picks). */
+function vsModels() {
+  const picks = vsPicksNow();
+  return VS.list.map((v) => {
+    const d = vsRun0(v);
+    const on = v.run === S.runId;
+    const plan = d && d.result && v.state === 'landed' ? versionPlan(on ? S.result : d.result, on ? S.brief : d.brief, picks) : null;
+    return { ...v, on, plan, brief: (on ? S.brief : d && d.brief) || v.brief || vsBriefOf(v), checkedAt: on ? S.checkedAt : d && d.checkedAt };
+  });
+}
+/** A version whose run isn't loaded yet: its dates and place from the record. */
+function vsBriefOf(v) {
+  const b = S.brief ? JSON.parse(JSON.stringify(S.brief)) : null;
+  if (!b) return null;
+  if (v.start && v.end) b.dates = { ...(b.dates || {}), start: v.start, end: v.end, nights: nightsBetween(v.start, v.end) };
+  if (v.dest && b.destination) b.destination = { ...b.destination, value: v.dest };
+  return b;
+}
+
+const vsShown = () => VS.list.length >= 2 && Boolean(vsOnScreen()) && Boolean(S.result) && ['results', 'plan'].includes(opState());
+
+/** The strip (folded) or the board (unfolded), drawn in place; a tile never changes size once drawn. */
+function vsDraw() {
+  vsSync();
+  const box = opById('sec-versions');
+  if (!box) return;
+  const show = vsShown();
+  if (!show) VS.board = false;
+  const board = show && VS.board;
+  document.body.classList.toggle('opboard', board);
+  // While the board is open the steps, the plan and the total bar step aside (one decision at a time); Home stays.
+  for (const id of ['opSecs', 'opBook']) { const el = opById(id); if (el) { if (board) el.setAttribute('data-vsaside', ''); else el.removeAttribute('data-vsaside'); } }
+  const prog = opById('opProg');
+  if (prog) { if (board) prog.hidden = true; else if (prog.hasAttribute('data-vsaside')) prog.hidden = false; if (board) prog.setAttribute('data-vsaside', ''); else prog.removeAttribute('data-vsaside'); }
+  const book = opById('opBook');
+  if (book && board) book.hidden = true;
+  const secs = opById('opSecs');
+  if (secs) secs.hidden = board;
+  if (!show) { box.hidden = true; box.innerHTML = ''; box.className = 'opvers'; return; }
+  const focus = document.activeElement && box.contains(document.activeElement) ? (document.activeElement.dataset && document.activeElement.dataset.vtile) || document.activeElement.id : '';
+  const models = vsModels();
+  box.hidden = false;
+  box.className = board ? 'opvers vsboard' : 'opvers';
+  box.innerHTML = board ? vsBoardHtml(models) : vsStripHtml(models);
+  vsWire(box);
+  if (focus) { const el = box.querySelector(`[data-vtile="${focus}"]`) || opById(focus); if (el) el.focus({ preventScroll: true }); }
+}
+
+function vsTileAria(t) {
+  return [t.label, t.sub, t.main, t.d ? `${t.d.replace('−', 'minus ').replace('+', 'plus ')}` : '', t.line].filter(Boolean).join(', ');
+}
+
+function vsStripHtml(models) {
+  const onPlan = (models.find((m) => m.on) || {}).plan || null;
+  const tiles = models.map((m) => {
+    const t = tileModel({ ...m, total: m.total }, onPlan);
+    const off = m.state !== 'landed';
+    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc(vsTileAria(t))}">`
+      + `<span class="vlab">${esc(t.label)}</span><span class="vsub">${esc(t.sub || '')}</span>`
+      + `<span class="vtot num${t.busy || t.quiet ? ' vtq' : ''}">${esc(t.main || '')}${t.d ? `<span class="vd${t.up ? ' up' : ''}">${esc(t.d)}</span>` : ''}</span>`
+      + (t.busy ? '<span class="vprog" aria-hidden="true"></span>' : `<span class="vline">${esc(t.line || '')}</span>`)
+      + '</button>';
+  }).join('');
+  return `<div class="vstrip"><div class="vtiles" role="radiogroup" aria-label="Versions of this trip">${tiles}</div><button type="button" class="vbtn" id="vsBoard" aria-expanded="false">${esc(VERSION_COPY.board)}</button></div>`;
+}
+
+function vsBoardHtml(models) {
+  const m = boardModel(models.map((x) => ({ id: x.id, label: x.label, sub: x.sub, on: x.on, state: x.state, plan: x.plan, brief: x.brief, checkedAt: x.checkedAt })), { places: DATA.places, now: Date.now(), order: VS.rows || [] });
+  const n = m.cols.length;
+  const heads = m.cols.map((c) => {
+    const off = c.state !== 'landed';
+    return `<button type="button" role="radio" class="vhead${c.on ? ' on' : ''}" data-vtile="${esc(c.id)}" aria-checked="${c.on}" tabindex="${c.on ? 0 : -1}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc([c.label, c.sub, c.basis].filter(Boolean).join(', '))}"><span class="vradio" aria-hidden="true"></span><span class="vlab">${esc(c.label)}</span><span class="vsub">${esc(c.sub || '')}</span><span class="vbasis">${esc(c.basis || '')}</span></button>`;
+  }).join('');
+  const rows = m.rows.map((r) => `<p class="vrl" id="vr-${esc(r.key)}">${esc(r.name)}</p>${r.cells.map((c, i) => `<div class="vc${c.same ? ' same' : ''}${c.none ? ' none' : ''}${r.key === 'total' ? ' vct' : ''}"><span class="sr">${esc(m.cols[i].label)}: </span><span class="vm num">${esc(c.main)}</span>${c.d ? `<span class="vd${c.up ? ' up' : ''} num">${esc(c.d)}</span>` : ''}${c.sub ? `<small class="num">${esc(c.sub)}</small>` : ''}${(c.best || []).length ? `<span class="vbest">${esc(c.best.join(' · '))}</span>` : ''}</div>`).join('')}`).join('');
+  return `<div class="vbhead"><a class="ophome" id="vbHome" href="#/" data-ref="go:start" title="Back to the first page: a new trip">${OP_HOME_ICON}<span>Home</span></a><span class="vbvr" aria-hidden="true"></span><h2 class="vbttl" id="vbTitle" tabindex="-1">${esc(VERSION_COPY.board)} <span class="ash">· ${n} versions of this trip</span></h2><button type="button" class="vbtn" id="vsClose">${esc(VERSION_COPY.close)}</button></div>`
+    + `<div class="vgrid vc${n}"><div class="vheads" role="radiogroup" aria-labelledby="vbTitle">${heads}</div>${rows}</div>`
+    + (m.same.length ? `<p class="vsame">${esc(VERSION_COPY.sameIn)}: ${esc(m.same.join(' · '))}</p>` : '');
+}
+
+function vsWire(box) {
+  box.querySelectorAll('[data-vtile]').forEach((b) => b.addEventListener('click', () => {
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    const id = b.dataset.vtile;
+    if (id === VS.on && !VS.board) return;
+    if (id === VS.on && VS.board) { vsCloseBoard(); return; }
+    vsChoose(id);
+  }));
+  const group = box.querySelector('[role="radiogroup"]');
+  if (group) group.addEventListener('keydown', (e) => {
+    const items = [...group.querySelectorAll('[data-vtile]')];
+    const i = items.indexOf(document.activeElement);
+    if (i < 0) return;
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = items[(to + items.length) % items.length];
+    for (const x of items) x.tabIndex = x === next ? 0 : -1;
+    next.focus();
+  });
+  const open = opById('vsBoard');
+  if (open) open.addEventListener('click', () => vsOpenBoard());
+  const close = opById('vsClose');
+  if (close) close.addEventListener('click', () => vsCloseBoard());
+}
+
+/** Side by side: the tiles unfold into the board's column heads (FLIP, 320 ms; none with reduced motion). Back closes it. */
+function vsOpenBoard() {
+  if (!vsShown() || VS.board) return VS.board ? {} : null;
+  const before = new Map();
+  const motion = !reducedMotion();
+  if (motion) for (const t of document.querySelectorAll('#sec-versions [data-vtile]')) before.set(t.dataset.vtile, t.getBoundingClientRect());
+  VS.board = true;
+  VS.boardFrom = location.hash || plansHash(S.runId);
+  VS.boardPushed = true;
+  const h = `#/trip/${S.runId}/compare`;
+  OP.routed = { hash: h, at: Date.now() };
+  location.hash = h;
+  vsDraw();
+  if (motion) vsFlip(before);
+  const focusIt = !opChatFocused();
+  const on = document.querySelector('#sec-versions .vhead.on');
+  if (focusIt && on) on.focus({ preventScroll: true });
+  calmScrollTo(0);
+  return { undo: () => vsCloseBoard() };
+}
+function vsFlip(before) {
+  VS.flips = (VS.flips || 0) + 1;
+  for (const head of document.querySelectorAll('#sec-versions .vhead')) {
+    const a = before.get(head.dataset.vtile);
+    if (!a || typeof head.animate !== 'function') continue;
+    const b = head.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    head.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`, transformOrigin: 'top left' }, { transform: 'none', transformOrigin: 'top left' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  for (const el of document.querySelectorAll('#sec-versions .vrl, #sec-versions .vc, #sec-versions .vsame')) {
+    if (typeof el.animate === 'function') el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 120, easing: 'ease-out', fill: 'backwards' });
+  }
+}
+
+/** Close (or Esc, Back, "close"): the board folds back to the version on screen, as it was. */
+function vsCloseBoard() {
+  if (!VS.board) return null;
+  VS.board = false;
+  const back = VS.boardPushed && opFiresHashchange();
+  VS.boardPushed = false;
+  const to = VS.boardFrom && VS.boardFrom.startsWith(`#/trip/${S.runId}`) && !/\/compare/.test(VS.boardFrom) ? VS.boardFrom : (OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId));
+  vsDraw();
+  if (back && history.length > 1) history.back();
+  else { opReplace(to); opRoute(); }
+  const on = document.querySelector('#sec-versions .vtile.on');
+  if (on && !opChatFocused()) on.focus({ preventScroll: true });
+  return { undo: () => vsOpenBoard() };
+}
+
+/**
+ * Choose a version (a tile, a column head, arrows and Enter, or the chat's words): the page becomes that version,
+ * from memory or the store (0 provider calls), with the picks that still fit (the same hotel, the same flight
+ * numbers); the steps resume at the first one that changed, else Your plan. Back returns to the one before.
+ */
+async function vsChoose(id, o = {}) {
+  const v = vsById(id);
+  if (!v || !v.run || v.state !== 'landed') return null;
+  const fromBoard = VS.board;
+  if (v.run === S.runId && !fromBoard) return null;
+  const was = { id: VS.on, hash: location.hash || '' };
+  const picks = vsPicksNow();
+  vsKeep();
+  let d = VS.runs.get(v.run);
+  if (!d || !d.result) {
+    let r = null;
+    try { r = await BACKEND.loadRun(v.run); } catch { r = null; }
+    if (!r || !r.ok) { askSay(`${v.label} couldn't be opened just now. Try again in a moment.`); return null; }
+    d = vsFromRun(r.run);
+    VS.runs.set(v.run, d);
+  }
+  if (v.run === S.runId) { vsCloseBoard(); return { undo: () => {} }; }
+  const plan = versionPlan(d.result, d.brief, picks);
+  vsUse(v, d);
+  VS.kept = { run: v.run, text: keptLine(plan), hold: true };
+  const pick = plan ? (S.result.multi ? { f: plan.flights.map((f) => f.id), s: plan.stays.map((s) => s.id) } : { f: plan.flights[0].id, s: plan.stays[0].id }) : null;
+  const replace = fromBoard || o.replace === true;
+  const h = plansHash(v.run, pick || undefined);
+  if (replace) opReplace(h); else { OP.routed = { hash: h, at: Date.now() }; location.hash = h; }
+  opRoute();
+  const both = plan && plan.kept.flight && plan.kept.hotel;
+  if (both) { S.hashReplace = true; if (!reviewMix()) S.hashReplace = false; }
+  else if (plan && plan.kept.flight) { const hs = opSteps().filter((x) => x.id.startsWith('hotel:')); if (hs.length) opGoToStep(hs[0].id); }
+  S.hashReplace = false;
+  if (VS.kept) VS.kept.hold = false;
+  vsSave();
+  vsNoteTrip();
+  vsLayout(v.run);
+  return { undo: () => { const w = vsById(was.id); if (w) vsChoose(w.id); }, revert: { hash: was.hash } };
+}
+
+/** The page takes a version's run (the run's own state, as a reopened trip does). */
+function vsUse(v, d) {
+  VS.board = false;
+  VS.boardPushed = false;
+  VS.on = v.id;
+  Object.assign(S, { text: d.text || S.text, readText: d.text || S.text, brief: d.brief, result: d.result, sample: d.sample, now: Date.now(), runId: v.run, checkedAt: d.checkedAt, priceChange: d.priceChange || null, relaxed: (d.relaxations || []).slice(), nearby: d.nearby || null, reopened: d.reopened === true, ratingOpen: d.ratingOpen === true, swaps: {}, undo: [], bookOpen: false, plansTouched: true, searchState: 'idle', versionOf: v.id === 'v0' ? null : VS.trip, lazyLayout: d.lazy === true });
+  S.config = configWithRelaxations(DATA.config, S.relaxed);
+  S.mix = d.mix && d.mix.for === d.result ? d.mix : null;
+  Object.assign(OP, { chosen: null, arr: null, arrKey: '', filters: null });
+}
+
+/** Back and Forward between versions: the version as it was left (memory, 0 calls). */
+function vsShowRun(runId) {
+  const v = VS.list.find((x) => x.run === runId);
+  const d = v && VS.runs.get(runId);
+  if (!v || !d || !d.result) return false;
+  vsKeep();
+  vsUse(v, d);
+  vsSave(); // the trip opens on this version next time (Your trips, another device)
+  vsNoteTrip();
+  return true;
+}
+
+/** A version's AI layout and arrangement, asked for once, when it is first opened (#97, AC-V12). */
+function vsLayout(runId) {
+  const d = VS.runs.get(runId);
+  if (!d || !d.lazy || VS.asked.has(runId) || !BACKEND.layoutLater) return;
+  VS.asked.add(runId);
+  Promise.resolve().then(() => BACKEND.layoutLater(runId)).then((r) => {
+    if (!r || !r.ok || !r.layout) return;
+    d.lazy = false;
+    if (S.runId === runId && S.result) opLateLayout({ layout: r.layout, result: r.result || { ...S.result, layout: r.layout } });
+  }).catch(() => {});
+}
+
+/** The chat's yes: each version is a normal search of its own brief, beside the trip on screen (≤ 2 at once). */
+/** The trip's first search is the first version (v0), once there are versions. */
+function vsEnsureFirst() {
+  if (VS.list.some((v) => v.id === 'v0')) return;
+  const first = S.runId === VS.trip ? S : VS.runs.get(VS.trip);
+  const b = (first && first.brief) || S.brief;
+  const l = versionLabel(b, b, DATA.places);
+  VS.list.unshift({ id: 'v0', run: VS.trip, label: l.label, sub: VERSION_COPY.first, state: 'landed', start: b.dates && b.dates.start, end: b.dates && b.dates.end, dest: b.destination && b.destination.value, brief: b });
+  if (S.runId === VS.trip) VS.on = 'v0';
+}
+
+/**
+ * The traveler answers a versions proposal: its tiles are drawn now, at the typed answer (input: nothing on the
+ * page shifts later, AC-V2). A yes turns them into searches (vsAdd); any other reply takes them away (vsUnreserve).
+ */
+function vsReserve(p) {
+  if (!S.result || !S.runId || !p || !Array.isArray(p.chips) || !p.chips.length) return;
+  vsSync();
+  if (!VS.trip) return;
+  vsEnsureFirst();
+  for (const chip of p.chips.slice(0, 3)) {
+    if (VS.list.length >= VERSIONS_MAX) break;
+    const t = String(chip);
+    const i = t.indexOf(', ');
+    const sub = i > 0 ? t.slice(i + 2) : '';
+    VS.list.push({ id: `p${(VS.p = (VS.p || 0) + 1)}`, run: null, label: i > 0 ? t.slice(0, i) : t, sub: sub ? sub[0].toUpperCase() + sub.slice(1) : '', state: 'proposed' });
+  }
+  vsDraw();
+}
+function vsUnreserve() {
+  if (!VS.list.some((v) => v.state === 'proposed')) return;
+  VS.list = VS.list.filter((v) => v.state !== 'proposed');
+  vsDraw();
+}
+
+function vsAdd(adds) {
+  if (!S.result || !S.runId || !Array.isArray(adds) || !adds.length) return null;
+  vsSync();
+  if (!VS.trip) return null;
+  VS.list = VS.list.filter((v) => v.state !== 'proposed'); // the tiles drawn at the yes become the searches
+  vsEnsureFirst();
+  const v0 = vsById('v0');
+  const base = (vsRun0(v0) && vsRun0(v0).brief) || (v0 && v0.brief) || S.brief;
+  const added = [];
+  for (const a of adds.slice(0, 3)) {
+    let brief = S.brief;
+    try { for (const o of a.ops || []) brief = setBriefField(brief, o.field, o.value, DATA.places); } catch { continue; }
+    const t = { start: brief.dates && brief.dates.start, end: brief.dates && brief.dates.end, dest: brief.destination && brief.destination.value };
+    const again = VS.list.find((x) => x.state === 'failed' && x.start === t.start && x.end === t.end && x.dest === t.dest);
+    if (!again && VS.list.length >= VERSIONS_MAX) break;
+    if (!again && VS.list.some((x) => x.start === t.start && x.end === t.end && x.dest === t.dest)) continue;
+    const l = versionLabel(base, brief, DATA.places);
+    const v = again || { id: `v${++VS.n}` };
+    Object.assign(v, { run: null, label: l.label, sub: l.sub, state: 'searching', stage: VERSION_COPY.searching, brief, ...t });
+    if (!again) VS.list.push(v);
+    VS.queue.push(v.id);
+    added.push(v);
+  }
+  if (!added.length) return null;
+  vsDraw();
+  // The record first, so the server's per-trip limit counts these; then the searches (at most 2 at once).
+  Promise.resolve(vsSave(true)).catch(() => {}).then(() => vsPump());
+  vsNoteTrip();
+  return { undo: () => vsDrop(added.map((v) => v.id)) };
+}
+
+function vsPump() {
+  while (VS.running < 2 && VS.queue.length) {
+    const v = vsById(VS.queue.shift());
+    if (v && v.state === 'searching' && !v.run) vsSearch(v);
+  }
+}
+
+/** One version's search: its progress in its tile (never over the page); its result kept beside the trip. */
+function vsSearch(v) {
+  VS.running += 1;
+  const trip = VS.trip;
+  const search = OP_RAW.search || BACKEND.search;
+  const onProgress = (ev) => {
+    if (VS.trip !== trip || !vsById(v.id)) return;
+    const k = ev && ev.step === 'part' ? (String(ev.part || '').startsWith('city:') ? 'stays' : 'flights') : ev && ev.step;
+    const stage = ev && ev.status === 'running' ? VS_STAGE[k] : '';
+    if (stage && stage !== v.stage) { v.stage = stage; vsTileStage(v); }
+  };
+  Promise.resolve().then(() => search.call(BACKEND, v.brief, { config: DATA.config, relaxations: [], version: { trip, id: v.id }, onRun: (id) => { if (VS.trip === trip && vsById(v.id)) { v.run = id; vsSave(); } } }, onProgress))
+    .then((res) => {
+      if (VS.trip !== trip || !vsById(v.id)) return;
+      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'} Nothing was charged.`); return; }
+      v.run = res.runId || v.run;
+      if (!v.run) { v.state = 'failed'; return; }
+      const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
+      VS.runs.set(v.run, d);
+      v.state = res.result && (res.result.plans || []).length ? 'landed' : 'empty';
+      vsFigures(v);
+      vsSayLanded(v);
+    })
+    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. Nothing was charged. Ask me to try it again.`); } })
+    .finally(() => { VS.running = Math.max(0, VS.running - 1); if (VS.trip === trip) { vsSave(); vsDraw(); vsNoteTrip(); vsPump(); } });
+}
+
+/** A reload while a version searched: its run is read from the store until it is done (reads only, never a new search). */
+function vsResume(v) {
+  const trip = VS.trip;
+  VS.running += 1;
+  Promise.resolve().then(() => BACKEND.resume(v.run)).then((res) => {
+    if (VS.trip !== trip || !vsById(v.id) || !res || !res.result) return;
+    VS.runs.set(v.run, { result: res.result, brief: v.brief || vsBriefOf(v), checkedAt: new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: S.text, lazy: true, mix: null });
+    v.state = (res.result.plans || []).length ? 'landed' : 'empty';
+    vsFigures(v);
+  }).catch(() => { if (vsById(v.id)) v.state = 'failed'; }).finally(() => { VS.running = Math.max(0, VS.running - 1); if (VS.trip === trip) { vsSave(); vsDraw(); vsPump(); } });
+}
+
+/** Only the tile's stage words change while it searches (same size: nothing moves). */
+function vsTileStage(v) {
+  const el = document.querySelector(`#sec-versions .vtile[data-vtile="${v.id}"] .vtot`);
+  if (el) el.textContent = v.stage; else if (VS.board) vsDraw();
+}
+
+/** A version's figures for the record (Your trips and a reopened strip draw them before the runs load). */
+function vsFigures(v) {
+  const d = vsRun0(v);
+  const p = d && d.result && v.state === 'landed' ? versionPlan(d.result, d.brief, vsPicksNow()) : null;
+  if (!p) return;
+  v.total = Math.round(p.total);
+  v.per = p.per;
+  v.air = [...new Set(p.flights.map((f) => f.airline).filter(Boolean))].join(' + ');
+  v.hotel = p.stays.map((s) => s.name).join(' + ');
+}
+
+/** One quiet line in the chat when a version lands (code-made figures). */
+function vsSayLanded(v) {
+  const on = vsOnScreen();
+  const m = vsModels();
+  const mine = m.find((x) => x.id === v.id);
+  const onM = m.find((x) => x.on);
+  if (v.state === 'empty') { askSay(`No plans fit ${v.label}${v.sub ? ` (${v.sub.toLowerCase()})` : ''}. Ask me what would, or say "drop it".`); return; }
+  if (!mine || !mine.plan) return;
+  const n = partyCount(S.brief);
+  const d = onM && onM.plan ? mine.plan.total - onM.plan.total : 0;
+  const vs = on && on.id !== v.id && Math.round(d) ? `, ${fmtMoney(Math.abs(d))} ${d < 0 ? 'less' : 'more'} than ${on.label}` : '';
+  const left = VS.list.filter((x) => x.state === 'searching').length;
+  const tail = !left && VS.list.filter((x) => x.state === 'landed').length > 1 ? ' Say "side by side" to see them together.' : '';
+  askSay(`${v.label}${v.sub ? ` (${v.sub.toLowerCase()})` : ''}: ${fmtMoney(mine.plan.total)} for ${n === 1 ? 'one' : n === 2 ? 'two' : `${n}`}${vs}.${tail}`);
+}
+
+/** Drop versions (the chat's "drop the week after"); one always stays; undo puts them back. */
+function vsDrop(ids) {
+  const gone = [];
+  for (const id of ids || []) {
+    if (VS.list.length <= 1) break;
+    const i = VS.list.findIndex((v) => v.id === id);
+    if (i < 0) continue;
+    const [v] = VS.list.splice(i, 1);
+    VS.queue = VS.queue.filter((x) => x !== id);
+    gone.push({ v, i });
+  }
+  if (!gone.length) return null;
+  const left = gone.some((g) => g.v.run && g.v.run === S.runId) ? VS.list.find((v) => v.state === 'landed') : null;
+  if (left) {
+    const g = gone.find((x) => x.v.run === S.runId);
+    VS.list.splice(g.i, 0, g.v); // still on screen while the page moves
+    VS.board = false;
+    Promise.resolve(vsChoose(left.id, { replace: true })).then(() => { VS.list = VS.list.filter((v) => v !== g.v); vsSave(); vsDraw(); vsNoteTrip(); });
+  }
+  if (VS.list.length < 2) VS.board = false;
+  vsSave(); vsDraw(); vsNoteTrip();
+  return { undo: () => { for (const g of [...gone].reverse()) if (!VS.list.includes(g.v)) VS.list.splice(Math.min(g.i, VS.list.length), 0, g.v); vsSave(); vsDraw(); vsNoteTrip(); } };
+}
+
+/** The trip's versions, kept with the trip (its owner only): Your trips and another device see them. */
+function vsSave(now = false) {
+  const real = VS.list.filter((v) => v.state !== 'proposed');
+  if (!VS.trip || !BACKEND || typeof BACKEND.saveVersions !== 'function' || !real.length || (real.length < 2 && !VS.saved)) return Promise.resolve();
+  if (VS.saveTimer) { clearTimeout(VS.saveTimer); VS.saveTimer = 0; }
+  VS.saved = true;
+  const trip = VS.trip;
+  const body = () => ({ at: Date.now(), chosen: (vsOnScreen() || {}).run || null, versions: VS.list.filter((v) => v.state !== 'proposed').map((v) => { const o = { id: v.id, run: v.run || null, label: v.label, sub: v.sub, state: v.state }; for (const k of ['start', 'end', 'dest', 'total', 'per', 'air', 'hotel']) if (v[k] !== undefined && v[k] !== null && v[k] !== '') o[k] = v[k]; return o; }) });
+  if (now) return Promise.resolve().then(() => BACKEND.saveVersions(trip, body())).catch(() => null);
+  return new Promise((res) => { VS.saveTimer = setTimeout(() => { VS.saveTimer = 0; Promise.resolve().then(() => (VS.trip === trip ? BACKEND.saveVersions(trip, body()) : null)).catch(() => null).then(res); }, 400); });
+}
+
+/** Your trips: one row per trip ("3 versions · Sep 28 – Oct 5 chosen · $2,286"), opening the chosen version. */
+function vsNoteTrip() {
+  const on = vsOnScreen();
+  // Back to one version (the others dropped): the trip's row is a plain row again.
+  if (VS.trip && VS.list.filter((v) => v.state !== 'proposed').length < 2) { try { updateTrip(myTripsStore(), VS.trip, { versions: null }); } catch { /* a convenience */ } return; }
+  if (!VS.trip || !on || !S.result) return;
+  try {
+    const m = vsModels().find((x) => x.on);
+    const e = tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), summary: opSummaryItems() });
+    recordTrip(myTripsStore(), { ...e, run_id: VS.trip, versions: { n: VS.list.length, open: S.runId, label: on.label, ...(m && m.plan ? { total: Math.round(m.plan.total) } : {}) }, replaces: S.runId !== VS.trip ? S.runId : undefined });
+  } catch { /* the list is a convenience */ }
+}
+
+/** The versions as the chat sees them (code's figures), with whether the board is open. */
+function vsView() {
+  if (!vsShown() && !(VS.list.length >= 2 && vsOnScreen())) return null;
+  return { board: VS.board, list: versionsDigest(vsModels().filter((v) => v.state !== 'proposed'), VS.on, { places: DATA.places }) };
+}
+
+/** Tests only: the versions state. */
+function versionsTestState() { return VS; }
+/** Tests only: versions of the trip on screen, drawn at once (rows as the record keeps them, their runs as kept in memory). */
+function versionsTestSeed(rows, runs = {}) {
+  vsSync();
+  VS.list = rows.map((r) => ({ ...r }));
+  for (const [id, d] of Object.entries(runs)) VS.runs.set(id, { relaxations: [], reopened: false, mix: null, ...d });
+  VS.n = rows.length;
+  VS.loaded = VS.trip;
+  vsDraw();
+  return VS;
+}
+
+/** The chat's versions tool, applied with the page's own code. */
+function vsHook(a) {
+  if (!a) return null;
+  if (a.do === 'add') { ACT_GATE.until = 0; return vsAdd(a.add || []); }
+  if (a.do === 'board') { VS.rows = Array.isArray(a.rows) && a.rows.length ? a.rows : VS.rows; return vsOpenBoard(); }
+  if (a.do === 'close') return vsCloseBoard();
+  if (a.do === 'choose') return vsChoose(String(a.version || ''));
+  if (a.do === 'remove') return vsDrop([String(a.version || '')]);
+  return null;
 }
 
 // ---- Router ------------------------------------------------------------------------------

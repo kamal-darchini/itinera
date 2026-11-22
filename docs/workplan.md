@@ -23,6 +23,7 @@ _Owner: PL. Last updated 2026-11-22 (UX-1: the first UX review's fixes (next ste
 
 ## Status (pick up here)
 
+- **2026-11-22: rev 00194 is on the MAIN URL (100%)**: UX-1 (the review's 5 high + M1: the real next step in the pinned bar, prices beside the name, compact look picker, nights = hotel nights (#100, needs Kamal's nod), plan total + Book pinned at 1024, picks kept on a re-search), on top of compare plans 00192. Rollback: `--to-revisions itinera-00192-rif=100`. Next: UX review 2 (#98) incl. compare, then the review's mediums M2–M8.
 - **2026-11-22: UX-1 on `next` rev 00194 (itinera-00194-yay) (image `cb0f361`), no traffic; main traffic unchanged (00192, compare plans); `classic` untouched. Branch from origin/main (`b6fb8ba`), merged origin/main (compare plans phase 1, 00192) before the deploy.** The first UX review's 5 high findings and its worst medium (M1), plus M7 (part), L4, L5.
   - **H2 next step:** the pinned bar's button is the real next step ("Continue to the Lisbon hotel →" … "See your plan →"); later steps in the steps bar open when the picks reach them; a greyed button has its reason beside it (`#mixWhy`).
   - **H3 price:** beside the name on every flight and hotel card ("for 2", "6 nights, incl. taxes" small under it); first-row prices above the bar at 1280 × 800 and 1440 × 900.

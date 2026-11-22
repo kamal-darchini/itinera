@@ -233,5 +233,6 @@ test('Your trips + roadmap #23: Check prices again keeps one row per trip, with 
   const e = tripEntry({ runId: id(6), brief: null, result: { plans: [] }, checkedAt: '2026-11-20T18:00:00Z', places, change: { delta: 40, of_run: id(2) } });
   assert.deepEqual([e.change, e.replaces], [{ delta: 40 }, id(2)]);
   assert.deepEqual(recordTrip(s, { ...row(3), replaces: id(3) }).map((t) => t.run_id), [id(3), id(2)]);
-  assert.match(app, /tripEntry\(\{ runId: S\.runId, brief: S\.brief, result: S\.result, checkedAt: S\.checkedAt, places: DATA\.places, now: Date\.now\(\), change \}\)/);
+  // AI-6c: the row also keeps the summary line as drawn (the one page), so a reopened trip draws it whole at once.
+  assert.match(app, /tripEntry\(\{ runId: S\.runId, brief: S\.brief, result: S\.result, checkedAt: S\.checkedAt, places: DATA\.places, now: Date\.now\(\), change, summary: ONE \? opSummaryItems\(\) : null \}\)/);
 });

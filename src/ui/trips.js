@@ -58,7 +58,26 @@ export function cleanTrip(raw) {
   }
   // Roadmap #23: after Check prices again, the move since the earlier check (whole dollars).
   if (raw.change && typeof raw.change === 'object' && tpFinite(raw.change.delta)) t.change = { delta: Math.round(raw.change.delta) };
+  const sum = cleanSummary(raw.sum);
+  if (sum) t.sum = sum;
   return t;
+}
+
+export const TP_SUM_MAX = 24;
+const TP_SUM_TEXT = 120;
+/**
+ * AI-6c: the trip's summary line as the page last drew it ([{ t: text, s: 'set' | 'guess' }]), so reopening it from
+ * this browser draws the line whole before the store answers (no line added under the first ones when it lands).
+ * Only what the page already showed; null when it can't be one.
+ */
+export function cleanSummary(raw) {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const out = [];
+  for (const x of raw.slice(0, TP_SUM_MAX)) {
+    if (!x || typeof x !== 'object' || !tpText(x.t) || !['set', 'guess'].includes(x.s)) return null;
+    out.push({ t: x.t.slice(0, TP_SUM_TEXT), s: x.s });
+  }
+  return out;
 }
 
 /** The list, newest first, at most 10, one row per run. A corrupt or foreign value reads as []. Never throws. */
@@ -208,8 +227,10 @@ export function resolvePick(result, chosen) {
  * The row to keep for a run: { run_id, title, checked_at, cheapest, chosen?, change?, replaces? }.
  * Roadmap #23: change = { delta, of_run } from Check prices again (delta in whole dollars, null when a part is gone).
  */
-export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change }) {
+export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change, summary }) {
   const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
+  const sum = cleanSummary((summary || []).map((x) => ({ t: x && x.text, s: x && x.state })));
+  if (sum) e.sum = sum;
   if (change && tpFinite(change.delta)) e.change = { delta: change.delta };
   if (change && typeof change.of_run === 'string' && TP_RUN_RE.test(change.of_run)) e.replaces = change.of_run;
   const c = cheapestTotal(result);

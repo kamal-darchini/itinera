@@ -57,7 +57,7 @@ import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
-import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart } from '../curation/arrange.js';
+import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread } from './chat.js';
@@ -3218,6 +3218,11 @@ function mixHtml() {
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
     // Approved item 6: the grid as the AI (or the traveler, through the chat) arranged it; the default draws as before.
     const drawn = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    // AI-6c: a nonstop wished (the traveler's own toggle, or a group the arrangement asked for) and none among these
+    // flights: one calm line from the flights themselves, once above the grid (never a title that implies nonstops above).
+    const offerable = all.filter(opOkOffer);
+    const tgN = S.brief.toggles && S.brief.toggles.nonstop_only;
+    const noNonstop = ONE ? nonstopLine(offerable.length ? offerable : all, { wished: Boolean(tgN && tgN.on), missed: OP.stepMissed[opScopeOf(name)] || [], leg: Boolean(r.multi) }) : '';
     const onPage = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) : picks;
     const trades = flightTrades(onPage); // backlog 5: each card against the cheapest of these
     const one = (p, look = null) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
@@ -3234,7 +3239,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -4744,7 +4749,7 @@ function noteTrip() {
   try {
     // Roadmap #23: a re-checked trip keeps one row (it replaces the run it compared with), with its move.
     const change = S.priceChange && !S.sample ? { delta: pwMove(S.priceChange), of_run: S.priceChange.of_run } : null;
-    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), change }));
+    recordTrip(myTripsStore(), tripEntry({ runId: S.runId, brief: S.brief, result: S.result, checkedAt: S.checkedAt, places: DATA.places, now: Date.now(), change, summary: ONE ? opSummaryItems() : null }));
   } catch { /* the list is a convenience: the trip itself is unaffected */ }
 }
 
@@ -5001,6 +5006,7 @@ const OP = {
   gopen: new Set(), // 'scope|group' folds the traveler opened
   askedRefs: new Set(), // cards the traveler asked the chat to show (never folded)
   stepGroups: {}, // scope → its groups as drawn (titles, counts, folds), for the chat
+  stepMissed: {}, // AI-6c: scope → the bases its arrangement asked for that no card of the grid fits ('nonstop' on a leg with none)
   pickedRefs: new Set(), // cards the traveler chose themselves (a tick, Choose, the chat): never folded
   stepResult: null, // the result the grids' state above was drawn for
   reread: "", // (c): the traveler words already read again with the trip after a go-ahead (once each)
@@ -5076,9 +5082,14 @@ function opDrawSummary() {
     return;
   }
   box.hidden = false;
-  const qs = S.result ? [] : opOpenQuestions(S.brief);
-  opById('opSumLine').innerHTML = summaryHtml(summaryItems(briefChips(S.brief), qs));
+  opById('opSumLine').innerHTML = summaryHtml(opSummaryItems());
   opPinOffset();
+}
+
+/** The summary line's items for the brief now (drawn above, and kept with the trip in Your trips: AI-6c). */
+function opSummaryItems() {
+  if (!S.brief) return [];
+  return summaryItems(briefChips(S.brief), S.result ? [] : opOpenQuestions(S.brief));
 }
 
 /** The status line's contents (one quiet line, or the search's steps while it runs). */
@@ -5821,12 +5832,15 @@ function opChoose(key) {
   opDrawPlan(key);
 }
 
+/** "Prices checked Nov 22, 8:01 am, may have changed." (with the age first when they are old): the status line's first part. */
+function opPricesLine(checkedAt) {
+  const stale = staleHead(checkedAt, Date.now());
+  return `${stale ? `${stale} ` : ''}${pricesCheckedLine(checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`;
+}
+
 function opStatusLine() {
   const parts = [];
-  if (S.result && S.checkedAt && (S.reopened || S.priceChange)) {
-    const stale = staleHead(S.checkedAt, Date.now());
-    parts.push(`${stale ? `${stale} ` : ''}${pricesCheckedLine(S.checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`);
-  }
+  if (S.result && S.checkedAt && (S.reopened || S.priceChange)) parts.push(opPricesLine(S.checkedAt));
   if (S.relaxed.length) parts.push(relaxedNote(S.relaxed, S.brief));
   const hid = OP.arr ? OP.arr.hidden.filter((id) => opSecEl(id)) : [];
   if (hid.length) parts.push(OP_COPY.hidden(hid.map((id) => sectionName(id, opCityNames())).join(', ')));
@@ -6612,6 +6626,7 @@ function opStepChat() {
     OP.stepResult = S.result;
     OP.stepUsed = {};
     OP.stepGroups = {};
+    OP.stepMissed = {};
     OP.stepNow = new Set();
     OP.stepPrev = new Set();
     OP.gopen = new Set();
@@ -6661,6 +6676,7 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   if (!scope) return null;
   const arr = opArrFor(scope);
   OP.stepGroups[scope] = [];
+  OP.stepMissed[scope] = [];
   if (!arr) return null;
   const labels = new Map(picks.map((p) => [p.offer.id, p.labels || []]));
   const pool = opUniq([...picks.map((p) => p.offer), ...all.filter(opOkOffer)]);
@@ -6668,6 +6684,7 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
   const cards = sorted.map((f) => ({ id: f.id, offer: f, labels: labels.get(f.id) || [], ...arrFlightFacts(f, flightCard(f, c).airline) }));
   const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel && OP.pickedRefs.has(sel.id) ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
+  OP.stepMissed[scope] = d.missed || [];
   if (isDefaultDraw(d)) return null;
   OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
   return d;
@@ -6871,11 +6888,17 @@ function opRouteNow() {
 function opOpenTrip(runId, hash) {
   const token = ++S.tripToken;
   clearTimers();
+  const fonts = opFontsReady(OP_FONT_WAIT_MS); // AI-6c: asked now, beside the store
   opSetState('searching');
-  opStatus('<p class="opline" role="status">Opening your trip…</p>');
+  // AI-6c: a trip this browser has drawn before (Your trips keeps its summary line and when its prices were checked)
+  // opens with its summary and status lines whole, before the store answers: nothing is added under them when it lands.
+  const kept = opKeptTrip(runId);
+  opStatus(kept && kept.checked_at
+    ? `<p class="opline" role="status"><span class="sr">Opening your trip… </span>${esc(opPricesLine(kept.checked_at))}</p>`
+    : '<p class="opline" role="status">Opening your trip…</p>');
   // Polish #10: the summary line and the steps strip hold their places while the trip loads (no jump when it lands).
   const sum = opById('sec-summary');
-  if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = '<span class="opsi op-open">Opening your trip…</span>'; }
+  if (sum) { sum.hidden = false; opById('opSumLine').innerHTML = kept && kept.sum ? summaryHtml(kept.sum.map((x) => ({ text: x.t, state: x.s }))) : '<span class="opsi op-open">Opening your trip…</span>'; }
   const prog = opById('opProg');
   if (prog) { prog.hidden = false; prog.innerHTML = `<div class="opprogrow">${opHomeHtml()}<ol class="opprog" aria-hidden="true"><li class="oppi"><span class="oppb"><span class="oppn">&nbsp;</span></span></li></ol></div>`; }
   // Round 5 (2): the outline holds the page's height while the trip loads (a blank line where a heading sits, so
@@ -6883,7 +6906,7 @@ function opOpenTrip(runId, hash) {
   opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
   const chat = askPull(runId); // north-star #7: the traveler's own conversation about it, read from the store beside it
-  OP.opening = Promise.all([load.catch(() => ({ ok: false, reason: 'offline' })), chat]).then(([res]) => {
+  OP.opening = Promise.all([load.catch(() => ({ ok: false, reason: 'offline' })), chat, fonts]).then(([res]) => {
     if (token !== S.tripToken || location.hash !== hash) return;
     if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
@@ -6894,6 +6917,28 @@ function opOpenTrip(runId, hash) {
     if (!had) askSay(opOpenerLine(res.run), { opener: true });
   });
   return OP.opening;
+}
+
+/** This browser's Your trips row for a run (its summary line as last drawn, when its prices were checked), or null. */
+function opKeptTrip(runId) {
+  try { return readTrips(myTripsStore()).find((t) => t.run_id === runId) || null; } catch { return null; }
+}
+
+/**
+ * AI-6c: the page's type (the web font's weights), loaded or given up on after `ms`. A saved trip lands after it,
+ * so its lines are never drawn in the stand-in font and wrapped again when the web font swaps in (that moved the
+ * whole page down or up a line on a cold open). Never rejects; nothing to wait for without the Font Loading API.
+ */
+const OP_FONT_WAIT_MS = 1200;
+function opFontsReady(ms) {
+  try {
+    const f = typeof document !== 'undefined' ? document.fonts : null;
+    if (!f || typeof f.load !== 'function') return Promise.resolve();
+    const fam = (getComputedStyle(document.documentElement).getPropertyValue('--f') || '').split(',')[0].trim() || '"Hanken Grotesk"';
+    const all = Promise.all([300, 400, 500, 600].map((w) => f.load(`${w} 16px ${fam}`).catch(() => null)));
+    let t = 0;
+    return Promise.race([all, new Promise((r) => { t = setTimeout(r, ms); })]).then(() => clearTimeout(t));
+  } catch { return Promise.resolve(); }
 }
 
 /** "Your Lisbon trip from Nov 20. Prices checked 1 day ago. Ask anything, or say what to change." (§10) */

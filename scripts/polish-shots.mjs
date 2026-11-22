@@ -11,6 +11,10 @@
 //        [--states empty,asking,plan] [--trip one|two] [--no-full]
 //   --trip     one = Seattle → Lisbon (a sample route: full flow to the plan); two = Lisbon + Porto
 //              (more questions; on sample data it ends in the no-plans state, shot as `no-plans`).
+//   --reopen   FILE[,FILE] saved trips (the body of GET /api/runs/<id>/trip, e.g. a real run kept from a local
+//              live check) opened by their link, each in a fresh browser: `reopen-<name>-link` (a browser that never
+//              drew it: a shared link, another device; the type not cached yet) and `reopen-<name>-listed` (opened
+//              again, now in this browser's Your trips). The store's answer is the file (no store, no search).
 //
 //   --start    starts `next dev` in the current directory (the build to audit) with a clean env:
 //              ITINERA_AUTH=off ITINERA_ONE_PAGE=true ITINERA_SEARCH_ENABLED=false ITINERA_STORE=memory
@@ -47,6 +51,11 @@ const SCHEMES = list('schemes', 'light,dark');
 const THEMES = list('themes', 'classic,coastal,alpine,desert,city');
 const ONLY = list('states', '');
 const TRIP = opt('trip', 'one');
+const REOPEN = list('reopen', '').map((f) => {
+  const body = JSON.parse(fs.readFileSync(path.resolve(f), 'utf8'));
+  if (!body || !/^[0-9a-f-]{36}$/.test(body.id || '') || !body.result) die(`--reopen ${f}: not a saved trip (GET /api/runs/<id>/trip body).`);
+  return { name: path.basename(f).replace(/\.json$/, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase(), body };
+});
 const FULL = !flag('no-full');
 const HEIGHT = (w) => (w <= 400 ? 812 : w <= 800 ? 1024 : w <= 1300 ? 800 : 950);
 // Backlog 3 (calm motion, no jumps): the layout shift a state may add since the last shot (Chrome's own CLS,
@@ -447,6 +456,29 @@ async function answerQuestions(page, combo, quiet = false) {
   return state(page);
 }
 
+/**
+ * AI-6c: a saved trip opened by its link in a fresh browser (nothing cached, not in Your trips), then once more in
+ * the same browser (now in Your trips). The store's answer is the saved body; its conversation is empty.
+ */
+async function reopenSaved(browser, combo, trip) {
+  const ctx = await browser.newContext({ viewport: { width: combo.w, height: HEIGHT(combo.w) }, colorScheme: combo.scheme, deviceScaleFactor: combo.w <= 800 ? 2 : 1, hasTouch: combo.w < 800, isMobile: combo.w < 800 });
+  await ctx.route('**/*', (r) => { const h = new URL(r.request().url()).hostname; return ALLOWED_HOSTS.has(h) || r.request().url().startsWith('data:') ? r.continue() : r.abort(); });
+  const id = trip.body.id;
+  const route = async (p) => {
+    await p.route(`**/api/runs/${id}/trip`, (r) => r.fulfill({ json: trip.body }));
+    await p.route(`**/api/runs/${id}/chat`, (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { ok: true, turns: [], at: 0 } }) : r.fulfill({ status: 204, body: '' })));
+  };
+  try {
+    for (const how of ['link', 'listed']) {
+      const p = await newPage(ctx, { theme: combo.theme, route });
+      await p.goto(`${BASE}/#/trip/${id}`);
+      await waitState(p, ['results', 'plan']);
+      await shoot(p, combo, `reopen-${trip.name}-${how}`);
+      await p.close();
+    }
+  } finally { await ctx.close(); }
+}
+
 /** One full walk for one size × scheme × theme. */
 async function walk(browser, combo) {
   const ctx = await browser.newContext({ viewport: { width: combo.w, height: HEIGHT(combo.w) }, colorScheme: combo.scheme, deviceScaleFactor: combo.w <= 800 ? 2 : 1, hasTouch: combo.w < 800, isMobile: combo.w < 800 });
@@ -512,6 +544,8 @@ async function walk(browser, combo) {
 
     // A saved trip reopened (store, no search).
     if (runHash && wanted('reopen')) { const p = await newPage(ctx, { theme: combo.theme }); await p.goto(`${BASE}/${runHash}`); await waitState(p, ['results', 'plan']); await shoot(p, combo, 'reopen'); await p.close(); }
+    // Saved trips from files (a real run): opened by their link, then again from Your trips.
+    for (const trip of REOPEN) if (wanted(`reopen-${trip.name}`)) await reopenSaved(browser, combo, trip);
 
     // Errors: the daily cap and a failed search (the stream answers blocked / error; no search runs).
     for (const [id, ev] of [['cap-reached', { type: 'blocked', reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." }], ['search-error', { type: 'error', message: 'The flight source did not answer in time.' }]]) {

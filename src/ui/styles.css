@@ -2307,6 +2307,9 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .mgfn{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .mgfs{flex:0 0 auto;color:var(--ink)}
 .mgroup.mgfolded > .mgrid{display:none}
+/* AI-6c: "No nonstop on this leg." said once above the grid when a nonstop was wished and none is there. */
+.mnonstop{margin:var(--s-4) 0 0}
+.mnonstop + .mgroups,.mnonstop + .mgrid{margin-top:var(--s-3)}
 .mcard.mfeat{grid-column:1 / -1}
 /* A featured hotel takes the row as a calm wide card: its photo beside the facts (as on phones), never a tall hero. */
 @media (min-width:40.0625rem){

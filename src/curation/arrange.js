@@ -187,7 +187,45 @@ function byFact(groupBy, cards) {
   if (groupBy === 'stars') keys.sort((a, b) => (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0));
   // A catch-all ("Other areas") goes last; the rest keep the order of their best card.
   keys = [...keys.filter((k) => !/^Other /.test(k)), ...keys.filter((k) => /^Other /.test(k))];
-  return keys.map((k) => ({ title: k, basis: 'any', cards: m.get(k) }));
+  return keys.map((k) => ({ title: k, basis: 'any', cards: m.get(k), ...(/^Other /.test(k) ? { fallback: true } : {}) }));
+}
+
+/**
+ * AI-6c: the title of a grid's first group when the title it came with can't stand first: a group the arrangement
+ * put before it found no card (its title was written to follow that one: "Other connecting options" under
+ * "Nonstop, as you asked"), or it is code's own catch-all ("Other times"). From the cards' facts or the basis code
+ * verified on each of them, never from the words it came with; '' when the facts don't share one.
+ */
+export function neutralTitle(g, kind) {
+  const cards = g.cards || [];
+  if (!cards.length) return '';
+  if (kind === 'flight') {
+    if (['depart_morning', 'depart_afternoon', 'depart_evening', 'no_overnight'].includes(g.basis)) return BASIS_TITLE[g.basis];
+    if (g.basis === 'one_airline') return cards[0].airline || '';
+    const stops = new Set(cards.map((c) => Math.min(Number.isFinite(c.stops) ? c.stops : 0, 2)));
+    if (stops.size === 1) return STOP_TITLE([...stops][0]).replace('2 stops', '2+ stops');
+    return [...stops].every((n) => n > 0) ? 'Connecting flights' : '';
+  }
+  if (!['any', 'pick'].includes(g.basis)) return BASIS_TITLE[g.basis] || '';
+  const stars = new Set(cards.map((c) => c.stars || 0));
+  return stars.size === 1 && !stars.has(0) ? `${[...stars][0]}★ hotels` : '';
+}
+
+/**
+ * AI-6c: the one calm line a flight grid says when a nonstop was wished (the traveler's toggle, or a group the
+ * arrangement asked for) and none of its flights is one: from the flights themselves, said once above the grid,
+ * instead of a title that reads as if there were nonstops above it. offers: the grid's flights (priced);
+ * o: { wished, missed: drawStep's missed bases, leg: true on a 2-city trip's one-way leg }. → '' or the line.
+ */
+export function nonstopLine(offers, o = {}) {
+  const list = (offers || []).filter((f) => f && Number.isFinite(f.total));
+  if (!list.length || !(o.wished || (o.missed || []).includes('nonstop'))) return '';
+  const dirs = (f) => (Array.isArray(f.directions) && f.directions.length ? f.directions : [{ layovers: Array.from({ length: Number(f.stops_max) || 0 }) }]);
+  const stopsOf = (d) => (Array.isArray(d.layovers) ? d.layovers.length : Array.isArray(d.segments) ? Math.max(0, d.segments.length - 1) : 0);
+  const both = (f) => (Number.isFinite(f.stops_max) ? f.stops_max === 0 : dirs(f).every((d) => stopsOf(d) === 0));
+  if (list.some(both)) return '';
+  if (o.leg) return 'No nonstop on this leg';
+  return list.some((f) => dirs(f).some((d) => stopsOf(d) === 0)) ? 'No nonstop both ways' : 'No nonstop on this route';
 }
 
 /**
@@ -203,10 +241,12 @@ function byFact(groupBy, cards) {
  *   words: string     the traveler's own words (their numbers may be repeated in a title),
  * }
  * arr: normStep's object (+ by), or null for the default.
- * → { groups: [{ key, title, basis, cards: [card + { size, reason }], fold, size, count, labels, rest? }], dropped, source }
+ * → { groups: [{ key, title, basis, cards: [card + { size, reason }], fold, size, count, labels, rest? }], dropped, source,
+ *     missed: [bases of groups no card of the whole grid fits, e.g. 'nonstop' on a leg with none] }
  */
 export function drawStep(arr, step) {
   const dropped = [];
+  const missed = [];
   const byId = new Map((step.cards || []).map((c) => [c.id, c]));
   const resolve = (id) => (byId.has(id) ? id : step.resolve ? step.resolve(id) : null);
   const picks = (step.picks || []).filter((id) => byId.has(id));
@@ -215,7 +255,7 @@ export function drawStep(arr, step) {
   const base = (list) => list.map((c) => ({ ...c, size: 'regular', reason: '' }));
   const fallback = (why) => {
     if (why) dropped.push(why);
-    return { groups: picks.length ? [{ key: 'g0', title: '', basis: 'pick', cards: base(picks.map((id) => byId.get(id))), fold: false, size: 'regular', count: picks.length, labels: [] }] : [], dropped, source: 'default' };
+    return { groups: picks.length ? [{ key: 'g0', title: '', basis: 'pick', cards: base(picks.map((id) => byId.get(id))), fold: false, size: 'regular', count: picks.length, labels: [] }] : [], dropped, source: 'default', missed };
   };
   if (!arr) return { ...fallback(null), dropped: [] };
   const words = numbersOf(step.words || '');
@@ -229,8 +269,11 @@ export function drawStep(arr, step) {
     groups = byFact(arr.group_by, order.map((id) => byId.get(id))).slice(0, ARR_LIMITS.byGroups)
       .map((g, i) => ({ ...g, cards: g.cards.slice(0, ARR_LIMITS.perGroup), fold: i > 0 && arr.rest === 'fold', size: 'regular' }));
     for (const g of groups) for (const c of g.cards) used.add(c.id);
+    // AI-6c: code's own catch-all ("Other times", "Other hotels") is never the first title (it is the only group).
+    if (groups[0] && groups[0].fallback) groups[0] = { ...groups[0], title: neutralTitle(groups[0], step.kind) };
   } else {
     let total = 0;
+    let gone = false; // a group before the first one kept found no card: the first kept one's title can't stand first
     for (const g of arr.groups || []) {
       const t = test(g.basis);
       const want = g.ids ? g.ids.map((x) => { const r = resolve(x); if (!r) dropped.push(`card:${String(x).slice(0, 30)}`); return r; }).filter(Boolean)
@@ -242,13 +285,21 @@ export function drawStep(arr, step) {
         if (members.length >= ARR_LIMITS.perGroup || total + members.length >= ARR_LIMITS.cards) break;
         members.push(id);
       }
-      if (!members.length) { dropped.push(`group:${g.basis}`); continue; }
+      if (!members.length) {
+        dropped.push(`group:${g.basis}`);
+        // An empty group is dropped (an "Other …" title after it is retitled below); a wish no card of the grid fits is said once.
+        if (!groups.length) gone = true;
+        if (g.basis !== 'any' && g.basis !== 'pick' && !(step.cards || []).some((c) => t(c)) && !missed.includes(g.basis)) missed.push(g.basis);
+        continue;
+      }
       const cards = members.map((id) => byId.get(id));
       const allowed = new Set([...words, ...cards.flatMap((c) => [...numbersOf(c.text)])]);
       let title = honest(g.title, allowed, ARR_LIMITS.title);
       if (title === null) { dropped.push(`title:${g.basis}`); title = ''; }
       if (title && !claimsFit(title, cards, g.basis, step.kind)) { dropped.push(`claim:${g.basis}`); title = ''; }
-      if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
+      // AI-6c: the first group shown, when the arrangement's own first group found no card: a title from data.
+      if (!groups.length && gone) { if (title) dropped.push(`after-empty:${g.basis}`); title = neutralTitle({ basis: g.basis, cards }, step.kind); }
+      else if (!title) title = g.basis === 'one_airline' ? cards[0].airline : BASIS_TITLE[g.basis] || '';
       members.forEach((id) => used.add(id));
       total += members.length;
       groups.push({ title, basis: g.basis, cards, fold: g.fold, size: g.size });
@@ -279,7 +330,7 @@ export function drawStep(arr, step) {
     const labels = [...new Set(cards.flatMap((c) => c.labels || []))];
     return { key: g.rest ? 'rest' : `g${i}`, title: g.title, basis: g.basis, cards, fold, size: g.size || 'regular', count: cards.length, labels, ...(g.rest ? { rest: true } : {}) };
   });
-  return { groups, dropped, source: arr.by || 'ai' };
+  return { groups, dropped, source: arr.by || 'ai', missed };
 }
 
 /** True when the groups are the default (one untitled group of the picks): the page draws exactly as before. */

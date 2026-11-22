@@ -18,7 +18,8 @@
 
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
-import { llmUsd } from './cost.ts';
+import { llmUsd, llmUsdCached } from './cost.ts';
+import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
 import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
@@ -55,8 +56,11 @@ export function buildEntryRequest(cc: string, s: Settings) {
   return {
     model: s.llm.model,
     max_tokens: ENTRY_MAX_TOKENS,
-    system: entrySystemPrompt(),
+    system: [{ type: 'text', text: entrySystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: `Country: ${cc} (ISO 3166-1 alpha-2)` }],
+    // READ-1: no thinking. With Haiku 5.5's default thinking the 300-token cap was used up before the reply
+    // (7 of 8 countries came back cut off, so each kept a neutral line); without it ~75 tokens, 7 of 8 found.
+    thinking: { type: 'disabled' },
     output_config: { format: { type: 'json_schema', schema: entrySchema() } },
   };
 }
@@ -137,6 +141,7 @@ export async function lookupEntry(cc: string, deps: EntryDeps): Promise<{ ok: tr
   const worst = llmUsd({ input_tokens: estIn, output_tokens: ENTRY_MAX_TOKENS }, s);
   const res = await deps.budget.reserveLlm(worst);
   if (!res.ok) return { ok: false, reason: res.reason || 'llm_cap', usd: 0 };
+  const started = Date.now();
   let body: any;
   try {
     body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
@@ -147,14 +152,18 @@ export async function lookupEntry(cc: string, deps: EntryDeps): Promise<{ ok: tr
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
     if (e instanceof HttpError) console.warn(`[entry] Anthropic HTTP ${e.status}`);
-    return { ok: false, reason: e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error', usd: 0 };
+    const reason = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
+    console.log(llmLogLine('entry', cc, Date.now() - started, undefined, 0, reason));
+    return { ok: false, reason, usd: 0 };
   }
-  const usd = body.usage ? llmUsd(body.usage, s) : worst;
+  const usd = body.usage ? llmUsdCached(body.usage, s) : worst;
   await deps.budget.settleLlm(res.reserved!, usd);
   const text = (body.content || []).find((b: any) => b.type === 'text');
   let raw: any = null;
   if (body.stop_reason !== 'max_tokens' && text) { try { raw = JSON.parse(text.text); } catch { raw = null; } }
   const checked = checkEntry(raw, cc);
+  // One timing line per lookup (READ-1): ms, tokens, usd, ok (a page found), neutral, or why not.
+  console.log(llmLogLine('entry', cc, Date.now() - started, tokensOf(body.usage), usd, 'error' in checked ? checked.error : (checked.source as any).none ? 'neutral' : 'ok'));
   // An unreadable reply was paid for: keep a neutral line so the country isn't asked again.
   if ('error' in checked) return { ok: true, source: { name: regionName(cc) || cc, none: true }, usd, reason: checked.error };
   return { ok: true, ...checked, usd };

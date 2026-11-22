@@ -32,7 +32,7 @@ test('R61: the template asks for prefs.walk_max_min and prefs.walk_said (plain, 
   const prefs: any = req.output_config.format.schema.properties.prefs;
   assert.ok(prefs.items.properties.name.enum.includes('walk'));
   assert.deepEqual([prefs.items.properties.value.type, prefs.items.properties.said.type], ['string', 'string']);
-  assert.match(req.system, /walk: minutes on foot from the stay they would accept \("very walkable" ≈ 10/);
+  assert.match(req.system[0].text, /walk: minutes on foot from the stay they would accept \("very walkable" ≈ 10/);
 });
 
 test('AC124/AC126b (Claude reading): "very walkable" read hard with walk_max_min 10 → the brief carries the limit and the quote', async () => {
@@ -87,7 +87,7 @@ test('AC124 (recorded Claude readings): walkable hotel, walking distance of the 
   const e = await w('e');
   assert.deepEqual([e.toggles.walkable.on, e.toggles.walkable.mark], [true, 'inferred']);
   // The prompt names these wordings, and the old contradicting line is gone.
-  const sys = buildRequest('x', TODAY, data.places, liveSettings()).system;
+  const sys = buildRequest('x', TODAY, data.places, liveSettings()).system[0].text;
   for (const words of ['walkable hotel', 'within walking distance', 'very walkable', 'ideally walkable', 'we love walking']) assert.ok(sys.includes(words), words);
   assert.doesNotMatch(sys, /walkable "read"\/"inferred" if they want to walk there/);
 });

@@ -71,7 +71,7 @@ const PREFS_SCHEMA = {
   },
 };
 export const PREFS_RULES = [
-  '- prefs: one item per limit the traveler spoke to, {name, value, said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value ""). upgrade: "true" when their words or budget suggest they would pay more for a better flight seat (e.g. "luxury", "premium", "comfortable flight", "business if worth it", a generous budget for a long flight); not when they want the cheapest. seats: "choose" when they want to pick their seats (to sit together, a window or aisle), "any" when any seat is fine.',
+  '- prefs: one item per limit the traveler spoke to, {name, value (never "" except for short_connections), said: their words ≤ 40 chars}; none → []. walk: minutes on foot from the stay they would accept ("very walkable" ≈ 10, "walkable" ≈ 15, "happy to walk 20 min" = 20; 5–45). stay: minutes from the stay to the center. area: one of the city\'s areas below. stops: max stops (0–2). journey: max journey as × the fastest (e.g. 1.25). layover: max connection minutes. any_hour: "true" if any flight hour is fine. reviews: min review score /10. checked_bag: "yes" or "no" (carry-on only). short_connections: they ask for connections under 60 min (value ""). upgrade: "true" when their words or budget suggest they would pay more for a better flight seat (e.g. "luxury", "premium", "comfortable flight", "business if worth it", a generous budget for a long flight); not when they want the cheapest. seats: "choose" when they want to pick their seats (to sit together, a window or aisle), "any" when any seat is fine.',
   '- walkable for walking: "read" when asked plainly ("walkable", "walkable hotel", "very walkable", "within walking distance", "walk everywhere"); "soft" with soft wording ("ideally walkable", "walkable if possible"); "inferred" only for indirect wording ("we love walking", "walkable neighborhoods"). "city center", "the center", "downtown" as the place to be near is anchor.',
   '- prefs, hotel_class, dates.window_*, toggle strength, loop4 times: interpret their meaning for this trip ("affordable luxury" ≈ 4★), never word maps.',
 ];
@@ -157,10 +157,29 @@ export function readingSchema(places: any) {
   };
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * The next time each month comes after today, as a calendar fact (READ-1, 2026-11-22). The reading runs
+ * without thinking (it took ~6 s of the ~7.5 s), and without it Haiku wrote a past year for ~1 reading in 4
+ * ("early October" → 2026-10 on 2026-11-22), which fails the date checks. The traveler's words are still read
+ * by the model (#57); this only says which year each month falls in.
+ */
+export function calendarLine(today: string): string {
+  const [y, m] = today.split('-').map(Number);
+  const parts: string[] = [];
+  for (let k = 1; k <= 12; k++) {
+    const mm = ((m - 1 + k) % 12) + 1; // the months after this one, ending with this month
+    parts.push(mm === m ? `${MONTH_NAMES[mm - 1]}: ${y} after ${today}, else ${y + 1}` : `${MONTH_NAMES[mm - 1]} ${mm > m ? y : y + 1}`);
+  }
+  return `The next time each month comes (every date you write is after today): ${parts.join(', ')}.`;
+}
+
 export function systemPrompt(places: any, today: string): string {
   const cities = Object.entries(places.cities).filter(([, c]: any) => !c.learned).map(([k, c]: any) => `${k} = ${c.name}${c.anchor ? ` (neighborhoods: ${[c.anchor, ...(c.anchor_aliases || [])].join(', ')})` : ''}${c.areas ? `; areas: ${Object.values(c.areas).map((a: any) => a.name).join(', ')}` : ''}`).join('\n');
   return [
     'You read a traveler\'s trip description into a structured brief for Itinera, a travel planner. Today is ' + today + '.',
+    calendarLine(today),
     'Rules:',
     '- "Not said" is never null: use "none" for a choice, "" for text and -1 for a number (a child\'s age not given: -1).',
     '- Only report what the text says or clearly implies. Never invent dates, people, budgets or places.',
@@ -169,10 +188,10 @@ export function systemPrompt(places: any, today: string): string {
     '- Names may be typed in lower case ("lisbon and rome", "seattle to istanbul"): a place is still a place. Places in other_places are in Title Case ("Rome").',
     '- "Portland" alone is ambiguous: destination.ambiguous = "portland", city = null.',
     '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or else a rough window as real dates: window_start and window_end (YYYY-MM-DD) and window_quote (the phrase as typed, without "in" or "sometime in"). early = days 1–10, mid = 10–20, late = 20 to the month\'s end, a bare month = the whole month; two parts joined by or / to / through / and ("late February or early March") make one window from the first\'s start to the second\'s end; the year is the next one whose window ends after today. "" for each when not said. nights if given ("a week" = 7), else -1.',
-    '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to walkable.',
+    '- toggles: "read" only if the traveler asked for it in so many words ("nonstop only", "no overnight flights"); "soft" if they asked for it with soft wording in the same phrase ("nonstop if possible", "ideally no red-eyes", "would be nice to have free cancellation", "we prefer…", "if we can"); "inferred" for indirect wording ("hate red-eyes" → no_overnight inferred); otherwise "off". The same values apply to walkable. checked_bags = a checked bag for each traveler (carry-on only is "off").',
     '- anchor: the neighborhood or landmark they want to be near, as written. For walkable, see the walking rule below.',
     '- travelers: "for two" / "for 2" … "for six" (not "for 2 nights") = that many adults, mark "read", unless children are named.',
-    '- budget_usd: the total budget in US dollars if stated, else null.',
+    '- budget_usd: the budget in US dollars if stated, as said: a trip total, or a per-person amount as it is (never multiplied; see loop4.budget_kind), else null.',
     '- cabin: the cabin class the traveler asks for or prefers: economy, premium_economy (also "premium economy", "prem econ", "PE", "economy plus"), business ("business class", "flying business", not "a business trip"), first ("first class" flights); null if not stated.',
     '- hotel_class: "N-star", "N★", "N star or better" → min_stars N, mark "read". "luxury", "upscale", "high-end", "fancy" → min_stars 4, mark "inferred". A cheap, budget or basic stay ("a cheap hotel", not "a budget of $2k") → budget true, min_stars null, mark "read". Nothing said → min_stars null, budget false, mark "default". mark "soft" when said softly ("ideally a 4-star hotel"). said = the traveler\'s word for the class ("luxury", "5-star"), or null. Read obvious typos ("Hatel" = hotel).',
     '- unchecked_wishes: every other wish about the trip that no field above covers (e.g. "boutique", "quiet", "rooftop pool", "sea view", "near the beach"), each quoted as the traveler wrote it, a few words at most. Never repeat something another field already holds (places, dates, people, budget, cabin, anchor, toggles, must-haves, hotel class). Empty if none.',

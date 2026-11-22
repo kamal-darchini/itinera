@@ -17,7 +17,8 @@
 
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
-import { llmUsd } from './cost.ts';
+import { llmUsd, llmUsdCached } from './cost.ts';
+import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
 import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
@@ -25,7 +26,9 @@ import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
 
 export const GUIDE_TTL_MS = 30 * 24 * 3600 * 1000;
-export const GUIDE_MAX_TOKENS = 2000; // live rev 00081: 900 cut the reply off (invalid_output)
+// Live rev 00081: 900 cut the reply off, with thinking sharing the cap. READ-1: no thinking, the note alone is
+// ~390–430 tokens (850 at most measured with thinking on), so 1,200 leaves room.
+export const GUIDE_MAX_TOKENS = 1200;
 export const GUIDE_TIMEOUT_MS = 15_000;
 /** How long a request waits for a run that is still finishing (as /api/hotel). */
 export const GUIDE_WAIT_MS = 20_000;
@@ -103,8 +106,11 @@ export function buildGuideRequest(input: any, s: Settings) {
   return {
     model: s.llm.model,
     max_tokens: GUIDE_MAX_TOKENS,
-    system: guideSystemPrompt(),
+    // Cached: the second city of a trip is usually asked for within minutes.
+    system: [{ type: 'text', text: guideSystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: JSON.stringify(input) }],
+    // READ-1: a short note from a template, no thinking (4.0 s instead of 5.3 s on Lisbon and Porto, same kind of note).
+    thinking: { type: 'disabled' },
     output_config: { format: { type: 'json_schema', schema: guideSchema() } },
   };
 }
@@ -210,15 +216,18 @@ export async function cityGuide(runId: string, city: string, deps: GuideDeps): P
       await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
       const why = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
       if (e instanceof HttpError) console.warn(`[guide] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+      console.log(llmLogLine('guide', city, now() - started, undefined, 0, why));
       await step('failed', why);
       return refuse(502, 'llm');
     }
-    usd = body.usage ? llmUsd(body.usage, s) : worst;
+    usd = body.usage ? llmUsdCached(body.usage, s) : worst;
     await deps.budget.settleLlm(res.reserved!, usd);
     const text = (body.content || []).find((b: any) => b.type === 'text');
     let raw: any = null;
     if (body.stop_reason !== 'max_tokens' && text) { try { raw = JSON.parse(text.text); } catch { raw = null; } }
     const { guide, dropped } = checkGuide(raw);
+    // One timing line per guide (READ-1): ms, tokens, usd, ok or why not.
+    console.log(llmLogLine('guide', city, now() - started, tokensOf(body.usage), usd, guide ? 'ok' : raw ? 'empty_after_check' : body.stop_reason === 'max_tokens' ? 'cut_off' : 'invalid_output'));
     if (!guide) {
       const why = raw ? 'empty_after_check' : body.stop_reason === 'max_tokens' ? 'cut_off' : 'invalid_output';
       console.warn(`[guide] ${city}: ${why} (stop_reason ${body.stop_reason || 'none'})`);

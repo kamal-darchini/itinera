@@ -167,6 +167,28 @@ export function mergePlaces(base: any, r: any, places: any, text = ''): Array<{ 
   return out;
 }
 
+/** The same day one year on (YYYY-MM-DD), or null when that day doesn't exist (Feb 29). */
+function plusYear(iso: string): string | null {
+  const next = `${Number(iso.slice(0, 4)) + 1}${iso.slice(4)}`;
+  const t = Date.parse(next);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === next ? next : null;
+}
+
+/**
+ * READ-1: the reading runs without thinking, and now and then (about 1 in 20, with the calendar line in the
+ * prompt) writes this year for a month already past ("feb 20" read on 2026-11-22 as 2026-02-20). Exact dates
+ * in the past fail the check below and the whole reading is lost to the keyword parser; the prompt's rule is
+ * the next future occurrence, so exact dates that lie in the past, and are in the future one year on, are
+ * moved one year. A window already over keeps its own fallback (the keyword window, with a note: AC134).
+ */
+export function nextOccurrence(d: any, today: string): any {
+  const iso = (v: unknown): v is string => typeof v === 'string' && ISO.test(v);
+  if (!(iso(d.start) && iso(d.end) && d.start < today)) return d;
+  const s = plusYear(d.start);
+  const e = plusYear(d.end);
+  return s && e && s >= today ? { ...d, start: s, end: e } : d;
+}
+
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
 export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any; text?: string } = {}): any {
   const cities = places.cities;
@@ -201,7 +223,7 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     : { value: null, mark: r.destination.ambiguous ? 'read' : 'default', ambiguous: r.destination.ambiguous };
 
   // Dates: exact, or a window + nights, or nothing.
-  const d = r.dates || {};
+  const d = nextOccurrence(r.dates || {}, today);
   if (d.start && d.end) {
     if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) throw new Error('bad dates');
     const nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
@@ -222,6 +244,11 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
         const quote = typeof d.window_quote === 'string' ? d.window_quote.trim().slice(0, 80) : '';
         b.dates.window = { start: d.window_start, end: d.window_end, label: windowLabel(d.window_start, d.window_end), quote };
       }
+    } else if (typeof d.window_quote === 'string' && d.window_quote.trim() && base.dates && base.dates.window) {
+      // READ-1: the phrase was read as a window but no dates came with it (1 reading in 20 without thinking):
+      // the keyword reading of that window, with the same note as above.
+      b.dates = base.dates;
+      windowFellBack = true;
     } else if (d.window_month !== undefined && d.window_month !== null) {
       // Older recordings: a month and part. Same window rules as the keyword reader.
       if (!isInt(d.window_month, 1, 12)) throw new Error('bad month');

@@ -26,7 +26,7 @@ async function read(text: string, change: (r: any) => void) {
 test('AC47 (Claude intake): the schema and prompt allow "soft"; soft readings become read + soft toggles; a hard reading stays hard', async () => {
   const req = buildRequest('x', TODAY, data.places, liveSettings());
   assert.deepEqual(req.output_config.format.schema.properties.toggles.properties.nonstop_only.enum, ['off', 'read', 'soft', 'inferred']);
-  assert.match(req.system, /"soft" if they asked for it with soft wording/);
+  assert.match(req.system[0].text, /"soft" if they asked for it with soft wording/);
   const r = await read('Boston to Osaka in April, nonstop if possible, ideally a 4-star hotel, would be nice to have free cancellation', (x) => {
     x.toggles.nonstop_only = 'soft';
     x.toggles.free_cancellation_only = 'soft';

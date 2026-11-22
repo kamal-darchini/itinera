@@ -46,7 +46,7 @@ function model(script: any[]) {
     const s = script[Math.min(i++, script.length - 1)];
     const usage = { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     if (s.tools) return { body: { content: s.tools.map((t: any) => ({ type: 'tool_use', id: `tu_${++k}`, name: t.name, input: t.input })), stop_reason: 'tool_use', usage } };
-    return { body: { content: [{ type: 'text', text: JSON.stringify({ parts: [{ text: s.reply || 'Done.', source: 'trip' }], cites: [], change_said: s.said || 'none', ...(s.versions_said ? { versions_said: s.versions_said } : {}) }) }], stop_reason: 'end_turn', usage } };
+    return { body: { content: [{ type: 'text', text: JSON.stringify({ parts: [{ text: s.reply || 'Done.', source: 'trip' }], cites: [], change_said: s.said || 'none', ...(s.versions_said ? { versions_said: s.versions_said } : {}), ...(s.choices ? { choices: s.choices } : {}) }) }], stop_reason: 'end_turn', usage } };
   } }]);
   return { fn: f.fn, calls: f.calls, reqs };
 }
@@ -259,6 +259,51 @@ test('Calendar · a trip change moved on the calendar keeps its other changes; 2
   assert.equal(typeof moved, 'object', String(moved));
   assert.deepEqual(moved.versions[0].ops, [{ field: 'dates', value: { start: '2027-03-11', end: '2027-03-18' } }]);
   assert.deepEqual(moved.chips, ['Mar 11 – 18, 8 days later']);
+});
+
+// ---- Another place (Kamal: "AI should ask if user wants to compare, and if yes, keep the new search … in the compare format") ----
+
+test('Places · "what about Porto too?" compares (a version, no calendar: the dates don\'t move); "instead of Lisbon, Porto" replaces; unclear asks with Compare / Replace and changes nothing', async () => {
+  const cmp = await ask({ message: 'what about Porto too?', script: [{ tools: [add({ start: '2027-10-04', end: '2027-10-11', destination_city: 'Porto' })] }, { reply: 'I can add Porto next to this trip.', said: 'version' }] });
+  assert.deepEqual(cmp.r.body.proposal.chips, ['Porto']);
+  assert.equal(cmp.r.body.proposal.note, 'Add Porto to compare? This runs one more search.');
+  assert.equal(cmp.r.body.proposal.dates, undefined, 'the calendar is for new dates only');
+  const pc = { name: 'propose_brief_change', input: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: 'Porto', city_nights: [], cabin: 'unchanged', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [], guessed: false, hotel_nights: -1 } };
+  const rep = await ask({ message: 'instead of Lisbon, let\'s do Porto', script: [{ tools: [pc] }, { reply: 'Porto instead of Lisbon: search again?', said: 'trip' }] });
+  assert.ok(rep.r.body.proposal && !rep.r.body.proposal.note, 'a replacement (a new trip), not a version');
+  assert.match(rep.r.body.proposal.chips.join(' '), /Porto/);
+  const unclear = await ask({ message: 'Porto?', script: [{ reply: 'Compare Porto with your Lisbon trip, or replace it?', said: 'none', choices: ['Compare', 'Replace'] }] });
+  assert.deepEqual(unclear.r.body.choices, ['Compare', 'Replace'], 'one short question, two reply buttons');
+  assert.equal(unclear.r.body.proposal, null);
+  assert.deepEqual(unclear.r.body.actions, []);
+  assert.ok((askReplySchema({ onePage: true }) as any).properties.choices);
+});
+
+test('Places · 2 cities: another city pair (or one city) is a version of the same trip; another home city too; ≤ 4 a trip still', async () => {
+  const { runTool, versionFromItem } = await import('../../lib/ask/tools.ts');
+  const { parseTrip, setBriefField } = await import('../../src/intake/parse.js');
+  let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', data.places, '2026-11-16', { multiCity: true });
+  b = setBriefField(setBriefField(b, 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);
+  const s2 = liveSettings({ ITINERA_MULTI_CITY: 'true' });
+  const store = new MemoryStore();
+  const mk = (list: any[] = []): any => ({ screen: 'plans', runId: TRIP, result: { multi: true, plans: [{}] }, brief: b, picked: {}, sample: false, data, settings: s2, budget: budgetFor(s2, store).budget, store, fetch: never as any, sources: {}, now: () => NOW, searchesLeft: 90, versionsLeft: 30, lastProposalId: '', changes: [], actions: [], proposal: null, log: [], onePage: true, view: { state: 'results', trips: [], categories: [], versions: { board: false, list } } });
+  const v: any = versionFromItem(mk(), { start: '2027-03-03', end: '2027-03-10', cities: ['Paris', 'Porto'] });
+  assert.equal(typeof v, 'object', String(v));
+  assert.deepEqual(v.ops, [{ field: 'cities', value: [{ value: 'paris' }, { value: 'porto' }] }]);
+  assert.deepEqual([v.label, v.sub, v.dest], ['Paris + Porto', 'Same dates', 'paris+porto']);
+  assert.deepEqual(v.brief.cities.map((c: any) => [c.value, c.nights]), [['paris', 4], ['porto', 3]], 'the nights per position stay');
+  const ctx = mk();
+  const out = await runTool('versions', { do: 'add', add: [{ start: '2027-03-03', end: '2027-03-10', cities: ['Paris', 'Porto'] }] }, ctx);
+  assert.ok(!out.is_error, JSON.stringify(out.content));
+  assert.deepEqual(ctx.proposal.chips, ['Paris + Porto']);
+  assert.equal(ctx.proposal.dates, null, 'no calendar: the dates stay');
+  const one: any = versionFromItem(mk(), { start: '2027-03-03', end: '2027-03-10', destination_city: 'Porto' });
+  assert.deepEqual([one.label, one.dest], ['Porto', 'porto'], 'one city instead of two, beside it');
+  const from: any = versionFromItem(mk(), { start: '2027-03-03', end: '2027-03-10', origin_city: 'Denver' });
+  assert.deepEqual([from.label, from.sub], ['From Denver', 'Same dates']);
+  const four = [{ id: 'v0', label: 'a', on_screen: true }, { id: 'v1', label: 'b' }, { id: 'v2', label: 'c' }, { id: 'v3', label: 'd' }];
+  const full = await runTool('versions', { do: 'add', add: [{ start: '2027-03-03', end: '2027-03-10', cities: ['Paris', 'Porto'] }] }, mk(four));
+  assert.match(full.content.error, /at most 4 fit side by side/);
 });
 
 // ---- Decision #101: what "nights" means is the AI's to read; code does the dates -------------------------------

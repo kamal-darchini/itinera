@@ -58,7 +58,47 @@ export type AskAction =
   // board, close, choose and remove only change what the page shows (free).
   | { type: 'versions'; what: string; do: 'add' | 'board' | 'close' | 'choose' | 'remove'; version?: string; rows?: string[]; add?: VersionAdd[]; proposal_id?: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
-export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string };
+export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem };
+/** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
+export type VersionItem = { start: string; end: string; destination_city: string; cities: string[]; origin_city: string };
+
+/**
+ * One version from the model's item: the trip with these dates and, when asked, another place (1 city: destination_city;
+ * 2 cities: another city pair, cities; or destination_city to make it one city) or another home city (origin_city).
+ * Checked as a search would be. → the version, or the reason in plain words.
+ */
+export function versionFromItem(c: ToolCtx, it: any): (VersionAdd & { brief: any }) | string {
+  const item: VersionItem = {
+    start: String(it?.start || ''), end: String(it?.end || ''),
+    destination_city: typeof it?.destination_city === 'string' ? it.destination_city.trim() : '',
+    cities: Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 2) : [],
+    origin_city: typeof it?.origin_city === 'string' ? it.origin_city.trim() : '',
+  };
+  const multi = Array.isArray(c.brief?.cities) && c.brief.cities.length > 1;
+  if (item.cities.length && !multi) return 'Another pair of cities is for a 2-city trip; name the one place instead (destination_city).';
+  if (item.cities.length && item.cities.length !== 2) return 'Name both cities of the pair, in visiting order.';
+  const r = briefOps(c.brief, { start: item.start, end: item.end, destination_city: item.cities.length ? '' : item.destination_city, origin_city: item.origin_city }, c.data.places, c.data.config);
+  if ('error' in r) return r.error;
+  const ops = r.ops.filter((o) => ['dates', 'destination', 'origin'].includes(o.field));
+  let next = r.brief;
+  if (item.cities.length === 2) {
+    const keys = item.cities.map((w) => cityKey(c.data.places, w));
+    const bad = keys.findIndex((k) => !k.key);
+    if (bad >= 0) return keys[bad].options ? `"${item.cities[bad]}" could be ${keys[bad].options.join(' or ')}: ask which.` : `We can't plan "${item.cities[bad]}" yet.`;
+    const pair = keys.map((k) => k.key as string);
+    if (pair.join('+') !== c.brief.cities.map((x: any) => x.value).join('+')) {
+      const op = { field: 'cities', value: pair.map((k) => ({ value: k })) };
+      try { next = setBriefField(next, op.field, op.value, c.data.places); } catch { return 'That pair of cities could not be planned.'; }
+      ops.push(op);
+    }
+  }
+  if (!ops.length) return 'Those are the dates and places of the trip on screen: nothing would change.';
+  const why = searchBlocker(c, next);
+  if (why) return blocked(why);
+  const cities = Array.isArray(next.cities) && next.cities.length > 1 ? next.cities.map((x: any) => x.value).join('+') : String(next.destination?.value || '');
+  const l = versionLabel(c.brief, next, c.data.places);
+  return { ops, label: l.label, sub: l.sub, start: String(next.dates?.start || ''), end: String(next.dates?.end || ''), dest: cities, from: String(next.origin?.value || ''), input: item, brief: next };
+}
 export type ActStep = { ref: string; op: string; value: string; label: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). recheck: the same trip, fresh prices. */
 export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[]; versions?: VersionAdd[]; note?: string; input?: any; dates?: ProposalDates | null };
@@ -67,7 +107,7 @@ export type Proposal = { id: string; chips: string[]; ops: { field: string; valu
  * proposal that moves the dates carries them, code-made, so the page draws them on a calendar under the reply: the
  * trip on screen and each proposed range (its label). The traveler may adjust a range there (amendProposal) before the yes.
  */
-export type ProposalDates = { current: { start: string; end: string }; proposed: { start: string; end: string; label: string }[]; kind: 'versions' | 'trip' };
+export type ProposalDates = { current: { start: string; end: string }; proposed: { start: string; end: string; label: string; index?: number }[]; kind: 'versions' | 'trip' };
 /** A destructive control the model asked about (remove a trip, clear the list, sign out), kept until the traveler's yes (or 30 min). */
 export type Confirm = { id: string; steps: ActStep[]; what: string; at: number; used: boolean };
 
@@ -554,7 +594,8 @@ export function proposalDates(brief: any, p: Proposal, places: any = null): Prop
   if (!d || !d.start || !d.end) return null;
   const current = { start: String(d.start), end: String(d.end) };
   if (Array.isArray(p.versions) && p.versions.length) {
-    const proposed = p.versions.filter((v) => v.start && v.end && !(v.start === current.start && v.end === current.end)).map((v) => ({ start: v.start, end: v.end, label: v.label }));
+    // The calendar is for new dates only (Kamal): a version of another place on the same dates has none.
+    const proposed = p.versions.map((v, index) => ({ v, index })).filter(({ v }) => v.start && v.end && !(v.start === current.start && v.end === current.end)).map(({ v, index }) => ({ start: v.start, end: v.end, label: v.label, ...(index ? { index } : {}) }));
     return proposed.length ? { current, proposed, kind: 'versions' } : null;
   }
   const dated = (p.ops || []).some((o) => o.field === 'dates' || o.field === 'nights');
@@ -578,22 +619,17 @@ export async function amendProposal(c: ToolCtx, p: Proposal, index: number, star
   const at = c.now ? c.now() : Date.now();
   let next: Proposal;
   if (Array.isArray(p.versions) && p.versions.length) {
-    const v = p.versions[index];
-    if (!v) return 'That version is not in the proposal.';
-    const r = briefOps(c.brief, { start, end, destination_city: v.dest && v.dest !== c.brief.destination?.value ? v.dest : '' }, c.data.places, c.data.config);
-    if ('error' in r) return r.error;
-    const ops = r.ops.filter((o) => o.field === 'dates' || o.field === 'destination');
-    if (!ops.length) return 'Those are the dates of the trip on screen.';
-    const why = searchBlocker(c, r.brief);
-    if (why) return `That would leave the trip unsearchable: ${why}.`;
-    const t = { start: String(r.brief.dates?.start || ''), end: String(r.brief.dates?.end || ''), dest: String(r.brief.destination?.value || '') };
+    const v0 = p.versions[index];
+    if (!v0) return 'That version is not in the proposal.';
+    const got = versionFromItem(c, { ...(v0.input || { destination_city: '', cities: [], origin_city: '' }), start, end });
+    if (typeof got === 'string') return got.replace(/^Those are the dates and places/, 'Those are the dates');
+    const { brief: _b, ...t } = got;
     const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
-    const placeName = cityName(c.data.places, t.dest).toLowerCase();
+    const placeName = t.dest.split('+').map((k) => cityName(c.data.places, k)).join(' + ').toLowerCase();
     const same = list.find((x: any) => x.dates === `${t.start} to ${t.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
     if (same) return `${same.label} is already a version of this trip.`;
-    if (p.versions.some((x, i) => i !== index && x.start === t.start && x.end === t.end && x.dest === t.dest)) return 'Those dates are already in this proposal.';
-    const l = versionLabel(c.brief, r.brief, c.data.places);
-    const versions = p.versions.map((x, i) => (i === index ? { ops, label: l.label, sub: l.sub, start: t.start, end: t.end, dest: t.dest } : x));
+    if (p.versions.some((x, i) => i !== index && x.start === t.start && x.end === t.end && x.dest === t.dest && x.from === t.from)) return 'Those dates are already in this proposal.';
+    const versions = p.versions.map((x, i) => (i === index ? t : x));
     const left = Math.min(c.searchesLeft, c.versionsLeft ?? c.searchesLeft);
     next = { ...p, id: randomUUID(), at, used: false, versions, chips: versions.map((x) => `${x.label}${x.sub && x.sub !== 'Same dates' ? `, ${x.sub.toLowerCase()}` : ''}`), note: versionsAsk(versions.map((x) => x.label), Math.max(0, left - versions.length)) };
   } else {
@@ -779,9 +815,9 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     // UX-2 (H6): versions still waiting for a yes stay in the proposal ("…the week after too": one proposal names
     // both), unless the traveler's words replace them (the model says so: keep_waiting false). Code merges them.
     const waiting = input.keep_waiting === false ? [] : (c.waitingVersions || []);
-    const fromWaiting = waiting.map((w) => ({ start: w.start, end: w.end, destination_city: w.dest && w.dest !== c.brief.destination?.value ? w.dest : '' }));
-    const key = (x: any) => `${x.start}|${x.end}|${x.destination_city || ''}`;
-    const items = [...fromWaiting, ...asked.filter((x: any) => !fromWaiting.some((w) => key(w) === key({ start: String(x?.start || ''), end: String(x?.end || ''), destination_city: String(x?.destination_city || '').trim() })))];
+    const fromWaiting = waiting.map((w) => w.input || { start: w.start, end: w.end, destination_city: '', cities: [], origin_city: '' });
+    const key = (x: any) => `${x?.start || ''}|${x?.end || ''}|${String(x?.destination_city || '').trim()}|${(Array.isArray(x?.cities) ? x.cities : []).join('+')}|${String(x?.origin_city || '').trim()}`;
+    const items = [...fromWaiting, ...asked.filter((x: any) => !fromWaiting.some((w) => key(w) === key(x)))];
     if (!asked.length) return err('Say the dates (or the place) of each version to add.', label);
     if (items.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions${fromWaiting.length ? ` (${fromWaiting.length} already wait for their yes: ${waiting.map((w) => w.label).join(', ')})` : ''}. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
     const have = Math.max(1, list.length);
@@ -793,21 +829,15 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (c.searchesLeft < items.length) return err("Today's search limit is reached; it resets at midnight UTC. Nothing was searched.", label);
     const out: VersionAdd[] = [];
     for (const it of items) {
-      const dest = typeof it?.destination_city === 'string' ? it.destination_city.trim() : '';
-      if (dest && c.result.multi) return err('On a 2-city trip a version changes the dates only (another city comes later). Offer other dates instead.', label);
-      const r = briefOps(c.brief, { start: String(it?.start || ''), end: String(it?.end || ''), destination_city: dest }, c.data.places, c.data.config);
-      if ('error' in r) return err(r.error, label);
-      const ops = r.ops.filter((o) => o.field === 'dates' || o.field === 'destination');
-      if (!ops.length) return err('Those are the dates and place of the trip on screen: nothing would change.', label);
-      const why = searchBlocker(c, r.brief);
-      if (why) return err(blocked(why), label);
-      const t = { start: String(r.brief.dates?.start || ''), end: String(r.brief.dates?.end || ''), dest: String(r.brief.destination?.value || '') };
-      const placeName = cityName(c.data.places, t.dest).toLowerCase();
-      const same = list.find((x: any) => x.dates === `${t.start} to ${t.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
+      // UX-2 (Kamal: compare places): dates, another place (1 city, or another pair on 2 cities) or another home city.
+      const v = versionFromItem(c, it);
+      if (typeof v === 'string') return err(v.startsWith('That would leave') ? v : v, label);
+      const placeName = v.dest.split('+').map((k) => cityName(c.data.places, k)).join(' + ').toLowerCase();
+      const same = list.find((x: any) => x.dates === `${v.start} to ${v.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
       if (same) return err(`${named(same)} is already a version of this trip. Say "go with ${same.label}" to see it, or name other dates.`, label);
-      if (out.some((x) => x.start === t.start && x.end === t.end && x.dest === t.dest)) continue; // named twice (or already waiting): once
-      const l = versionLabel(c.brief, r.brief, c.data.places);
-      out.push({ ops, label: l.label, sub: l.sub, start: t.start, end: t.end, dest: t.dest });
+      if (out.some((x) => x.start === v.start && x.end === v.end && x.dest === v.dest && x.from === v.from)) continue; // named twice (or already waiting): once
+      const { brief: _b, ...keep } = v;
+      out.push(keep);
     }
     if (out.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
     if (have + out.length > VERSIONS_MAX) return err(`This trip has ${have} version${have === 1 ? '' : 's'}; at most ${VERSIONS_MAX} fit side by side, so ${out.length} more would be too many. Nothing was searched. Ask which to search${list.length > 1 ? ', or which to drop first' : ''}.`, label);
@@ -828,7 +858,7 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
       label,
       content: {
         proposal_id: id,
-        versions: out.map((x) => ({ label: x.label, sub: x.sub, dates: fmtDateRange(x.start, x.end), ...(x.dest !== c.brief.destination?.value ? { place: cityName(c.data.places, x.dest) } : {}) })),
+        versions: out.map((x) => ({ label: x.label, sub: x.sub, dates: fmtDateRange(x.start, x.end), ...(x.dest !== (Array.isArray(c.brief.cities) && c.brief.cities.length > 1 ? c.brief.cities.map((y: any) => y.value).join('+') : c.brief.destination?.value) ? { place: x.dest.split('+').map((k) => cityName(c.data.places, k)).join(' + ') } : {}), ...(x.from && x.from !== c.brief.origin?.value ? { from: cityName(c.data.places, x.from) } : {}) })),
         new_searches: out.length, searches_left_today: left,
         ...(c.waitingVersions && c.waitingVersions.length && input.keep_waiting !== false ? { kept_waiting: c.waitingVersions.map((w) => w.label) } : {}),
         note: `Nothing is searched yet. In one or two sentences name every version above (its dates, and the place if it changes; all of them, the ones that were already waiting too) and say they sit next to the trip on screen, which stays as it is. Don't ask the question yourself and never say "search again": the page adds its own question under your reply ("${note}") and a calendar of the dates, where they can move them before their yes. versions_said = exactly these versions. If their next message says yes, call run_search with this proposal_id.`,

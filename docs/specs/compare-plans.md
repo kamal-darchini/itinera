@@ -4,6 +4,8 @@ _Owner: PM (designer's eye), for Kamal and the PL. 2026-11-22. Status: **proposa
 
 Kamal: "compare dates … same plan the week after, or same dates another destination … that's how people plan their trips, play with dates, maybe even destinations, and compare across the plans."
 
+**Update (UX-2, 2026-11-22, decision #102).** (1) Kamal: "changing locations starts a totally new search. AI should ask if user wants to compare, and if yes, keep the new search (although the destinations are different) in the compare format." Another place (a destination, a city of a 2-city trip, or where they fly from) is a version when their words say compare ("what about Barcelona too?"), a replacement when they say replace ("instead of Lisbon, let's do Barcelona"), and otherwise the chat asks one short question first ("Compare Barcelona with your Lisbon trip, or replace it?") with two reply buttons, Compare and Replace, changing nothing. Places are now allowed on 2-city trips too: another city pair, one city instead of two, or another home city; the board keeps its rows aligned (a Place row; each city's hotel, nights and cancellation named; a cell that doesn't apply says "—"). Still a proposal and one typed or tapped yes before the paid search, ≤ 4 versions a trip, one row in Your trips. (2) Kamal: "when user directs AI to search for new dates, AI opens a calendar for user to visualize the dates": a proposal that moves the dates (a version, or the trip's own dates) shows them on a small calendar under the reply (the trip in grey, the new dates in ink, the days you fly circled, the hotel nights marked), where the traveler can move them before the yes ("Yes, add it →" is a tapped yes). Places get no calendar (their dates don't move). (3) A follow-up joins the versions still waiting for a yes ("…and the week after too": one proposal of both).
+
 ## The idea in four lines
 1. Every "what if" becomes a **version** of the same trip: other dates, another length, another place. (We say "version" because "plan" already means the three plans and Your plan.)
 2. Versions start in the chat. The AI turns the words into the change, says it, and searches only after a typed yes.
@@ -25,7 +27,7 @@ Kamal: "compare dates … same plan the week after, or same dates another destin
 
 ## 2 · How a version starts
 - **By chat (the main way).** The chat proposes, as today's `propose_brief_change` does, and the proposal names each version and what it takes: "Two new searches, next to this plan: Tue Sep 28 – Tue Oct 5, and the week after, Fri Oct 8 – Fri Oct 15. Search both?" Under it, the code-made line reads "2 new searches · 96 left today". A typed yes runs them (G1), and one yes covers a named batch of up to 3. The version on screen stays usable while the others search. Their progress shows in their tiles and in the chat's progress turn, never over the page.
-- **Add or replace?** The AI reads the words. "What if / and / compare / also" adds a version. "Change it to / make it" replaces, as today (the old run stays reachable by undo). When it is unclear, it adds: nothing is lost, and "drop it" removes it (Q3).
+- **Add or replace?** The AI reads the words. "What if / and / compare / also" adds a version. "Change it to / make it" replaces, as today (the old run stays reachable by undo). When it is unclear, it adds: nothing is lost, and "drop it" removes it (Q3). **UX-2 (#102):** for another place, when it is unclear, the AI asks first ("Compare X with your Y trip, or replace it?", reply buttons Compare / Replace).
 - **The AI offers, it never spends.** The AI may offer once per trip, after the plans land, at most 2 versions in one sentence. It offers when the traveler's words leave room: a date window it read ("late Feb or early March"), dates they didn't type, or places named as alternatives ("Lisbon or Barcelona"). The evidence is the free cached fares (Aviasales, up to 48 h old, economy, 1 city): "Fares from Sep 28 look about $240 lower for two (cached). Want me to price Sep 28 – Oct 5 next to this one?" It offers only what the evidence supports and the words allow, and a no is remembered. In phase 1, today's nearby-dates offer (±2 days) becomes "add a version" instead of a replacement. Wider offers come in phase 2.
 - **Nothing on the page starts a version:** no "+", no date picker. A version is a request with meaning ("3 days earlier"), and words carry that better than a form. Once there are 2 or more versions, the page gains exactly **two controls**: the tiles (one radio group, one Tab stop, arrows move) and one text control, **Side by side / Close**. Removing, reordering, renaming and re-pricing are chat only, and `act` sees the tiles. A traveler who never compares sees no new control.
 
@@ -119,7 +121,7 @@ Each version is a normal search of the changed trip. It needs no new reading, be
 
 ## 6 · Phasing
 **Phase 1 (≈ 2 builds, desktop 1280–1520):**
-- Versions started by chat: dates (both ends, one end, length, week before or after) and same dates in another place (1 city; on 2 cities, dates only). Batches of up to 3 run on one yes.
+- Versions started by chat: dates (both ends, one end, length, week before or after) and same dates in another place (1 city; on 2 cities, dates only; **UX-2, #102: on 2 cities another city pair, one city, or another home city too**). Batches of up to 3 run on one yes.
 - The strip and the board: choose, close, remove by chat, carry-over of picks, and the 4 tile states (mock).
 - Nearby-dates offers add a version.
 - Saving: the trip with its versions, one row in Your trips, one thread; the share link opens the version on screen.
@@ -129,7 +131,7 @@ Each version is a normal search of the changed trip. It needs no new reading, be
 - AI offers beyond ±2 days: the week before or after, and places the traveler named as alternatives, from cached fares and the reading.
 - The price calendar section.
 - Sharing the board.
-- 2-city structure as versions: another city, the order, the nights split.
+- 2-city structure as versions: another city, the order, the nights split. (Another city or pair, and another home city: done in UX-2, #102; the nights split and the order are still to come.)
 - "Check prices again" for all versions at once (asks first; N searches).
 
 **Acceptance (phase 1; stubbed model and fixtures unless said):**

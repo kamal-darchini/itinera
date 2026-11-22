@@ -96,8 +96,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // Decision #93 adds go_to, plan_trip and the "what did they mean" line; #94 adds act: still a cached prefix (a cache read is 0.1×).
   // Approved item 6 adds arrange (~550 tokens) and one prompt line (~100): ≈ $0.00003 a message from the cache.
   // Compare plans (#97) adds versions and line 13 (~520 tokens, cached).
-  // UX-2 adds keep_waiting, "the week after", hotel_nights (#101) and lines 9, 13 and 14 (~260 tokens, cached: ≈ $0.00003 a message).
-  assert.ok(extra <= 4050, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // UX-2 adds keep_waiting, "the week after", hotel_nights (#101), versions of another place (cities, origin_city) and lines 9, 13 and 14 (~400 tokens, cached: ≈ $0.00004 a message).
+  assert.ok(extra <= 4200, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

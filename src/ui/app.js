@@ -5727,7 +5727,7 @@ function opDatesPropWidget(box) {
     opDatesPropWidget(box); opVcalFocus(box, had);
     OP_VCAL.amending = true;
     let r;
-    try { r = await askAmend(OP_VCAL.active, OP_VCAL.sel.start, end); } finally { OP_VCAL.amending = false; }
+    try { r = await askAmend(Number.isInteger(act.index) ? act.index : OP_VCAL.active, OP_VCAL.sel.start, end); } finally { OP_VCAL.amending = false; }
     OP_VCAL.busy = false;
     if (!r.ok) { OP_VCAL.sel = null; OP_VCAL.msg = r.refused || ''; }
     else if (OP_VCAL.sel && OP_VCAL.sel.end) OP_VCAL.sel = null; // both ends set: the proposal says it now
@@ -8261,7 +8261,7 @@ function vsBriefOf(v) {
   const b = S.brief ? JSON.parse(JSON.stringify(S.brief)) : null;
   if (!b) return null;
   if (v.start && v.end) b.dates = { ...(b.dates || {}), start: v.start, end: v.end, nights: nightsBetween(v.start, v.end) };
-  if (v.dest && b.destination) b.destination = { ...b.destination, value: v.dest };
+  if (v.dest && /^[a-z0-9_]+$/.test(v.dest) && b.destination) b.destination = { ...b.destination, value: v.dest };
   return b;
 }
 
@@ -8484,6 +8484,9 @@ function vsLayout(runId) {
   }).catch(() => {});
 }
 
+/** UX-2 (compare places): a version's places: the one destination, or the 2-city pair ("lisbon+porto"), and where from. */
+const vsDestOf = (b) => `${Array.isArray(b && b.cities) && b.cities.length > 1 ? b.cities.map((c) => c.value).join('+') : (b && b.destination && b.destination.value) || ''}${b && b.origin && b.origin.value ? `@${b.origin.value}` : ''}`;
+
 /** The chat's yes: each version is a normal search of its own brief, beside the trip on screen (≤ 2 at once). */
 /** The trip's first search is the first version (v0), once there are versions. */
 function vsEnsureFirst() {
@@ -8491,7 +8494,7 @@ function vsEnsureFirst() {
   const first = S.runId === VS.trip ? S : VS.runs.get(VS.trip);
   const b = (first && first.brief) || S.brief;
   const l = versionLabel(b, b, DATA.places);
-  VS.list.unshift({ id: 'v0', run: VS.trip, label: l.label, sub: VERSION_COPY.first, state: 'landed', start: b.dates && b.dates.start, end: b.dates && b.dates.end, dest: b.destination && b.destination.value, brief: b });
+  VS.list.unshift({ id: 'v0', run: VS.trip, label: l.label, sub: VERSION_COPY.first, state: 'landed', start: b.dates && b.dates.start, end: b.dates && b.dates.end, dest: vsDestOf(b), brief: b });
   if (S.runId === VS.trip) VS.on = 'v0';
 }
 
@@ -8531,7 +8534,7 @@ function vsAdd(adds) {
   for (const a of adds.slice(0, 3)) {
     let brief = S.brief;
     try { for (const o of a.ops || []) brief = setBriefField(brief, o.field, o.value, DATA.places); } catch { continue; }
-    const t = { start: brief.dates && brief.dates.start, end: brief.dates && brief.dates.end, dest: brief.destination && brief.destination.value };
+    const t = { start: brief.dates && brief.dates.start, end: brief.dates && brief.dates.end, dest: vsDestOf(brief) };
     const again = VS.list.find((x) => x.state === 'failed' && x.start === t.start && x.end === t.end && x.dest === t.dest);
     if (!again && VS.list.length >= VERSIONS_MAX) break;
     if (!again && VS.list.some((x) => x.start === t.start && x.end === t.end && x.dest === t.dest)) continue;

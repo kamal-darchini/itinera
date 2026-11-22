@@ -107,7 +107,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[] };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[] };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -123,7 +123,9 @@ export function readReply(text: string): AskReply | null {
   // UX-2 (H6): the versions the reply says it proposed or started (checked against the tools: versionsBacked).
   const day = (v: any) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
   const vs = Array.isArray(raw.versions_said) ? raw.versions_said.filter((v: any) => v && day(v.start) && day(v.end)).slice(0, 6).map((v: any) => ({ start: v.start, end: v.end })) : [];
-  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}) };
+  // UX-2 (Kamal: compare places): reply buttons for a choice the reply asks (plain words, ≤ 3, ≤ 24 characters each).
+  const choices = Array.isArray(raw.choices) ? [...new Set(raw.choices.filter((x: any) => typeof x === 'string').map((x: string) => x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x: string) => x && x.length <= 24))].slice(0, 3) as string[] : [];
+  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}) };
 }
 
 /**
@@ -381,7 +383,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, ...(onePage && reply.choices && !ctx.proposal && !ctx.actions.length ? { choices: reply.choices } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
 }

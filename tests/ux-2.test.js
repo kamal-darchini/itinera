@@ -22,6 +22,7 @@ import { boardModel } from '../src/ui/versions.js';
 import { systemPrompt } from '../lib/intake/schema.ts';
 import { pageControls } from '../src/ui/act.js';
 import { installFakeDom } from './fake-dom.js';
+import { readTrips } from '../src/ui/trips.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';
 
 const DATA = { config, places, airports, offers };
@@ -48,7 +49,7 @@ function backend(script, o = {}) {
       asks.push(JSON.parse(JSON.stringify(body)));
       const step = script(body, asks.length - 1);
       if (step.raw) return { ok: true, body: step.raw };
-      return { ok: true, body: { parts: [{ text: step.text || 'Done.', source: 'trip' }], cites: [], actions: step.actions || [], proposal: step.proposal || null, tools: [], ...(step.heard ? { heard: step.heard } : {}) } };
+      return { ok: true, body: { parts: [{ text: step.text || 'Done.', source: 'trip' }], cites: [], actions: step.actions || [], proposal: step.proposal || null, tools: [], ...(step.heard ? { heard: step.heard } : {}), ...(step.choices ? { choices: step.choices } : {}) } };
     };
   }
   return { b, searches, asks };
@@ -428,4 +429,60 @@ test('Calendar, 2 cities: the new dates show each city\'s hotel nights (the trip
     assert.match(cls('2027-03-05'), /\bcur\b/, 'the trip on screen in grey');
     assert.equal(x.searches.length, 0);
   } finally { x.dom.restore(); }
+});
+
+// ---- Another place (Kamal: "AI should ask if user wants to compare, and if yes, keep the new search … in the compare format") ----
+
+test('Places: the chat asks "Compare or replace?" with two reply buttons; a tap is their answer, said in their words', async () => {
+  const x = onResults({ script: (body) => (body.message === 'Compare'
+    ? reply('I can add Porto next to this trip.', [], { proposal: { id: PID, chips: ['Porto'], note: 'Add Porto to compare? This runs one more search.' } })
+    : reply('Compare Porto with your Lisbon trip, or replace it?', [], { choices: ['Compare', 'Replace'] })) });
+  try {
+    send('Porto?');
+    await until(() => document.querySelectorAll('#askLog [data-askchoice]').length === 2, 'the reply buttons');
+    assert.deepEqual([...document.querySelectorAll('#askLog [data-askchoice]')].map((b) => b.textContent), ['Compare', 'Replace']);
+    click($('#askLog [data-askchoice="Compare"]'), 'Compare');
+    await until(() => x.asks.length === 2, 'their answer');
+    assert.equal(x.asks[1].message, 'Compare');
+    assert.ok(turns().includes('Compare'), 'said as their words');
+    await until(() => /Add Porto to compare\?/.test(document.getElementById('askLog').textContent), 'the proposal');
+    assert.equal(document.querySelectorAll('#askLog [data-askchoice]').length, 0, 'the buttons go with the answer');
+    assert.equal($('#askLog .opvcal'), null, 'no calendar: the dates stay the same');
+    assert.equal(x.searches.length, 0, 'nothing searched before the yes');
+  } finally { x.dom.restore(); }
+});
+
+test('Places: a version of another place lands beside the trip; Your trips keeps one row for the trip with its versions', async () => {
+  const x = onResults();
+  try {
+    const hooks = opAskHooks();
+    const VS = versionsTestState();
+    hooks.versions({ type: 'versions', do: 'add', add: [{ ops: [{ field: 'destination', value: 'porto' }], label: 'Porto', sub: 'Same dates', start: LISBON_DATES.start, end: LISBON_DATES.end, dest: 'porto' }] });
+    await until(() => VS.list.length === 2 && VS.list.every((v) => v.state !== 'searching'), 'the version lands');
+    assert.equal(x.searches.length, 1);
+    assert.equal(x.searches[0].destination.value, 'porto', 'a search of the same trip with another place');
+    const mine = readTrips(sessionStorage).filter((t) => t.run_id === RUN || (t.versions && t.versions.open === x.S.runId));
+    assert.equal(mine.length, 1, 'one row for the trip');
+    assert.equal(mine[0].versions.n, 2);
+    hooks.versions({ type: 'versions', do: 'board' });
+    await tick(5);
+    const place = [...document.querySelectorAll('#sec-versions .vrl')].find((r) => r.textContent === 'Place');
+    assert.ok(place, 'a Place row on the board');
+  } finally { x.dom.restore(); }
+});
+
+test('Places, 2 cities: another city pair on the board keeps its rows aligned, each city named; what doesn\'t apply says "—"', () => {
+  const plan = (a, b2) => ({ total: 3000, per: 1500, flights: [{ airline: 'TAP', directions: [{ dep: '2027-03-03T07:05', arr: '2027-03-04T08:15', stops: 1 }] }, { airline: 'TAP', directions: [{ dep: '2027-03-10T09:00', arr: '2027-03-10T15:00', stops: 1 }] }], stays: [{ name: a, nights: 3, cancellation: { free: true, deadline: '2027-02-28' } }, { name: b2, nights: 3, cancellation: { free: false } }], kept: { flight: false, hotel: false }, basis: 'Recommended' });
+  const brief = (c1, c2) => ({ dates: { start: '2027-03-03', end: '2027-03-10', nights: 7 }, travelers: { adults: 2, children: [] }, destination: { value: c1 }, cities: [{ value: c1, nights: 4 }, { value: c2, nights: 3 }], origin: { value: 'seattle' } });
+  const m = boardModel([
+    { id: 'v0', label: 'Mar 3 – 10', on: true, state: 'landed', plan: plan('Casa Graça', 'Bolhão Flat'), brief: brief('lisbon', 'porto') },
+    { id: 'v1', label: 'Paris + Porto', sub: 'Same dates', state: 'landed', plan: plan('Hôtel du Marais', 'Bolhão Flat'), brief: brief('paris', 'porto') },
+    { id: 'v2', label: 'Lisbon + Paris', sub: 'Same dates', state: 'searching', plan: null, brief: brief('lisbon', 'paris') },
+  ], { places, now: NOW });
+  const row = (k) => m.rows.find((r) => r.key === k);
+  assert.deepEqual(row('place').cells.map((c) => c.main), ['Lisbon + Porto', 'Paris + Porto', 'Lisbon + Paris']);
+  assert.deepEqual(row('hotel').cells.map((c) => c.main), ['Lisbon: Casa Graça · Porto: Bolhão Flat', 'Paris: Hôtel du Marais · Porto: Bolhão Flat', '—']);
+  assert.deepEqual(row('dates').cells.map((c) => c.sub), ['Lisbon 3 nights · Porto 3 nights', 'Paris 3 nights · Porto 3 nights', '7 nights away']);
+  assert.equal(row('cancel').cells[0].main, 'Lisbon: free until Feb 28 · Porto: non-refundable', 'L10: whose terms they are');
+  assert.deepEqual(m.rows.map((r) => r.cells.length), m.rows.map(() => 3), 'every row has a cell per column');
 });

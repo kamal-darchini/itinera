@@ -103,7 +103,7 @@ export function askStateHtml(kind) {
 export function askLogHtml(state) {
   const turns = state.turns || [];
   // One page: the last turn may carry a component (a trip-check question, the theme picker), mounted by the page.
-  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}`)).join('');
+  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}${Array.isArray(t.choices) && t.choices.length && i === turns.length - 1 && !state.pending ? `<div class="askchoices" role="group" aria-label="Your answer">${t.choices.map((c) => `<button type="button" class="btn sm ghost askchoice" data-askchoice="${askEsc(c)}">${askEsc(c)}</button>`).join('')}</div>` : ''}`)).join('');
   const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
@@ -778,6 +778,8 @@ async function askTakeReply(b, c, message) {
   // UX-2 (Kamal: "AI opens a calendar for user to visualize the dates"): a proposal that moves the dates shows them on a
   // calendar under the reply (the page's own component), where the traveler can adjust them before the yes.
   if (ASK.one && b.proposal && b.proposal.dates && ASK.hooks.mountWidget) turn.widget = 'datesprop';
+  // UX-2 (Kamal: compare places): a choice the reply asks ("Compare" / "Replace") as reply buttons under it.
+  if (ASK.one && Array.isArray(b.choices) && b.choices.length) turn.choices = b.choices.slice(0, 3).map((x) => String(x).slice(0, 24));
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
@@ -815,7 +817,10 @@ function askAgain() {
 }
 function askAgainClick(e) {
   const t = e.target && e.target.closest ? e.target.closest('[data-askact="again"]') : null;
-  if (t) { e.preventDefault(); askAgain(); }
+  if (t) { e.preventDefault(); askAgain(); return; }
+  // UX-2: a reply button ("Compare" / "Replace") is the traveler's answer, said in their words.
+  const c = e.target && e.target.closest ? e.target.closest('[data-askchoice]') : null;
+  if (c && !ASK.pending) { e.preventDefault(); askSend(c.getAttribute('data-askchoice')); }
 }
 
 /** resend: words sent for the traveler (Try again, a tapped reply); extra: what goes with them (UX-2: tap_yes). */

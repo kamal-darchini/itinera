@@ -1033,6 +1033,19 @@ export function setBriefField(brief, field, value, places) {
       const d = places.cities[b.destination.value];
       b.anchor = a ? { value: a.name, mark: 'set', said: null } : { value: d ? d.anchor || d.name : null, mark: 'default', said: null };
     }
+  } else if (field === 'cities') {
+    // UX-2 (Kamal: compare places): another city pair for a 2-city trip, in visiting order ([{ value }] or keys);
+    // each position keeps its nights unless given, and the way between stays as it was answered.
+    const prev = Array.isArray(b.cities) ? b.cities : [];
+    b.cities = value.map((v, i) => {
+      const key = typeof v === 'string' ? v : v.value;
+      const pc = places.cities[key] || {};
+      const nights = v && Number.isInteger(v.nights) ? v.nights : prev[i] ? prev[i].nights : null;
+      return { value: key, nights, mark: 'set', anchor: { value: pc.anchor || pc.name || key, mark: 'default' } };
+    });
+    b.destination = { value: b.cities[0].value, mark: 'set', ambiguous: null };
+    const d0 = places.cities[b.cities[0].value] || {};
+    if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d0.anchor || d0.name || b.cities[0].value, mark: 'default', said: null };
   } else if (field === 'city_nights') {
     // Loop 7: "4 in Lisbon, 3 in Porto" from the nights question (value = [4, 3]).
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));

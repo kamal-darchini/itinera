@@ -103,7 +103,7 @@ export function askStateHtml(kind) {
 export function askLogHtml(state) {
   const turns = state.turns || [];
   // One page: the last turn may carry a component (a trip-check question, the theme picker), mounted by the page.
-  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}`)).join('');
+  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}${Array.isArray(t.choices) && t.choices.length && i === turns.length - 1 && !state.pending ? `<div class="askchoices" role="group" aria-label="Your answer">${t.choices.map((c) => `<button type="button" class="btn sm ghost askchoice" data-askchoice="${askEsc(c)}">${askEsc(c)}</button>`).join('')}</div>` : ''}`)).join('');
   const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
@@ -463,6 +463,7 @@ export function askOpenThread(runId) {
   const own = newer ? pulled.turns : kept;
   const carry = ASK.key === key && ASK.base && ASK.base.key === key ? ASK.turns.slice(ASK.base.n) : [];
   ASK.prog = null;
+  askSwapChanges(ASK.key, key); // UX-2 (H7): only this trip's changes go with its conversation
   ASK.key = key;
   ASK.turns = [...own, ...carry].slice(-ASK_KEEP);
   ASK.base = { key, n: Math.max(0, ASK.turns.length - carry.length) };
@@ -661,6 +662,22 @@ function askChanges() {
 function askKeepChanges(list) {
   try { window.sessionStorage.setItem(ASK_CHANGES_KEY, JSON.stringify(list.slice(-6))); } catch { /* the list is a nicety */ }
 }
+/**
+ * UX-2 (H7): the chat's changes belong to one trip's conversation. When the conversation moves to another trip
+ * (a fresh start, a saved trip opened, back to the trip left), the list it leaves is kept with that conversation
+ * and the one it moves to comes back (none for a new trip): the model never hears another trip's changes
+ * (live: a new 2-city trip was told "Earlier you already tried the week after", from the Lisbon trip before).
+ * A conversation that follows onto a new run of the same trip (a new search) keeps its list, so undo still works.
+ */
+function askSwapChanges(from, to) {
+  if (from === to || !from) return; // the first route after a reload keeps the tab's list (undo works after a reload)
+  try {
+    const store = window.sessionStorage;
+    if (from) store.setItem(`${ASK_CHANGES_KEY}:${from}`, JSON.stringify(askChanges()));
+    const back = to ? store.getItem(`${ASK_CHANGES_KEY}:${to}`) : null;
+    store.setItem(ASK_CHANGES_KEY, back || '[]');
+  } catch { /* the list is a nicety */ }
+}
 
 /**
  * Apply the reply's actions with the page's own code. The chat's changes are a stack in the tab
@@ -689,7 +706,10 @@ async function askApply(actions, c) {
     // One page: go_to moves the page (its undo is a function, and plain data for after a reload).
     // "Back to my results" after a fresh start takes that start off the stack instead of adding a move.
     else if (a.type === 'go' && ASK.hooks.go) {
+      askKeepChanges(list);
+      const key0 = ASK.key;
       const r = ASK.hooks.go(a.place, a.view || '', Number.isInteger(a.back) ? { back: a.back } : {}) || {};
+      if (ASK.key !== key0) list = askChanges(); // UX-2 (H7): the page moved to another trip's conversation
       if (r.note) notes.push(r.note);
       if (r.back) {
         let i = list.length - 1;
@@ -725,9 +745,12 @@ async function askApply(actions, c) {
       const last = list.pop();
       if (!last) continue;
       const fn = ASK.undo.get(last.id);
+      askKeepChanges(list);
+      const key0 = ASK.key;
       if (fn) { fn(); ASK.undo.delete(last.id); }
       else if (last.kind === 'brief' && last.from_run) ASK.hooks.reopenRun(last.from_run);
       else if (ASK.hooks.revert) ASK.hooks.revert(last);
+      if (ASK.key !== key0) list = askChanges(); // UX-2 (H7): undoing a fresh start brings back that trip's own list
     }
   }
   askKeepChanges(list);
@@ -758,6 +781,11 @@ function askPageNow() {
 /** A reply: its turn in the conversation, its actions applied by the page. → what is left to do on the page it moved to ('' = nothing). */
 async function askTakeReply(b, c, message) {
   const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
+  // UX-2 (Kamal: "AI opens a calendar for user to visualize the dates"): a proposal that moves the dates shows them on a
+  // calendar under the reply (the page's own component), where the traveler can adjust them before the yes.
+  if (ASK.one && b.proposal && b.proposal.dates && ASK.hooks.mountWidget) turn.widget = 'datesprop';
+  // UX-2 (Kamal: compare places): a choice the reply asks ("Compare" / "Replace") as reply buttons under it.
+  if (ASK.one && Array.isArray(b.choices) && b.choices.length) turn.choices = b.choices.slice(0, 3).map((x) => String(x).slice(0, 24));
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
@@ -795,10 +823,14 @@ function askAgain() {
 }
 function askAgainClick(e) {
   const t = e.target && e.target.closest ? e.target.closest('[data-askact="again"]') : null;
-  if (t) { e.preventDefault(); askAgain(); }
+  if (t) { e.preventDefault(); askAgain(); return; }
+  // UX-2: a reply button ("Compare" / "Replace") is the traveler's answer, said in their words.
+  const c = e.target && e.target.closest ? e.target.closest('[data-askchoice]') : null;
+  if (c && !ASK.pending) { e.preventDefault(); askSend(c.getAttribute('data-askchoice')); }
 }
 
-async function askSend(resend) {
+/** resend: words sent for the traveler (Try again, a tapped reply); extra: what goes with them (UX-2: tap_yes). */
+async function askSend(resend, extra = null) {
   if (ASK.pending || (!ASK.live && !ASK.one)) return;
   const input = askById('askIn');
   const typed = String((input && input.value) || '').trim();
@@ -838,7 +870,7 @@ async function askSend(resend) {
   if (asked && asked.note) ASK.hooks.reserve(asked);
   const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;
-  try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), askToday(), askPageNow())); } catch { res = { offline: true }; }
+  try { res = await ASK.backend.ask({ ...askRequest(c, prior, message, askChanges(), askToday(), askPageNow()), ...(extra || {}) }); } catch { res = { offline: true }; }
   if (token !== ASK.token) { unreserve(); return; }
   ASK.pending = false;
   if (res && res.ok) {
@@ -990,7 +1022,7 @@ export function askRouteOne() {
     if (fresh && store) { try { store.removeItem(key); } catch { /* blocked storage */ } }
     const kept = store && !fresh ? askLoad(store, key) : [];
     const follows = ASK.turns.length > 0;
-    if (!follows) ASK.turns = kept;
+    if (!follows) { ASK.turns = kept; askSwapChanges(ASK.key, key); } // UX-2 (H7): another conversation, its own changes
     // North-star #7: the conversation that led to a trip is now that trip's own; the tab's waiting copy
     // goes (a reload of the trip later draws the trip's thread, not this older start).
     else if (c.runId && store && ASK.key === askKey(null)) { try { store.removeItem(ASK.key); store.removeItem(`${ASK.key}.at`); } catch { /* blocked storage */ } }
@@ -1202,6 +1234,8 @@ export function askFreshThread(withLast = true) {
   ASK.prog = null; // a search the page left goes on without its lines (north-star #6)
   ASK.token += 1; // a reply still on its way belongs to the old conversation
   ASK.pending = false;
+  askSwapChanges(ASK.key, askKey(null)); // UX-2 (H7): the trip left keeps its changes; the new start has none
+  try { window.sessionStorage.removeItem(`${ASK_CHANGES_KEY}:${askKey(null)}`); window.sessionStorage.setItem(ASK_CHANGES_KEY, '[]'); } catch { /* a nicety */ }
   ASK.key = askKey(null);
   ASK.turns = carry;
   ASK.base = null;
@@ -1218,6 +1252,7 @@ export function askThreadFor(runId, withLast = true) {
   const kept = store ? askLoad(store, askKey(runId)) : [];
   const carry = withLast ? askLastExchange() : [];
   ASK.prog = null;
+  askSwapChanges(ASK.key, askKey(runId)); // UX-2 (H7): that trip's own changes come back with its thread
   ASK.key = askKey(runId);
   ASK.turns = [...kept.map((t) => ({ ...t, widget: undefined })), ...carry].slice(-ASK_KEEP);
   // North-star #7: what came from the tab, so a newer copy from the store (askOpenThread) can take its place.
@@ -1225,6 +1260,41 @@ export function askThreadFor(runId, withLast = true) {
   ASK.status = '';
   askSaveNow();
   askDraw();
+}
+
+/** UX-2: the proposal waiting for the yes (the last reply's), or null. */
+export function askProposalNow() {
+  const last = ASK.turns[ASK.turns.length - 1];
+  return ASK.started && last && last.role === 'itinera' && last.proposal ? last.proposal : null;
+}
+
+/**
+ * UX-2: the traveler moved a proposed range on the calendar: the server amends the proposal (code, no model, nothing
+ * searched) and the reply's turn takes the new one (its id, chips, line, dates), so their yes runs exactly what the
+ * calendar shows. → { ok, proposal } or { ok: false, refused } (the reason in plain words).
+ */
+export async function askAmend(index, start, end) {
+  const last = ASK.turns[ASK.turns.length - 1];
+  const p = askProposalNow();
+  if (!p || !ASK.live || !ASK.backend) return { ok: false, refused: 'The new dates can be set once the chat is on.' };
+  const c = ASK.hooks.ctx();
+  let res = null;
+  try { res = await ASK.backend.ask({ ...askRequest(c, ASK.turns, 'Adjusting the proposed dates', askChanges(), askToday(), null), amend: { proposal_id: p.id, index, start, end } }); } catch { res = null; }
+  if (ASK.turns[ASK.turns.length - 1] !== last) return { ok: false, refused: '' }; // the conversation moved on
+  const b = res && res.ok ? res.body || {} : null;
+  if (!b || !b.proposal) return { ok: false, refused: (b && b.refused) || 'The new dates could not be set just now.' };
+  const old = p.note;
+  last.proposal = b.proposal;
+  if (old && b.proposal.note) for (const part of last.parts || []) if (part.source === 'note' && part.text === old) part.text = b.proposal.note;
+  askSaveNow();
+  askDraw();
+  return { ok: true, proposal: b.proposal };
+}
+
+/** UX-2: the tapped yes under the calendar: said as their words, answered by code (the server runs exactly that proposal). */
+export function askTapYes(words = 'Yes') {
+  if (!askProposalNow()) return;
+  askSend(words, { tap_yes: true });
 }
 
 /** One page: the traveler's own words in this conversation, oldest first (the trip reading uses them). */

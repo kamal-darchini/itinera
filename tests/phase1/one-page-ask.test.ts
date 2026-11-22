@@ -95,8 +95,10 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   const extra = estTokens({ t: askTools({ onePage: true }), s: askSystemPrompt({ onePage: true }) }) - estTokens({ t: askTools(), s: askSystemPrompt() });
   // Decision #93 adds go_to, plan_trip and the "what did they mean" line; #94 adds act: still a cached prefix (a cache read is 0.1×).
   // Approved item 6 adds arrange (~550 tokens) and one prompt line (~100): ≈ $0.00003 a message from the cache.
-  // Compare plans (#97) adds versions and line 13 (~520 tokens, cached). CABIN-2 adds cabin_fares (switch, compare, a version; ~220, cached).
-  assert.ok(extra <= 4050, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // Compare plans (#97) adds versions and line 13 (~520 tokens, cached).
+  // UX-2 adds keep_waiting, "the week after", hotel_nights (#101), versions of another place (cities, origin_city) and lines 9, 13 and 14 (~400 tokens, cached: ≈ $0.00004 a message).
+  // CABIN-2 adds cabin_fares (switch, compare, a version; ~220 tokens, cached).
+  assert.ok(extra <= 4450, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

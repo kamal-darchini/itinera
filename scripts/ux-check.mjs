@@ -9,6 +9,13 @@
 //   H4  Your plan has its total and Book on screen; below 1100 px the pinned bar and the bottom chat take ≤ 180 px;
 //   H5  the summary, the hotel step and the plan say the same hotel nights;
 //   CLS each walk's layout shift (not from a tap) ≤ 0.02.
+// UX-2 (review 2), with the chat's decisions stubbed at /api/ask (as the server's tools make them; no model call):
+//   H9  the model reads the first message as exploring; the answer to "Pick a week and we'll start the search" starts it;
+//   H10 the flight picked for them is the Recommended card; one tap on another flight stays on Flights and the bar names
+//       the hotel step; M9 the hotel step from the steps bar lands with its first prices above the bar;
+//   M4  the plan's total says what it covers;
+//   H8  a version beside the trip, side by side: the board says the summary's hotel nights.
+//   Calendar (Kamal): a date proposal shows the dates on a calendar in the chat; a tap moves them; nothing searched before the yes.
 //
 //   node scripts/ux-check.mjs [--base http://localhost:3311] [--sizes 1280x800,1440x900,1024x768] [--shots DIR --tag after]
 //
@@ -184,6 +191,182 @@ for (const [w, h] of SIZES) {
     await shot(page, `h5-two-city-plan-${w}`);
     await ctx.close();
   }
+  // ---- UX-2 (review 2): the chat's decisions stubbed at /api/ask (as the server's tools make them; no model call) ----
+  { // H9: the model read the first message as exploring; answering the question that promised the search starts it
+    const { ctx, page } = await newPage(w, h);
+    const asks = await stubAsk(page, (body, i) => (i === 0 ? { parts: [{ text: 'Let me read your trip.', source: 'trip' }], actions: [{ type: 'plan', what: 'Planning your trip', agreed: '', ready: false }], heard: 'trip' } : null));
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, ONE);
+    await waitState(page, ['asking'], 15000);
+    await page.locator('#askLog .dp-week').first().waitFor({ timeout: 8000 }).catch(() => {});
+    const lead = await page.evaluate(() => (document.querySelector('#askLog .opqw .qlead') || { textContent: '' }).textContent);
+    await shot(page, `h9-date-question-${w}`);
+    await page.locator('#askLog .dp-week').first().click();
+    const s = await waitState(page, ['searching', 'results'], 8000);
+    await waitState(page, ['results'], 20000); await page.waitForTimeout(800);
+    const chat = await page.evaluate(() => document.getElementById('askLog').innerText);
+    check(size, 'H9 the answer to "…we\'ll start the search" starts it (model: exploring)', /start the search/.test(lead) && ['searching', 'results'].includes(s) && !/find plans/i.test(chat.replace(/Find plans →/g, '')), `lead "${lead}" · ${s} · asks ${asks.length}`);
+    await shot(page, `h9-after-picking-week-${w}`);
+    // H10: a tap on a flight card chooses it and stays; the bar names the hotel step; the pick made for them is Recommended.
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+    const rec = await page.evaluate(() => { const r = [...document.querySelectorAll('#mixWrap input.mradio[name="mixf"]')].find((x) => x.checked); const c = r && r.closest('.mcard'); return c ? [...c.querySelectorAll('.plab')].map((x) => x.textContent).join(',') : ''; });
+    check(size, 'H10 / M2 the flight picked for them is the Recommended card', /Recommended/.test(rec), rec);
+    const other = page.locator('#mixWrap .fcard:not(.sel) .mhead').first();
+    if (await other.count()) await other.click();
+    await page.waitForTimeout(600);
+    let v = await look(page);
+    const step = await page.evaluate(() => (document.querySelector('.opprog .oppi.now .oppn') || { textContent: '' }).textContent);
+    check(size, 'H10 one tap on a flight: still Flights, the bar says the hotel step', step === 'Flights' && v.btn && /^Continue to the Lisbon hotel/.test(v.btn.text), `${step} · ${v.btn && v.btn.text}`);
+    await shot(page, `h10-flight-tapped-${w}`);
+    // H10: Your plan straight from Flights (the steps bar) says the hotel was ours, with Change.
+    await page.locator('.opprog [data-opstep="plan"]').click(); await page.waitForTimeout(1500);
+    const early = await page.evaluate(() => (document.querySelector('#sec-status .opsugg') || { textContent: '' }).textContent);
+    check(size, 'H10 Your plan before the hotel step: "Suggested for you: … Change"', /^Suggested for you: .+ \(Lisbon hotel\), our Recommended pick\. Change$/.test(early), early || 'none');
+    await shot(page, `h10-plan-suggested-${w}`);
+    // M9: every way into the hotel step lands with its first prices above the bar: Change, then the steps bar.
+    await page.locator('#sec-status [data-opsugg]').click(); await page.waitForTimeout(1200);
+    v = await look(page);
+    check(size, 'M9 hotel step from "Change" on the plan: first prices above the bar', pricesOk(v), pricesText(v), narrow(w));
+    await page.locator('.opprog [data-opstep="flights"]').click(); await page.waitForTimeout(800);
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+    await page.locator('.opprog [data-opstep="hotel:lisbon"]').click(); await page.waitForTimeout(1200);
+    v = await look(page);
+    check(size, 'M9 hotel step from the steps bar: first prices above the bar', pricesOk(v), pricesText(v), narrow(w));
+    await shot(page, `m9-hotel-from-steps-bar-${w}`);
+    // H10: Your plan reached early says the hotel was ours, with Change (Flights → Your plan in the steps bar).
+    await page.locator('.opprog [data-opstep="flights"]').click(); await page.waitForTimeout(800);
+    const fresh = await page.evaluate(() => document.querySelector('.opprog [data-opstep="plan"]') !== null);
+    if (fresh) { await page.locator('.opprog [data-opstep="plan"]').click(); await page.waitForTimeout(1500); }
+    const sugg = await page.evaluate(() => (document.querySelector('#sec-status .opsugg') || { textContent: '' }).textContent);
+    check(size, 'H10 Your plan after the hotel step was seen: no "Suggested" line', !sugg, sugg || 'none');
+    const tsub = await page.evaluate(() => { const c = document.querySelector('#tSub .tcov'); return c && c.getBoundingClientRect().width > 0 ? c.textContent : ''; });
+    // Below 1100 px the bar sits on the bottom chat (≤ 180 px together): the line is left to the price breakdown there.
+    check(size, 'M4 the total says what it covers (on screen)', /Flights \+ \d+ nights? hotel, incl\. taxes/.test(tsub), tsub || 'not shown below 1100 px', narrow(w));
+    v = await look(page);
+    check(size, 'CLS UX-2 walk ≤ 0.02', v.cls <= 0.02, String(v.cls));
+    await shot(page, `m4-plan-total-${w}`);
+    await ctx.close();
+  }
+  { // H8: a version beside the trip, side by side: the board's nights are the summary's hotel nights
+    const { ctx, page } = await newPage(w, h);
+    let version = null;
+    await stubAsk(page, (body) => {
+      if (!/earlier|side by side/.test(body.message)) return null;
+      if (/side by side/.test(body.message)) return { parts: [{ text: 'Here they are side by side.', source: 'trip' }], actions: [{ type: 'versions', do: 'board', what: 'Side by side' }] };
+      const st = body.view && body.view.stays && body.view.stays[0];
+      const end = st ? st.check_out : null;
+      const day = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+      if (!end) return null;
+      version = { start: day(end, -10), end: day(end, -3) };
+      return { parts: [{ text: 'Started one new search beside your trip.', source: 'trip' }], actions: [{ type: 'versions', do: 'add', what: 'Version', add: [{ ops: [{ field: 'dates', value: version }], label: '', sub: '', start: version.start, end: version.end, dest: 'lisbon' }] }] };
+    });
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, ONE); await answer(page);
+    await waitState(page, ['results'], 20000); await page.waitForTimeout(1200);
+    await send(page, 'what if we leave 3 days earlier?');
+    await page.waitForFunction(() => document.querySelectorAll('#sec-versions [data-vtile]').length === 2 && !document.querySelector('#sec-versions .vtile.busy'), null, { timeout: 20000 }).catch(() => {});
+    await send(page, 'side by side'); await page.waitForTimeout(1500);
+    const b = await page.evaluate(() => {
+      const sum = (document.getElementById('opSumLine') || { textContent: '' }).textContent;
+      const cells = [...document.querySelectorAll('#sec-versions .vc small')].map((x) => x.textContent).filter((t) => /night/.test(t));
+      const same = (document.querySelector('#sec-versions .vsame') || { textContent: '' }).textContent;
+      return { sum, cells, same };
+    });
+    const n = (/(\d+) nights in Lisbon/.exec(b.sum) || [])[1];
+    const all = [...b.cells, b.same].join(' | ');
+    check(size, 'H8 the board says the summary\'s hotel nights', n && all.includes(`${n} nights in Lisbon`) && !/\b7 nights\b(?! away)/.test(all), `summary ${n} · board ${all.slice(0, 160)}`);
+    await shot(page, `h8-side-by-side-${w}`);
+    await ctx.close();
+  }
+  { // Calendar (Kamal: "AI opens a calendar for user to visualize the dates"): the proposal's dates in the chat, adjusted before the yes
+    const { ctx, page } = await newPage(w, h);
+    const day = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
+    const fmt = (s, e) => { const o = (d) => new Date(`${d}T12:00:00Z`); const m = (d) => o(d).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }); return `${m(s)} ${o(s).getUTCDate()} – ${m(s) === m(e) ? '' : `${m(e)} `}${o(e).getUTCDate()}`; };
+    let cur = null;
+    const prop = (id, s, e) => ({ id, chips: [`${fmt(s, e)}, 3 days earlier`], note: `Add ${fmt(s, e)} to compare? This runs one more search.`, dates: { current: cur, proposed: [{ start: s, end: e, label: fmt(s, e) }], kind: 'versions' } });
+    await stubAsk(page, (body) => {
+      if (body.amend) return { proposal: prop('22222222-2222-4222-8222-222222222222', body.amend.start, body.amend.end) };
+      if (!/earlier/.test(body.message || '')) return null;
+      const st = body.view && body.view.stays && body.view.stays[0];
+      if (!st) return null;
+      cur = { start: day(st.check_out, -7), end: st.check_out };
+      return { parts: [{ text: `I can add ${fmt(day(cur.start, -3), day(cur.end, -3))} next to this trip; it is on the calendar below.`, source: 'trip' }], actions: [], proposal: prop('11111111-1111-4111-8111-111111111111', day(cur.start, -3), day(cur.end, -3)) };
+    });
+    let searchesAfter = 0;
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, ONE); await answer(page);
+    await waitState(page, ['results'], 20000); await page.waitForTimeout(1200);
+    await page.route('**/api/search', (r) => { searchesAfter += 1; return r.continue(); });
+    await page.evaluate(() => { window.__cls = 0; });
+    await send(page, 'what if we leave 3 days earlier?');
+    await page.locator('#askLog .opvcal').waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    // Below 1100 px the conversation is the strip above the composer: a tap opens it as a sheet (the calendar is in it).
+    if (narrow(w) && (await page.locator('#opStrip').isVisible().catch(() => false))) { await page.locator('#opStrip').click(); await page.waitForTimeout(500); }
+    const c = await page.evaluate(() => {
+      const box = document.querySelector('#askLog .opvcal');
+      const r = box ? box.getBoundingClientRect() : null;
+      const log = document.getElementById('askLog');
+      return { rows: box ? box.querySelectorAll('tbody tr').length : 0, fly: box ? box.querySelectorAll('.vcd.fly').length : 0, nights: box ? box.querySelectorAll('.vcd.night').length : 0, cur: box ? box.querySelectorAll('.vcd.cur').length : 0, w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, inLog: Boolean(box && log && log.contains(box)) };
+    });
+    check(size, 'Calendar: the proposal\'s dates on a calendar in the chat (trip grey, new dates ink, flights and nights marked, ≤ 2 months)', c.inLog && c.rows >= 2 && c.rows <= 9 && c.fly === 2 && c.nights >= 5 && c.cur >= 7, `${c.rows} weeks · ${c.w}×${c.h} px · fly ${c.fly} · nights ${c.nights} · trip ${c.cur}`);
+    await shot(page, `calendar-proposal-${w}`);
+    const first = await page.evaluate(() => (document.querySelector('#askLog .opvcal .vcd.fly') || {}).dataset?.vday || '');
+    const earlier = first ? day(first, -1) : '';
+    if (earlier) await page.locator(`#askLog .opvcal [data-vday="${earlier}"]`).click();
+    await page.waitForTimeout(1200);
+    const after = await page.evaluate(() => ({ log: document.getElementById('askLog').innerText, fly: [...document.querySelectorAll('#askLog .opvcal .vcd.fly')].map((x) => x.dataset.vday) }));
+    check(size, 'Calendar: a tap moves the new dates (the proposal\'s line follows); nothing is searched before the yes', after.fly[0] === earlier && /Add .* to compare\?/.test(after.log) && searchesAfter === 0, `fly ${after.fly.join(', ')} · searches ${searchesAfter}`);
+    const cls = await page.evaluate(() => Math.round((window.__cls || 0) * 1000) / 1000);
+    check(size, 'CLS calendar ≤ 0.02', cls <= 0.02, String(cls));
+    await shot(page, `calendar-adjusted-${w}`);
+    await ctx.close();
+  }
+  { // H8, 2 cities: the week after, side by side: each city's hotel nights as the summary says them (live: 7 against 3 + 3)
+    const { ctx, page } = await newPage(w, h);
+    await stubAsk(page, (body) => {
+      if (!/week after|side by side/.test(body.message)) return null;
+      if (/side by side/.test(body.message)) return { parts: [{ text: 'Here they are side by side.', source: 'trip' }], actions: [{ type: 'versions', do: 'board', what: 'Side by side' }] };
+      const st = body.view && body.view.stays;
+      const end = st && st.length > 1 ? st[st.length - 1].check_out : null;
+      const day = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
+      if (!end) return null;
+      const v2 = { start: day(end, 0), end: day(end, 7) };
+      return { parts: [{ text: 'Started one new search beside your trip.', source: 'trip' }], actions: [{ type: 'versions', do: 'add', what: 'Version', add: [{ ops: [{ field: 'dates', value: v2 }], label: '', sub: '', start: v2.start, end: v2.end, dest: 'lisbon' }] }] };
+    });
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, TWO); await answer(page, '4 in Lisbon, 3 in Porto');
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1200);
+    await send(page, 'what if we went the week after?');
+    await page.waitForFunction(() => document.querySelectorAll('#sec-versions [data-vtile]').length === 2 && !document.querySelector('#sec-versions .vtile.busy'), null, { timeout: 25000 }).catch(() => {});
+    await send(page, 'side by side'); await page.waitForTimeout(1500);
+    const b = await page.evaluate(() => ({
+      sum: (document.getElementById('opSumLine') || { textContent: '' }).textContent,
+      board: [...document.querySelectorAll('#sec-versions .vc small'), document.querySelector('#sec-versions .vsame')].filter(Boolean).map((x) => x.textContent).join(' | '),
+    }));
+    const lis = (/Lisbon · (\d+) nights?/.exec(b.sum) || [])[1];
+    const por = (/Porto · (\d+) nights?/.exec(b.sum) || [])[1];
+    check(size, 'H8 2 cities: the board says each city\'s nights as the summary does', lis && por && b.board.includes(`Lisbon ${lis} nights · Porto ${por} nights`) && !/\b7 nights\b(?! away)/.test(b.board), `summary ${lis} + ${por} · board ${b.board.slice(0, 140)}`);
+    await shot(page, `h8-two-city-side-by-side-${w}`);
+    await ctx.close();
+  }
+}
+/** UX-2: /api/ask answered by a script (the model's decisions as the server's tools make them); null = the server's own answer. */
+async function stubAsk(page, script) {
+  const asks = [];
+  await page.route('**/api/ask', async (r) => {
+    let body = {};
+    try { body = JSON.parse(r.request().postData() || '{}'); } catch { body = {}; }
+    const out = script(body, asks.length);
+    asks.push(body);
+    if (!out) return r.continue();
+    return r.fulfill({ json: { cites: [], proposal: null, tools: [], ...out } });
+  });
+  return asks;
 }
 await browser.close();
 const failed = results.filter((r) => !r.ok);

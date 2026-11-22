@@ -60,6 +60,8 @@ function start(o = {}) {
   return { dom, S, OP, b, searches, loads, gates, hooks, VS: versionsTestState() };
 }
 const tiles = () => [...document.querySelectorAll('#sec-versions [data-vtile]')];
+/** UX-2 (L9): tiles sit in date order, so a test finds a version's tile by its id. */
+const tile = (id) => document.querySelector(`#sec-versions [data-vtile="${id}"]`);
 const strip = () => document.getElementById('sec-versions');
 const add = async (x, list) => { const r = x.hooks.versions({ type: 'versions', do: 'add', add: list }); await tick(5); return r; };
 const landed = (x) => x.VS.list.every((v) => v.state !== 'searching');
@@ -82,7 +84,8 @@ test('AC-V2 · the yes adds the tile at once (searching), the trip on screen sta
     // At the yes: two tiles, the new one searching; the steps below are still there and usable.
     assert.equal(strip().hidden, false);
     assert.equal(tiles().length, 2);
-    const t1 = tiles()[1];
+    const t1 = tile('v1');
+    assert.deepEqual(tiles().map((t) => t.dataset.vtile), ['v1', 'v0'], 'UX-2 (L9): in date order, Oct 1 – 8 before Oct 4 – 11');
     assert.match(t1.textContent, /Oct 1 – 8/);
     assert.match(t1.textContent, /3 days earlier/);
     assert.ok(t1.classList.contains('busy'));
@@ -98,11 +101,11 @@ test('AC-V2 · the yes adds the tile at once (searching), the trip on screen sta
     assert.deepEqual([...new Set(added.map((c) => (c.kind === 'radio' ? 'tiles' : c.label)))], ['tiles', 'Side by side']);
     x.gates[0].go();
     await until(() => landed(x), 'the version lands');
-    const t = tiles()[1];
+    const t = tile('v1');
     assert.ok(!t.classList.contains('busy'));
     assert.match(t.querySelector('.vtot').textContent, /^\$[\d,]+/);
     assert.equal(t.querySelector('.vline').textContent, 'Same flights and hotel', 'sample data: the same flights and hotel on the new dates');
-    assert.equal(tiles()[0].querySelector('.vline').textContent, VERSION_COPY.onScreen);
+    assert.equal(tile('v0').querySelector('.vline').textContent, VERSION_COPY.onScreen);
     // The record is kept with the trip (the local backend keeps it in the tab), a moment after it lands.
     await tick(450);
     const rec = JSON.parse(sessionStorage.getItem(`itinera-versions-${RUN}`));
@@ -119,7 +122,7 @@ test('AC-V3 · one yes for 3 versions: three searches, never more than 2 at once
     await tick(20);
     assert.equal(x.gates.length, 2, 'at most 2 at once');
     assert.equal(tiles().length, 4);
-    assert.deepEqual(tiles().slice(1).map((t) => t.querySelector('.vsub').textContent), ['The week before', 'The week after', 'Same dates']);
+    assert.deepEqual(tiles().map((t) => t.querySelector('.vsub').textContent), ['The week before', 'First search', 'Same dates', 'The week after'], 'UX-2 (L9): by date, then by place');
     x.gates[0].go();
     await until(() => x.gates.length === 3, 'the third search after one landed');
     x.gates[1].go(); x.gates[2].go();
@@ -137,7 +140,7 @@ test('the tile states: no plans fit (the chat offers what would) and failed (not
     x.gates[0].block("Today's limit for versions is reached; it resets at midnight UTC.");
     x.gates[1].fail(new Error('LiteAPI timed out'));
     await until(() => landed(x), 'both ended');
-    const [, a, b] = tiles();
+    const [a, b] = [tile('v1'), tile('v2')];
     assert.match(a.textContent, new RegExp(VERSION_COPY.failed));
     assert.match(a.textContent, /You weren't charged/);
     assert.match(b.textContent, new RegExp(VERSION_COPY.failed));
@@ -158,7 +161,7 @@ test('AC-V6 · choosing by click, by arrows and Enter, or by words gives the sam
     const calls = x.searches.length;
     const loads = x.loads.length;
     // By click.
-    tiles()[1].click();
+    tile('v1').click();
     await tick(5);
     assert.equal(x.S.runId, v1.run);
     assert.match(location.hash, new RegExp(`^#/trip/${v1.run}/plan/`), 'both picks carried over: the steps resume at Your plan');
@@ -173,8 +176,8 @@ test('AC-V6 · choosing by click, by arrows and Enter, or by words gives the sam
     assert.equal(x.S.runId, RUN);
     // By arrows and Enter: the arrow moves focus, Enter (a button's click) chooses.
     const group = document.querySelector('#sec-versions [role="radiogroup"]');
-    tiles()[0].focus();
-    group.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'ArrowRight' }));
+    tile('v0').focus();
+    group.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'ArrowLeft' }));
     assert.equal(document.activeElement.dataset.vtile, 'v1');
     document.activeElement.click();
     await tick(5);
@@ -272,7 +275,7 @@ test('AC-V10 · Your trips: one row per trip with its count of versions, opening
   try {
     await add(x, [datesOp('2027-10-01', '2027-10-08'), datesOp('2027-10-11', '2027-10-18')]);
     await until(() => landed(x), 'landed');
-    tiles()[1].click();
+    tile('v1').click();
     await tick(5);
     const rows = readTrips(sessionStorage);
     const mine = rows.filter((t) => t.run_id === RUN || (t.versions && t.versions.open === x.S.runId));
@@ -386,7 +389,7 @@ test('AC-V8 · carry-over: the same hotel and the same flight numbers are kept; 
   const p0 = a.result.plans[1]; // Fastest: Air Canada + Casa Graça
   const picks = { flights: [p0.flight], stays: [p0.stay] };
   const kept = versionPlan(b.result, b.brief, picks);
-  assert.deepEqual([kept.kept.flight, kept.kept.hotel, kept.basis], [true, true, 'Your picks, moved']);
+  assert.deepEqual([kept.kept.flight, kept.kept.hotel, kept.basis], [true, true, 'Same picks, new dates']);
   assert.equal(kept.flights[0].id, p0.flight.id);
   assert.equal(kept.flights[0].directions[0].dep.slice(0, 10), '2027-10-01', 'the same flight numbers on the new dates');
   assert.equal(keptLine(kept), `Kept your hotel and flights: ${p0.stay.name}, the same ${p0.flight.airline} flights`);
@@ -422,7 +425,7 @@ test('AC-V5 · board figures are each version\'s own; the change is against the 
   assert.deepEqual(total.cells.map((x) => x.d), ['', '−$300', '']);
   assert.deepEqual(total.cells.map((x) => x.best || []), [[], ['Lowest'], []]);
   assert.deepEqual(m.cols.map((x) => x.sub), ['On screen', '3 days earlier', 'The week after']);
-  assert.deepEqual(m.cols.map((x) => x.basis), ['Your picks', 'Your picks, moved', 'Your picks, moved']);
+  assert.deepEqual(m.cols.map((x) => x.basis), ['Your picks', 'Same picks, new dates', 'Same picks, new dates']);
   // The same flights in every column: that row folds into "Same in all"; the dates differ, so they stay.
   assert.ok(m.rows.some((r) => r.key === 'dates'));
   assert.ok(!m.rows.some((r) => r.key === 'flight_out'));

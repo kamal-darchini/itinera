@@ -39,7 +39,7 @@ import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
+import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
@@ -107,7 +107,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[] };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -120,7 +120,32 @@ export function readReply(text: string): AskReply | null {
   const change_said = (ASK_CHANGE_SAID_ONE_PAGE as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
   // One page: what the model heard (a question is answered, never read as a trip answer by the page).
   const heard = (ASK_HEARD as readonly string[]).includes(raw.heard) ? raw.heard : '';
-  return { parts, cites, change_said, ...(heard ? { heard } : {}) };
+  // UX-2 (H6): the versions the reply says it proposed or started (checked against the tools: versionsBacked).
+  const day = (v: any) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const vs = Array.isArray(raw.versions_said) ? raw.versions_said.filter((v: any) => v && day(v.start) && day(v.end)).slice(0, 6).map((v: any) => ({ start: v.start, end: v.end })) : [];
+  // UX-2 (Kamal: compare places): reply buttons for a choice the reply asks (plain words, ≤ 3, ≤ 24 characters each).
+  const choices = Array.isArray(raw.choices) ? [...new Set(raw.choices.filter((x: any) => typeof x === 'string').map((x: string) => x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x: string) => x && x.length <= 24))].slice(0, 3) as string[] : [];
+  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}) };
+}
+
+/**
+ * UX-2 (H6): a reply may name as proposed or started only the versions a tool proposed or started in this message
+ * (live: "I've started both versions" when the yes ran one). Every version it names must be one of them.
+ */
+export function versionsBacked(said: { start: string; end: string }[] | undefined, actions: any[], proposal: { versions?: VersionAdd[] } | null): boolean {
+  if (!said || !said.length) return true;
+  const done = [...actions.filter((a) => a.type === 'versions' && a.do === 'add').flatMap((a) => a.add || []), ...((proposal && proposal.versions) || [])];
+  return said.every((v) => done.some((d) => d.start === v.start && d.end === v.end));
+}
+
+/** UX-2 (H6): the honest reply when the model still names versions nobody started: what the tools really did, in code's words. */
+export function versionsHonest(actions: any[], proposal: { versions?: VersionAdd[] } | null): string {
+  const and = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const started = actions.filter((a) => a.type === 'versions' && a.do === 'add').flatMap((a) => a.add || []);
+  if (started.length) return `Started ${started.length === 1 ? 'one new search' : `${started.length} new searches`}: ${and(started.map((v: VersionAdd) => v.label))}, next to the trip on screen.`;
+  const proposed = (proposal && proposal.versions) || [];
+  if (proposed.length) return `I can add ${and(proposed.map((v) => v.label))} next to this trip.`;
+  return 'No new version has started. Say which dates to add and I will set them up.';
 }
 
 /** The honest line when a reply says it changed something that no tool changed (G2b). */
@@ -178,9 +203,11 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   let brief: any = run && run.brief ? run.brief : null;
   if (!brief && (screen === 'home' || screen === 'trip') && input.brief && typeof input.brief === 'object' && JSON.stringify(input.brief).length < 30_000) brief = input.brief;
 
+  // UX-2: the proposal's calendar (an adjusted range, a tapped yes) is answered by code, with no model call and no count.
+  const quick = onePage && Boolean(result) && (Boolean(input.amend && typeof input.amend === 'object') || input.tap_yes === true);
   // G4: the daily message limit. Counted before the first call; given back if the $ cap refuses.
   const day = dayKey(new Date(now()));
-  const counted = await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
+  const counted = quick ? { ok: true } : await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
   if (!counted.ok) return refuse(429, 'ask_limit', log);
 
   const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
@@ -196,6 +223,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   // One page: the confirmation the previous reply asked for (act on a {confirm} control), by id only.
   const lastConfirmId = typeof input.last_confirm_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_confirm_id) ? input.last_confirm_id : '';
   const page = result || screen === 'trip' || screen === 'home' || onePage ? cleanPage(input.page) : null;
+  // UX-2 (H6): the versions the previous reply proposed, still waiting for their yes (a follow-up joins them).
+  const waiting = onePage && result && lastProposalId ? await waitingVersions(deps.store, lastProposalId, now()) : null;
   // One page: the page's own state (start over's trip to go back to, saved trips, the open hotel step),
   // and from it what can be done right now (now.where, now.you_can), so the model picks an action.
   const view = onePage ? cleanView(input.view) : null;
@@ -203,14 +232,15 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
-    searchesLeft, versionsLeft: versionsLeftToday, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+    searchesLeft, versionsLeft: versionsLeftToday, waitingVersions: waiting, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
+  if (quick) return calendarAnswer(input, ctx, log, deps, now, started);
   const toolResults: any[] = [];
   // #94: a continuation: the page moved for them (go_to with then) and now shows the page to finish it on.
   const continuing = onePage && typeof input.continuing === 'string' ? input.continuing.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
@@ -305,6 +335,19 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         }
         reply = { parts: [{ text: NOT_CHANGED_TEXT, source: 'our_data' }], cites: [], change_said: 'none' };
       }
+      // UX-2 (H6): the versions it names must be the ones proposed or started now; once more, then code's own words.
+      if (onePage && reply && !versionsBacked(reply.versions_said, ctx.actions, ctx.proposal)) {
+        log.unbacked = (log.unbacked || 0) + 1;
+        if (round + 1 < ASK_MAX_ROUNDS && now() - started <= totalMs - roundMs) {
+          const did = [...ctx.actions.filter((a: any) => a.type === 'versions' && a.do === 'add').flatMap((a: any) => a.add || []), ...((ctx.proposal && ctx.proposal.versions) || [])];
+          const note = `Your reply names versions (versions_said) that were not proposed or started in this message. ${did.length ? `Only these were: ${did.map((v: VersionAdd) => `${v.label} (${v.start} to ${v.end})`).join(', ')}.` : 'None was.'} Write your reply afresh naming exactly those (never mention this note).`;
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: [replyUse ? { type: 'tool_result', tool_use_id: replyUse.id, is_error: true, content: note } : { type: 'text', text: note }] });
+          reply = null;
+          continue;
+        }
+        reply = { parts: [{ text: versionsHonest(ctx.actions, ctx.proposal), source: 'trip' }], cites: [], change_said: ctx.actions.length || ctx.proposal ? 'version' : 'none' };
+      }
       break;
     }
   } catch (e: any) {
@@ -342,9 +385,46 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips, ...(ctx.proposal.note ? { note: ctx.proposal.note } : {}), ...(ctx.proposal.kind ? { kind: ctx.proposal.kind } : {}) } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, ...(onePage && reply.choices && !ctx.proposal && !ctx.actions.length ? { choices: reply.choices } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
+}
+
+/** What the page gets of a proposal: its id, the code-made chips and line, and (UX-2) the dates for its calendar. */
+export function proposalOut(p: Proposal) {
+  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}), ...(p.kind ? { kind: p.kind } : {}) };
+}
+
+/**
+ * UX-2 (Kamal: "AI opens a calendar for user to visualize the dates"): the calendar under a date proposal answers by
+ * code, never the model:
+ *   amend { proposal_id, index, start, end }: the traveler moved a range: the same change with those dates, checked as a
+ *     search would be, becomes the proposal waiting for the yes (the old one can't run). Nothing is searched.
+ *   tap_yes: their tapped yes to the previous reply's proposal: exactly run_search (G1: that proposal only, unused,
+ *     ≤ 30 min, today's searches), and a code-made line that says what started.
+ */
+async function calendarAnswer(input: any, ctx: ToolCtx, log: AskLog, deps: AskDeps, now: () => number, started: number): Promise<AskAnswer> {
+  const done = (status: number, body: any): AskAnswer => { log.ms = now() - started; return { status, body, log }; };
+  const say = (text: string) => ({ parts: [{ text, source: 'trip' }], cites: [], actions: ctx.actions, proposal: null, tools: [] });
+  if (input.tap_yes === true) {
+    const out = await runTool('run_search', { proposal_id: ctx.lastProposalId }, ctx);
+    log.tools.push('run_search');
+    log.actions = ctx.actions.map((a) => a.type);
+    if (out.is_error) return done(200, say(String(out.content && out.content.error || 'That search did not start. Nothing was searched.')));
+    const a: any = ctx.actions[0];
+    const text = a && a.type === 'versions' ? versionsHonest(ctx.actions, null) : `Searching now: ${String((a && a.what) || 'the new dates').slice(0, 200)}.`;
+    return done(200, say(text));
+  }
+  const m = input.amend || {};
+  const id = typeof m.proposal_id === 'string' ? m.proposal_id : '';
+  if (!id || id !== ctx.lastProposalId) return done(409, { reason: 'stale' });
+  const p = await loadProposal(deps.store, id, now());
+  if (!p || (p.run_id && p.run_id !== ctx.runId)) return done(409, { reason: 'stale' });
+  const r = await amendProposal(ctx, p, Number.isInteger(m.index) ? m.index : 0, String(m.start || ''), String(m.end || ''));
+  log.tools.push('amend');
+  if (typeof r === 'string') return done(200, { refused: r });
+  log.proposal = 'paid';
+  return done(200, { proposal: proposalOut(r) });
 }
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */

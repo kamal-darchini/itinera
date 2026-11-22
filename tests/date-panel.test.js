@@ -23,14 +23,14 @@ const WINDOW = { start: '2027-02-20', end: '2027-03-10', label: 'late February o
 const dates = (over = {}) => ({ start: null, end: null, nights: 7, nights_mark: 'read', mark: 'default', window: WINDOW, ...over });
 
 test('D1–D2: "late february or early march", a week → the header quotes the traveler and 4 weeks fill the window', () => {
-  assert.equal(weeksHeader(dates(), TODAY), 'From “late february or early march” · 7 nights');
+  assert.equal(weeksHeader(dates(), TODAY), 'From “late february or early march” · 7 nights away');
   assert.deepEqual(weekOptions(dates(), TODAY).map((w) => [w.label, w.sub]), [
-    ['Feb 20 – 27', 'Sat to Sat · 7 nights'],
-    ['Feb 24 – Mar 3', 'Wed to Wed · 7 nights'],
-    ['Feb 27 – Mar 6', 'Sat to Sat · 7 nights'],
-    ['Mar 3 – 10', 'Wed to Wed · 7 nights'],
+    ['Feb 20 – 27', 'Sat to Sat · 7 nights away'],
+    ['Feb 24 – Mar 3', 'Wed to Wed · 7 nights away'],
+    ['Feb 27 – Mar 6', 'Sat to Sat · 7 nights away'],
+    ['Mar 3 – 10', 'Wed to Wed · 7 nights away'],
   ]);
-  assert.equal(weeksHeader(dates({ nights: null, nights_mark: 'default' }), TODAY), 'From “late february or early march” · 7 nights (our guess)');
+  assert.equal(weeksHeader(dates({ nights: null, nights_mark: 'default' }), TODAY), 'From “late february or early march” · 7 nights away (our guess)');
   // The intake's own reading of Kamal's sentence gives the same weeks (both readers agree).
   const b = parseTrip('From Seattle, a week in Lisbon sometime in late february or early march with my wife', places, TODAY);
   assert.deepEqual(b.dates.window, WINDOW);
@@ -56,10 +56,10 @@ test('D6–D9: one calendar: start, proposed end, live nights, a tap before the 
   sel = calendarTap(sel, '2027-02-20', nights); // D7: end proposed at start + 7
   assert.deepEqual(sel, { start: '2027-02-20', end: null, proposed: '2027-02-27', error: null });
   assert.equal(calendarEnd(sel), '2027-02-27');
-  assert.equal(calendarStatus(sel), 'Sat Feb 20 – Sat Feb 27 · 7 nights. Tap another day to change the return.');
-  assert.equal(calendarStatus(sel, '2027-02-25'), 'Sat Feb 20 – Thu Feb 25 · 5 nights'); // hover preview
+  assert.equal(calendarStatus(sel), 'Sat Feb 20 – Sat Feb 27 · 7 nights away. Tap another day to change the return.');
+  assert.equal(calendarStatus(sel, '2027-02-25'), 'Sat Feb 20 – Thu Feb 25 · 5 nights away'); // hover preview
   const d6 = calendarTap(sel, '2027-02-25', nights); // D6
-  assert.equal(calendarStatus(d6), 'Sat Feb 20 – Thu Feb 25 · 5 nights');
+  assert.equal(calendarStatus(d6), 'Sat Feb 20 – Thu Feb 25 · 5 nights away');
   assert.equal(calendarEnd(d6), '2027-02-25');
   const d8 = calendarTap(sel, '2027-02-15', nights); // D8
   assert.deepEqual([d8.start, d8.end, d8.proposed], ['2027-02-15', null, '2027-02-22']);
@@ -138,6 +138,6 @@ test('AC116: nights unknown → no proposed end: "Sat Feb 20 → tap the day you
   let sel = calendarTap({ start: null }, '2027-02-20', guess ? null : nights);
   assert.equal(calendarStatus(sel), 'Sat Feb 20 → tap the day you come back.');
   sel = calendarTap(sel, '2027-02-25', null);
-  assert.equal(calendarStatus(sel), 'Sat Feb 20 – Thu Feb 25 · 5 nights');
+  assert.equal(calendarStatus(sel), 'Sat Feb 20 – Thu Feb 25 · 5 nights away');
   assert.match(app, /st\.sel = calendarTap\(st\.sel, date, guess \? null : nights\);/);
 });

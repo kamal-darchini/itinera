@@ -73,7 +73,12 @@ export function hotelFacts(s: any, tags: string[] = []) {
 }
 
 /** The brief's plain fields, with how each was decided (said / guessed / default / set) and the traveler's words. */
-export function briefFacts(b: any, places: any) {
+/**
+ * UX-2 (H7, decision #100): once the flights are on screen, the nights are the hotel nights the page shows (an
+ * overnight flight out takes one): `stays` from the page (one per city, in trip order) replace the brief's nights,
+ * and the nights asked stay beside them only where they differ (asked_nights), so the chat says the page's number.
+ */
+export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
   if (!b || typeof b !== 'object') return null;
   const city = (f: any) => {
     const k = f && typeof f.value === 'string' ? f.value : '';
@@ -82,10 +87,13 @@ export function briefFacts(b: any, places: any) {
   const d = b.dates || {};
   const t = b.travelers || {};
   const toggles = Object.entries(b.toggles || {}).filter(([, v]: any) => v && v.on === true).map(([k]) => k).sort();
+  const multi = Array.isArray(b.cities) && b.cities.length > 1;
+  const shown = stays && stays.length === (multi ? b.cities.length : 1) ? stays : null;
+  const hotel = shown ? shown.reduce((t, x) => t + x.nights, 0) : null;
   return clean({
     from: city(b.origin), to: city(b.destination),
-    cities: Array.isArray(b.cities) && b.cities.length > 1 ? b.cities.map((c: any) => clean({ key: str(c.value, 40), nights: fin(c.nights) })) : null,
-    dates: d.start ? clean({ start: str(d.start, 10), end: str(d.end, 10), nights: fin(d.nights), mark: mark(d.mark), window: d.window ? clean({ from: str(d.window.from || d.window.start, 10), to: str(d.window.to || d.window.end, 10) }) : null }) : null,
+    cities: multi ? b.cities.map((c: any, i: number) => clean({ key: str(c.value, 40), nights: shown ? shown[i].nights : fin(c.nights), hotel_dates: shown ? `${shown[i].check_in} to ${shown[i].check_out}` : null, asked_nights: shown && fin(c.nights) !== null && fin(c.nights) !== shown[i].nights ? fin(c.nights) : null })) : null,
+    dates: d.start ? clean({ start: str(d.start, 10), end: str(d.end, 10), nights: hotel ?? fin(d.nights), ...(shown ? { nights_are: 'hotel nights, as the page shows them', land: shown[0].check_in } : {}), mark: mark(d.mark), window: d.window ? clean({ from: str(d.window.from || d.window.start, 10), to: str(d.window.to || d.window.end, 10) }) : null }) : null,
     travelers: Number.isInteger(t.adults) ? clean({ adults: t.adults, children_ages: Array.isArray(t.children) ? t.children.filter((a: any) => Number.isInteger(a)) : [], mark: mark(t.mark) }) : null,
     cabin: b.cabin ? clean({ value: str(b.cabin.value, 20), mark: mark(b.cabin.mark) }) : null,
     budget_usd: b.budget && fin(b.budget.amount) ? clean({ value: b.budget.amount, mark: mark(b.budget.mark) }) : null,
@@ -156,7 +164,7 @@ const GRID_RE = /^(flights(-[1-9])?|hotels-[a-z0-9_]{1,40})$/;
  * and their words) and the fields the traveler already answered. The model must not ask an answered
  * field again (Kamal: his dates were asked three times). Plain short values only.
  */
-export type TripCheck = { open: { id: string; text: string }[]; answered: string[]; ready_to_search?: boolean };
+export type TripCheck = { open: { id: string; text: string }[]; answered: string[]; ready_to_search?: boolean; answer_starts_search?: boolean };
 export function cleanTripCheck(t: any): TripCheck | null {
   if (!t || typeof t !== 'object') return null;
   const id = (v: any) => (typeof v === 'string' && /^[a-z_][a-z0-9_:]{0,40}$/.test(v) ? v : '');
@@ -164,7 +172,9 @@ export function cleanTripCheck(t: any): TripCheck | null {
   const answered = [...new Set((Array.isArray(t.answered) ? t.answered : []).map(id).filter(Boolean))].slice(0, 10) as string[];
   // Kamal (2026-11-22): the search runs only once the traveler asked to plan or search (the model judged it, plan_trip).
   const ready = typeof t.ready_to_search === 'boolean' ? { ready_to_search: t.ready_to_search } : {};
-  return open.length || answered.length || 'ready_to_search' in ready ? { open, answered, ...ready } : null;
+  // UX-2 (H9): the open question says "Pick a week and we'll start the search": answering it is the go-ahead.
+  const promise = t.answer_starts_search === true && open.length ? { answer_starts_search: true } : {};
+  return open.length || answered.length || 'ready_to_search' in ready ? { open, answered, ...ready, ...promise } : null;
 }
 
 /**
@@ -173,7 +183,16 @@ export function cleanTripCheck(t: any): TripCheck | null {
  * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
  */
 export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
-export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView };
+export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[] };
+/** UX-2 (H7): one city's hotel nights as the page shows them (#100), for the picks on screen. */
+export type Stay = { city: string; nights: number; check_in: string; check_out: string };
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** The page's hotel nights, checked: a city name, whole nights (0-30), dates. */
+export function cleanStays(v: any): Stay[] {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 4).filter((x: any) => x && typeof x.city === 'string' && Number.isInteger(x.nights) && x.nights >= 0 && x.nights <= 30 && DAY_RE.test(String(x.check_in)) && DAY_RE.test(String(x.check_out)))
+    .map((x: any) => ({ city: x.city.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40), nights: x.nights, check_in: x.check_in, check_out: x.check_out }));
+}
 /** Compare plans (#97): the trip's versions as the page drew them (figures built by the page's code, src/ui/versions.js). */
 export type VersionsView = { board: boolean; list: Record<string, any>[] };
 const VERSION_KEYS_TEXT = ['label', 'sub', 'dates', 'place', 'basis', 'flights', 'hotel', 'differs'];
@@ -201,7 +220,8 @@ export function cleanView(v: any): View | null {
   const categories = (Array.isArray(v.categories) ? v.categories : []).filter((c: any) => c && typeof c.key === 'string' && /^[a-z]{2,16}$/.test(c.key)).slice(0, 10).map((c: any) => ({ key: c.key, label: text(c.label, 40) }));
   const page = v.state === 'page' && /^[a-z_]{2,20}$/.test(String(v.page || '')) ? v.page : '';
   const versions = cleanVersionsView(v.versions);
-  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}) };
+  const stays = ['results', 'plan'].includes(v.state) ? cleanStays(v.stays) : [];
+  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}) };
 }
 
 /** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
@@ -230,8 +250,9 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
   } else if (state === 'asking') {
     const open = (o.tripCheck?.open || []).map((q) => q.id);
     const ready = o.tripCheck?.ready_to_search === true;
-    where = `Checking the trip before the first search; ${open.length ? `still to settle: ${open.join(', ')}` : 'nothing left to settle'}${ready ? '; they asked to search' : '; they have not asked to search yet'}`;
-    can.push('propose_brief_change: settle an open item or change the trip (applies at once)');
+    const promise = o.tripCheck?.answer_starts_search === true;
+    where = `Checking the trip before the first search; ${open.length ? `still to settle: ${open.join(', ')}` : 'nothing left to settle'}${ready ? '; they asked to search' : promise ? '; the open question promised the search: their answer starts it' : '; they have not asked to search yet'}`;
+    can.push(`propose_brief_change: settle an open item or change the trip (applies at once)${promise ? '; settling the last one starts the search' : ''}`);
     if (!open.length && !ready) can.push('plan_trip ready_to_search true: find the plans now, once they say so');
     can.push('go_to start: start over');
     for (const x of [back, pages]) if (x) can.push(x);
@@ -418,7 +439,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
+export function askSnapshot(o: { waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -445,8 +466,10 @@ export function askSnapshot(o: { versions?: VersionsView | null; versionsLeft?: 
       // Compare plans (#97): the trip's versions (figures from the page's code), and version searches left today.
       versions: o.versions || null,
       versions_left_today: o.versions ? o.versionsLeft ?? null : null,
+      // UX-2 (H6): the versions the last reply proposed, waiting for their yes (one yes runs them all).
+      waiting_for_yes: o.waiting && o.waiting.length ? o.waiting.map((w) => clean({ label: w.label, sub: w.sub, dates: `${w.start} to ${w.end}` })) : null,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
-      brief: briefFacts(o.brief, o.places),
+      brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,
       in_view: page && page.in_view && (page.in_view.section || page.in_view.ids.length) ? clean(page.in_view) : null,
       page: page ? page.sections : null,

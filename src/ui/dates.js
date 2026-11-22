@@ -64,7 +64,7 @@ export function weekOptions(dates, today) {
   const tomorrow = addDays(today, 1);
   return starts.filter((s) => s >= tomorrow).map((start) => {
     const end = addDays(start, nights);
-    return { start, end, label: fmtDateRange(start, end), sub: `${DP_DAY_SHORT[dpDate(start).getUTCDay()]} to ${DP_DAY_SHORT[dpDate(end).getUTCDay()]} · ${nights} nights` };
+    return { start, end, label: fmtDateRange(start, end), sub: `${DP_DAY_SHORT[dpDate(start).getUTCDay()]} to ${DP_DAY_SHORT[dpDate(end).getUTCDay()]} · ${nights} nights away` }; // UX-2 (H8): the days you fly; the hotel nights come with the flights (#100)
   });
 }
 
@@ -72,7 +72,7 @@ export function weekOptions(dates, today) {
 export function weeksHeader(dates, today) {
   const w = dateWindow(dates, today);
   const { nights, guess } = panelNights(dates);
-  return w ? `From “${w.quote}” · ${nights} nights${guess ? ' (our guess)' : ''}` : '';
+  return w ? `From “${w.quote}” · ${nights} nights away${guess ? ' (our guess)' : ''}` : '';
 }
 
 // ---- Calendar ----------------------------------------------------------------------
@@ -98,7 +98,7 @@ export const calendarEnd = (sel) => sel.end || sel.proposed || null;
 export function calendarStatus(sel, hover) {
   if (!sel.start) return 'Tap the day you leave.';
   if (sel.error === 'cap') return `Up to ${DP_MAX_NIGHTS} nights for now.`;
-  const range = (end) => `${dpShort(sel.start)} – ${dpShort(end)} · ${nightsBetween(sel.start, end)} nights`;
+  const range = (end) => `${dpShort(sel.start)} – ${dpShort(end)} · ${nightsBetween(sel.start, end)} nights away`; // UX-2 (H8)
   if (sel.end) return range(sel.end);
   if (hover && hover > sel.start && nightsBetween(sel.start, hover) <= DP_MAX_NIGHTS) return range(hover);
   if (sel.proposed) return `${range(sel.proposed)}. Tap another day to change the return.`;
@@ -166,4 +166,60 @@ export function moveDay(date, key) {
     }
     default: return null;
   }
+}
+
+// ---- UX-2: the calendar under a date proposal (Kamal: "when user directs AI to search for new dates, AI opens a
+// calendar for user to visualize the dates") -------------------------------------------------------------------
+// One compact grid of the weeks that hold the trip on screen and the proposed dates (never more than 9 weeks, so at
+// most 2 months), Sunday first like the trip check's calendar: the trip on screen in grey, the proposed range in ink,
+// the days you fly marked, the nights at the hotel shaded (#100/#101; per city on 2 cities). Pure: the page draws it.
+
+export const PROP_MAX_WEEKS = 9;
+
+/**
+ * o = { current: { start, end }, proposed: [{ start, end, label, nights: [{ check_in, check_out }] }], active,
+ *       sel (an adjustment in progress: calendarTap's { start, end, proposed }) and its selNights, today }
+ * → { weeks: [[cell × 7]], first, last }
+ * cell: { date, day, mon (the month on the 1st and the first day shown), past, cur, curFly, prop, propFly, night (the
+ *         city index of a hotel night of the proposed range, or -1), other (in another proposed range), aria }
+ */
+export function proposalWeeks(o) {
+  const cur = o.current;
+  const list = o.proposed || [];
+  const act = list[o.active || 0] || list[0] || null;
+  const sel = o.sel && o.sel.start ? o.sel : null;
+  const p = sel ? { start: sel.start, end: sel.end || sel.proposed || sel.start, nights: o.selNights || [] } : act;
+  const ends = [cur.start, cur.end, ...list.flatMap((x) => [x.start, x.end]), ...(p ? [p.start, p.end] : [])].filter(Boolean).sort();
+  const sunday = (iso) => addDays(iso, -dpDate(iso).getUTCDay());
+  let first = sunday(ends[0]);
+  let last = addDays(sunday(ends[ends.length - 1]), 6);
+  // At most 9 weeks: kept around the proposed range when the trips are far apart.
+  if (nightsBetween(first, last) + 1 > PROP_MAX_WEEKS * 7 && p) { first = sunday(addDays(p.start, -7)); last = addDays(first, PROP_MAX_WEEKS * 7 - 1); }
+  const inR = (d, r) => Boolean(r && r.start && r.end && d >= r.start && d <= r.end);
+  const nightOf = (d) => (p && Array.isArray(p.nights) ? p.nights.findIndex((w) => w && d >= w.check_in && d < w.check_out) : -1);
+  const weeks = [];
+  let row = [];
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const x = dpDate(d);
+    const c = {
+      date: d, day: x.getUTCDate(), mon: x.getUTCDate() === 1 || d === first ? DP_MONTH_SHORT[x.getUTCMonth()] : '',
+      past: d <= o.today, cur: inR(d, cur), curFly: d === cur.start || d === cur.end,
+      prop: inR(d, p), propFly: Boolean(p && (d === p.start || d === p.end)), night: nightOf(d),
+      other: list.some((y) => y !== act && inR(d, y)),
+    };
+    const bits = [];
+    if (c.cur) bits.push(d === cur.start ? 'your trip: fly out' : d === cur.end ? 'your trip: fly home' : 'your trip');
+    if (c.prop) bits.push(p && d === p.start ? 'new dates: fly out' : p && d === p.end ? 'new dates: fly home' : c.night >= 0 ? 'new dates: a night at the hotel' : 'new dates');
+    if (c.other) bits.push('another proposed version');
+    c.aria = `${dpLong(d)}${bits.length ? `, ${bits.join('; ')}` : ''}${c.past ? ', unavailable' : ''}`;
+    row.push(c);
+    if (row.length === 7) { weeks.push(row); row = []; }
+  }
+  return { weeks, first, last };
+}
+
+/** UX-2: the calendar's key ("Your trip, Oct 1 – 8" / "Sep 28 – Oct 5 · 7 nights away"). */
+export function proposalLegend(cur, p) {
+  const n = p && p.start && p.end ? nightsBetween(p.start, p.end) : 0;
+  return { current: `Your trip, ${fmtDateRange(cur.start, cur.end)}`, proposed: p ? `${fmtDateRange(p.start, p.end)} · ${n} night${n === 1 ? '' : 's'} away` : '' };
 }

@@ -1246,15 +1246,17 @@ test('#93 (Kamal): a complete trip while exploring is offered, not searched; "fi
   const { dom } = start('#/', { backend: be });
   try {
     send('Thinking about Lisbon from Seattle, Oct 4 to Oct 11 2027, 2 adults.');
-    await until(() => turns().some((t) => /Say "find plans"/.test(t)), 'the offer');
+    await until(() => turns().some((t) => /Find plans whenever you are ready/.test(t)), 'the offer');
     await tick(20);
+    assert.ok(document.querySelector('#askLog [data-opfind]'), 'UX-2 (H9): the go-ahead is a button under the offer, never a phrase to type');
+    assert.ok(!turns().some((t) => /say "find plans"/i.test(t)), 'no magic phrase');
     assert.equal(be.searches.length, 0, 'no search while exploring');
     assert.equal(state(), 'asking');
     assert.equal(be.asks.at(-1).trip_check, undefined, 'nothing asked yet: the first message had no trip');
     send('find plans');
     await until(() => be.searches.length === 1, 'the search');
     assert.equal(be.asks.at(-1).trip_check.ready_to_search, false, 'the model knew they had not asked yet');
-    assert.equal(turns().filter((t) => /Say "find plans"/.test(t)).length, 1, 'offered once');
+    assert.equal(turns().filter((t) => /Find plans whenever you are ready/.test(t)).length, 1, 'offered once');
   } finally { dom.restore(); }
 });
 
@@ -1293,7 +1295,7 @@ test('#93: seats by chat after the search apply at once; the price breakdown ope
     if (/close/.test(body.message)) return reply('Closed Book.', [{ type: 'show', what: 'Closed Book', steps: [step('collapse', 'book')] }]);
     if (/book/.test(body.message)) return reply('Opened Book.', [{ type: 'show', what: 'Opened Book', steps: [step('expand', 'book')] }]);
     if (/print/.test(body.message)) return reply('Opened printing.', [{ type: 'share', what: 'Opened printing', as: 'print' }]);
-    return reply('Here it is.', [go('hotel:lis-casa-graca', 'details')]);
+    return reply('Here it is.', [go(`hotel:${S.mix.s}`, 'details')]); // UX-2 (M2): the hotel picked for them is the Recommended one
   };
   const { dom, S } = onResults(`#/trip/${RUN}`, { script });
   window.print = () => { printed += 1; };

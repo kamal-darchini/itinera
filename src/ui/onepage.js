@@ -20,7 +20,9 @@ export const OP_COPY = {
   searching: 'Searching now.', // round 5: the time is in the status line beside Stop (it says so when a search runs long)
   stopped: 'Stopped. Nothing was booked or charged.',
   // Kamal (2026-11-22): a complete trip is searched only once the traveler asks; until then the page offers it.
-  readyOffer: 'That is everything we need for this trip. Say "find plans" whenever you want me to search.',
+  // UX-2 (H9): never a phrase to type: the offer carries its own button (findPlans), the traveler's go-ahead.
+  readyOffer: 'That is everything we need for this trip. Find plans whenever you are ready.',
+  findPlans: 'Find plans',
   thinking: 'One moment…',
   toSettle: 'to settle',
   hidden: (names) => `Hidden at your request: ${names}.`,

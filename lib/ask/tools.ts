@@ -61,7 +61,13 @@ export type AskAction =
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string };
 export type ActStep = { ref: string; op: string; value: string; label: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). recheck: the same trip, fresh prices. */
-export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[]; versions?: VersionAdd[]; note?: string };
+export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[]; versions?: VersionAdd[]; note?: string; input?: any; dates?: ProposalDates | null };
+/**
+ * UX-2 (Kamal: "when user directs AI to search for new dates, AI opens a calendar for user to visualize the dates"): a
+ * proposal that moves the dates carries them, code-made, so the page draws them on a calendar under the reply: the
+ * trip on screen and each proposed range (its label). The traveler may adjust a range there (amendProposal) before the yes.
+ */
+export type ProposalDates = { current: { start: string; end: string }; proposed: { start: string; end: string; label: string }[]; kind: 'versions' | 'trip' };
 /** A destructive control the model asked about (remove a trip, clear the list, sign out), kept until the traveler's yes (or 30 min). */
 export type Confirm = { id: string; steps: ActStep[]; what: string; at: number; used: boolean };
 
@@ -534,16 +540,96 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
 
 const propId = (id: string) => `askprop_${id}`;
 
+/** The proposal's own input, kept so a range adjusted on the calendar rebuilds the same change with new dates. */
+function keptInput(input: any) {
+  try { return JSON.parse(JSON.stringify(input || {})); } catch { return {}; }
+}
+
+/**
+ * UX-2: the dates a proposal would search, for the calendar under the reply (code-made, from the proposal itself):
+ * versions → each version's range; a trip change → the range after its ops. null when the dates don't move.
+ */
+export function proposalDates(brief: any, p: Proposal, places: any = null): ProposalDates | null {
+  const d = brief && brief.dates;
+  if (!d || !d.start || !d.end) return null;
+  const current = { start: String(d.start), end: String(d.end) };
+  if (Array.isArray(p.versions) && p.versions.length) {
+    const proposed = p.versions.filter((v) => v.start && v.end && !(v.start === current.start && v.end === current.end)).map((v) => ({ start: v.start, end: v.end, label: v.label }));
+    return proposed.length ? { current, proposed, kind: 'versions' } : null;
+  }
+  const dated = (p.ops || []).some((o) => o.field === 'dates' || o.field === 'nights');
+  if (!dated) return null;
+  let next: any = brief;
+  try { for (const o of p.ops || []) next = setBriefField(next, o.field, o.value, places); } catch { return null; }
+  const nd = next && next.dates;
+  if (!nd || !nd.start || !nd.end || (nd.start === current.start && nd.end === current.end)) return null;
+  return { current, proposed: [{ start: String(nd.start), end: String(nd.end), label: fmtDateRange(nd.start, nd.end) }], kind: 'trip' };
+}
+
+/**
+ * UX-2: the traveler moved a proposed range on the calendar (before the yes). The same change with these dates, checked
+ * as a search would be (the server's own check, the duplicates, the limits), kept as a new proposal waiting for the yes.
+ * index: which version (versions); 0 for a trip change. → the new proposal, or the reason in plain words.
+ */
+export async function amendProposal(c: ToolCtx, p: Proposal, index: number, start: string, end: string): Promise<Proposal | string> {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!day.test(start) || !day.test(end) || end <= start) return 'Pick a day to leave and a later day to come home.';
+  if (!c.brief) return 'There is no trip to change.';
+  const at = c.now ? c.now() : Date.now();
+  let next: Proposal;
+  if (Array.isArray(p.versions) && p.versions.length) {
+    const v = p.versions[index];
+    if (!v) return 'That version is not in the proposal.';
+    const r = briefOps(c.brief, { start, end, destination_city: v.dest && v.dest !== c.brief.destination?.value ? v.dest : '' }, c.data.places, c.data.config);
+    if ('error' in r) return r.error;
+    const ops = r.ops.filter((o) => o.field === 'dates' || o.field === 'destination');
+    if (!ops.length) return 'Those are the dates of the trip on screen.';
+    const why = searchBlocker(c, r.brief);
+    if (why) return `That would leave the trip unsearchable: ${why}.`;
+    const t = { start: String(r.brief.dates?.start || ''), end: String(r.brief.dates?.end || ''), dest: String(r.brief.destination?.value || '') };
+    const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
+    const placeName = cityName(c.data.places, t.dest).toLowerCase();
+    const same = list.find((x: any) => x.dates === `${t.start} to ${t.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
+    if (same) return `${same.label} is already a version of this trip.`;
+    if (p.versions.some((x, i) => i !== index && x.start === t.start && x.end === t.end && x.dest === t.dest)) return 'Those dates are already in this proposal.';
+    const l = versionLabel(c.brief, r.brief, c.data.places);
+    const versions = p.versions.map((x, i) => (i === index ? { ops, label: l.label, sub: l.sub, start: t.start, end: t.end, dest: t.dest } : x));
+    const left = Math.min(c.searchesLeft, c.versionsLeft ?? c.searchesLeft);
+    next = { ...p, id: randomUUID(), at, used: false, versions, chips: versions.map((x) => `${x.label}${x.sub && x.sub !== 'Same dates' ? `, ${x.sub.toLowerCase()}` : ''}`), note: versionsAsk(versions.map((x) => x.label), Math.max(0, left - versions.length)) };
+  } else {
+    if (!(p.ops || []).some((o) => o.field === 'dates' || o.field === 'nights')) return 'This change does not move the dates.';
+    const r = briefOps(c.brief, { ...(p.input || {}), start, end, nights: -1, hotel_nights: -1 }, c.data.places, c.data.config);
+    if ('error' in r) return r.error;
+    if (!r.ops.length) return 'Those are the dates of the trip on screen.';
+    const why = searchBlocker(c, r.brief);
+    if (why) return `That would leave the trip unsearchable: ${why}.`;
+    next = { ...p, id: randomUUID(), at, used: false, ops: r.ops, chips: r.chips, input: { ...(p.input || {}), start, end, nights: -1, hotel_nights: -1 } };
+  }
+  next.dates = proposalDates(c.brief, next, c.data.places);
+  try {
+    await c.store.saveResult({ run_id: propId(next.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(next)) });
+    // The one it replaces can't run any more (only the newest proposal waits for the yes).
+    await c.store.saveResult({ run_id: propId(p.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) });
+  } catch { return 'The new dates could not be kept just now; try again in a moment.'; }
+  return next;
+}
+
+/** A proposal from the store by id (null: unknown, used or too old). */
+export async function loadProposal(store: Store, id: string, now: number): Promise<Proposal | null> {
+  if (!id) return null;
+  let p: Proposal | null = null;
+  try { const snap = await store.getResult(propId(id)); p = snap ? snapshotResult(snap) : null; } catch { p = null; }
+  if (!p || p.id !== id || p.used || now - p.at > PROPOSAL_TTL_MS) return null;
+  return p;
+}
+
 /**
  * UX-2 (H6): the versions still waiting for the traveler's yes (the previous reply's proposal), so a follow-up
  * ("and the week after too") adds to them instead of replacing them. Unused, fresh, a versions proposal; else null.
  */
 export async function waitingVersions(store: Store, id: string, now: number): Promise<VersionAdd[] | null> {
-  if (!id) return null;
-  let p: Proposal | null = null;
-  try { const snap = await store.getResult(propId(id)); p = snap ? snapshotResult(snap) : null; } catch { p = null; }
-  if (!p || p.id !== id || p.used || now - p.at > PROPOSAL_TTL_MS || !Array.isArray(p.versions) || !p.versions.length) return null;
-  return p.versions;
+  const p = await loadProposal(store, id, now);
+  return p && Array.isArray(p.versions) && p.versions.length ? p.versions : null;
 }
 
 /** The server's own reasons a trip can't be searched (lib/validate.ts), in plain words for the model to pass on. */
@@ -622,7 +708,8 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const id = randomUUID();
   const at = c.now ? c.now() : Date.now();
   const chips = r.ops.length ? r.chips : ['Same trip, prices checked again'];
-  const p: Proposal = { id, chips, ops: r.ops, run_id: c.runId, at, used: false, ...(recheck && !r.ops.length ? { recheck: true } : {}) };
+  const p: Proposal = { id, chips, ops: r.ops, run_id: c.runId, at, used: false, ...(recheck && !r.ops.length ? { recheck: true } : {}), input: keptInput(input) };
+  p.dates = proposalDates(c.brief, p, c.data.places);
   try {
     await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
   } catch {
@@ -633,7 +720,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     label,
     content: {
       proposal_id: id, changes: chips, needs_search: true, searches_left_today: c.searchesLeft,
-      note: 'Nothing has changed yet. Say the change in words and ask whether to search again (it uses one of today\'s searches). If their next message says yes, call run_search with this proposal_id.',
+      note: `Nothing has changed yet. Say the change in words and ask whether to search again (it uses one of today's searches).${p.dates ? ' The page shows the new dates on a calendar under your reply; they can move them there.' : ''} If their next message says yes, call run_search with this proposal_id.`,
     },
   };
 }
@@ -730,6 +817,7 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     // UX-2 (M10): the page's own question under the reply: what a yes adds beside the trip, and what it runs.
     const note = versionsAsk(out.map((x) => x.label), Math.max(0, left - out.length));
     const p: Proposal = { id, chips: out.map((x) => `${x.label}${x.sub && x.sub !== 'Same dates' ? `, ${x.sub.toLowerCase()}` : ''}`), ops: [], run_id: c.runId, at, used: false, versions: out, note };
+    p.dates = proposalDates(c.brief, p, c.data.places);
     try {
       await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
     } catch {
@@ -743,7 +831,7 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
         versions: out.map((x) => ({ label: x.label, sub: x.sub, dates: fmtDateRange(x.start, x.end), ...(x.dest !== c.brief.destination?.value ? { place: cityName(c.data.places, x.dest) } : {}) })),
         new_searches: out.length, searches_left_today: left,
         ...(c.waitingVersions && c.waitingVersions.length && input.keep_waiting !== false ? { kept_waiting: c.waitingVersions.map((w) => w.label) } : {}),
-        note: `Nothing is searched yet. In one or two sentences name every version above (its dates, and the place if it changes; all of them, the ones that were already waiting too) and say they sit next to the trip on screen, which stays as it is. Don't ask the question yourself and never say "search again": the page adds its own question under your reply ("${note}"). versions_said = exactly these versions. If their next message says yes, call run_search with this proposal_id.`,
+        note: `Nothing is searched yet. In one or two sentences name every version above (its dates, and the place if it changes; all of them, the ones that were already waiting too) and say they sit next to the trip on screen, which stays as it is. Don't ask the question yourself and never say "search again": the page adds its own question under your reply ("${note}") and a calendar of the dates, where they can move them before their yes. versions_said = exactly these versions. If their next message says yes, call run_search with this proposal_id.`,
       },
     };
   }

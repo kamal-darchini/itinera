@@ -188,6 +188,79 @@ test('H9 · the open question promised the search: the model is told its answer 
   assert.equal(snap.trip_check.answer_starts_search, true);
 });
 
+// ---- The calendar under a date proposal (Kamal: "AI opens a calendar for user to visualize the dates") ----------
+
+test('Calendar · a date proposal carries its dates (versions and a trip change); one that keeps the dates carries none', async () => {
+  const v = await ask({ message: 'what if we leave 3 days earlier?', script: [{ tools: [add({ start: '2027-10-01', end: '2027-10-08' })] }, { reply: 'Oct 1 – 8?', said: 'version' }] });
+  assert.deepEqual(v.r.body.proposal.dates, { current: { start: '2027-10-04', end: '2027-10-11' }, proposed: [{ start: '2027-10-01', end: '2027-10-08', label: 'Oct 1 – 8' }], kind: 'versions' });
+  const pc = (o: any) => ({ name: 'propose_brief_change', input: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: '', city_nights: [], cabin: 'unchanged', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [], guessed: false, hotel_nights: -1, ...o } });
+  const t = await ask({ message: 'change it to Oct 6', script: [{ tools: [pc({ start: '2027-10-06' })] }, { reply: 'Oct 6 – 13: search again?', said: 'trip' }] });
+  assert.deepEqual(t.r.body.proposal.dates, { current: { start: '2027-10-04', end: '2027-10-11' }, proposed: [{ start: '2027-10-06', end: '2027-10-13', label: 'Oct 6 – 13' }], kind: 'trip' });
+  const cabin = await ask({ message: 'business class instead', script: [{ tools: [pc({ cabin: 'business' })] }, { reply: 'Business: search again?', said: 'trip' }] });
+  assert.ok(cabin.r.body.proposal && !cabin.r.body.proposal.dates, 'no new dates, no calendar');
+});
+
+test('Calendar · adjust then yes: the moved range amends the proposal (no model call, nothing searched); the old one can\'t run; one tapped yes runs the new one', async () => {
+  const first = await ask({ message: 'what if we leave 3 days earlier?', script: [{ tools: [add({ start: '2027-10-01', end: '2027-10-08' })] }, { reply: 'Oct 1 – 8?', said: 'version' }] });
+  const p0 = first.r.body.proposal;
+  const before = await first.store.getCounter(`searches_${new Date(NOW).toISOString().slice(0, 10)}`);
+  // The traveler taps Sep 30 on the calendar (the length kept): the page asks the server to amend.
+  const settings = liveSettings({});
+  const { budget } = budgetFor(settings, first.store);
+  const m = model([{ reply: 'never called' }]);
+  const run = (extra: any) => askItinera({ screen: 'plans', message: 'Adjusting the proposed dates', run_id: TRIP, page: PAGE, view: { state: 'results', trips: [], categories: [] }, picked: {}, today: '2026-11-16', ...extra }, { settings, budget, store: first.store, fetch: m.fn as any, sources: { sample: false }, data, env: ON, now: () => NOW });
+  const stale = await run({ last_proposal_id: p0.id, amend: { proposal_id: 'aaaaaaaa-0000-4000-8000-000000000000', index: 0, start: '2027-09-30', end: '2027-10-07' } });
+  assert.equal(stale.status, 409, 'only the proposal waiting for the yes can be moved');
+  const r = await run({ last_proposal_id: p0.id, amend: { proposal_id: p0.id, index: 0, start: '2027-09-30', end: '2027-10-07' } });
+  assert.equal(r.status, 200);
+  const p1 = r.body.proposal;
+  assert.notEqual(p1.id, p0.id);
+  assert.deepEqual(p1.chips, ['Sep 30 – Oct 7, 4 days earlier']);
+  assert.equal(p1.note, 'Add Sep 30 – Oct 7 to compare? This runs one more search.');
+  assert.deepEqual(p1.dates.proposed, [{ start: '2027-09-30', end: '2027-10-07', label: 'Sep 30 – Oct 7' }]);
+  const refused = await run({ last_proposal_id: p1.id, amend: { proposal_id: p1.id, index: 0, start: '2027-10-04', end: '2027-10-11' } });
+  assert.match(refused.body.refused, /dates of the trip on screen|already a version/);
+  const past = await run({ last_proposal_id: p1.id, amend: { proposal_id: p1.id, index: 0, start: '2026-01-01', end: '2026-01-08' } });
+  assert.ok(past.body.refused, 'a past range is refused in words');
+  assert.equal(m.calls.length, 0, 'the calendar never calls the model');
+  assert.equal(await first.store.getCounter(`searches_${new Date(NOW).toISOString().slice(0, 10)}`), before, 'nothing searched before the yes');
+  // The old proposal can't run any more; the tapped yes runs the new one, exactly.
+  const old = await run({ last_proposal_id: p0.id, message: 'Yes', tap_yes: true });
+  assert.deepEqual(old.body.actions, [], 'the moved-away proposal is spent');
+  const yes = await run({ last_proposal_id: p1.id, message: 'Yes, add it', tap_yes: true });
+  const a = yes.body.actions.find((x: any) => x.type === 'versions');
+  assert.deepEqual([a.add[0].start, a.add[0].end], ['2027-09-30', '2027-10-07']);
+  assert.equal(yes.body.parts[0].text, 'Started one new search: Sep 30 – Oct 7, next to the trip on screen.');
+  assert.equal(m.calls.length, 0, 'a tapped yes is code too');
+  const twice = await run({ last_proposal_id: p1.id, message: 'Yes', tap_yes: true });
+  assert.deepEqual(twice.body.actions, [], 'G1: once');
+});
+
+test('Calendar · a trip change moved on the calendar keeps its other changes; 2 cities: a version moved keeps the nights per city', async () => {
+  const pc = { name: 'propose_brief_change', input: { nights: -1, start: '2027-10-06', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: '', city_nights: [], cabin: 'business', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [], guessed: false, hotel_nights: -1 } };
+  const t = await ask({ message: 'Oct 6, and business class', script: [{ tools: [pc] }, { reply: 'Search again?', said: 'trip' }] });
+  const settings = liveSettings({});
+  const { budget } = budgetFor(settings, t.store);
+  const r = await askItinera({ screen: 'plans', message: 'Adjusting the proposed dates', run_id: TRIP, page: PAGE, view: { state: 'results', trips: [], categories: [] }, picked: {}, today: '2026-11-16', last_proposal_id: t.r.body.proposal.id, amend: { proposal_id: t.r.body.proposal.id, index: 0, start: '2027-10-07', end: '2027-10-15' } }, { settings, budget, store: t.store, fetch: never as any, sources: { sample: false }, data, env: ON, now: () => NOW });
+  assert.equal(r.body.proposal.chips.length, 2);
+  assert.match(r.body.proposal.chips.join(' | '), /Oct 7 – 15/);
+  assert.match(r.body.proposal.chips.join(' | '), /Business/i, 'the cabin change stays');
+  // 2 cities (the server's tools on a 2-city brief): a version's calendar and its move.
+  const { runTool, amendProposal } = await import('../../lib/ask/tools.ts');
+  const { parseTrip, setBriefField } = await import('../../src/intake/parse.js');
+  let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', data.places, '2026-11-16', { multiCity: true });
+  b = setBriefField(setBriefField(b, 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);
+  const s2 = liveSettings({ ITINERA_MULTI_CITY: 'true' });
+  const store = new MemoryStore();
+  const ctx: any = { screen: 'plans', runId: TRIP, result: { multi: true, plans: [{}] }, brief: b, picked: {}, sample: false, data, settings: s2, budget: budgetFor(s2, store).budget, store, fetch: never as any, sources: {}, now: () => NOW, searchesLeft: 90, versionsLeft: 30, lastProposalId: '', changes: [], actions: [], proposal: null, log: [], onePage: true, view: { state: 'results', trips: [], categories: [] } };
+  await runTool('versions', { do: 'add', add: [{ start: '2027-03-10', end: '2027-03-17' }] }, ctx);
+  assert.deepEqual(ctx.proposal.dates.proposed, [{ start: '2027-03-10', end: '2027-03-17', label: 'Mar 10 – 17' }]);
+  const moved: any = await amendProposal(ctx, ctx.proposal, 0, '2027-03-11', '2027-03-18');
+  assert.equal(typeof moved, 'object', String(moved));
+  assert.deepEqual(moved.versions[0].ops, [{ field: 'dates', value: { start: '2027-03-11', end: '2027-03-18' } }]);
+  assert.deepEqual(moved.chips, ['Mar 11 – 18, 8 days later']);
+});
+
 // ---- Decision #101: what "nights" means is the AI's to read; code does the dates -------------------------------
 
 test('#101 · "make it 5 nights in Lisbon" (hotel_nights) counts from the day they land; "make it 5 days" is 4 nights away; an end date wins', () => {

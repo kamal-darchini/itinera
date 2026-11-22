@@ -15,6 +15,7 @@
 //       the hotel step; M9 the hotel step from the steps bar lands with its first prices above the bar;
 //   M4  the plan's total says what it covers;
 //   H8  a version beside the trip, side by side: the board says the summary's hotel nights.
+//   Calendar (Kamal): a date proposal shows the dates on a calendar in the chat; a tap moves them; nothing searched before the yes.
 //
 //   node scripts/ux-check.mjs [--base http://localhost:3311] [--sizes 1280x800,1440x900,1024x768] [--shots DIR --tag after]
 //
@@ -277,6 +278,49 @@ for (const [w, h] of SIZES) {
     const all = [...b.cells, b.same].join(' | ');
     check(size, 'H8 the board says the summary\'s hotel nights', n && all.includes(`${n} nights in Lisbon`) && !/\b7 nights\b(?! away)/.test(all), `summary ${n} · board ${all.slice(0, 160)}`);
     await shot(page, `h8-side-by-side-${w}`);
+    await ctx.close();
+  }
+  { // Calendar (Kamal: "AI opens a calendar for user to visualize the dates"): the proposal's dates in the chat, adjusted before the yes
+    const { ctx, page } = await newPage(w, h);
+    const day = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
+    const fmt = (s, e) => { const o = (d) => new Date(`${d}T12:00:00Z`); const m = (d) => o(d).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }); return `${m(s)} ${o(s).getUTCDate()} – ${m(s) === m(e) ? '' : `${m(e)} `}${o(e).getUTCDate()}`; };
+    let cur = null;
+    const prop = (id, s, e) => ({ id, chips: [`${fmt(s, e)}, 3 days earlier`], note: `Add ${fmt(s, e)} to compare? This runs one more search.`, dates: { current: cur, proposed: [{ start: s, end: e, label: fmt(s, e) }], kind: 'versions' } });
+    await stubAsk(page, (body) => {
+      if (body.amend) return { proposal: prop('22222222-2222-4222-8222-222222222222', body.amend.start, body.amend.end) };
+      if (!/earlier/.test(body.message || '')) return null;
+      const st = body.view && body.view.stays && body.view.stays[0];
+      if (!st) return null;
+      cur = { start: day(st.check_out, -7), end: st.check_out };
+      return { parts: [{ text: `I can add ${fmt(day(cur.start, -3), day(cur.end, -3))} next to this trip; it is on the calendar below.`, source: 'trip' }], actions: [], proposal: prop('11111111-1111-4111-8111-111111111111', day(cur.start, -3), day(cur.end, -3)) };
+    });
+    let searchesAfter = 0;
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, ONE); await answer(page);
+    await waitState(page, ['results'], 20000); await page.waitForTimeout(1200);
+    await page.route('**/api/search', (r) => { searchesAfter += 1; return r.continue(); });
+    await page.evaluate(() => { window.__cls = 0; });
+    await send(page, 'what if we leave 3 days earlier?');
+    await page.locator('#askLog .opvcal').waitFor({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    const c = await page.evaluate(() => {
+      const box = document.querySelector('#askLog .opvcal');
+      const r = box ? box.getBoundingClientRect() : null;
+      const log = document.getElementById('askLog');
+      return { rows: box ? box.querySelectorAll('tbody tr').length : 0, fly: box ? box.querySelectorAll('.vcd.fly').length : 0, nights: box ? box.querySelectorAll('.vcd.night').length : 0, cur: box ? box.querySelectorAll('.vcd.cur').length : 0, w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, inLog: Boolean(box && log && log.contains(box)) };
+    });
+    check(size, 'Calendar: the proposal\'s dates on a calendar in the chat (trip grey, new dates ink, flights and nights marked, ≤ 2 months)', c.inLog && c.rows >= 2 && c.rows <= 9 && c.fly === 2 && c.nights >= 5 && c.cur >= 7, `${c.rows} weeks · ${c.w}×${c.h} px · fly ${c.fly} · nights ${c.nights} · trip ${c.cur}`);
+    await shot(page, `calendar-proposal-${w}`);
+    const first = await page.evaluate(() => (document.querySelector('#askLog .opvcal .vcd.fly') || {}).dataset?.vday || '');
+    const earlier = first ? day(first, -1) : '';
+    if (earlier) await page.locator(`#askLog .opvcal [data-vday="${earlier}"]`).click();
+    await page.waitForTimeout(1200);
+    const after = await page.evaluate(() => ({ log: document.getElementById('askLog').innerText, fly: [...document.querySelectorAll('#askLog .opvcal .vcd.fly')].map((x) => x.dataset.vday) }));
+    check(size, 'Calendar: a tap moves the new dates (the proposal\'s line follows); nothing is searched before the yes', after.fly[0] === earlier && /Add .* to compare\?/.test(after.log) && searchesAfter === 0, `fly ${after.fly.join(', ')} · searches ${searchesAfter}`);
+    const cls = await page.evaluate(() => Math.round((window.__cls || 0) * 1000) / 1000);
+    check(size, 'CLS calendar ≤ 0.02', cls <= 0.02, String(cls));
+    await shot(page, `calendar-adjusted-${w}`);
     await ctx.close();
   }
   { // H8, 2 cities: the week after, side by side: each city's hotel nights as the summary says them (live: 7 against 3 + 3)

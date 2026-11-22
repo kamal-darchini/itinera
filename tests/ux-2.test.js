@@ -20,6 +20,7 @@ import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapte
 import { totalCovers } from '../src/curation/present.js';
 import { boardModel } from '../src/ui/versions.js';
 import { systemPrompt } from '../lib/intake/schema.ts';
+import { pageControls } from '../src/ui/act.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';
 
@@ -46,6 +47,7 @@ function backend(script, o = {}) {
     b.ask = async (body) => {
       asks.push(JSON.parse(JSON.stringify(body)));
       const step = script(body, asks.length - 1);
+      if (step.raw) return { ok: true, body: step.raw };
       return { ok: true, body: { parts: [{ text: step.text || 'Done.', source: 'trip' }], cites: [], actions: step.actions || [], proposal: step.proposal || null, tools: [], ...(step.heard ? { heard: step.heard } : {}) } };
     };
   }
@@ -335,4 +337,95 @@ test('#101: "a week away from Oct 1" keeps the days they fly (Oct 1 – 8) and s
   // (tests/ux-1.test.js: the Lisbon step says so when the flight out cuts one, with the fix in one tap).
   const p = systemPrompt(places, TODAY);
   assert.match(p, /"a week away" = 7, the days away; #101/);
+});
+
+// ---- The calendar under a date proposal (Kamal: "when user directs AI to search for new dates, AI opens a calendar") ----
+
+const PID = 'aaaaaaaa-1111-4111-8111-111111111111';
+const PID2 = 'bbbbbbbb-2222-4222-8222-222222222222';
+const proposal = (id, start, end, label, current = { start: '2027-10-04', end: '2027-10-11' }) => ({ id, chips: [`${label}, 3 days earlier`], note: `Add ${label} to compare? This runs one more search.`, dates: { current, proposed: [{ start, end, label }], kind: 'versions' } });
+const day = (d) => document.querySelector(`#askLog .opvcal [data-vday="${d}"]`);
+const cls = (d) => (day(d) ? day(d).className : '');
+
+test('Calendar, 1 city: the proposal shows the trip in grey and the new dates in ink, the days you fly marked, the hotel nights shaded (#100); nothing searched; act can reach it', async () => {
+  const x = onResults({ script: (body) => (/earlier/.test(body.message) ? reply('I can add Oct 1 – 8 next to this trip.', [], { proposal: proposal(PID, '2027-10-01', '2027-10-08', 'Oct 1 – 8') }) : reply('Noted.')) });
+  try {
+    send('what if we leave 3 days earlier?');
+    await until(() => $('#askLog .opvcal'), 'the calendar under the reply');
+    assert.match(cls('2027-10-04'), /\bcur\b/); assert.match(cls('2027-10-04'), /\bcurfly\b/);
+    assert.match(cls('2027-10-08'), /\bcur\b/);
+    assert.match(cls('2027-10-01'), /\bprop\b/); assert.match(cls('2027-10-01'), /\bfly\b/);
+    assert.doesNotMatch(cls('2027-10-01'), /night/, 'the day you fly out is no night at the hotel');
+    assert.match(cls('2027-10-02'), /\bnight n0\b/, 'you land the next morning: the nights start Sat Oct 2 (#100)');
+    assert.match(cls('2027-10-07'), /\bnight n0\b/);
+    assert.match(cls('2027-10-08'), /\bfly\b/); assert.doesNotMatch(cls('2027-10-08'), /night/);
+    const rows = document.querySelectorAll('#askLog .opvcal tbody tr').length;
+    assert.ok(rows >= 2 && rows <= 9, `${rows} weeks: compact, ≤ 2 months`);
+    assert.equal(document.querySelector('#askLog .opvcal tbody tr td button').dataset.vday, '2027-09-26', 'Sunday first, the week of the earliest day');
+    assert.match($('#askLog .vcal-key').textContent, /Your trip, Oct 4 – 11.*Oct 1 – 8 · 7 nights away/);
+    assert.match(day('2027-10-02').getAttribute('aria-label'), /new dates: a night at the hotel/);
+    const yes = $('#askLog [data-vyes]');
+    assert.equal(yes.textContent, 'Yes, add it →');
+    assert.equal(yes.getAttribute('data-paid'), 'the search');
+    assert.equal(x.searches.length, 0, 'nothing searched before the yes');
+    // The chat's act can reach it: the days (free) and the yes (a paid control: only after their typed yes).
+    const list = pageControls(document).list;
+    assert.ok(list.some((c) => /new dates: fly out/.test(c.label)), 'a day of the calendar is a control act sees');
+    assert.ok(list.some((c) => /^Yes, add it/.test(c.label) && c.effect === 'paid'));
+    assert.ok(!list.some((c) => c.label === 'Send'), 'the composer stays out of reach');
+  } finally { x.dom.restore(); }
+});
+
+test('Calendar: adjust, then one tapped yes: the moved range amends the proposal, the line says the new dates, the yes runs exactly it', async () => {
+  const x = onResults({ script: (body) => {
+    if (body.amend) return { raw: { proposal: proposal(PID2, body.amend.start, body.amend.end, 'Sep 30 – Oct 7') } };
+    if (body.tap_yes) return reply('Started one new search: Sep 30 – Oct 7, next to the trip on screen.', [{ type: 'versions', do: 'add', what: 'Sep 30 – Oct 7', add: [{ ops: [{ field: 'dates', value: { start: '2027-09-30', end: '2027-10-07' } }], label: 'Sep 30 – Oct 7', sub: '4 days earlier', start: '2027-09-30', end: '2027-10-07', dest: 'lisbon' }] }]);
+    return reply('I can add Oct 1 – 8 next to this trip.', [], { proposal: proposal(PID, '2027-10-01', '2027-10-08', 'Oct 1 – 8') });
+  } });
+  try {
+    send('what if we leave 3 days earlier?');
+    await until(() => $('#askLog .opvcal'), 'the calendar');
+    click(day('2027-09-30'), 'Thu Sep 30');
+    await until(() => x.asks.some((a) => a.amend), 'the amend');
+    const am = x.asks.find((a) => a.amend);
+    assert.deepEqual(am.amend, { proposal_id: PID, index: 0, start: '2027-09-30', end: '2027-10-07' }, 'a first tap moves the start, the length kept');
+    assert.equal(am.last_proposal_id, PID);
+    await until(() => /Add Sep 30 – Oct 7 to compare\?/.test(document.getElementById('askLog').textContent), 'the line says the new dates');
+    await until(() => /\bfly\b/.test(cls('2027-09-30')), 'the calendar draws the new range');
+    assert.ok(!document.getElementById('askLog').textContent.includes('Add Oct 1 – 8 to compare?'), 'the old line is replaced, not added');
+    assert.equal(x.searches.length, 0, 'still nothing searched');
+    // A second tap, later than the new start, changes the day you come home (the start stays).
+    click(day('2027-10-09'), 'Sat Oct 9');
+    await until(() => x.asks.filter((a) => a.amend).length === 2, 'the second amend');
+    assert.deepEqual(x.asks.filter((a) => a.amend)[1].amend, { proposal_id: PID2, index: 0, start: '2027-09-30', end: '2027-10-09' });
+    await until(() => /\bfly\b/.test(cls('2027-10-09')), 'the new return on the calendar');
+    click($('#askLog [data-vyes]'), 'Yes, add it');
+    await until(() => x.asks.some((a) => a.tap_yes), 'the tapped yes');
+    const yes = x.asks.find((a) => a.tap_yes);
+    assert.equal(yes.last_proposal_id, PID2, 'the yes runs the moved proposal');
+    assert.equal(yes.message, 'Yes, add it');
+    assert.ok(turns().includes('Yes, add it'), 'said as their words');
+    await until(() => x.searches.length === 1, 'exactly one search, after the yes');
+    assert.deepEqual([x.searches[0].dates.start, x.searches[0].dates.end], ['2027-09-30', '2027-10-07']);
+    assert.equal($('#askLog .opvcal'), null, 'the calendar goes with the yes');
+    await tick(20);
+  } finally { x.dom.restore(); }
+});
+
+test('Calendar, 2 cities: the new dates show each city\'s hotel nights (the trip\'s split, from the day you land)', async () => {
+  const x = onResults({ two: true, local: { multiCity: true }, script: (body) => (/week after/.test(body.message)
+    ? reply('I can add Mar 10 – 17 next to this trip.', [], { proposal: { id: PID, chips: ['Mar 10 – 17, the week after'], note: 'Add Mar 10 – 17 to compare? This runs one more search.', dates: { current: { start: '2027-03-03', end: '2027-03-10' }, proposed: [{ start: '2027-03-10', end: '2027-03-17', label: 'Mar 10 – 17' }], kind: 'versions' } } })
+    : reply('Noted.')) });
+  try {
+    send('what if we went the week after?');
+    await until(() => $('#askLog .opvcal'), 'the calendar');
+    assert.match(cls('2027-03-10'), /\bfly\b/);
+    assert.match(cls('2027-03-11'), /\bnight n0\b/, 'Lisbon from the day you land');
+    assert.match(cls('2027-03-13'), /\bnight n0\b/);
+    assert.match(cls('2027-03-14'), /\bnight n1\b/, 'Porto from the change day (the 4 in Lisbon count from the day you leave, #100)');
+    assert.match(cls('2027-03-16'), /\bnight n1\b/);
+    assert.match(cls('2027-03-17'), /\bfly\b/);
+    assert.match(cls('2027-03-05'), /\bcur\b/, 'the trip on screen in grey');
+    assert.equal(x.searches.length, 0);
+  } finally { x.dom.restore(); }
 });

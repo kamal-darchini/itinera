@@ -39,7 +39,7 @@ import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, waitingVersions, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd } from './tools.ts';
+import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
@@ -199,9 +199,11 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   let brief: any = run && run.brief ? run.brief : null;
   if (!brief && (screen === 'home' || screen === 'trip') && input.brief && typeof input.brief === 'object' && JSON.stringify(input.brief).length < 30_000) brief = input.brief;
 
+  // UX-2: the proposal's calendar (an adjusted range, a tapped yes) is answered by code, with no model call and no count.
+  const quick = onePage && Boolean(result) && (Boolean(input.amend && typeof input.amend === 'object') || input.tap_yes === true);
   // G4: the daily message limit. Counted before the first call; given back if the $ cap refuses.
   const day = dayKey(new Date(now()));
-  const counted = await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
+  const counted = quick ? { ok: true } : await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
   if (!counted.ok) return refuse(429, 'ask_limit', log);
 
   const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
@@ -234,6 +236,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     searchesLeft, versionsLeft: versionsLeftToday, waitingVersions: waiting, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
+  if (quick) return calendarAnswer(input, ctx, log, deps, now, started);
   const toolResults: any[] = [];
   // #94: a continuation: the page moved for them (go_to with then) and now shows the page to finish it on.
   const continuing = onePage && typeof input.continuing === 'string' ? input.continuing.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
@@ -378,9 +381,46 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips, ...(ctx.proposal.note ? { note: ctx.proposal.note } : {}) } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
+}
+
+/** What the page gets of a proposal: its id, the code-made chips and line, and (UX-2) the dates for its calendar. */
+export function proposalOut(p: Proposal) {
+  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}) };
+}
+
+/**
+ * UX-2 (Kamal: "AI opens a calendar for user to visualize the dates"): the calendar under a date proposal answers by
+ * code, never the model:
+ *   amend { proposal_id, index, start, end }: the traveler moved a range: the same change with those dates, checked as a
+ *     search would be, becomes the proposal waiting for the yes (the old one can't run). Nothing is searched.
+ *   tap_yes: their tapped yes to the previous reply's proposal: exactly run_search (G1: that proposal only, unused,
+ *     ≤ 30 min, today's searches), and a code-made line that says what started.
+ */
+async function calendarAnswer(input: any, ctx: ToolCtx, log: AskLog, deps: AskDeps, now: () => number, started: number): Promise<AskAnswer> {
+  const done = (status: number, body: any): AskAnswer => { log.ms = now() - started; return { status, body, log }; };
+  const say = (text: string) => ({ parts: [{ text, source: 'trip' }], cites: [], actions: ctx.actions, proposal: null, tools: [] });
+  if (input.tap_yes === true) {
+    const out = await runTool('run_search', { proposal_id: ctx.lastProposalId }, ctx);
+    log.tools.push('run_search');
+    log.actions = ctx.actions.map((a) => a.type);
+    if (out.is_error) return done(200, say(String(out.content && out.content.error || 'That search did not start. Nothing was searched.')));
+    const a: any = ctx.actions[0];
+    const text = a && a.type === 'versions' ? versionsHonest(ctx.actions, null) : `Searching now: ${String((a && a.what) || 'the new dates').slice(0, 200)}.`;
+    return done(200, say(text));
+  }
+  const m = input.amend || {};
+  const id = typeof m.proposal_id === 'string' ? m.proposal_id : '';
+  if (!id || id !== ctx.lastProposalId) return done(409, { reason: 'stale' });
+  const p = await loadProposal(deps.store, id, now());
+  if (!p || (p.run_id && p.run_id !== ctx.runId)) return done(409, { reason: 'stale' });
+  const r = await amendProposal(ctx, p, Number.isInteger(m.index) ? m.index : 0, String(m.start || ''), String(m.end || ''));
+  log.tools.push('amend');
+  if (typeof r === 'string') return done(200, { refused: r });
+  log.proposal = 'paid';
+  return done(200, { proposal: proposalOut(r) });
 }
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */

@@ -768,6 +768,9 @@ function askPageNow() {
 /** A reply: its turn in the conversation, its actions applied by the page. → what is left to do on the page it moved to ('' = nothing). */
 async function askTakeReply(b, c, message) {
   const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
+  // UX-2 (Kamal: "AI opens a calendar for user to visualize the dates"): a proposal that moves the dates shows them on a
+  // calendar under the reply (the page's own component), where the traveler can adjust them before the yes.
+  if (ASK.one && b.proposal && b.proposal.dates && ASK.hooks.mountWidget) turn.widget = 'datesprop';
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
@@ -797,10 +800,10 @@ async function askContinue(message, then) {
   await askTakeReply(res.body || {}, c, message); // no further continuation: one per message
 }
 
-async function askSend() {
+async function askSend(forced = null, extra = null) {
   if (ASK.pending || (!ASK.live && !ASK.one)) return;
   const input = askById('askIn');
-  const message = String((input && input.value) || '').trim();
+  const message = String(forced !== null ? forced : (input && input.value) || '').trim();
   if (!message) return;
   // One page: the first words are the trip (the page reads them); without Ask, an answer is read with the trip.
   // One page: with Ask live, every message (the first words too) goes to the model, which decides what
@@ -819,7 +822,7 @@ async function askSend() {
   // A retry after an error sends the same words again without a second history entry.
   const retry = ASK.status && ASK.turns.length && ASK.turns[ASK.turns.length - 1].role === 'traveler' && ASK.turns[ASK.turns.length - 1].text === message;
   if (!retry) ASK.turns.push({ role: 'traveler', text: message });
-  if (input) { input.value = ''; askGrow(input); }
+  if (input && forced === null) { input.value = ''; askGrow(input); }
   ASK.pending = true;
   ASK.status = '';
   if (ASK.one && ASK.hooks.waitLine) ASK.waiting = ASK.hooks.waitLine();
@@ -832,7 +835,7 @@ async function askSend() {
   if (asked && asked.note) ASK.hooks.reserve(asked);
   const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;
-  try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), askToday(), askPageNow())); } catch { res = { offline: true }; }
+  try { res = await ASK.backend.ask({ ...askRequest(c, prior, message, askChanges(), askToday(), askPageNow()), ...(extra || {}) }); } catch { res = { offline: true }; }
   if (token !== ASK.token) { unreserve(); return; }
   ASK.pending = false;
   if (res && res.ok) {
@@ -1221,6 +1224,41 @@ export function askThreadFor(runId, withLast = true) {
   ASK.status = '';
   askSaveNow();
   askDraw();
+}
+
+/** UX-2: the proposal waiting for the yes (the last reply's), or null. */
+export function askProposalNow() {
+  const last = ASK.turns[ASK.turns.length - 1];
+  return ASK.started && last && last.role === 'itinera' && last.proposal ? last.proposal : null;
+}
+
+/**
+ * UX-2: the traveler moved a proposed range on the calendar: the server amends the proposal (code, no model, nothing
+ * searched) and the reply's turn takes the new one (its id, chips, line, dates), so their yes runs exactly what the
+ * calendar shows. → { ok, proposal } or { ok: false, refused } (the reason in plain words).
+ */
+export async function askAmend(index, start, end) {
+  const last = ASK.turns[ASK.turns.length - 1];
+  const p = askProposalNow();
+  if (!p || !ASK.live || !ASK.backend) return { ok: false, refused: 'The new dates can be set once the chat is on.' };
+  const c = ASK.hooks.ctx();
+  let res = null;
+  try { res = await ASK.backend.ask({ ...askRequest(c, ASK.turns, 'Adjusting the proposed dates', askChanges(), askToday(), null), amend: { proposal_id: p.id, index, start, end } }); } catch { res = null; }
+  if (ASK.turns[ASK.turns.length - 1] !== last) return { ok: false, refused: '' }; // the conversation moved on
+  const b = res && res.ok ? res.body || {} : null;
+  if (!b || !b.proposal) return { ok: false, refused: (b && b.refused) || 'The new dates could not be set just now.' };
+  const old = p.note;
+  last.proposal = b.proposal;
+  if (old && b.proposal.note) for (const part of last.parts || []) if (part.source === 'note' && part.text === old) part.text = b.proposal.note;
+  askSaveNow();
+  askDraw();
+  return { ok: true, proposal: b.proposal };
+}
+
+/** UX-2: the tapped yes under the calendar: said as their words, answered by code (the server runs exactly that proposal). */
+export function askTapYes(words = 'Yes') {
+  if (!askProposalNow()) return;
+  askSend(words, { tap_yes: true });
 }
 
 /** One page: the traveler's own words in this conversation, oldest first (the trip reading uses them). */

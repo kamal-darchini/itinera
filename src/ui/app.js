@@ -19,7 +19,7 @@
 import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
 import { prefChips, prefMenuItems, anchorPoint } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
-import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay } from './dates.js';
+import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
 import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookRows, howWePicked, noteText, titleFor,
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
@@ -61,7 +61,7 @@ import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes } from './chat.js';
 import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
@@ -5451,6 +5451,7 @@ function opThemeWidget(box) {
 function opMountWidget(box, kind) {
   if (kind === 'question') opQuestionWidget(box);
   else if (kind === 'findplans') opFindPlansWidget(box);
+  else if (kind === 'datesprop') opDatesPropWidget(box);
   else if (kind === 'theme') opThemeWidget(box);
   else if (box) box.remove();
 }
@@ -5671,6 +5672,113 @@ function opAfterReload(runId) {
   opDraw();
   askEndWidget('findplans');
   askSay(OP_RELOAD_ASK, { widget: 'findplans' });
+}
+
+/**
+ * UX-2 (Kamal: "when user directs AI to search for new dates, AI opens a calendar for user to visualize the dates"): under
+ * a reply that proposes new dates (a version, or the trip's own dates changed), the trip check's calendar shows them: the
+ * trip on screen in grey, the proposed range in ink with the days you fly circled and the nights at the hotel shaded
+ * (#100/#101: from the day you land; per city on 2 cities). A tap moves the range (a first tap is the day you leave, the
+ * length kept; a later one the day you come home): the server amends the proposal (nothing is searched) and the line
+ * above says the new dates. "Yes, add it" is the one tapped yes (the same as typing yes). Keyboard: arrows, Enter.
+ * One grid of the weeks needed (at most 9, ≤ 2 months), drawn in place in the chat: nothing on the page moves.
+ */
+const OP_VCAL = { id: '', active: 0, sel: null, busy: false, msg: '', focus: '', amending: false };
+function opDatesPropWidget(box) {
+  const p = askProposalNow();
+  const d = p && p.dates;
+  if (!box || !d || !S.result || !S.brief || !Array.isArray(d.proposed) || !d.proposed.length) { if (box) box.remove(); return; }
+  // A new proposal starts fresh; the one our own adjustment made keeps the adjustment in progress (its second tap).
+  if (OP_VCAL.id !== p.id) { if (OP_VCAL.amending) OP_VCAL.id = p.id; else Object.assign(OP_VCAL, { id: p.id, active: 0, sel: null, busy: false, msg: '', focus: '' }); }
+  if (OP_VCAL.active > d.proposed.length - 1) OP_VCAL.active = 0;
+  const today = todayLocal();
+  const lead = opLandLead();
+  const withNights = (r) => ({ ...r, nights: opStayWindows(r.start, r.end, lead) });
+  const proposed = d.proposed.map(withNights);
+  const act = proposed[OP_VCAL.active] || proposed[0];
+  const sel = OP_VCAL.sel;
+  const range = sel && sel.start ? { start: sel.start, end: calendarEnd(sel) || sel.start } : act;
+  const g = proposalWeeks({ current: d.current, proposed, active: OP_VCAL.active, sel, today });
+  if (!OP_VCAL.focus || OP_VCAL.focus < g.first || OP_VCAL.focus > g.last) OP_VCAL.focus = range.start;
+  const leg = proposalLegend(d.current, range);
+  const many = d.kind === 'versions' && proposed.length > 1;
+  const cell = (c) => {
+    const cls = ['vcd', c.cur ? 'cur' : '', c.curFly ? 'curfly' : '', c.prop ? 'prop' : '', c.propFly ? 'fly' : '', c.night >= 0 ? `night n${c.night}` : '', c.other ? 'other' : ''].filter(Boolean).join(' ');
+    return `<td role="gridcell"><button type="button" class="${cls}" data-vday="${c.date}" tabindex="${c.date === OP_VCAL.focus ? 0 : -1}" aria-label="${esc(c.aria)}"${c.past ? ' disabled aria-disabled="true"' : ''}><span class="vcn">${c.day}</span>${c.mon ? `<small class="vcm">${esc(c.mon)}</small>` : ''}</button></td>`;
+  };
+  const status = OP_VCAL.busy ? 'Setting the new dates…' : OP_VCAL.msg || (sel && sel.start && !sel.end ? calendarStatus(sel) : 'Tap a day to move the new dates; the length stays. Then tap another day to change the return.');
+  const yes = d.kind === 'versions' ? (proposed.length === 1 ? 'Yes, add it' : 'Yes, add them') : 'Yes, search these dates';
+  box.innerHTML = `<div class="opvcal" data-actok aria-label="The new dates on a calendar">`
+    + (many ? `<div class="vcal-pick" role="radiogroup" aria-label="Which dates to move">${proposed.map((x, i) => `<button type="button" role="radio" class="vcal-pk" data-vpick="${i}" aria-checked="${i === OP_VCAL.active}">${esc(x.label)}</button>`).join('')}</div>` : '')
+    + `<p class="vcal-key"><span class="vk vk-cur" aria-hidden="true"></span>${esc(leg.current)}<span class="vk vk-prop" aria-hidden="true"></span>${esc(leg.proposed)}<span class="vk vk-fly" aria-hidden="true"></span>the days you fly${isMultiCity(S.brief) ? `<span class="vkc">${esc(`nights: solid ${cityName(S.brief.cities[0].value)}, dashed ${cityName(S.brief.cities[1].value)}`)}</span>` : ''}</p>`
+    + `<table class="vcal" role="grid" aria-label="Your trip and the new dates"><thead><tr>${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((x) => `<th scope="col" abbr="${x}">${x}</th>`).join('')}</tr></thead><tbody>${g.weeks.map((w) => `<tr>${w.map(cell).join('')}</tr>`).join('')}</tbody></table>`
+    + `<p class="vcal-status" aria-live="polite">${esc(status)}</p>`
+    + `<div class="vcal-acts"><button type="button" class="btn sm" data-vyes="1" data-paid="the search"${OP_VCAL.busy ? ' disabled' : ''}>${esc(yes)} →</button></div></div>`;
+  const tap = async (date) => {
+    if (OP_VCAL.busy) return;
+    const had = box.contains(document.activeElement);
+    const len = nightsBetween(act.start, act.end);
+    OP_VCAL.sel = calendarTap(OP_VCAL.sel || { start: null, end: null, proposed: null, error: null }, date, len);
+    OP_VCAL.focus = date;
+    OP_VCAL.msg = '';
+    const end = calendarEnd(OP_VCAL.sel);
+    if (!end) { opDatesPropWidget(box); opVcalFocus(box, had); return; }
+    OP_VCAL.busy = true;
+    opDatesPropWidget(box); opVcalFocus(box, had);
+    OP_VCAL.amending = true;
+    let r;
+    try { r = await askAmend(OP_VCAL.active, OP_VCAL.sel.start, end); } finally { OP_VCAL.amending = false; }
+    OP_VCAL.busy = false;
+    if (!r.ok) { OP_VCAL.sel = null; OP_VCAL.msg = r.refused || ''; }
+    else if (OP_VCAL.sel && OP_VCAL.sel.end) OP_VCAL.sel = null; // both ends set: the proposal says it now
+    OP_VCAL.id = r.ok ? r.proposal.id : OP_VCAL.id;
+    const live = document.querySelector('#askLog .opqw[data-opqw="datesprop"]');
+    if (live) { opDatesPropWidget(live); opVcalFocus(live, had); }
+  };
+  box._vclick = (e) => {
+    const t = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!t || t.disabled) return;
+    if (t.dataset.vday) { tap(t.dataset.vday); return; }
+    if (t.dataset.vpick !== undefined) { OP_VCAL.active = Number(t.dataset.vpick); OP_VCAL.sel = null; OP_VCAL.msg = ''; opDatesPropWidget(box); return; }
+    if (t.dataset.vyes) { ACT_GATE.until = 0; askTapYes(yes.replace(/ →$/, '')); }
+  };
+  box._vkey = (e) => {
+    const c = e.target && e.target.closest ? e.target.closest('[data-vday]') : null;
+    if (!c) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!c.disabled) tap(c.dataset.vday); return; }
+    const next = moveDay(c.dataset.vday, e.key);
+    if (!next) return;
+    e.preventDefault();
+    OP_VCAL.focus = next < g.first ? g.first : next > g.last ? g.last : next;
+    for (const b of box.querySelectorAll('[data-vday]')) b.tabIndex = b.dataset.vday === OP_VCAL.focus ? 0 : -1;
+    const f = box.querySelector(`[data-vday="${OP_VCAL.focus}"]`);
+    if (f) f.focus();
+  };
+  // One listener each, for every redraw of this box (the handlers above follow the latest draw).
+  if (!box._vwired) { box._vwired = true; box.addEventListener('click', (e) => box._vclick(e)); box.addEventListener('keydown', (e) => box._vkey(e)); }
+}
+/** Keyboard users keep their place on the calendar after it is drawn again (focus only when it was there). */
+function opVcalFocus(box, had) {
+  const f = had && box && box.querySelector(`[data-vday="${OP_VCAL.focus}"]`);
+  if (f) f.focus({ preventScroll: true });
+}
+/** UX-2: the days the flight out takes (0: you land the day you leave), from the flights on screen. */
+function opLandLead() {
+  const nn = nightsNow(S.brief);
+  if (nn && nn.one) return Math.max(0, nightsBetween(S.brief.dates.start, nn.one.check_in));
+  if (nn && nn.two) return nn.two.lateDays || 0;
+  return 0;
+}
+/** UX-2: a proposed range's nights at the hotel (#100: from the day you land; 2 cities: each city's, by the trip's split). */
+function opStayWindows(start, end, lead) {
+  const land = addDays(start, lead);
+  if (!isMultiCity(S.brief)) return [{ check_in: land, check_out: end }];
+  try {
+    const b = setBriefField(S.brief, 'dates', { start, end }, DATA.places);
+    const md = multiCityDates(b);
+    if (md && md.change) return [{ check_in: land, check_out: md.change }, { check_in: md.change, check_out: end }];
+  } catch { /* the whole stay, one shade */ }
+  return [{ check_in: land, check_out: end }];
 }
 
 /**
@@ -6320,6 +6428,8 @@ function opGoToStep(step) {
   opSeenSteps().add(target.id); // UX-2 (H10)
   if (OP.chosen) {
     OP.chosen = null;
+    // UX-2 (M9): from the plan the steps are drawn by the route; a hotel step then lands with its prices in view.
+    if (target.id.startsWith('hotel:')) OP.landHotel = target.id;
     if (S.runId) { const h = plansHash(S.runId); if (location.hash !== h) { location.hash = h; if (opFiresHashchange()) return was; } }
     opDrawResults();
   } else opDrawSteps({ moved: true });
@@ -6625,6 +6735,10 @@ function opDrawResults() {
   }
   if (had && sec) calmFade(sec, { from: 0.4 }); // the outline (or the steps before) fades into the steps
   calmScrollTo(0);
+  // UX-2 (M9): a hotel step opened from the plan ("Change", the steps bar) lands with its first prices above the bar.
+  const landH = OP.landHotel;
+  OP.landHotel = null;
+  if (landH && opStepNow() === landH) opLandHotelStep(null, { from: 0 });
 }
 
 /** A section wrapper for one part of the plan. */

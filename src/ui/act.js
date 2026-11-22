@@ -181,7 +181,8 @@ export function pageControls(root, o = {}) {
   const list = [];
   const byRef = new Map();
   for (const el of top.querySelectorAll(ACT_SELECTOR)) {
-    if (el.closest && el.closest(ACT_OUTSIDE)) continue;
+    // UX-2: the chat's own components are out of reach, except one marked data-actok (the dates proposal's calendar).
+    if (el.closest && el.closest(ACT_OUTSIDE) && !el.closest('[data-actok]')) continue;
     const kind = actKind(el);
     if (!kind || !actVisible(el, layout)) continue;
     // Two controls that name themselves alike (the same words in two unnamed places) both stay reachable.

@@ -229,6 +229,10 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     const stepName = (s: string) => (s === 'flights' ? 'the flights' : s === 'plan' ? 'their plan' : `the ${city(s.slice(6))} hotel`);
     where = state === 'plan' ? `Their plan (${o.picked.plan_key || 'chosen'}), every pick made` : `Choosing step by step (${steps.map(stepName).join(' → ')}); now on ${stepName(at.replace(':', '_'))}`;
     can.push(`go_to ${steps.join(' | ')}: a step of the picks${state === 'results' ? ' (plan once every pick is made)' : ''}`);
+    // BACK-1: "go back N steps" walks these steps (never before the flights, never off the trip).
+    const atStep = state === 'plan' ? 'plan' : at.replace(':', '_');
+    const before = steps.slice(0, Math.max(0, steps.indexOf(atStep)));
+    can.push(before.length ? `go_to back (view: how many steps, default 1): back along this trip's steps (${before.map(stepName).reverse().join(' ← ')}), stopping at the flights; only go_to start leaves the trip` : 'go_to back: they are on the first step (the flights); nothing comes before it on this trip');
     const cats = v && v.categories.length ? ` | ${v.categories.map((c) => `${c.key} (${c.label})`).join(' | ')}` : '';
     can.push(`go_to hotel_<city> view map | grid${cats}: that city's hotels on a map, as cards${cats ? ', or one category' : ''}`);
     can.push('go_to flight:<id> | hotel:<id> (view details for its photos and details): bring an option into view');
@@ -246,7 +250,7 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     can.push('go_to start: the first page');
     for (const x of [trips, pages]) if (x) can.push(x);
   }
-  if (v && v.trail && v.trail.length > 1) can.push(`go_to back (view: how many steps, default 1): where they were before (${v.trail.slice(0, -1).slice(-4).map((x) => x.label).join(' ← ').slice(0, 160)})`);
+  if (state !== 'results' && state !== 'plan' && v && v.trail && v.trail.length > 1) can.push(`go_to back (view: how many steps, default 1): where they were before (${v.trail.slice(0, -1).slice(-4).map((x) => x.label).join(' ← ').slice(0, 160)})`);
   if (o.controls) can.push('act: anything else on the page by its ref in controls (click, tick, pick, type, open), when no tool above does it');
   if (o.pendingConfirm) can.push('act with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
   const last = [...o.changes].reverse().find((x) => x.kind);

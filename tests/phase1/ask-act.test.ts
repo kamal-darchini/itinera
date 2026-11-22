@@ -248,20 +248,24 @@ test('act · compare two saved trips (Your trips): two ticks', async () => {
 
 const TRAIL = [{ place: 'flights', label: 'the flights' }, { place: 'hotel_lisbon', label: 'the Lisbon hotel' }, { place: 'plan', label: 'your plan' }];
 
-test('go_to back: "go back two steps" walks the page\'s trail (plan → flights); "go back" one; more than they have been is refused', async () => {
+test('go_to back on a trip: the journey\'s steps (plan → flights); "go back" one; more than there are stops at the flights (BACK-1)', async () => {
   const two = await ask({ message: 'go back two steps', view: view('plan', { trail: TRAIL }), script: [{ tools: [{ name: 'go_to', input: { place: 'back', view: '2' } }] }, { reply: 'Back to the flights.', said: 'go' }] });
-  assert.deepEqual(two.r.body.actions.map((a: any) => [a.type, a.place, a.back, a.what]), [['go', 'flights', 2, 'Back to the flights']]);
+  assert.deepEqual(two.r.body.actions.map((a: any) => [a.type, a.place, a.back, a.what]), [['go', 'flights', undefined, 'Back to the flights']]);
   const one = await ask({ message: 'go back', view: view('plan', { trail: TRAIL }), script: [{ tools: [{ name: 'go_to', input: { place: 'back', view: '' } }] }, { reply: 'Back to the Lisbon hotel.', said: 'go' }] });
-  assert.deepEqual(one.r.body.actions.map((a: any) => [a.place, a.back]), [['hotel_lisbon', 1]]);
-  const far = await ask({ message: 'go back five steps', view: view('plan', { trail: TRAIL }), script: [{ tools: [{ name: 'go_to', input: { place: 'back', view: '5' } }] }, { reply: 'You have only been to two other places.' }] });
-  assert.deepEqual(far.r.body.actions, []);
-  assert.match(lastToolResult(far.m), /only 2 other places on this page: the flights, the Lisbon hotel/);
+  assert.deepEqual(one.r.body.actions.map((a: any) => [a.place, a.what]), [['hotel_lisbon', 'Back to the Lisbon hotel']]);
+  const far = await ask({ message: 'go back five steps', view: view('plan', { trail: TRAIL }), script: [{ tools: [{ name: 'go_to', input: { place: 'back', view: '5' } }] }, { reply: 'Back to the flights, the first step.', said: 'go' }] });
+  assert.deepEqual(far.r.body.actions.map((a: any) => a.place), ['flights']);
+  assert.match(lastToolResult(far.m), /The flights are the first step of this trip, so the page stopped there/);
+  // Off the trip (Your trips), the page\'s own trail is still the way back.
+  const off = await ask({ message: 'go back', view: view('page', { page: 'your_trips', trail: [...TRAIL, { place: 'your_trips', label: 'Your trips' }] }), script: [{ tools: [{ name: 'go_to', input: { place: 'back', view: '' } }] }, { reply: 'Back to your plan.', said: 'go' }] });
+  assert.deepEqual(off.r.body.actions.map((a: any) => [a.place, a.back]), [['plan', 1]]);
   // The trail is what the page sent, checked (short plain values, the last 8).
   const v = cleanView({ state: 'results', trips: [], categories: [], trail: [...TRAIL, { place: '<script>', label: 'x' }, { place: 'trip_x', label: 'y'.repeat(200) }] });
   assert.equal(v!.trail!.length, 4);
   assert.equal(v!.trail![3].label.length, 60);
   const now = two.m.reqs[0].messages[0].content[0].text;
-  assert.match(now, /go_to back \(view: how many steps, default 1\): where they were before \(the flights ← the Lisbon hotel\)/);
+  assert.match(now, /go_to back \(view: how many steps, default 1\): back along this trip's steps \(the Lisbon hotel ← the flights\), stopping at the flights; only go_to start leaves the trip/);
+  assert.doesNotMatch(now, /where they were before/);
 });
 
 test('"open my Lisbon trip from last week and show the hotel": go_to trip_<id>, then that trip\'s hotel step in the same reply (checked against that trip)', async () => {

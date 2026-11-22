@@ -740,10 +740,26 @@ async function goTo(c: ToolCtx, input: any): Promise<ToolOut> {
     if (then) note = `The page moves now; then you get its controls to finish: ${then}. Say in one short sentence that you are opening it; don't claim the rest is done.`;
     return { label, content: { moved: place, ...(view ? { view } : {}), note } };
   };
-  // "Go back two steps": where they were, from the page's own trail (oldest first, the last is where they are).
   if (place === 'back') {
-    const trail = (v && v.trail) || [];
     const n = Math.max(1, Math.min(7, parseInt(view, 10) || 1));
+    // BACK-1 (PL, 2026-11-22): on a trip, "go back N steps" means the journey's own steps (the steps bar:
+    // flights → each city's hotel → their plan), whatever path led here (a jump by the chat included),
+    // stopping at the flights: it never leaves the trip (only start over / Home does).
+    if (plans && (state === 'results' || state === 'plan')) {
+      const steps = stepIds(c.brief);
+      const at = state === 'plan' ? 'plan' : String((c.picked && c.picked.open_step) || 'flights').replace(':', '_');
+      const i = Math.max(0, steps.indexOf(at));
+      const stepName = (s: string) => (s === 'flights' ? 'the flights' : s === 'plan' ? 'your plan' : `the ${cityOf(c, s.slice(6))} hotel`);
+      if (i === 0) return { label, content: { moved: 'none', note: 'They are on the flights, the first step of this trip: there is no step before it, so the page stays as it is (only "start over" leaves the trip). Say so in one calm sentence; nothing changed.' } };
+      const to = steps[Math.max(0, i - n)];
+      const out = await goTo(c, { place: to, view: '' });
+      const last = c.actions[c.actions.length - 1];
+      if (!out.is_error && last && last.type === 'go') last.what = `Back to ${stepName(to)}`;
+      if (!out.is_error && i - n < 0) out.content = { ...out.content, note: `${out.content.note} The flights are the first step of this trip, so the page stopped there.` };
+      return out;
+    }
+    // Off the trip (another page, the first page): where they were, from the page's own trail (oldest first, the last is where they are).
+    const trail = (v && v.trail) || [];
     const to = trail[trail.length - 1 - n];
     if (!to) return err(trail.length > 1 ? `They have been to only ${trail.length - 1} other place${trail.length === 2 ? '' : 's'} on this page: ${trail.slice(0, -1).map((x) => x.label).join(', ')}.` : 'They have not been anywhere else on this page yet.', label);
     const out = await goTo(c, { place: to.place, view: '' });

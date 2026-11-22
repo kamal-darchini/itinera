@@ -19,6 +19,9 @@ export const OP_COPY = {
   reading: 'Reading your trip…',
   searching: 'Searching now.', // round 5: the time is in the status line beside Stop (it says so when a search runs long)
   stopped: 'Stopped. Nothing was booked or charged.',
+  // Kamal (2026-11-22): a complete trip is searched only once the traveler asks; until then the page offers it.
+  readyOffer: 'That is everything we need for this trip. Say "find plans" whenever you want me to search.',
+  thinking: 'One moment…',
   toSettle: 'to settle',
   hidden: (names) => `Hidden at your request: ${names}.`,
   arranged: (what) => `${what} · from the chat`,
@@ -173,10 +176,11 @@ export function showApply(arr0, steps, page) {
       continue;
     }
     if (id === 'book') {
-      if (op !== 'expand' && op !== 'focus' && op !== 'scroll_to') return bad('Book can only be opened.');
+      // Book and the total always stay on the page: the drawer opens or closes, it is never hidden or moved.
+      if (op !== 'expand' && op !== 'focus' && op !== 'scroll_to' && op !== 'collapse') return bad('Book can only be opened or closed.');
       if (!page.canBook) return bad('Book opens once a plan is chosen.');
-      out.book = true;
-      out.said.push('Opened Book');
+      out.book = op === 'collapse' ? 'close' : 'open';
+      out.said.push(op === 'collapse' ? 'Closed Book' : 'Opened Book');
       continue;
     }
     if (isFixed(id)) return bad(nope(id));

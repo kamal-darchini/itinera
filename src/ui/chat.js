@@ -112,6 +112,8 @@ export function askRequest(c, turns, message, changes, today, page) {
     // One page: the trip check as it stands (open questions, answered fields), so nothing answered is asked again.
     ...(c.tripCheck ? { trip_check: c.tripCheck } : {}),
     ...(c.searching ? { searching: true } : {}),
+    // One page: where the page is (its state, the trip a start-over left, saved trips, the open hotel step).
+    ...(c.view ? { view: c.view } : {}),
     changes: (changes || []).slice(-6).map((x) => ({ when: x.when, what: x.what, kind: x.kind, run_id: x.run_id || '', from_run: x.from_run || '' })),
     turns: turns.slice(-ASK_SEND).map((t) => ({ role: t.role, text: askTurnText(t).slice(0, 600) })),
     // Only the previous reply's proposal can be run (the server checks it).
@@ -412,10 +414,20 @@ function askApply(actions, c) {
     else if (a.type === 'brief' && a.ops) keep('trip', a.guessed ? ASK.hooks.applyOps(a.ops, true) : ASK.hooks.applyOps(a.ops));
     // The one page (ITINERA_ONE_PAGE): an arrangement of the view (its undo is a function), and "share this".
     else if (a.type === 'show' && a.steps && ASK.hooks.show) keep('view', ASK.hooks.show(a.steps));
-    else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(); if (t) notes.push(t); }
-    else if (a.type === 'theme' && ASK.hooks.theme) ASK.hooks.theme();
-    else if (a.type === 'step' && a.step && ASK.hooks.goToStep) keep('view', ASK.hooks.goToStep(a.step));
-    else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what); }
+    else if (a.type === 'share' && ASK.hooks.share) { const t = ASK.hooks.share(a.as || 'link'); if (t) notes.push(t); }
+    // One page: go_to moves the page (its undo is a function, and plain data for after a reload).
+    // "Back to my results" after a fresh start takes that start off the stack instead of adding a move.
+    else if (a.type === 'go' && ASK.hooks.go) {
+      const r = ASK.hooks.go(a.place, a.view || '') || {};
+      if (r.note) notes.push(r.note);
+      if (r.back) {
+        let i = list.length - 1;
+        while (i >= 0 && list[i].go !== 'start') i -= 1;
+        if (i >= 0) { ASK.undo.delete(list[i].id); list.splice(i, 1); }
+      } else if (r.undo) keep('view', r.undo, { go: a.place, ...(r.revert ? { revert: r.revert } : {}) });
+    }
+    else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true);
+    else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
     else if (a.type === 'undo') {
       const last = list.pop();
       if (!last) continue;
@@ -435,7 +447,10 @@ async function askSend() {
   const message = String((input && input.value) || '').trim();
   if (!message) return;
   // One page: the first words are the trip (the page reads them); without Ask, an answer is read with the trip.
-  if (ASK.one && (ASK.hooks.intercept(message) || (!ASK.live && ASK.hooks.fallback(message)))) {
+  // One page: with Ask live, every message (the first words too) goes to the model, which decides what
+  // the traveler wants now (Kamal: a question is answered, a trip is planned only when asked). Without
+  // Ask, the page reads the words as the trip, as before.
+  if (ASK.one && (ASK.hooks.intercept(message, ASK.live) || (!ASK.live && ASK.hooks.fallback(message)))) {
     ASK.turns.push({ role: 'traveler', text: message });
     if (input) { input.value = ''; askGrow(input); }
     ASK.status = '';
@@ -451,6 +466,7 @@ async function askSend() {
   if (input) { input.value = ''; askGrow(input); }
   ASK.pending = true;
   ASK.status = '';
+  if (ASK.one && ASK.hooks.waitLine) ASK.waiting = ASK.hooks.waitLine();
   askDraw();
   const token = ++ASK.token;
   const prior = ASK.turns.slice(0, -1);
@@ -472,7 +488,7 @@ async function askSend() {
     const notes = askApply(b.actions, c);
     if (ASK.one) {
       if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => ({ text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
-      ASK.hooks.afterReply(b.actions || [], message);
+      ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
     }
     return;
   }
@@ -717,6 +733,56 @@ export function askReplaceNote(oldText, newText) {
   askSaveNow();
   askDraw();
   return true;
+}
+
+/** The latest exchange: the traveler's last message and what came after it (the reply). */
+function askLastExchange() {
+  let i = ASK.turns.length - 1;
+  while (i >= 0 && ASK.turns[i].role !== 'traveler') i -= 1;
+  return i >= 0 ? ASK.turns.slice(i) : ASK.turns.slice(-1);
+}
+
+/**
+ * One page, "start over" (decision #93): the conversation starts fresh on the first page with only
+ * the latest exchange (what they asked and the reply); the trip's own thread stays kept with its run.
+ */
+export function askFreshThread(withLast = true) {
+  if (!ASK.started) return;
+  const carry = withLast ? askLastExchange() : [];
+  for (const t of carry) delete t.widget;
+  ASK.key = askKey(null);
+  ASK.turns = carry;
+  ASK.status = '';
+  askSaveNow();
+  askDraw();
+}
+
+/** One page: back to a run's own thread (kept in the tab), with the latest exchange after it. */
+export function askThreadFor(runId, withLast = true) {
+  if (!ASK.started || !runId) return;
+  const store = askStore();
+  const kept = store ? askLoad(store, askKey(runId)) : [];
+  const carry = withLast ? askLastExchange() : [];
+  ASK.key = askKey(runId);
+  ASK.turns = [...kept.map((t) => ({ ...t, widget: undefined })), ...carry].slice(-ASK_KEEP);
+  ASK.status = '';
+  askSaveNow();
+  askDraw();
+}
+
+/** One page: the traveler's own words in this conversation, oldest first (the trip reading uses them). */
+export function askTravelerWords() {
+  return ASK.turns.filter((t) => t.role === 'traveler').map((t) => String(t.text || ''));
+}
+
+/** One page: show a component (a trip question) under the latest reply again, without asking again. */
+export function askWidgetOnLast(kind) {
+  const last = ASK.turns[ASK.turns.length - 1];
+  if (!ASK.started || !last || last.role !== 'itinera') return;
+  for (const t of ASK.turns) if (t.widget === kind) delete t.widget;
+  last.widget = kind;
+  askSaveNow();
+  askDraw();
 }
 
 /** One page: take back a line the page said, if it is still the last one (the theme picker, once the store knew). */

@@ -76,11 +76,13 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   assert.doesNotMatch(askSystemPrompt(), /show|page_sections|share_link/);
   assert.doesNotMatch(JSON.stringify(askReplySchema()), /share/);
   const on = askTools({ onePage: true });
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to_step', 'pick_theme']);
+  // Decision #93: go_to (one tool to move the page) replaces go_to_step and pick_theme; plan_trip starts planning.
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'plan_trip']);
+  assert.equal(on.length, 14, 'the one page keeps 14 tools');
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to_step', 'pick_theme'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; show is checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'plan_trip'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -88,7 +90,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   assert.ok(estTokens(show) <= 400, `${estTokens(show)} tokens`);
   assert.doesNotMatch(JSON.stringify(askTools({ onePage: true })), /anyOf|oneOf|"type":\[/);
   const extra = estTokens({ t: askTools({ onePage: true }), s: askSystemPrompt({ onePage: true }) }) - estTokens({ t: askTools(), s: askSystemPrompt() });
-  assert.ok(extra <= 1200, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // Decision #93 adds go_to, plan_trip and the "what did they mean" line: still a cached prefix (a cache read is 0.1×).
+  assert.ok(extra <= 2000, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {
@@ -130,7 +133,7 @@ test('a plan chosen by words, share_link, and "you pick" (a guessed trip change)
   const bad = await ask({ screen: 'plans', message: 'the fourth one', page: RESULTS_PAGE, script: [{ tools: [{ name: 'choose_option', input: { kind: 'plan', id: 'nope' } }] }, { reply: 'There are three plans.' }] });
   assert.deepEqual(bad.r.body.actions, []);
   const share = await ask({ screen: 'plan', message: 'share this', page: PLAN_PAGE, script: [{ tools: [{ name: 'share_link', input: {} }] }, { reply: 'Your link is ready.', said: 'share' }] });
-  assert.deepEqual(share.r.body.actions, [{ type: 'share', what: 'Shared the link' }]);
+  assert.deepEqual(share.r.body.actions, [{ type: 'share', what: 'Shared the link', as: 'link' }]);
   const pick = await ask({ screen: 'trip', message: 'you pick', script: [{ tools: [{ name: 'propose_brief_change', input: { start: '2027-10-11', guessed: true } }] }, { reply: 'I picked Oct 11.', said: 'trip' }] });
   assert.equal(pick.r.body.actions[0].type, 'brief');
   assert.equal(pick.r.body.actions[0].guessed, true);
@@ -182,14 +185,14 @@ test('AC-N15: at least 18 evals, one per §3 row with a chat path', () => assert
 
 // ---- Kamal, round 2 ------------------------------------------------------------------------------------
 
-test('Round 2: go_to_step is free and checked (flights, a city of this trip, plan); pick_theme opens the picker', async () => {
-  const back = await ask({ screen: 'plans', message: 'actually show me other flights', page: RESULTS_PAGE, picked: { open_step: 'hotel_lisbon' }, script: [{ tools: [{ name: 'go_to_step', input: { step: 'flights' } }] }, { reply: 'Here are the flights again.', said: 'step' }] });
-  assert.deepEqual(back.r.body.actions, [{ type: 'step', what: 'Back to the flights', step: 'flights' }]);
+test('Round 2: a step is free and checked (flights, a city of this trip, plan); the theme picker opens (now through go_to)', async () => {
+  const back = await ask({ screen: 'plans', message: 'actually show me other flights', page: RESULTS_PAGE, picked: { open_step: 'hotel_lisbon' }, script: [{ tools: [{ name: 'go_to', input: { place: 'flights', view: '' } }] }, { reply: 'Here are the flights again.', said: 'go' }] });
+  assert.deepEqual(back.r.body.actions, [{ type: 'go', what: 'Back to the flights', place: 'flights', view: '' }]);
   assert.match(back.m.reqs[0].messages[0].content[0].text, /"open_step":"hotel_lisbon"/, 'the model sees the step');
-  const bad = await ask({ screen: 'plans', message: 'the Rome hotel', page: RESULTS_PAGE, script: [{ tools: [{ name: 'go_to_step', input: { step: 'hotel_rome' } }] }, { reply: 'There is no Rome step.' }] });
+  const bad = await ask({ screen: 'plans', message: 'the Rome hotel', page: RESULTS_PAGE, script: [{ tools: [{ name: 'go_to', input: { place: 'hotel_rome', view: '' } }] }, { reply: 'There is no Rome step.' }] });
   assert.deepEqual(bad.r.body.actions, []);
-  const theme = await ask({ screen: 'plans', message: 'change theme', page: RESULTS_PAGE, script: [{ tools: [{ name: 'pick_theme', input: {} }] }, { reply: 'Pick a look below.', said: 'theme' }] });
-  assert.deepEqual(theme.r.body.actions, [{ type: 'theme', what: 'Opened the theme picker' }]);
+  const theme = await ask({ screen: 'plans', message: 'change theme', page: RESULTS_PAGE, script: [{ tools: [{ name: 'go_to', input: { place: 'theme', view: '' } }] }, { reply: 'Pick a look below.', said: 'go' }] });
+  assert.deepEqual(theme.r.body.actions, [{ type: 'go', what: 'Opened the theme picker', place: 'theme', view: '' }]);
   assert.equal(await back.store.getCounter(`searches_${DAY}`), 1, 'only the stored run\'s own search');
 });
 

@@ -36,23 +36,40 @@ if (!globalThis.CSS) globalThis.CSS = { escape: (s) => String(s).replace(/"/g, '
 const PAGE = '<header class="site"><a class="mark" href="#/" aria-label="Itinera, home">Itinera</a></header><main id="app"></main><footer class="foot opfoot"><nav class="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a><form class="signout"><button type="submit">Sign out</button></form></nav></footer><div class="srlive" id="announce" aria-live="polite"></div>';
 const RUN = '11111111-2222-4333-8444-555555555555';
 
-/** A backend: the local one (sample data, kept runs) with an optional scripted ask(), prefs, and spies. */
+/** The model's own decision for a trip described on the first page (plan_trip, ready to search), as the server's tool makes it. */
+const PLAN_REPLY = { text: 'Let me read your trip.', heard: 'trip', actions: [{ type: 'plan', what: 'Planning your trip', agreed: '', ready: true }] };
+
+/**
+ * A backend: the local one (sample data, kept runs) with an optional scripted ask(), prefs, and spies.
+ * With Ask live every message goes to the model (Kamal, 2026-11-22), the first words too: unless o.firstPage
+ * is 'script', a trip described on the first page gets the model's plan_trip (recorded in `planned`) and the
+ * script plays the rest.
+ */
 function backend(script = null, o = {}) {
   const b = localBackend(DATA, o.local || {});
   const searches = [];
   const search = b.search.bind(b);
-  b.search = (brief, opts, onProgress) => { searches.push(JSON.parse(JSON.stringify(brief))); return search(brief, opts, onProgress); };
+  const searchOpts = [];
+  b.search = (brief, opts, onProgress) => { searches.push(JSON.parse(JSON.stringify(brief))); searchOpts.push({ fresh: opts.fresh, compareTo: opts.compareTo }); return search(brief, opts, onProgress); };
   const asks = [];
+  const planned = [];
   const prefsSaved = [];
+  const reads = [];
+  const read = b.read.bind(b);
+  b.read = (text, today) => { reads.push(text); return read(text, today); };
   if (o.prefs !== undefined) { b.prefs = async () => o.prefs; b.savePrefs = async (p) => { prefsSaved.push(p); }; }
   if (script) {
     b.ask = async (body) => {
+      if (o.firstPage !== 'script' && body.screen === 'home' && !body.brief && !body.run_id) {
+        planned.push(body);
+        return { ok: true, body: { parts: [{ text: PLAN_REPLY.text, source: 'our_data' }], cites: [], actions: PLAN_REPLY.actions, proposal: null, tools: ['plan_trip'], heard: PLAN_REPLY.heard } };
+      }
       asks.push(body);
       const step = typeof script === 'function' ? script(body, asks.length - 1) : script[Math.min(asks.length - 1, script.length - 1)];
-      return { ok: true, body: { parts: [{ text: step.text || 'Done.', source: step.source || 'our_data' }], cites: [], actions: step.actions || [], proposal: step.proposal || null, tools: [] } };
+      return { ok: true, body: { parts: [{ text: step.text || 'Done.', source: step.source || 'our_data' }], cites: [], actions: step.actions || [], proposal: step.proposal || null, tools: [], ...(step.heard ? { heard: step.heard } : {}) } };
     };
   }
-  return { b, searches, asks, prefsSaved };
+  return { b, searches, searchOpts, asks, planned, prefsSaved, reads };
 }
 
 /** Start the one page. o: width, reduce, script, state, theme (false: first visit, no theme kept), session (a tab's storage to carry over: a reload). */
@@ -303,7 +320,7 @@ test('Round 2: a 2-city trip: Flights · Lisbon hotel · Porto hotel · Your pla
 test('Round 2: going back by chat: "actually show me other flights" from the Porto hotel step → Flights; the hotel picks are kept; undo returns', async () => {
   const script = (body) => (/undo/.test(body.message)
     ? { text: 'Back to the Porto hotel.', actions: [{ type: 'undo', what: 'Undid' }] }
-    : { text: 'Here are the flights again.', actions: [{ type: 'step', what: 'Back to the flights', step: 'flights' }] });
+    : { text: 'Here are the flights again.', actions: [{ type: 'go', what: 'Back to the flights', place: 'flights', view: '' }] });
   const { dom, S, asks } = onResults(`#/trip/${RUN}`, { two: true, script });
   try {
     click(document.querySelector('#mixWrap [data-step="hotel0"]'));
@@ -362,7 +379,7 @@ test('Round 2: the one page\'s final plan has every heading, field, part and lin
 // ---- Round 2 (3): themes ---------------------------------------------------------------------------
 
 test('Round 2 (3): first visit asks for a theme (a calm grid of 4–5 cards, one radio group); the pick applies, is kept per user and in the tab; "change theme" brings the picker back', async () => {
-  const be = backend((body) => ({ text: 'Here are the looks.', actions: [{ type: 'theme', what: 'Opened the theme picker' }] }), { prefs: null });
+  const be = backend((body) => ({ text: 'Here are the looks.', actions: [{ type: 'go', what: 'Opened the theme picker', place: 'theme', view: '' }] }), { prefs: null });
   const { dom, prefsSaved } = start('#/', { theme: false, backend: be });
   try {
     await until(() => widget() && widget().querySelector('.opthemes'), 'the picker');
@@ -538,7 +555,7 @@ test('AC-N9: on the page, show changes the view only (total, summary, URL unchan
 test('AC-N10: unknown ids, fixed sections only, mixed kinds and > 3 steps are refused; fixed lines named in a reorder are ignored', () => {
   const d = defaultArrangement(PAGE_CTX.present);
   for (const steps of [[step('hide', 'hotels-in-rome')], [step('hide', 'summary')], [step('reorder', '', [], ['status', 'summary'])], [step('reorder', '', [], ['stay', 'nowhere'])], [step('compare', '', ['flight:f1', 'hotel:h1'])],
-    [step('focus', 'journey'), step('focus', 'costs')], [step('hide', 'costs'), step('hide', 'journey'), step('hide', 'stay'), step('hide', 'flight')], [step('collapse', 'book')], [step('dance', 'plans')]]) {
+    [step('focus', 'journey'), step('focus', 'costs')], [step('hide', 'costs'), step('hide', 'journey'), step('hide', 'stay'), step('hide', 'flight')], [step('hide', 'book')], [step('dance', 'plans')]]) {
     assert.equal(showApply(d, steps, PAGE_CTX).ok, false, JSON.stringify(steps));
   }
   assert.deepEqual(showApply(d, [step('reorder', '', [], ['summary', 'status', 'stay', 'plans'])], PAGE_CTX).arr.order.slice(0, 2), ['stay', 'plans']);
@@ -1029,4 +1046,254 @@ test('Round 5 (4): a 90-character hotel name never spills out: the Choose button
   assert.ok(r5.includes('.opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'));
   assert.ok(r5.includes('.mixbar .mixtot,.mixbar #mixReview{flex:none}'));
   assert.match(css, /\.ibm,\.ibs\{overflow:hidden;white-space:nowrap;text-overflow:ellipsis\}/);
+});
+
+// ---- Decision #93: everything the page does, the chat can do (Kamal: "make AI chat actionable") ------------
+// The scripted replies carry the actions exactly as the server's tools make them (tests/phase1/ask-actions.test.ts
+// checks the tools); here the page applies them with its own code.
+
+const go = (place, view = '', what = 'Moved') => ({ type: 'go', what, place, view });
+const reply = (text, actions = [], o = {}) => ({ text, actions, ...o });
+const box = () => document.getElementById('askIn');
+
+test('#93: "take me to the first search page" removes the results and brings back the first box, centred and focused; "go back to my results" restores the trip as it was', async () => {
+  const script = (body) => (/first search page/.test(body.message) ? reply('Here is a fresh start. Your Lisbon trip is kept; say "go back" to return to it.', [go('start', '', 'A fresh start')])
+    : /go back/.test(body.message) ? reply('Back to your Lisbon trip.', [go('results', '', 'Back to your Lisbon trip')]) : reply('Noted.'));
+  const { dom, S, asks, searches } = onResults(`#/trip/${RUN}`, { script, firstPage: 'script' });
+  try {
+    click(document.querySelector('#mixWrap [data-step]')); // on to the hotel step
+    const step0 = nowStep();
+    const picks = { f: S.mix.f, s: S.mix.s };
+    send('take me to the first search page');
+    await until(() => state() === 'empty', 'the first page');
+    assert.equal(location.hash, '#/');
+    assert.equal(document.getElementById('sec-plans'), null, 'the results are gone');
+    assert.equal(document.getElementById('opSecs').children.length, 0);
+    assert.ok(document.getElementById('opProg').hidden, 'no steps bar');
+    assert.ok(document.getElementById('sec-summary').hidden, 'no trip summary');
+    assert.ok(document.getElementById('opBook').hidden, 'no Book');
+    assert.equal(document.getElementById('opHero').hidden, false, 'the headline is back');
+    assert.equal(panel().parentNode.id, 'opChatSlot', 'the box is centred, as on a first visit');
+    assert.equal(document.activeElement, box(), 'and focused');
+    assert.match(box().getAttribute('placeholder'), /From Seattle/);
+    assert.equal(S.result, null);
+    assert.equal(turns().length, 2, 'a fresh conversation with only this exchange');
+    assert.match(turns()[0], /take me to the first search page/);
+    send('go back to my results');
+    await until(() => state() === 'results', 'the trip again');
+    assert.equal(asks.at(-1).view.back_to.run_id, RUN, 'the model was told which trip it can return to');
+    assert.equal(location.hash, `#/trip/${RUN}`);
+    assert.equal(nowStep(), step0, 'the same step');
+    assert.deepEqual({ f: S.mix.f, s: S.mix.s }, picks, 'the same picks');
+    assert.equal(searches.length, 0, 'nothing searched');
+    assert.match(lastTurn(), /Back to your Lisbon trip/);
+    assert.ok(turns().some((t) => /first search page/.test(t)), 'the trip\'s own conversation is back');
+    assert.equal(asks.at(-1).view.state, 'empty');
+  } finally { dom.restore(); }
+});
+
+test('#93: "start over" from the plan, then "undo": the plan comes back (the same plan, Book on the page); after a reload, from the store', async () => {
+  const script = (body) => (/start over/.test(body.message) ? reply('Fresh start.', [go('start')]) : /undo/.test(body.message) ? reply('Put back.', [{ type: 'undo', what: 'Undid: A fresh start' }]) : reply('Noted.'));
+  const { dom, S } = onResults(`#/trip/${RUN}`, { script, firstPage: 'script' });
+  let saved;
+  try {
+    toPlan();
+    assert.equal(state(), 'plan');
+    const hash = location.hash;
+    send('start over');
+    await until(() => state() === 'empty', 'the first page');
+    assert.equal(document.getElementById('bookBtn'), null);
+    saved = storage();
+    assert.equal(JSON.parse(saved['itinera.op.prev']).run_id, RUN, 'the way back is kept in the tab');
+    send('undo');
+    await until(() => state() === 'plan', 'the plan again');
+    assert.equal(location.hash, hash);
+    assert.ok(document.getElementById('bookBtn'), 'Book is back');
+    assert.ok(S.result);
+  } finally { dom.restore(); }
+  // A reload on the first page: "go back" still knows the trip (it reopens from the store).
+  const again = start('#/', { session: saved, script: () => reply('Back.', [go('results')]), firstPage: 'script' });
+  try {
+    send('go back to my results');
+    await until(() => /^#\/trip\//.test(location.hash), 'the trip link');
+    assert.equal(again.asks[0].view.back_to.run_id, RUN);
+  } finally { again.dom.restore(); }
+});
+
+test('#93: "show me the hotel map for Porto" opens the Porto hotel step as a map; "undo" puts back the step and the grid', async () => {
+  const script = (body) => (/map/.test(body.message) ? reply('Here are the Porto hotels on a map.', [go('hotel_porto', 'map')]) : reply('Put back.', [{ type: 'undo', what: 'Undid' }]));
+  const { dom } = onResults(`#/trip/${RUN}`, { two: true, script });
+  try {
+    assert.equal(nowStep(), 'Flights');
+    send('show me the hotel map for Porto');
+    await until(() => nowStep() === 'Porto hotel', 'the Porto hotel step');
+    assert.ok(document.querySelector('#mixWrap .hmv'), 'the map view');
+    assert.equal(document.querySelector('#mixWrap [data-hview="mixh1|map"]').getAttribute('aria-pressed'), 'true');
+    send('undo');
+    await until(() => nowStep() === 'Flights', 'back to the flights');
+  } finally { dom.restore(); }
+});
+
+test('#93: a category by chat ("the top rated hotels") opens that category on the hotel step; the page tells the model its categories', async () => {
+  const script = (body) => (/top rated/.test(body.message) ? reply('Top rated hotels.', [go('hotel_lisbon', 'toprated')]) : reply('Noted.'));
+  const { dom, asks } = onResults(`#/trip/${RUN}`, { script });
+  try {
+    click(document.querySelector('#mixWrap [data-step]'));
+    send('show me the top rated hotels');
+    await until(() => document.querySelector('#mixWrap [data-cat="mixh|toprated"]')?.getAttribute('aria-selected') === 'true', 'Top rated chosen');
+    assert.ok(asks[0].view.categories.some((c) => c.key === 'toprated' && /Top rated/.test(c.label)));
+    assert.equal(asks[0].view.hotel_map, true);
+  } finally { dom.restore(); }
+});
+
+test('#93: "swap the Porto hotel for the second one" on a 2-city plan: the plan takes the new Porto hotel; "undo" restores it', async () => {
+  let other = null;
+  const script = (body) => (/swap/.test(body.message) ? reply('Swapped the Porto hotel.', [{ type: 'choose', what: 'Hotel', kind: 'hotel', id: other.id }]) : reply('Put back.', [{ type: 'undo', what: 'Undid' }]));
+  const { dom, S } = onResults(`#/trip/${RUN}`, { two: true, script });
+  try {
+    toPlan();
+    assert.equal(state(), 'plan');
+    const was = S.mix.s[1];
+    other = S.mix.m.cities[1].stays.find((x) => x.id !== was && Number.isFinite(x.total) && x.check_in_date === S.mix.m.cities[1].stays.find((y) => y.id === was).check_in_date);
+    assert.ok(other, 'another Porto hotel for the same nights');
+    send('swap the Porto hotel for the second one');
+    await until(() => S.mix.s[1] === other.id && document.getElementById('op').textContent.includes(other.name), 'the new Porto hotel in the plan');
+    assert.equal(state(), 'plan');
+    send('undo that');
+    await until(() => S.mix.s[1] === was, 'the Porto hotel back');
+    assert.equal(state(), 'plan');
+  } finally { dom.restore(); }
+});
+
+test('#93: "check the prices again" proposes and searches nothing; the typed yes runs the page\'s own re-check (fresh, compared with this run)', async () => {
+  const PID = '99999999-8888-4777-8666-555555555555';
+  const script = (body) => (/check the prices/.test(body.message) ? reply("That uses one of today's searches. Check the prices again?", [], { proposal: { id: PID, chips: ['Same trip, prices checked again'] } })
+    : reply('Checking the prices again.', [{ type: 'search', what: 'Same trip, prices checked again', ops: [], proposal_id: PID, recheck: true }]));
+  const { dom, searches, searchOpts, asks } = onResults(`#/trip/${RUN}`, { script });
+  try {
+    toPlan();
+    send('check the prices again');
+    await until(() => asks.length === 1 && /Check the prices again\?/.test(lastTurn()), 'the proposal');
+    await tick(20);
+    assert.equal(searches.length, 0, 'no search before the yes');
+    send('yes');
+    await until(() => searches.length === 1, 'the re-check');
+    assert.equal(asks[1].last_proposal_id, PID, 'only the previous reply\'s proposal can run');
+    assert.deepEqual(searchOpts[0], { fresh: true, compareTo: RUN });
+  } finally { dom.restore(); }
+});
+
+test('#93 (Kamal): a question on the first page gets an answer in the centred chat: no trip check, no reading, no search', async () => {
+  const be = backend(() => reply('Lisbon, Porto and the Douro valley are the usual first trip; the Algarve for beaches. Want me to plan a trip around that?', [], { heard: 'question', source: 'general' }), { firstPage: 'script' });
+  const { dom } = start('#/', { backend: be });
+  try {
+    send('where should I visit in Portugal?');
+    await until(() => be.asks.length === 1 && /Douro/.test(lastTurn()), 'the answer');
+    await tick(20);
+    assert.equal(state(), 'empty', 'still the first page');
+    assert.equal(panel().parentNode.id, 'opChatSlot', 'the chat stays in place');
+    assert.equal(be.reads.length, 0, 'no trip reading');
+    assert.equal(be.searches.length, 0);
+    assert.doesNotMatch(turns().join(' '), /flying from|Which week|When are you going/, 'no trip-check questions');
+    assert.equal(be.asks[0].screen, 'home');
+    assert.equal(be.asks[0].view.state, 'empty');
+    send("what's the weather like in Porto in March?");
+    await until(() => be.asks.length === 2, 'the second answer');
+    await tick(20);
+    assert.equal(state(), 'empty');
+    assert.equal(be.reads.length, 0);
+  } finally { dom.restore(); }
+});
+
+test('#93 (Kamal): exploring, then "ok, plan Lisbon and Porto for a week in March": the trip reading gets the earlier turns and what was agreed', async () => {
+  const script = (body) => (/visit/.test(body.message) ? reply('Lisbon and Porto are a good pair.', [], { heard: 'question' })
+    : reply('On it.', [{ type: 'plan', what: 'Planning your trip', agreed: 'Lisbon and Porto', ready: true }], { heard: 'trip' }));
+  const be = backend(script, { firstPage: 'script' });
+  const { dom } = start('#/', { backend: be });
+  try {
+    send('where should I visit in Portugal?');
+    await until(() => be.asks.length === 1, 'the answer');
+    send("ok, let's do it, a week in March");
+    await until(() => be.reads.length === 1, 'the reading');
+    assert.match(be.reads[0], /where should I visit in Portugal\?/);
+    assert.match(be.reads[0], /a week in March/);
+    assert.match(be.reads[0], /\(Agreed in the chat: Lisbon and Porto\)/);
+    await until(() => state() !== 'reading' && state() !== 'empty', 'the trip check');
+  } finally { dom.restore(); }
+});
+
+test('#93 (Kamal): a complete trip while exploring is offered, not searched; "find plans" (plan_trip ready) starts the search', async () => {
+  const script = (body) => (/find plans/.test(body.message) ? reply('Finding the plans.', [{ type: 'plan', what: 'Finding the plans', agreed: '', ready: true }])
+    : reply('Let me read that.', [{ type: 'plan', what: 'Planning your trip', agreed: '', ready: false }], { heard: 'trip' }));
+  const be = backend(script, { firstPage: 'script' });
+  const { dom } = start('#/', { backend: be });
+  try {
+    send('Thinking about Lisbon from Seattle, Oct 4 to Oct 11 2027, 2 adults.');
+    await until(() => turns().some((t) => /Say "find plans"/.test(t)), 'the offer');
+    await tick(20);
+    assert.equal(be.searches.length, 0, 'no search while exploring');
+    assert.equal(state(), 'asking');
+    assert.equal(be.asks.at(-1).trip_check, undefined, 'nothing asked yet: the first message had no trip');
+    send('find plans');
+    await until(() => be.searches.length === 1, 'the search');
+    assert.equal(be.asks.at(-1).trip_check.ready_to_search, false, 'the model knew they had not asked yet');
+    assert.equal(turns().filter((t) => /Say "find plans"/.test(t)).length, 1, 'offered once');
+  } finally { dom.restore(); }
+});
+
+test('#93 (Kamal): a question during the trip check is answered, not read as an answer; the open question stays with its component', async () => {
+  const be = backend(() => reply('October is mild in Lisbon, a good time to go.', [], { heard: 'question', source: 'general' }));
+  const { dom } = start('#/', { backend: be });
+  try {
+    send(LISBON_TEXT);
+    await until(() => /Which week/.test(lastTurn()), 'the dates question');
+    const reads = be.reads.length;
+    send('is October a good time for Lisbon?');
+    await until(() => /mild in Lisbon/.test(lastTurn()), 'the answer');
+    await tick(30);
+    assert.equal(be.reads.length, reads, 'no re-reading of the trip');
+    assert.equal(datesQuestions(), 1, 'not asked again');
+    assert.ok(widget() && widget().querySelector('.datepanel'), 'the dates component under the answer');
+    assert.equal(be.searches.length, 0);
+  } finally { dom.restore(); }
+});
+
+test('#93: a question mid-results is answered and the page does not move (state, link, step, sections)', async () => {
+  const { dom } = onResults(`#/trip/${RUN}`, { script: () => reply('It is in Alfama, the old town itself.', [], { heard: 'question' }) });
+  try {
+    const before = [state(), location.hash, nowStep(), secOrder().join(), document.querySelectorAll('#opSecs [data-ref]').length, [...document.querySelectorAll('#opSecs .mradio')].filter((r) => r.checked).map((r) => r.value).join()];
+    send('is the hotel close to the old town?');
+    await until(() => /Alfama/.test(lastTurn()), 'the answer');
+    assert.deepEqual([state(), location.hash, nowStep(), secOrder().join(), document.querySelectorAll('#opSecs [data-ref]').length, [...document.querySelectorAll('#opSecs .mradio')].filter((r) => r.checked).map((r) => r.value).join()], before);
+  } finally { dom.restore(); }
+});
+
+test('#93: seats by chat after the search apply at once; the price breakdown opens; Book opens and closes; print; photos and details', async () => {
+  let printed = 0;
+  const script = (body) => {
+    if (/seat/.test(body.message)) return reply('Any seat is fine, noted.', [{ type: 'brief', what: 'Seats', ops: [{ field: 'pref:seats', value: 'any' }] }]);
+    if (/breakdown/.test(body.message)) return reply('Opened the price breakdown.', [{ type: 'show', what: 'Opened Price breakdown', steps: [step('expand', 'costs')] }]);
+    if (/close/.test(body.message)) return reply('Closed Book.', [{ type: 'show', what: 'Closed Book', steps: [step('collapse', 'book')] }]);
+    if (/book/.test(body.message)) return reply('Opened Book.', [{ type: 'show', what: 'Opened Book', steps: [step('expand', 'book')] }]);
+    if (/print/.test(body.message)) return reply('Opened printing.', [{ type: 'share', what: 'Opened printing', as: 'print' }]);
+    return reply('Here it is.', [go('hotel:lis-casa-graca', 'details')]);
+  };
+  const { dom, S } = onResults(`#/trip/${RUN}`, { script });
+  window.print = () => { printed += 1; };
+  try {
+    send('any seat is fine');
+    await until(() => S.brief.prefs && S.brief.prefs.seats && S.brief.prefs.seats.value === 'any', 'the seats');
+    assert.equal(document.querySelector('#mixWrap [data-seats="any"]').getAttribute('aria-pressed'), 'true', 'the step redrew');
+    toPlan();
+    send('open the price breakdown');
+    await until(() => document.querySelector('#sec-costs details') && document.querySelector('#sec-costs details').open, 'the breakdown open');
+    send('I want to book');
+    await until(() => document.getElementById('bookBtn').getAttribute('aria-expanded') === 'true', 'Book open');
+    send('close that');
+    await until(() => document.getElementById('bookBtn').getAttribute('aria-expanded') === 'false', 'Book closed');
+    send('print it');
+    await until(() => printed === 1, 'printing');
+    send('show me photos of Casa Graça');
+    await until(() => document.getElementById('photoDlg'), 'its photos and details');
+  } finally { dom.restore(); }
 });

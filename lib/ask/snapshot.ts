@@ -114,13 +114,99 @@ const SEC_RE = /^[a-z][a-z0-9_-]{0,40}$/;
  * and their words) and the fields the traveler already answered. The model must not ask an answered
  * field again (Kamal: his dates were asked three times). Plain short values only.
  */
-export type TripCheck = { open: { id: string; text: string }[]; answered: string[] };
+export type TripCheck = { open: { id: string; text: string }[]; answered: string[]; ready_to_search?: boolean };
 export function cleanTripCheck(t: any): TripCheck | null {
   if (!t || typeof t !== 'object') return null;
   const id = (v: any) => (typeof v === 'string' && /^[a-z_][a-z0-9_:]{0,40}$/.test(v) ? v : '');
   const open = (Array.isArray(t.open) ? t.open : []).slice(0, 3).map((q: any) => ({ id: id(q && q.id), text: typeof q?.text === 'string' ? q.text.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '' })).filter((q: any) => q.id);
   const answered = [...new Set((Array.isArray(t.answered) ? t.answered : []).map(id).filter(Boolean))].slice(0, 10) as string[];
-  return open.length || answered.length ? { open, answered } : null;
+  // Kamal (2026-11-22): the search runs only once the traveler asked to plan or search (the model judged it, plan_trip).
+  const ready = typeof t.ready_to_search === 'boolean' ? { ready_to_search: t.ready_to_search } : {};
+  return open.length || answered.length || 'ready_to_search' in ready ? { open, answered, ...ready } : null;
+}
+
+/**
+ * One page: where the traveler is, as the page knows it (not readable from the run): its state, the
+ * trip they left with "start over" (go_to results brings it back), the saved trips go_to can open,
+ * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
+ */
+export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
+export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean };
+export function cleanView(v: any): View | null {
+  if (!v || typeof v !== 'object' || !(VIEW_STATES as readonly string[]).includes(v.state)) return null;
+  const text = (x: any, max: number) => (typeof x === 'string' ? x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const run = (x: any) => (typeof x === 'string' && RUN_ID_RE.test(x) ? x : '');
+  const back = v.back_to && typeof v.back_to === 'object' && run(v.back_to.run_id) ? { run_id: v.back_to.run_id, title: text(v.back_to.title, 80) || 'your trip' } : null;
+  const trips = (Array.isArray(v.trips) ? v.trips : []).filter((t: any) => t && run(t.id)).slice(0, 6).map((t: any) => ({ id: t.id, title: text(t.title, 80) || 'A trip' }));
+  const categories = (Array.isArray(v.categories) ? v.categories : []).filter((c: any) => c && typeof c.key === 'string' && /^[a-z]{2,16}$/.test(c.key)).slice(0, 10).map((c: any) => ({ key: c.key, label: text(c.label, 40) }));
+  const page = v.state === 'page' && /^[a-z_]{2,20}$/.test(String(v.page || '')) ? v.page : '';
+  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}) };
+}
+
+/** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
+export function stepIds(brief: any): string[] {
+  const cities: string[] = Array.isArray(brief?.cities) && brief.cities.length > 1 ? brief.cities.map((x: any) => String(x.value)) : [brief?.destination?.value].filter(Boolean).map(String);
+  return ['flights', ...cities.map((k) => `hotel_${k}`), 'plan'];
+}
+
+/**
+ * One page (decision #93): where the traveler is and what can be done right now, derived from the
+ * page's state, so the model picks an action instead of describing one. Code lists; the model chooses.
+ */
+export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; result: any; picked: Picked; arrangement: Arrangement | null; tripCheck: TripCheck | null; searching: boolean; pendingProposal: string; changes: Change[]; places: any }): { where: string; you_can: string[] } {
+  const v = o.view;
+  const state = v ? v.state : o.result ? (o.screen === 'plan' ? 'plan' : 'results') : o.searching ? 'searching' : o.brief ? 'asking' : 'empty';
+  const city = (k: string) => o.places?.cities?.[k]?.name || k;
+  const can: string[] = [];
+  const pages = 'go_to your_trips | how_we_pick | about | theme (view: a theme id applies it)';
+  const back = v && v.back_to ? `go_to results: back to their ${v.back_to.title} (kept as it was)` : '';
+  const trips = v && v.trips.length ? `go_to trip_<id>: open a saved trip (${v.trips.map((t) => `${t.id} = ${t.title}`).join('; ')})` : '';
+  let where = '';
+  if (state === 'empty' || state === 'reading') {
+    where = state === 'reading' ? 'The page is reading their trip' : `The first page: no trip yet${v && v.back_to ? `; they left their ${v.back_to.title}, which is kept` : ''}`;
+    if (state === 'empty') can.push('plan_trip: they want a trip planned (the page reads it and asks what is missing)');
+    for (const x of [back, trips, pages]) if (x) can.push(x);
+  } else if (state === 'asking') {
+    const open = (o.tripCheck?.open || []).map((q) => q.id);
+    const ready = o.tripCheck?.ready_to_search === true;
+    where = `Checking the trip before the first search; ${open.length ? `still to settle: ${open.join(', ')}` : 'nothing left to settle'}${ready ? '; they asked to search' : '; they have not asked to search yet'}`;
+    can.push('propose_brief_change: settle an open item or change the trip (applies at once)');
+    if (!open.length && !ready) can.push('plan_trip ready_to_search true: find the plans now, once they say so');
+    can.push('go_to start: start over');
+    for (const x of [back, pages]) if (x) can.push(x);
+  } else if (state === 'searching') {
+    where = 'The first search is running';
+    can.push('go_to trip_check: stop the search (nothing is booked or charged)');
+    can.push('propose_brief_change: a change is a proposal; their yes restarts the search');
+    can.push('go_to start: start over');
+  } else if (state === 'results' || state === 'plan') {
+    const steps = stepIds(o.brief);
+    const at = String(o.picked.open_step || 'flights');
+    const stepName = (s: string) => (s === 'flights' ? 'the flights' : s === 'plan' ? 'their plan' : `the ${city(s.slice(6))} hotel`);
+    where = state === 'plan' ? `Their plan (${o.picked.plan_key || 'chosen'}), every pick made` : `Choosing step by step (${steps.map(stepName).join(' → ')}); now on ${stepName(at.replace(':', '_'))}`;
+    can.push(`go_to ${steps.join(' | ')}: a step of the picks${state === 'results' ? ' (plan once every pick is made)' : ''}`);
+    const cats = v && v.categories.length ? ` | ${v.categories.map((c) => `${c.key} (${c.label})`).join(' | ')}` : '';
+    can.push(`go_to hotel_<city> view map | grid${cats}: that city's hotels on a map, as cards${cats ? ', or one category' : ''}`);
+    can.push('go_to flight:<id> | hotel:<id> (view details for its photos and details): bring an option into view');
+    can.push(`choose_option: another flight or hotel (any leg or city)${o.result && (o.result.plans || []).length ? ', or a plan by key' : ''}`);
+    can.push('filter_current_results: narrow or sort what we found (free)');
+    const od = o.arrangement && o.arrangement.on_demand.length ? ` (on demand: ${o.arrangement.on_demand.join(', ')})` : '';
+    can.push(`show: focus, open, fold, hide, move or compare sections${od}${state === 'plan' ? '; section book opens Book' : ''}`);
+    can.push('propose_brief_change: change the trip (dates, people, cities, nights per city, cabin, wishes) or recheck true to check the prices again: a new search after their yes');
+    can.push(`share_link: link${state === 'plan' ? ', calendar or print' : ''}`);
+    can.push(`go_to start: a fresh start (this trip stays in Your trips) | ${pages.replace('go_to ', '')}`);
+    if (trips) can.push(trips);
+  } else {
+    where = `Another page: ${(v && v.page) || 'not the trip'}`;
+    if (back || o.result) can.push(back || 'go_to results: back to the trip');
+    can.push('go_to start: the first page');
+    for (const x of [trips, pages]) if (x) can.push(x);
+  }
+  const last = [...o.changes].reverse().find((x) => x.kind);
+  if (last) can.push(`undo_last_change: put back "${last.what}"`);
+  if (o.pendingProposal) can.push('run_search: only if their message says yes to the search you proposed in your last reply');
+  can.push('or just answer in words: a question about travel, places or this page needs no tool');
+  return { where, you_can: can };
 }
 /** The arrangement from the browser, checked: section ids only, flags as booleans. */
 export function cleanArrangement(a: any): Arrangement | null {
@@ -240,7 +326,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean }) {
+export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -260,6 +346,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
     }
     return clean({
       screen: o.screen,
+      now: o.now || null,
       today: o.today,
       searches_left_today: o.searchesLeft,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,

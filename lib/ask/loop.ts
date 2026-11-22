@@ -31,8 +31,8 @@ import type { FetchLike } from '../http.ts';
 import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
-import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE } from './schema.ts';
-import { askSnapshot, cleanTripCheck, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
+import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, } from './guard.ts';
 
@@ -49,7 +49,7 @@ export type AskDeps = {
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
 };
-export type AskLog = { screen: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log'] };
+export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log'] };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -88,7 +88,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -99,7 +99,9 @@ export function readReply(text: string): AskReply | null {
   const cites = (Array.isArray(raw.cites) ? raw.cites : []).filter((c: any) => c && (ASK_CITE_KINDS as readonly string[]).includes(c.kind) && typeof c.id === 'string').slice(0, 3);
   // Not given (or unknown) is read as a change claimed only when it is one of the template's words.
   const change_said = (ASK_CHANGE_SAID_ONE_PAGE as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
-  return { parts, cites, change_said };
+  // One page: what the model heard (a question is answered, never read as a trip answer by the page).
+  const heard = (ASK_HEARD as readonly string[]).includes(raw.heard) ? raw.heard : '';
+  return { parts, cites, change_said, ...(heard ? { heard } : {}) };
 }
 
 /** The honest line when a reply says it changed something that no tool changed (G2b). */
@@ -160,13 +162,19 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const changes = cleanChanges(input.changes);
   const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
   const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck: cleanTripCheck(input.trip_check), searching: input.searching === true } : {}) });
+  // One page: the page's own state (start over's trip to go back to, saved trips, the open hotel step),
+  // and from it what can be done right now (now.where, now.you_can), so the model picks an action.
+  const view = onePage ? cleanView(input.view) : null;
+  const tripCheck = onePage && !result ? cleanTripCheck(input.trip_check) : null;
+  const searching = onePage && !result && input.searching === true;
+  const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places }) : null;
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
-    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching: input.searching === true && !result } : {}),
+    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck } : {}),
   };
   const toolResults: any[] = [];
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
@@ -237,7 +245,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         log.unbacked = (log.unbacked || 0) + 1;
         if (round + 1 < ASK_MAX_ROUNDS && toolCalls < MAX_TOOL_CALLS && now() - started <= totalMs - roundMs) {
           messages.push({ role: 'assistant', content });
-          messages.push({ role: 'user', content: [{ type: 'text', text: `Your reply says a change was made (${reply.change_said}), but no tool made it in this message, so the page is unchanged. If the traveler asked for it, call the tool now. Otherwise answer without saying anything changed.` }] });
+          messages.push({ role: 'user', content: [{ type: 'text', text: `Your reply says a change was made (${reply.change_said}), but no tool made it in this message, so the page is unchanged. If the traveler asked for it, call the tool now, then write your reply afresh for the traveler (never mention this note). Otherwise answer without saying anything changed.` }] });
           reply = null;
           continue;
         }
@@ -269,18 +277,19 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   // G2: the page's actions and the proposal are the tools' own (the model only chose to call them).
   log.actions = ctx.actions.map((a) => a.type);
   log.proposal = ctx.proposal ? 'paid' : 'none';
+  if (reply.heard) log.heard = reply.heard;
   const cites = reply.cites.filter((c) => knownCite({ result, places: deps.data.places }, c.kind, c.id));
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}) },
     log,
   };
 }
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */
 async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
-  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
   if (!runId) return;
   try {

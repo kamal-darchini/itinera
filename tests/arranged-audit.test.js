@@ -4,7 +4,7 @@
 // search as its stream (scripts/first-search-cls.mjs). What it fixed is held here: the first search re-forms in one
 // fade where it used to jump (0.266 → 0.001 over a 2-city run at 1280), a chat move goes to where the part went,
 // the "Moved up" mark sits on the line it names, the pick bar never sits under the chat, and every card is the one
-// standard card in one grid whatever the arrangement asks (Kamal, #97; the grid measured in the browser).
+// standard card in one grid whatever the arrangement asks (Kamal, #99; the grid measured in the browser).
 // Fake DOM on sample data: no network, no paid call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -254,9 +254,9 @@ test('A part with a heading keeps the mark under it (2 cities: the Porto stay mo
 
 // ---- The arranged cards' look (measured in the browser; held here as rules) ---------------------------
 
-// ---- Kamal (2026-11-22, #97): cards stay small; the AI arranges order, groups, folds and a quiet emphasis only ----
+// ---- Kamal (2026-11-22, #99): cards stay small; the AI arranges order, groups, folds and a quiet emphasis only ----
 
-test('#97: no arrangement makes a card bigger or slimmer: any size the AI, the store or the chat sends is the standard card; a featured card is marked, not enlarged', () => {
+test('#99: no arrangement makes a card bigger or slimmer: any size the AI, the store or the chat sends is the standard card; a featured card is marked, not enlarged', () => {
   for (const size of ['big', 'compact', 'large', 'slim', 'regular', undefined]) {
     const n = normStep({ groups: [{ title: 'Nonstop', basis: 'nonstop', cards: [], fold: false, size }], featured: [{ card: 'a', reason: 'Lands early' }], rest: 'fold' }, 'flight');
     assert.equal(n.groups[0].size, 'regular', String(size));
@@ -282,7 +282,7 @@ function oneSize() {
 }
 const BIG = (scope) => ({ group_by: 'none', groups: [{ title: 'First', basis: 'any', cards: [], fold: false, size: 'big' }, { title: 'Rest', basis: 'pick', cards: [], fold: true, size: 'compact' }], featured: [], rest: 'show', scope });
 
-test('#97: 1 city: the AI asking for big and slim cards on the flights and the hotels draws standard cards in the grid (a featured one keeps its reason line)', async () => {
+test('#99: 1 city: the AI asking for big and slim cards on the flights and the hotels draws standard cards in the grid (a featured one keeps its reason line)', async () => {
   const made = runSample(TRIP, { start: '2027-10-04', end: '2027-10-11' });
   const f = made.result.plans[0].flight.id;
   made.result.arrange = { steps: { flights: { groups: [{ title: 'Big ones', basis: 'max_one_stop', cards: [], fold: false, size: 'big' }], featured: [{ card: f, reason: 'Lands in the morning' }], rest: 'fold' }, 'hotels-lisbon': BIG('hotels-lisbon') } };
@@ -298,7 +298,7 @@ test('#97: 1 city: the AI asking for big and slim cards on the flights and the h
   } finally { x.dom.restore(); }
 });
 
-test('#97: 2 cities: big and slim asked on every leg and both cities draw standard cards', async () => {
+test('#99: 2 cities: big and slim asked on every leg and both cities draw standard cards', async () => {
   const made = twoCity();
   made.result.arrange = { steps: { 'flights-1': BIG('flights-1'), 'flights-2': BIG('flights-2'), 'flights-3': BIG('flights-3'), 'hotels-lisbon': BIG('hotels-lisbon'), 'hotels-porto': BIG('hotels-porto') } };
   const x = start(`#/trip/${RUN}`, { state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
@@ -315,7 +315,7 @@ test('#97: 2 cities: big and slim asked on every leg and both cities draw standa
   } finally { x.dom.restore(); }
 });
 
-test('#97: the grid never puts one card in a row at desktop widths: cards at least 280 px, as many as fit (two a row 1024–1366, three from ~1380), for flights and hotels alike', () => {
+test('#99: the grid never puts one card in a row at desktop widths: cards at least 280 px, as many as fit (two a row 1024–1366, three from ~1380), for flights and hotels alike', () => {
   const rule = '.op .mgrid.mflights,.op .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(auto-fill,minmax(min(100%,17.5rem),1fr))}';
   assert.ok(css.includes(rule));
   assert.match(css, /\.mgrid\{display:grid;gap:var\(--s-4\)/);

@@ -281,14 +281,14 @@ function send(text) {
   box.dispatchEvent(e);
 }
 
-test('The Flights step draws the AI\'s arrangement: a nonstop traveler sees the nonstops first, the rest folded under one row (count and labels); every card the standard card (#97)', () => {
+test('The Flights step draws the AI\'s arrangement: a nonstop traveler sees the nonstops first, the rest folded under one row (count and labels); every card the standard card (#99)', () => {
   const made = lisbon((r, f) => ({ steps: { flights: { ...NONSTOP, featured: [{ card: f.id, reason: 'Nonstop both ways, as you asked' }] } } }));
   const x = onTrip(made);
   try {
     const g = groups();
     assert.equal(g[0].title, 'Nonstop, as you asked');
     assert.deepEqual(g[0].cards, [`flight:${made.nonstopId}`]);
-    assert.ok(!document.querySelector('#mixWrap [class*="mg-"], #mixWrap .mcompact'), 'no big or slim cards: the AI asked for big, the card stays standard (#97)');
+    assert.ok(!document.querySelector('#mixWrap [class*="mg-"], #mixWrap .mcompact'), 'no big or slim cards: the AI asked for big, the card stays standard (#99)');
     const feat = document.querySelector(`#mixWrap .mcard.mfeat[data-ref="flight:${made.nonstopId}"]`);
     assert.ok(feat, 'featured');
     assert.match(feat.querySelector('.mwhy').textContent, /Nonstop both ways, as you asked · AI/);
@@ -420,7 +420,7 @@ test('Chat: reduced motion: the same end state at once, nothing animates', async
   } finally { anim.restore(); lay.restore(); x.dom.restore(); }
 });
 
-test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotels first in standard cards (cards are one size, #97), the rest folded; the traveler\'s arrangement wins over the AI\'s', async () => {
+test('Chat: "show me only the 5★ hotels big" on the hotel step: the 5★ hotels first in standard cards (cards are one size, #99), the rest folded; the traveler\'s arrangement wins over the AI\'s', async () => {
   const made = lisbon(() => ({ steps: { 'hotels-lisbon': { group_by: 'stars' } } }));
   // The sample's 4★ hotel is made 5★ (the sample has none).
   const top = Object.values(made.result.stays_by_window || {}).flat().concat(made.result.stays || []);

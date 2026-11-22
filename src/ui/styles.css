@@ -2303,7 +2303,7 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opprogrow .opmini{flex:1 1 0}
 /* Approved item 6 (the AI owns the page): a grid as the AI or the chat arranged it. Groups under a quiet heading,
    a folded group as one calm row (what it holds, its labels, Show), a featured card marked quietly (the AI's reason
-   line and a thin ring in the theme's colour); every card the standard card in the grid (Kamal, #97). Tokens only;
+   line and a thin ring in the theme's colour); every card the standard card in the grid (Kamal, #99). Tokens only;
    the same ink and ash as the cards (contrast holds in every theme). */
 .mgroups{display:flex;flex-direction:column;gap:var(--s-5);margin-top:var(--s-4)}
 .mgroup > .mgrid{margin-top:var(--s-3)}
@@ -2321,7 +2321,7 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .mnonstop + .mgroups,.mnonstop + .mgrid{margin-top:var(--s-3)}
 .mwhy{color:var(--ink);font-size:var(--fs-micro);line-height:var(--lh-ui)}
 .mwhy .ash{color:var(--ash)}
-/* #97: featured, quietly: a thin ring in the theme's colour (the chosen card's is 2 px, with its filled radio). */
+/* #99: featured, quietly: a thin ring in the theme's colour (the chosen card's is 2 px, with its filled radio). */
 .op .mcard.mfeat:not(.sel){box-shadow:var(--ring-op)}
 /* Its reason takes the line the cheapest card keeps empty for the trade-off, so the cards of a row stay aligned. */
 .mcard .mwhy + .mtrade:empty{display:none}
@@ -2335,7 +2335,7 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 /* A-3: folded rows that follow each other read as one short list (8 px apart, not 24 or 48). */
 .mgroups > .mgfolded + .mgfolded{margin-top:calc(var(--s-2) - var(--s-5))}
 .opsecs > .opsec.opcollapsed + .opsec.opcollapsed{margin-top:var(--s-2)}
-/* Kamal (2026-11-22, #97): "make all small cards" … "a bit wider, but not one in each row". One grid for flights and
+/* Kamal (2026-11-22, #99): "make all small cards" … "a bit wider, but not one in each row". One grid for flights and
    hotels in every step and arrangement: cards at least 17.5rem (280 px) wide, as many as fit, so two a row from 1100
    to 1366 px with the chat docked (and at 1024), three from about 1380 (1440, 1520); one only on phones. Empty tracks
    stay empty (auto-fill): a group of one card keeps the standard card. */

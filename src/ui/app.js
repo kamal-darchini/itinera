@@ -2624,7 +2624,7 @@ const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, 
 const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
 
 /**
- * Approved item 6: how the arrangement draws a card (look = { size, reason }). Kamal (2026-11-22, #97): every card is
+ * Approved item 6: how the arrangement draws a card (look = { size, reason }). Kamal (2026-11-22, #99): every card is
  * the standard card in the grid; a featured one is marked quietly (the AI's short reason, dropped when it disagrees
  * with the trade-off line: code wins, and a thin ring in the theme's colour), never bigger.
  */
@@ -6751,7 +6751,7 @@ function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
 }
 
 /**
- * The groups of a grid as HTML: each group a titled radio group of cards (all the standard card, #97), a folded one a
+ * The groups of a grid as HTML: each group a titled radio group of cards (all the standard card, #99), a folded one a
  * single quiet row that says how many and which labels it holds ("More flights · 2 · Cheapest, Fastest · Show").
  * Every group carries a stable ref (group:<scope>:<key>) the chat can name. cardHtml(card, group) draws one card.
  */

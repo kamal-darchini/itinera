@@ -27,7 +27,7 @@ export const ARR_BASES = [...new Set([...ARR_FLIGHT_BASES, ...ARR_HOTEL_BASES])]
 export const ARR_GROUP_BY = { flight: ['none', 'stops', 'airline', 'depart'], hotel: ['none', 'stars'] };
 export const ARR_GROUP_BY_ALL = ['none', 'stops', 'airline', 'depart', 'stars'];
 /**
- * Kamal (2026-11-22, decision #97): cards stay small. The arrangement orders, groups, folds and gives a quiet emphasis
+ * Kamal (2026-11-22, decision #99): cards stay small. The arrangement orders, groups, folds and gives a quiet emphasis
  * (a featured card's reason line); it never changes a card's size ("make all small cards"). An older arrangement's
  * size (big, compact: from the store or a chat) is read as the standard card.
  */
@@ -67,7 +67,7 @@ export function normStep(raw, kind) {
     const basis = basesOf(kind).includes(g.basis) ? g.basis : 'any';
     const list = ids(g.cards ?? g.ids, ARR_LIMITS.perGroup * 2);
     if (basis === 'any' && !list.length) continue; // nothing to put in it
-    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: 'regular' }); // #97: never a bigger or slimmer card
+    groups.push({ title: clean(g.title, ARR_LIMITS.title), basis, ids: list.length ? list : null, fold: g.fold === true, size: 'regular' }); // #99: never a bigger or slimmer card
     if (groups.length >= ARR_LIMITS.groups) break;
   }
   const featured = [];

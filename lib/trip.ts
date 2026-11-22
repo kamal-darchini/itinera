@@ -67,6 +67,8 @@ export async function readTrip(store: Store, id: string): Promise<{ status: numb
     // Roadmap #7: the earlier answers, so the rating card opens as the traveler left it.
     body: { id, status: 'done', checked_at: snap.checked_at, sample: snap.sample, relaxations: snap.relaxations, text: run.text || '', brief: run.brief, result, rated: { value: run.rating ? run.rating.value : null, chosen: run.chosen_plan ?? null },
       // Roadmap #23: the compare this run made when it re-checked an earlier one (stored numbers only).
-      price_change: (snap.prices && snap.prices.change) || null },
+      price_change: (snap.prices && snap.prices.change) || null,
+      // Compare plans (#97): the trip this run is a version of, and whether its AI layout waits for its first opening.
+      ...(run.version_of ? { version_of: run.version_of } : {}), ...(run.lazy_layout ? { lazy_layout: true } : {}) },
   };
 }

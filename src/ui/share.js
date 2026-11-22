@@ -2,10 +2,11 @@
 // a plan", kept out of app.js so they can be tested in Node.
 //   #/trip/<run_id>              the Plans page of a finished search
 //   #/trip/<run_id>/plan/<key>   one plan of it
+//   #/trip/<run_id>/compare      compare plans (#97): the trip's versions side by side, from that version (Back closes it)
 // Reopening reads the stored run: no new search, no paid call.
 
 const RUN_ID = '[0-9a-f-]{36}';
-const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?/?(?:\\?([^#]*))?$`);
+const TRIP_RE = new RegExp(`^#/trip/(${RUN_ID})(?:/plan/([A-Za-z0-9_-]+))?(/compare)?/?(?:\\?([^#]*))?$`);
 
 // Roadmap #18: the Plans link may carry the chosen pair, ids only (never names, dates or
 // prices): #/trip/<id>?f=<flightId>&s=<stayId>&c=<cabin>. Two cities: comma-joined ids.
@@ -82,8 +83,8 @@ export function parseRoute(hash) {
   const h = hash || '#/';
   const m = TRIP_RE.exec(h);
   if (m) {
-    const pick = m[2] ? null : parsePick(m[3]);
-    return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null, ...(pick ? { pick } : {}) };
+    const pick = m[2] ? null : parsePick(m[4]);
+    return { name: m[2] ? 'plan' : 'plans', runId: m[1], key: m[2] || null, ...(pick ? { pick } : {}), ...(m[3] ? { compare: true } : {}) };
   }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };

@@ -7,6 +7,7 @@
 // runs only when the traveler says yes in words to the change proposed in the previous reply.
 
 import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_SIZES, ARR_REST } from '../../src/curation/arrange.js';
+import { VERSION_ROWS } from '../../src/ui/versions.js';
 
 // The filter ids are the page's own chips (src/curation/rank.js FLIGHT_FILTERS, hotelFilters, HOTEL_SORTS).
 export const ASK_FLIGHT_FILTERS = ['nonstop', 'max1', 'morning', 'noredeye'] as const;
@@ -22,7 +23,9 @@ export const ASK_CITE_KINDS = ['flight', 'hotel', 'plan', 'city'] as const;
 // What a reply says was changed (the guardrail checks it against the tools that ran: lib/ask/loop.ts).
 export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'search'] as const;
 /** ITINERA_ONE_PAGE: a reply may also say it arranged the page (show), shared the trip, moved the page (go) or started planning (plan). */
-export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'go', 'plan', 'act'] as const;
+export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'go', 'plan', 'act', 'version'] as const;
+/** Compare plans (#97): what the versions tool does. */
+export const ASK_VERSION_DO = ['add', 'board', 'close', 'choose', 'remove'] as const;
 /** One page: what the traveler's latest message is, as the model reads it (the page never re-reads a question as a trip answer). */
 export const ASK_HEARD = ['question', 'trip', 'change', 'other'] as const;
 /** One page: the places go_to always knows (steps, options and saved trips are named per trip: hotel_<city>, hotel:<id>, trip_<run id>). */
@@ -234,6 +237,23 @@ function onePageTools() {
         },
       },
     },
+    {
+      // Compare plans (decision #97): versions of the trip, side by side.
+      name: 'versions',
+      description: 'The trip\'s versions (versions). add: new ones beside it, other dates or (1 city) another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). board: side by side; close; choose: carry on with one; remove: drop one (free).',
+      input_schema: {
+        type: 'object', additionalProperties: false, required: ['do'],
+        properties: {
+          do: { type: 'string', enum: [...ASK_VERSION_DO] },
+          add: {
+            type: 'array', description: 'add: 1-3, dates from their words ("3 days earlier" = both ends; "come back 2 days later" = end only).',
+            items: { type: 'object', additionalProperties: false, required: ['start', 'end'], properties: { start: str('YYYY-MM-DD'), end: str('YYYY-MM-DD'), destination_city: str('1 city only: the other place; "" = same.') } },
+          },
+          version: str('choose / remove: a version id from versions.'),
+          rows: { type: 'array', items: { type: 'string', enum: [...VERSION_ROWS] }, description: 'board: rows in the order this traveler cares about.' },
+        },
+      },
+    },
   ];
 }
 
@@ -251,7 +271,7 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       type: 'array', description: 'Up to 3 items the answer is about.',
       items: obj({ kind: { type: 'string', enum: [...ASK_CITE_KINDS] }, id: str('The item\'s id (a plan key for kind plan, a city key for kind city).') }),
     },
-    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the trip (link, calendar, print); go = moved the page (go_to); plan = started planning a trip or its search (plan_trip); act = did something with a control (act);' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
+    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the trip (link, calendar, print); go = moved the page (go_to); plan = started planning a trip or its search (plan_trip); act = did something with a control (act); version = added, opened, chose or dropped a version of the trip (versions);' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
     ...(o.onePage === true ? { heard: { type: 'string', enum: [...ASK_HEARD], description: 'Their latest message: question (answer it, change nothing); trip (they describe their trip or answer a trip question); change (change, move or do something on the page); other.' } } : {}),
   });
 }
@@ -296,7 +316,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '9. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, the fields already answered, ready_to_search; never ask an answered field again): settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts once nothing is left to settle and they asked to plan or search; if they were only exploring, the page offers it and their go-ahead is plan_trip with ready_to_search true. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
       '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
       '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach; a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.',
-      '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels big" = basis five, size big, rest fold; "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.');
+      '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels big" = basis five, size big, rest fold; "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.',
+      '13. "What if we leave 3 days earlier", "the week after", "and Barcelona instead?", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.');
   }
   return lines.join('\n');
 }

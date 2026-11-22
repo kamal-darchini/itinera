@@ -91,8 +91,18 @@ export function localBackend(data, opts = {}) {
       }
       await pause(wait);
       later(result, opts);
-      return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+      return { result, sample: true, now, runId: keepRun(brief, opts, result, now, opts.version ? { version_of: opts.version.trip } : {}) };
     },
+
+    /** Compare plans (#97): the trip's versions, kept in this tab (the prototype has no store). */
+    async loadVersions(trip) {
+      try { const v = JSON.parse(sessionStorage.getItem(`itinera-versions-${trip}`) || 'null'); return v && Array.isArray(v.versions) ? { ok: true, versions: v.versions, chosen: v.chosen || null, at: v.at || 0 } : { ok: true, versions: [], chosen: null, at: 0 }; } catch { return { ok: true, versions: [], chosen: null, at: 0 }; }
+    },
+    async saveVersions(trip, body) {
+      try { sessionStorage.setItem(`itinera-versions-${trip}`, JSON.stringify(body)); return { ok: true, status: 200 }; } catch { return { ok: false, status: 0 }; }
+    },
+    /** Sample data has no AI layout: nothing to arrange later. */
+    async layoutLater() { return { ok: true, layout: null, result: null }; },
 
     /** Share link: reopen a search from this tab (no new search). Same answer shape as the remote backend. */
     async loadRun(id) {
@@ -188,6 +198,6 @@ export function localBackend(data, opts = {}) {
     onProgress({ step: 'plans', status: 'done', passed: result.plans.length });
     await pause(wait);
     later(result, opts);
-    return { result, sample: true, now, runId: keepRun(brief, opts, result, now) };
+    return { result, sample: true, now, runId: keepRun(brief, opts, result, now, opts.version ? { version_of: opts.version.trip } : {}) };
   }
 }

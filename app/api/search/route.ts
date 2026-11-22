@@ -4,12 +4,16 @@
 // The brief comes from the browser, so it is validated before anything runs.
 // fresh: true ("Check prices again") skips the saved result of the same search (roadmap #1).
 // With fresh, compare_to (the run on screen) and pick ({ f, s } ids) ask for the price compare (roadmap #23, 0 calls).
+// version: { trip, id } (compare plans, #97): a version of the signed-in traveler's trip, checked against the version
+// limits (lib/versions.ts); its AI layout waits until it is first opened (POST /api/runs/:id/layout).
 
 import { serverDeps, todayFrom, jsonError } from '../../../lib/server.ts';
 import { runSearch } from '../../../lib/orchestrator.ts';
 import { validateBrief, BadBrief } from '../../../lib/validate.ts';
 import { cleanPick, cleanRunId } from '../../../lib/price-watch.ts';
 import { searchStream } from '../../../lib/search-stream.ts';
+import { cleanVersionAsk } from '../../../lib/versions.ts';
+import { chatUser } from '../../../lib/chat-thread.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,13 +31,15 @@ export async function POST(req: Request) {
     console.warn(`[search] 400 ${e instanceof BadBrief ? e.message : 'bad request'}`);
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }
+  const version = body?.version ? cleanVersionAsk(body.version, chatUser(req.headers.get('cookie'))) : null;
+  if (body?.version && !version) return jsonError(400, 'This version can\'t be searched.');
   const known = new Set(deps.data.config.relaxations.map((r: any) => r.id));
   const relaxations = Array.isArray(body?.relaxations) ? body.relaxations.filter((id: unknown) => typeof id === 'string' && known.has(id)).slice(0, 5) : [];
 
   // North-star #6: a ping every 10 s while the run works, and the run id as soon as the run
   // exists, so the page can resume by id if the stream drops (lib/search-stream.ts).
   const stream = searchStream(async (send) => {
-    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => send({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
+    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => send({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}), ...(version ? { version, lazy: true } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' } });
 }

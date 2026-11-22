@@ -99,7 +99,7 @@ desktop                                                                    chat 
 │                                                │ │ Say it in your words…        ↑  │ │
 └────────────────────────────────────────────────┴─┴─────────────────────────────────┴─┘
 ```
-**searching.** Starts on its own when nothing is left to settle (as today's last answer does; G1 still guards every later search). Status shows the code's step lines ("Checking 32 flights…", "Matching hotels near Baixa…"); the plans section shows three placeholder columns at their final height (no layout shift). Stop sits at the end of the status line. Chat: "Searching now. About 40 seconds."
+**searching.** Starts on its own when nothing is left to settle (as today's last answer does; G1 still guards every later search). Status shows the code's step lines ("Checking 32 flights…", "Matching hotels near Baixa…"); the plans section shows three placeholder columns at their final height (no layout shift). Stop sits at the end of the status line. Chat: "Searching now." (round 5: the time is in the status line beside Stop, and it says so honestly once a search runs long; no "The plans" heading or placeholder until there are plans).
 
 **results.** The three plans table fills in place (fade, §5). The plan choice is one radio group (the column heads; arrow keys move, Enter/tap chooses). Chat: one or two sentences on the trade-off, no list. Dead end: the relaxation table shows read-only and the AI offers the best relaxation in words ("Allowing one stop gives 4 plans from $3,120. Search that?").
 
@@ -185,7 +185,7 @@ Reuse tokens only; no new colours. Headline `--fs-display`, `--track-display`; s
 - `#/trips`, `#/how`, `#/about` stay separate plain pages, linked from the footer and openable from the chat. Print and the takeaway keep using the plan sections.
 
 ## 11 · Copy (new lines; voice per docs/copy.md)
-Reading: "Reading your trip…" · Searching: "Searching now. About 40 seconds." · Stopped: "Stopped. Nothing was booked or charged." · Composer placeholder (after first Send): "Say it in your words…" · Open item: "to settle" · Hidden note: "Hidden at your request: {name}." · Arranged note: "{what} · from the chat" · Saved trip opener as §10 · Share: "Link copied. Anyone signed in to Itinera can open it." / fallback: "Here is the link: {url}" · `show` error relayed as the tool's reason.
+Reading: "Reading your trip…" · Searching: "Searching now." (round 5) · Stopped: "Stopped. Nothing was booked or charged." · Composer placeholder (after first Send): "Say it in your words…" · Open item: "to settle" · Hidden note: "Hidden at your request: {name}." · Arranged note: "{what} · from the chat" · Saved trip opener as §10 · Share: "Link copied. Anyone signed in to Itinera can open it." / fallback: "Here is the link: {url}" · `show` error relayed as the tool's reason.
 
 ## 12 · Acceptance criteria
 - **AC-N1** With `ITINERA_ONE_PAGE` off, the app is today's flow (all current tests pass unchanged); with it on, `#/` renders the one page. _Both modes in `npm test`._

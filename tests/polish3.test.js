@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { searchStepLine, searchFailure, searchTimeHint } from '../src/curation/present.js';
+import { searchStepLine, searchFailure, searchTimeHint, SEARCH_LIMIT_S } from '../src/curation/present.js';
 import { readLayout } from '../src/ui/backend-remote.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,10 +26,17 @@ test('P3: each Searching step has its own short line: waiting, working, done, fa
   assert.equal(searchStepLine('stays', 'failed', {}), "Didn't load");
 });
 
-test('P3: an honest time hint: sample, 1-city live, 2-city live', () => {
+test('P3: an honest time hint: sample, 1-city live, 2-city live; round 5: an honest line once a search runs long', () => {
   assert.equal(searchTimeHint(true, false), 'Sample data, so this takes a few seconds.');
-  assert.equal(searchTimeHint(false, false), 'Usually about 20 seconds.');
-  assert.match(searchTimeHint(false, true), /^Usually under a minute/);
+  assert.equal(searchTimeHint(false, false), 'Usually under a minute.');
+  assert.match(searchTimeHint(false, true), /^Usually a minute or two/);
+  // Kamal, round 5: past "usually" (1 min for one city, 2 for two) it says so, with the real limit (4 minutes).
+  assert.equal(searchTimeHint(false, false, 59_000), 'Usually under a minute.');
+  assert.match(searchTimeHint(false, false, 60_000), /^Taking longer than usual: .* We keep looking for up to 4 minutes\.$/);
+  assert.match(searchTimeHint(false, true, 90_000), /^Usually a minute or two/);
+  assert.match(searchTimeHint(false, true, 120_000), /up to 4 minutes/);
+  assert.equal(searchTimeHint(true, true, 600_000), 'Sample data, so this takes a few seconds.');
+  assert.equal(SEARCH_LIMIT_S, 240);
 });
 
 test('P3: failures: provider, timeout and the daily cap each get a title, the honest message and the right actions', () => {
@@ -41,6 +48,7 @@ test('P3: failures: provider, timeout and the daily cap each get a title, the ho
   assert.equal(slow.kind, 'timeout');
   assert.match(slow.message, /after 90 seconds/);
   assert.equal(slow.retry, true);
+  assert.match(searchFailure({ message: 'The search took longer than 240 s' }).message, /after 4 minutes\./, 'round 5: the new limit in minutes');
   const cap = searchFailure({ blocked: true, reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." });
   assert.equal(cap.kind, 'cap');
   assert.equal(cap.retry, false, 'Try again would be refused too');

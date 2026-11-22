@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { remoteBackend, STREAM_TIMING } from '../src/ui/backend-remote.js';
+import { readSettings } from '../lib/settings.ts';
 
 const FAST = { stallMs: 30, pollMs: 1, resumeMs: 300 };
 const line = (e) => new TextEncoder().encode(JSON.stringify(e) + '\n');
@@ -45,8 +46,11 @@ function serve(stream, runs) {
   };
 }
 
-test('NS6: the page waits 30 s on a quiet stream (the server pings every 10 s) and reads a resumed run every 2 s for up to 150 s', () => {
-  assert.deepEqual(STREAM_TIMING, { stallMs: 30_000, pollMs: 2_000, resumeMs: 150_000 });
+test('NS6: the page waits 30 s on a quiet stream (the server pings every 10 s) and reads a resumed run every 2 s for up to 300 s (round 5)', () => {
+  assert.deepEqual(STREAM_TIMING, { stallMs: 30_000, pollMs: 2_000, resumeMs: 300_000 });
+  // Kamal, round 5: the page gives up comfortably after the run's own limit (240 s) and the layout that follows.
+  assert.ok(STREAM_TIMING.resumeMs >= readSettings({}).timeouts.runMs + 30_000);
+  assert.ok(STREAM_TIMING.resumeMs / STREAM_TIMING.pollMs <= 150, 'at most 150 store reads per resume (no provider call)');
 });
 
 test('NS6: a dropped stream resumes by run id: polls the run until done, then loads the saved result; one search only', async () => {

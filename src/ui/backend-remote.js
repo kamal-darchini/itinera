@@ -60,10 +60,11 @@ export async function readLayout(reader, decoder, buf, onLayout, onNearby) {
 /**
  * North-star #6: how long the page waits on a quiet stream and on a run it resumes.
  * The server pings every 10 s, so 30 s of silence means the stream is gone. A resumed
- * run is read from the store every 2 s for up to 150 s (the run stops at 90 s, Cloud Run
- * cuts a request at 120 s). Reads only: a resume never searches again.
+ * run is read from the store every 2 s for up to 300 s (round 5: the run stops at 240 s, the layout
+ * follows, Cloud Run cuts a request at 300 s). Reads only (Firestore, ≤ 150 per resume): a resume never
+ * searches again and never calls a paid provider.
  */
-export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 150_000 };
+export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 300_000 };
 
 class StreamLost extends Error {}
 
@@ -192,6 +193,15 @@ export function remoteBackend({ sample, data, timing = null }) {
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.result) return { ok: false, reason: body.reason || (res.status >= 500 ? 'offline' : 'missing') };
       return { ok: true, run: { ...body, result: withStaysFor(body.result) } };
+    },
+
+    /** The signed-in traveler's settings (GET /api/prefs): { theme } or null. Never throws. */
+    async prefs() {
+      try { const res = await fetch('/api/prefs', { cache: 'no-store' }); return res.ok ? await res.json() : null; } catch { return null; }
+    },
+    /** Keep the traveler's settings (POST /api/prefs). Never throws. */
+    async savePrefs(p) {
+      try { await fetch('/api/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }); } catch { /* the tab keeps it */ }
     },
 
     /**

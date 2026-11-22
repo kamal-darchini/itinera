@@ -31,8 +31,8 @@ import type { FetchLike } from '../http.ts';
 import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
-import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID } from './schema.ts';
-import { askSnapshot, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE } from './schema.ts';
+import { askSnapshot, cleanTripCheck, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, } from './guard.ts';
 
@@ -68,16 +68,19 @@ export function askRoundUsd(u: any, s: Settings): number {
   return (inTok * s.llm.usdPerMTokIn + (u?.output_tokens || 0) * s.llm.usdPerMTokOut) / 1_000_000;
 }
 
-export function buildAskRequest(model: string, messages: any[], final: boolean) {
+/** ITINERA_ONE_PAGE (docs/design/one-page.md): the one page's tools and prompt lines. Default off. */
+export const onePageOn = (env: Record<string, string | undefined> = process.env) => env.ITINERA_ONE_PAGE === 'true';
+
+export function buildAskRequest(model: string, messages: any[], final: boolean, onePage = false) {
   return {
     model,
     max_tokens: ASK_MAX_TOKENS,
     // tools → system → messages: the cache breakpoint on the system prompt covers the tools too.
-    system: [{ type: 'text', text: askSystemPrompt(), cache_control: { type: 'ephemeral' } }],
-    tools: askTools(),
+    system: [{ type: 'text', text: onePage ? askSystemPrompt({ onePage: true }) : askSystemPrompt(), cache_control: { type: 'ephemeral' } }],
+    tools: onePage ? askTools({ onePage: true }) : askTools(),
     tool_choice: final ? { type: 'none' } : { type: 'auto' },
     messages,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: askReplySchema() } },
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: onePage ? askReplySchema({ onePage: true }) : askReplySchema() } },
   };
 }
 
@@ -95,7 +98,7 @@ export function readReply(text: string): AskReply | null {
   if (!parts.length) return null;
   const cites = (Array.isArray(raw.cites) ? raw.cites : []).filter((c: any) => c && (ASK_CITE_KINDS as readonly string[]).includes(c.kind) && typeof c.id === 'string').slice(0, 3);
   // Not given (or unknown) is read as a change claimed only when it is one of the template's words.
-  const change_said = (ASK_CHANGE_SAID as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
+  const change_said = (ASK_CHANGE_SAID_ONE_PAGE as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
   return { parts, cites, change_said };
 }
 
@@ -127,6 +130,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   if (!s.searchEnabled) return refuse(503, 'paused', log);
   if (!s.keys.anthropic) return refuse(503, 'unavailable', log);
   const cfg = askSettings(s, deps.env);
+  const onePage = onePageOn(deps.env || process.env);
 
   // The trusted state: the stored run, or the browser's brief where no run exists yet.
   const runId = typeof input.run_id === 'string' && RUN_RE.test(input.run_id) ? input.run_id : null;
@@ -156,12 +160,13 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const changes = cleanChanges(input.changes);
   const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
   const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck: cleanTripCheck(input.trip_check), searching: input.searching === true } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching: input.searching === true && !result } : {}),
   };
   const toolResults: any[] = [];
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
@@ -203,7 +208,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     for (let round = 1; round <= ASK_MAX_ROUNDS; round++) {
       const final = round === ASK_MAX_ROUNDS || toolCalls >= MAX_TOOL_CALLS || now() - started > totalMs - roundMs;
       log.rounds = round;
-      const body = await call(buildAskRequest(cfg.model, messages, final));
+      const body = await call(buildAskRequest(cfg.model, messages, final, onePage));
       const content = Array.isArray(body?.content) ? body.content : [];
       if (body?.stop_reason === 'tool_use') {
         const uses = content.filter((b: any) => b.type === 'tool_use');

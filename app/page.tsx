@@ -1,5 +1,7 @@
 // The page shell (v3 Studio). The screens themselves are drawn by
 // src/ui/app.js, started in ClientApp with the remote backend.
+// ITINERA_ONE_PAGE=true (docs/design/one-page.md): one page, one conversation; the header is the
+// mark only and Your trips, How we pick and About move to the footer (Kamal's choice 1). Off: as before.
 
 import { readSettings } from '../lib/settings.ts';
 import { chooseSources } from '../lib/providers/index.ts';
@@ -11,25 +13,35 @@ export const dynamic = 'force-dynamic';
 export default async function Page() {
   await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
+  const onePage = process.env.ITINERA_ONE_PAGE === 'true';
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports };
   return (
     <div className="page">
+      {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). */}
+      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)&&innerWidth>=1100)document.body.classList.add('opdock')" }} /> : null}
       {sources.sample ? (
         <p className="samplebar"><b>Sample data</b> · live search is off · prices are not real · links go to placeholder sample sites</p>
       ) : (
         <p className="samplebar"><span className="sbl">Prices come from the provider on each row, with their age · confirm the final price with the provider</span><span className="sbs">Prices from each provider · confirm before paying</span></p>
       )}
-      <header className="site">
+      <header className={onePage ? 'site opsite' : 'site'}>
         <a className="mark" href="#/" aria-label="Itinera, home"><svg className="markic" viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span className="markw">Itinera</span></a>
-        <nav aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a></nav>
+        {onePage ? null : <nav aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a></nav>}
       </header>
       <main id="app" tabIndex={-1} />
-      <footer className="foot">
-        <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
-        <span>{sources.sample ? 'Sample data · ' : ''}<form className="signout" method="post" action="/api/logout"><button type="submit">Sign out</button></form></span>
-      </footer>
+      {onePage ? (
+        <footer className="foot opfoot">
+          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
+          <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a>{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout"><button type="submit">Sign out</button></form></nav>
+        </footer>
+      ) : (
+        <footer className="foot">
+          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
+          <span>{sources.sample ? 'Sample data · ' : ''}<form className="signout" method="post" action="/api/logout"><button type="submit">Sign out</button></form></span>
+        </footer>
+      )}
       <div className="srlive" id="announce" aria-live="polite" />
-      <ClientApp data={data} sample={sources.sample} />
+      <ClientApp data={data} sample={sources.sample} onePage={onePage} />
     </div>
   );
 }

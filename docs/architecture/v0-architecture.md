@@ -89,7 +89,7 @@ sequenceDiagram
   UI->>API: GET /go/:offerId → log click → fetch link now if the provider requires it → 302
 ```
 
-**Latency:** about 30–50 s typical, hard cap 90 s (Cloud Run timeout set to 120 s). Plans (numbers) show before the LLM text; if an LLM step fails, plans still show with template text.
+**Latency:** about 20–40 s typical for one city, 1–1.5 min for two; hard cap 240 s per run, the search route 270 s, Cloud Run's request timeout 300 s (round 5, 2026-11-22; it was 90 / 100 / 120 s). Plans (numbers) show before the LLM text; if an LLM step fails, plans still show with template text.
 
 ## 2. Agents and curation
 
@@ -125,7 +125,7 @@ The **orchestrator is code**, not an LLM: `intake → [flights ‖ stays] → ch
 
 **Reliability:**
 - Adapters run in parallel (`Promise.allSettled`); a failed source is named and the run continues.
-- Timeouts: 15 s per adapter, 20 s per LLM call, 90 s per run.
+- Timeouts: 15 s per adapter, 20 s per LLM call, 240 s per run (round 5). A longer limit adds no call: every provider call is bounded by count (one retry inside 2× its timeout), never polled.
 - At most one retry, on timeout or 5xx only; never on a 429.
 - LLM JSON is checked by schema + Zod, with one retry, then template text.
 - Booking links are fetched only on click.
@@ -238,7 +238,7 @@ Each flight and stay in a plan gets its own row with a link. The rule: **the lin
 
 | Need | Choice | Why | Price checked |
 |---|---|---|---|
-| Web app + API | **Cloud Run** (Next.js container), us-west1, min 0 instances, 1 vCPU / 512 MiB, timeout 120 s | One container; SSE works; scales to zero | Free each month: 180k vCPU-s, 360k GiB-s, 2M requests; then $0.000024 per vCPU-s ([Cloud Run](https://cloud.google.com/run/pricing)) |
+| Web app + API | **Cloud Run** (Next.js container), us-west1, min 0 instances, 1 vCPU / 512 MiB, timeout 300 s (round 5) | One container; SSE works; scales to zero | Free each month: 180k vCPU-s, 360k GiB-s, 2M requests; then $0.000024 per vCPU-s ([Cloud Run](https://cloud.google.com/run/pricing)) |
 | Runs, traces, cache | **Firestore** (default database) | About 20 writes/run fits the free tier; TTL gives a free cache. Cloud SQL costs $8+/month at minimum ([Bytebase](https://www.bytebase.com/dbcost/cloudsql/instance/db-f1-micro/)) and Memorystore more | Free: 1 GiB, 50k reads + 20k writes per day; then $0.09 per 100k writes; TTL deletes $0.01 per 100k ([Firestore](https://cloud.google.com/firestore/pricing)) |
 | Secrets | **Secret Manager**, read at startup | No keys in the repo or image | 6 versions + 10k accesses free, then about $0.06/version/month ([Secret Manager](https://cloud.google.com/secret-manager/pricing)) |
 | Logs, metrics | **Cloud Logging, Monitoring, Error Reporting**; $50 budget alert | Built in | 50 GiB logs/project/month free ([Observability](https://cloud.google.com/monitoring/pricing)) |

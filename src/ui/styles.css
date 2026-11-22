@@ -67,12 +67,25 @@
   --dur-drawer:480ms;  /* Book drawer (was .5s) */
   --ease:cubic-bezier(.2,.7,.2,1);     /* standard (unchanged) */
   --ease-out:cubic-bezier(.16,1,.3,1); /* drawers and popovers entering */
+
+  /* One page themes (Kamal, round 2): decoration only (rings, a faint chat tint); text stays ink and ash. */
+  --th-coastal:#3F7F9E; --th-alpine:#4E7A5A; --th-desert:#B07A45; --th-city:#6B5B9A;
+  /* The same hues for text, buttons and rings: >= 4.5:1 on bg, sheet, mist and tint (docs/design/themes.md). */
+  --th-coastal-ink:#2B6480; --th-alpine-ink:#3A6446; --th-desert-ink:#87592B; --th-city-ink:#5E4E8E;
+  /* Round 5 (Kamal): each theme's page (a soft wash of its hue) and its scene at full strength. Pastels of the
+     same hue picked by luminance, so ink, ash and the theme's ink stay >= 4.5:1 on both (tested). */
+  --th-coastal-bg:#E6F1F6; --th-alpine-bg:#E8F1E9; --th-desert-bg:#F6EEE6; --th-city-bg:#F0EEF7;
+  --th-coastal-scene:#D2EAF6; --th-alpine-scene:#D5EBDA; --th-desert-scene:#F9E2CD; --th-city-scene:#E7E1FF; --th-classic-scene:#E8E6E0;
 }
 [data-theme="dark"]{
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
   --ink:#EEEDE8; --ink-hover:#FFFFFF; --ash:#9A9993;
   --mist:#2A2A28; --line-strong:#3D3C39; --tint:#1E1E1C; --terra:#E08A62;
   --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
+  --th-coastal:#7FB6D1; --th-alpine:#8FBF9A; --th-desert:#D9A774; --th-city:#A797D6;
+  --th-coastal-ink:#7FB6D1; --th-alpine-ink:#8FBF9A; --th-desert-ink:#D9A774; --th-city-ink:#A797D6;
+  --th-coastal-bg:#151B1F; --th-alpine-bg:#161B17; --th-desert-bg:#1F1915; --th-city-bg:#1B1920;
+  --th-coastal-scene:#1C2E38; --th-alpine-scene:#202F24; --th-desert-scene:#37291D; --th-city-scene:#2D2A3A; --th-classic-scene:#2D2C28;
   --shadow-1:0 0 0 1px var(--mist);
   --shadow-2:0 0 0 1px var(--mist);
   --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
@@ -1858,3 +1871,259 @@ body.askdock .page{margin-right:var(--ask-w)}
 .askgo{min-height:44px}
 @media (max-width:1099px){body.askdock .page{margin-right:auto}}
 @media print{.askp,.askbtn,.askhandle{display:none!important}}
+
+/* ---- One page, one conversation (docs/design/one-page.md; ITINERA_ONE_PAGE, html[data-one-page]) ----
+   One column of sections under a read-only summary line; the chat is a fixed 400 px column on desktop
+   (from the first Send on) and a composer pinned at the bottom on phones, with the last reply as a
+   2-line strip (tap: the whole conversation as a sheet). Tokens only; no new colours (§8). */
+:root{--op-dock:0px}
+.op{max-width:760px;margin:0 auto;padding:var(--s-6) var(--gutter) var(--s-8);min-width:0}
+.op[data-state="empty"]{padding-top:var(--s-8)}
+.ophero h1{font-size:var(--fs-display);font-weight:300;letter-spacing:var(--track-display);line-height:var(--lh-tight);margin:0}
+.ophero h1 span{display:block;color:var(--ash)}
+.ophero .lede{font-size:var(--fs-lead);line-height:var(--lh-snug);color:var(--ash);margin-top:var(--s-5);max-width:34em}
+.opheroslot{margin-top:var(--s-6)}
+.opheroslot .opcompose{background:var(--sheet);border-radius:var(--r-l);box-shadow:var(--shadow-2)}
+.opheroslot .opform{border-top:0;padding:var(--s-4)}
+.opheroslot .askin{min-height:6.5em}
+.opsum{position:sticky;top:0;z-index:6;background:var(--bg);padding:var(--s-3) 0;border-bottom:1px solid var(--mist)}
+.opsumline{margin:0;font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);overflow-wrap:anywhere}
+.opsi{white-space:normal}
+.opsi.op-guess{box-shadow:var(--ring-strong);border-radius:var(--r-pill);padding:0 var(--s-2)}
+.opsi.op-open{color:var(--ash);font-weight:400}
+.opdot{display:inline-block;width:8px;height:8px;border-radius:var(--r-pill);box-shadow:var(--ring-ash);margin-right:var(--s-1);vertical-align:middle}
+.opsep{color:var(--ash);margin:0 var(--s-2)}
+.opstatus{margin-top:var(--s-3)}
+.opline{margin:0 0 var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.opline .stop{margin-left:var(--s-2)}
+.opsteps{margin-top:var(--s-3)}
+.opsecs > .opsec{margin-top:var(--sect-gap);overflow-anchor:auto;min-width:0}
+.opsec{transition:opacity var(--dur-reveal) var(--ease-out),transform var(--dur-reveal) var(--ease-out),background-color var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease);border-left:2px solid transparent;padding-left:var(--s-3);margin-left:calc(-1 * var(--s-3))}
+.opsec.opin{opacity:.6;transform:translateY(8px)} /* from .6, never 0 (Designer audit), 8 px up */
+.opsec.ophl{background-color:var(--tint);border-left-color:var(--terra)}
+.opsec.ophls{border-left-color:var(--terra)}
+.opsec.opcollapsed > :not(h2):not(h3):not(.opfrom){display:none}
+.oph{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0}
+.oph3{font-size:var(--fs-h3);font-weight:400;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:0 0 var(--s-3)}
+.opsub{margin-top:var(--s-2);font-size:var(--fs-ui)}
+.opfrom{margin:var(--s-1) 0 var(--s-3);font-size:var(--fs-meta);color:var(--ash)}
+.opfrom[hidden]{display:none}
+.opscroll{overflow-x:auto;margin-top:var(--s-4);position:relative}
+.opcmp{width:100%}
+.oppick{display:flex;align-items:center;gap:var(--s-2);min-height:44px;cursor:pointer;font-weight:500}
+.opradio{width:18px;height:18px;accent-color:var(--ink);margin:0}
+.opradio:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.opfoldh .strong{font-weight:500}
+.opsec .pwhy{margin-top:var(--s-3)}
+.opsec .sect{margin-top:0}
+.opdh{font-size:var(--fs-body);font-weight:500;margin:0 0 var(--s-3)}
+.oplist{list-style:none;margin:0;padding:0}
+.oprow{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-2);padding:var(--s-3) 0;border-top:1px solid var(--mist);font-size:var(--fs-ui);line-height:var(--lh-ui)}
+.oprow small{flex-basis:100%}
+.opdirs{display:flex;flex-direction:column;flex-basis:100%;order:3;color:var(--ash);font-size:var(--fs-meta)}
+.opprice{margin-left:auto;font-variant-numeric:tabular-nums}
+.opbook .panel{background:transparent;box-shadow:none;border-radius:0;margin-top:var(--sect-gap)}
+.opbook .pbar{position:sticky;bottom:var(--op-dock,0px);border-radius:var(--r-m) var(--r-m) 0 0}
+.opbook .book{bottom:calc(var(--pbar-h,88px) + var(--op-dock,0px))}
+.opfoot .footnav{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4)}
+.opfoot .footnav a{color:var(--ash);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px}
+.opfoot .footnav a:hover{color:var(--ink)}
+/* The conversation */
+.askp.opchat .asklog{gap:var(--s-4)}
+.askturn.askpage .askpart{color:var(--ink)}
+.askturn .asknote1{margin-bottom:var(--s-2)}
+.opform{gap:var(--s-2)}
+.opgo{min-width:44px;padding:0;justify-content:center;font-size:var(--fs-body)}
+.askp.opdocked{top:0;right:0;bottom:0;width:var(--ask-w);border-left:1px solid var(--mist)}
+body.opdock .page{margin-right:var(--ask-w)}
+.opstrip{margin:0;padding:var(--s-2) var(--s-5) 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.opstrip[hidden]{display:none}
+.askp.opbar{left:0;right:0;bottom:var(--ask-kb,0px);border-top:1px solid var(--mist);background:var(--sheet)}
+.askp.opbar:not(.opsheet) .ophd,.askp.opbar:not(.opsheet) .asklog{display:none}
+.askp.opbar .opform{border-bottom:env(safe-area-inset-bottom,0px) solid transparent}
+.askp.opbar.opsheet{top:12vh;background:var(--sheet-2);border-radius:var(--r-l) var(--r-l) 0 0;box-shadow:var(--shadow-3);border-top:0}
+.askp.opbar.opsheet .askgrab{display:block;position:absolute;top:var(--s-2);left:50%;width:36px;height:4px;margin-left:calc(-1 * var(--s-4));border-radius:var(--r-pill);background:var(--line-strong)}
+.askp.opbar.opsheet .opstrip{display:none}
+body.opphone .page{padding-bottom:var(--op-dock,0px)}
+body.opphone .foot{margin-bottom:var(--s-4)}
+@media (max-width:1099px){body.opdock .page{margin-right:auto}}
+@media (max-width:640px){.opsum{position:static}.op{padding:var(--s-5) var(--gutter) var(--s-7)}.op[data-state="empty"]{padding-top:var(--s-6)}.opsecs > .opsec{margin-top:var(--s-6)}.opsumline{font-size:var(--fs-body)}}
+@media print{.opchat,.opstrip{display:none!important}body.opdock .page{margin-right:0}}
+.opstrip{display:none}
+.askp.opbar .opstrip:not([hidden]){display:-webkit-box}
+.askp.opbar.opsheet .opstrip:not([hidden]){display:none}
+
+/* ---- One page, round 2 (Kamal): the conversation centred before the first search, the trip-check
+   questions as the existing components inside it, and themes. ---- */
+.opchatslot:empty{display:none}
+.askp.opchat.opcentered{position:relative;z-index:auto;display:flex;flex-direction:column;margin-top:var(--s-5);background:var(--sheet);border-radius:var(--r-l);box-shadow:var(--shadow-2);overflow:visible}
+.askp.opcentered .ophd{display:none}
+.askp.opcentered .asklog{flex:none;max-height:none;overflow:visible;padding:var(--s-5) var(--s-5) var(--s-2)}
+.askp.opcentered .asklog:empty{display:none}
+.askp.opcentered .opform{border-top:1px solid var(--mist);padding:var(--s-4)}
+.askp.opcentered .opstrip{display:none}
+.op[data-state="empty"] .askp.opcentered .asklog:not(:empty){border-bottom:0}
+.opqw{margin:0 0 var(--s-2)}
+.opqw .q.opq{margin-top:0;padding-top:0;border-top:0}
+.opqw .seg{margin-top:var(--s-2)}
+.opqw .datepanel.dp-inline{max-width:100%}
+/* Themes: tokens only; an accent for decoration and a faint tint behind the conversation. */
+:root{--op-accent:var(--line-strong);--op-tint:transparent}
+[data-op-theme="coastal"]{--op-accent:var(--th-coastal);--op-tint:color-mix(in srgb,var(--th-coastal) 5%,transparent)}
+[data-op-theme="alpine"]{--op-accent:var(--th-alpine);--op-tint:color-mix(in srgb,var(--th-alpine) 5%,transparent)}
+[data-op-theme="desert"]{--op-accent:var(--th-desert);--op-tint:color-mix(in srgb,var(--th-desert) 6%,transparent)}
+[data-op-theme="city"]{--op-accent:var(--th-city);--op-tint:color-mix(in srgb,var(--th-city) 5%,transparent)}
+.askp.opchat{background-image:linear-gradient(var(--op-tint),var(--op-tint))}
+.ophero h1 span{text-decoration:underline;text-decoration-color:var(--op-accent);text-decoration-thickness:2px;text-underline-offset:10px}
+.opav{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-bottom:var(--s-1);border-radius:var(--r-pill);border:1px solid var(--op-accent);font-size:var(--fs-meta)}
+.opthemes{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--s-3);border:0;margin:var(--s-2) 0 0;padding:0}
+.opthc{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4);border-radius:var(--r-m);box-shadow:var(--ring);background:var(--sheet);cursor:pointer;min-height:44px;transition:box-shadow var(--dur-hover) var(--ease)}
+.opthc:hover{box-shadow:var(--ring-strong)}
+.opthc:has(.opthr:checked){box-shadow:var(--ring-sel-in)}
+.opthc:has(.opthr:focus-visible){outline:2px solid var(--terra);outline-offset:2px}
+.opthr{position:absolute;clip-path:inset(50%);width:1px;height:1px}
+.opthe{font-size:var(--fs-title)}
+.opthn{font-weight:500;font-size:var(--fs-ui);color:var(--ink)}
+.opthf{font-size:var(--fs-meta);color:var(--ash)}
+.op[data-state="empty"] .askp.opcentered .askin{min-height:6.5em}
+/* The picks, step by step (round 2): a slim progress bar; finished steps show their pick and reopen on a tap. */
+.opprog{list-style:none;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-5);padding:0 0 var(--s-3);border-bottom:1px solid var(--mist);font-size:var(--fs-meta)}
+.oppi{display:flex;min-width:0}
+.oppb{display:inline-flex;align-items:baseline;gap:var(--s-2);min-height:32px;padding:var(--s-1) var(--s-3);border-radius:var(--r-pill);color:var(--ash);text-align:left;border-bottom:2px solid transparent}
+.oppi.done .oppb{color:var(--ink)}
+.oppi.done button.oppb:hover{box-shadow:var(--ring-strong)}
+.oppi.now .oppb{color:var(--ink);font-weight:500;border-bottom-color:var(--op-accent)}
+.opps{color:var(--ash)}
+.oppk{color:var(--ash);font-weight:400;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opmix .msteps{display:none}
+@media (max-width:640px){.oppk{display:none}.opprog{gap:var(--s-1)}}
+@media (max-width:980px),(pointer:coarse){.oppb{min-height:44px}}
+/* Round 2 (B): the steps bar stays at the top of the page column the whole time (under the pinned summary on wide screens). */
+:root{--op-sum-h:0px}
+.opprogw{position:sticky;top:var(--op-sum-h,0px);z-index:5;background:var(--bg);margin-top:var(--s-4)}
+.opprogw[hidden]{display:none}
+.opprogw .opprog{margin:0;padding:var(--s-2) 0}
+.opprogw + .opchatslot + .opsecs > .opsec:first-child{margin-top:var(--s-5)}
+/* ---- Polish round (north-star #5, docs/design/polish-findings.md; desktop first, phones unchanged) ---- */
+/* #6 the summary: one calm line (two at most on desktop); a label never breaks. */
+.opsi{white-space:nowrap}
+.opsumline{font-size:var(--fs-body);line-height:var(--lh-ui)}
+/* #3 one slim strip pinned at the top: the steps, and the summary in one short line beside them. */
+.opsum{position:static;border-bottom:0;padding:var(--s-2) 0 0}
+.opprogw{top:0}
+.opprogrow{display:flex;align-items:center;gap:var(--s-4);border-bottom:1px solid var(--mist);min-height:2.75rem;box-sizing:border-box}
+.opprogw .opprog{flex:0 0 auto;border-bottom:0;padding:var(--s-1) 0}
+.opmini{flex:1 1 auto;min-width:0;margin:0;font-size:var(--fs-meta);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+@media (max-width:1099px){.opmini{display:none}}
+/* #9 the current step's underline is straight (a square-bottomed tab, not a pill). */
+.oppb{border-radius:var(--r-s) var(--r-s) 0 0;padding:var(--s-1) var(--s-2)}
+.oppi.done button.oppb:hover{box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+/* #7 one left edge: the plan head flush with the column; sections without an inset edge (the focus rule is drawn outside). */
+.op .ph{padding:var(--s-6) 0 0}
+.op #sec-plans > h3{font-size:var(--fs-h2);font-weight:300;letter-spacing:var(--track-title);line-height:var(--lh-snug);margin:var(--s-4) 0 0}
+.opsec{border-left:0;padding-left:0;margin-left:0;position:relative;display:flow-root}
+.opsec::before{content:"";position:absolute;left:calc(-1 * var(--s-3));top:0;bottom:0;width:2px;background:transparent;transition:background-color var(--dur-hover) var(--ease)}
+.opsec.ophl::before,.opsec.ophls::before{background:var(--terra)}
+/* #14 type on the scale. */
+.op .tccity{font-size:var(--fs-micro)}
+/* #10 composer frames: no hairline over an empty log; the hero card is the field; the docked field ring meets 3:1. */
+.askp.opcentered .asklog:empty + .opcompose .opform{border-top:0}
+.op[data-state="empty"] .askp.opcentered .askin{box-shadow:none}
+.askp.opdocked .askin{box-shadow:var(--ring-ash)}
+.askp.opdocked .askin:focus{box-shadow:var(--ring-ink)}
+/* #10 no layout jumps: the date panel holds its height as it mounts. */
+.opqw .datepanel{min-height:176px}
+/* #16 the footer's links are real targets. */
+.opfoot .footnav a,.opfoot .signout button{display:inline-block;padding:var(--s-1) 0}
+/* #5 the theme picker: Skip is a plain line under the cards. */
+.opthskip{margin:var(--s-3) 0 0;font-size:var(--fs-ui)}
+@media (min-width:68.75em){ /* 1100 px */
+  /* #8 chat text keeps a readable measure. */
+  .askp.opchat .askturn .askpart{max-width:60ch}
+  /* #3 the pick bar in one row, about 72 px. */
+  .opmix ~ .mixbar{flex-wrap:nowrap;padding:var(--s-3) var(--s-5);box-shadow:none}
+  .opmix ~ .mixbar .mixsel{flex-direction:row;flex-wrap:nowrap;gap:var(--s-2);overflow:hidden}
+  .opmix ~ .mixbar .mixtot{flex-direction:row;align-items:baseline;gap:var(--s-2);white-space:nowrap}
+  /* #2 the total and Book pinned to the bottom of the page column whenever a plan is shown. */
+  body.opbooked{--pbar-h:72px;--op-col-pad:max(var(--gutter),calc((100% - 664px) / 2))}
+  body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 664px) / 2))}
+  body.opbooked .op{padding-bottom:calc(var(--s-8) + var(--s-8))}
+  .opbook .pbar{position:fixed;left:0;right:0;bottom:0;z-index:6;min-height:72px;border-radius:0;padding:var(--s-3) var(--op-col-pad);box-shadow:none}
+  body.opdock .opbook .pbar{right:var(--ask-w)}
+  .opbook .pbar .t{display:flex;align-items:baseline;gap:var(--s-3);font-size:var(--fs-title)}
+  .opbook .pbar .t small{margin-top:0}
+  .opbook .pbar .chgd:empty{display:none}
+  .opbook .book.open{position:fixed;left:0;right:0;bottom:var(--pbar-h);z-index:6}
+  body.opdock .opbook .book.open{right:var(--ask-w)}
+}
+@media (min-width:68.75em){ /* 1100 px: #7 the mark on the content column; #10 the summary keeps two lines of room */
+  .opsite{width:100%;max-width:760px;margin:0 auto;padding:var(--s-6) var(--gutter)}
+  body.opdock .opsite{margin-right:auto}
+  .opsumline{min-height:3em}
+}
+.op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */
+/* ---- Kamal, round 3 (desktop; phones unchanged) ---- */
+/* (2) finished steps as one calm row each; the row opens its step again. */
+.opfolds{display:flex;flex-direction:column;gap:var(--s-2);margin:0 0 var(--s-4)}
+.opfold{display:flex;align-items:baseline;gap:var(--s-3);width:100%;min-height:44px;padding:var(--s-2) var(--s-4);border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);text-align:left;font-size:var(--fs-ui);color:var(--ink)}
+.opfold:hover{box-shadow:var(--ring-strong)}
+.opfoldn{flex:0 0 auto;font-weight:500}
+.opfoldt{flex:1 1 auto;min-width:0;color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opfoldc{flex:0 0 auto;color:var(--ink)}
+/* (3) the clear way to pick: a full-width button across the card. */
+.opchoose{display:flex;justify-content:center;width:100%;margin-top:var(--s-3);min-height:44px}
+.mcard .opchoose{margin-bottom:0}
+@media (min-width:68.75em){ /* 1100 px */
+  /* (4) beside the docked chat the page uses the width: one left edge with the logo, the same margin up to the chat. */
+  body.opdock .op{max-width:none}
+  body.opdock .opsite{max-width:none;padding:var(--s-6) var(--gutter)}
+  body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 1280px) / 2 + var(--gutter)))}
+}
+
+/* ---- Kamal, round 4: themes through the journey (docs/design/themes.md; desktop first, phones unchanged) ---- */
+/* The ink of each theme: buttons, the chosen ring, focus rings and the accent text (via --terra). Classic keeps ink and terra. */
+:root{--op-btn:var(--ink)}
+[data-op-theme="coastal"]{--op-btn:var(--th-coastal-ink);--terra:var(--th-coastal-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 230C240 190 480 270 720 230S1200 190 1440 230V320H0Z' fill-opacity='.55'/%3E%3Cpath d='M0 270C200 245 420 295 720 268S1180 240 1440 270V320H0Z'/%3E%3Cpath d='M0 190C260 160 520 220 760 190S1220 160 1440 192' fill='none' stroke='black' stroke-width='2' stroke-opacity='.6'/%3E%3C/svg%3E")}
+[data-op-theme="alpine"]{--op-btn:var(--th-alpine-ink);--terra:var(--th-alpine-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200V320H0Z' fill-opacity='.35'/%3E%3Cpath d='M0 290L180 230L330 270L500 200L660 260L820 215L980 275L1150 220L1300 260L1440 235V320H0Z'/%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
+[data-op-theme="desert"]{--op-btn:var(--th-desert-ink);--terra:var(--th-desert-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 240Q300 170 620 235T1440 225V320H0Z' fill-opacity='.45'/%3E%3Cpath d='M0 285Q360 235 760 280T1440 270V320H0Z'/%3E%3C/svg%3E")}
+[data-op-theme="city"]{--op-btn:var(--th-city-ink);--terra:var(--th-city-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 320V262H50V230H90V250H140V190H175V172H200V190H240V240H290V210H330V150H360V138H380V150H410V226H470V250H520V200H560V232H610V176H650V240H700V218H760V160H790V142H815V160H850V236H900V206H950V250H1000V188H1040V228H1090V170H1120V152H1150V170H1190V244H1240V214H1290V246H1340V198H1380V236H1440V320Z'/%3E%3C/svg%3E")}
+/* (1) a faint scene at the bottom of the window, behind the page only (cards, bars and the chat sit on their own surfaces). */
+html[data-op-theme] body::before{content:"";position:fixed;left:0;right:0;bottom:0;height:38vh;z-index:-1;pointer-events:none;background:var(--op-accent);opacity:.07;-webkit-mask:var(--op-scene) bottom / 100% 100% no-repeat;mask:var(--op-scene) bottom / 100% 100% no-repeat}
+html[data-op-theme="classic"] body::before{top:0;height:auto;background:var(--line-strong);opacity:.5;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat}
+@media print{html[data-op-theme] body::before{display:none}}
+/* (3) the theme marks the journey: steps, rows, choices, the total and Book, links, the send button, focus. */
+.op{--ring-sel:0 0 0 2px var(--op-btn);--ring-sel-in:inset 0 0 0 2px var(--op-btn);--ring-op:inset 0 0 0 1px var(--op-btn)}
+.oppi.done .opps{color:var(--op-btn);font-weight:500}
+.oppi.now .oppb{border-bottom-color:var(--op-btn)}
+.opfold{border-left:3px solid var(--op-btn)}
+.op .opchoose:not(.ghost),.op .mixbar .btn:not([disabled]),.opbook #bookBtn,.askp.opchat .opgo{background:var(--op-btn);color:var(--sheet)}
+.op .opchoose:not(.ghost):hover,.op .mixbar .btn:not([disabled]):hover,.opbook #bookBtn:hover,.askp.opchat .opgo:hover{background:var(--op-btn);filter:brightness(1.08)}
+.op .opchoose.ghost{background:var(--sheet);color:var(--op-btn);box-shadow:var(--ring-op)}
+.op .mradio{accent-color:var(--op-btn)}
+.opbook .pbar{border-top:2px solid var(--op-accent)}
+.op .ul,.op a.ul{text-decoration-color:var(--op-accent)}
+.op .s-now .si::before{border-top-color:var(--op-btn)}
+/* (4) the plan's small flourish: the theme's emoji and a short rule in its colour. */
+.opflourish{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);font-size:var(--fs-body)}
+.opflourish::after{content:"";width:48px;height:2px;background:var(--op-btn);border-radius:var(--r-pill)}
+
+/* ---- Kamal, round 5: themes you can see, a calm search, long names that fit (desktop first; phones keep working) ---- */
+/* (1) The theme's page colour (--bg, so sticky strips and fills follow) and its scene drawn at full strength in its
+   own pastel. Both are tokens that pass 4.5:1 for ink, ash and the theme's ink, light and dark, so text may sit on
+   them; cards, bars and the chat keep their solid surfaces. */
+html[data-op-theme="coastal"]{--bg:var(--th-coastal-bg);--op-scene-c:var(--th-coastal-scene)}
+html[data-op-theme="alpine"]{--bg:var(--th-alpine-bg);--op-scene-c:var(--th-alpine-scene)}
+html[data-op-theme="desert"]{--bg:var(--th-desert-bg);--op-scene-c:var(--th-desert-scene)}
+html[data-op-theme="city"]{--bg:var(--th-city-bg);--op-scene-c:var(--th-city-scene)}
+html[data-op-theme]:not([data-op-theme="classic"]) body::before{height:44vh;background:var(--op-scene-c);opacity:1}
+html[data-op-theme="classic"] body::before{background:var(--th-classic-scene);opacity:1;-webkit-mask-size:20px 20px;mask-size:20px 20px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E")}
+
+/* (2) While the search runs, only the calm progress: no plans heading or outline; the footer stays below the fold. */
+.op[data-state="searching"] .opsecs:empty{min-height:60vh}
+/* (4) Long names: the Choose button keeps its verb and gives the name one line ending in "…" (full name in its tooltip
+   and aria-label); in the pick bar the hotel gets the most room, and the total and the button never shrink or move. */
+.opchoose{gap:var(--s-1);min-width:0;max-width:100%;overflow:hidden}
+.opchv{flex:none}
+.opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixbar .ibslot[data-slot="hotel"]{flex-grow:1.6}
+.mixbar .mixtot,.mixbar #mixReview{flex:none}

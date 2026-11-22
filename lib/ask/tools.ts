@@ -9,7 +9,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { flightFacts, hotelFacts, resultPool, staysForFlight, type AskScreen, type Picked, type Change } from './snapshot.ts';
-import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOGGLES, ASK_PREFS } from './schema.ts';
+import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS } from './schema.ts';
+import type { Arrangement } from './snapshot.ts';
+import { showApply, arrangementDigest, OP_FIXED } from '../../src/ui/onepage.js';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import type { Settings } from '../settings.ts';
@@ -32,10 +34,15 @@ export const PROPOSAL_TTL_MS = 30 * 60 * 1000;
 /** A change the page applies (code-made; the model only chose to call the tool). */
 export type AskAction =
   { type: 'filter'; what: string; view: { flight_filters: string[]; hotel_filters: string[]; hotel_sort: string; max_total_usd: number } }
-  | { type: 'choose'; what: string; kind: 'flight' | 'hotel'; id: string }
-  | { type: 'brief'; what: string; ops: { field: string; value: any }[] }
+  | { type: 'choose'; what: string; kind: 'flight' | 'hotel' | 'plan'; id: string }
+  | { type: 'brief'; what: string; ops: { field: string; value: any }[]; guessed?: boolean }
   | { type: 'search'; what: string; ops: { field: string; value: any }[]; proposal_id: string }
-  | { type: 'undo'; what: string };
+  | { type: 'undo'; what: string }
+  // The one page (ITINERA_ONE_PAGE): an arrangement of the view (checked against the page), and "share this".
+  | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
+  | { type: 'share'; what: string }
+  | { type: 'theme'; what: string }
+  | { type: 'step'; what: string; step: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). */
 export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean };
 
@@ -52,6 +59,11 @@ export type ToolCtx = {
   proposal: Proposal | null;
   /** Tests and the run log: what the tools reached for this message. */
   log: { name: string; ok: boolean; paid?: string }[];
+  /** ITINERA_ONE_PAGE: the one page's tools, and its sections as the page sent them. */
+  onePage?: boolean;
+  arrangement?: Arrangement | null;
+  /** One page: the first search is running; a trip change is a proposal (a typed yes restarts it). */
+  searching?: boolean;
 };
 
 export type ToolOut = { content: any; is_error?: boolean; label: string };
@@ -62,6 +74,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_flight: 'Checking the flight…', get_hotel: "Checking the hotel's listing…", city_guide: 'Reading the city guide…',
   explain_plan: 'Reading how we picked…', compare: 'Comparing them…', filter_current_results: 'Looking through what we found…',
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
+  show: 'Arranging the page…', share_link: 'Getting the link…', pick_theme: 'Opening the themes…', go_to_step: 'Opening that step…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -285,6 +298,13 @@ function chooseOption(c: ToolCtx, input: any): ToolOut {
   if (!c.result || (c.screen !== 'plans' && c.screen !== 'plan')) return err('Choosing works on the Plans page, once there are results.', label);
   const pool = resultPool(c.result);
   const id = String(input.id || '');
+  if (c.onePage && input.kind === 'plan') {
+    const p = (c.result.plans || []).find((x: any) => String(x.key) === id);
+    if (!p) return err(`No plan "${id}"; the plans are ${(c.result.plans || []).map((x: any) => x.key).join(', ') || 'none'}.`, label);
+    if (c.picked.plan_key === id) return err('That plan is already the one chosen.', label);
+    c.actions.push({ type: 'choose', what: `Plan: ${p.label}`, kind: 'plan', id });
+    return { label, content: { chosen: { key: p.key, label: p.label, total: p.total }, note: 'Chosen on the page now: the plan builds below the table (free, can be undone). Say so in one sentence.' } };
+  }
   const kind = input.kind === 'flight' ? 'flight' : 'hotel';
   const o = kind === 'flight' ? pool.flights.get(id) : pool.hotels.get(id);
   if (!o) return err(`No ${kind} with id "${id}" in these results.`, label);
@@ -454,8 +474,8 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   if ('error' in r) return err(r.error, label);
   if (!r.ops.length) return err('That is already the trip: nothing would change.', label);
   // On Check your trip nothing has been searched yet: the change applies at once; Find plans then searches as usual.
-  if (c.screen === 'trip' || c.screen === 'home') {
-    c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops });
+  if ((c.screen === 'trip' || c.screen === 'home') && !c.searching) {
+    c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops, ...(c.onePage && input.guessed === true ? { guessed: true } : {}) });
     return { label, content: { changes: r.chips, applied: true, note: 'Applied to the trip on the page now (free). Say so in one sentence.' } };
   }
   const id = randomUUID();
@@ -493,12 +513,63 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
   return { label, content: { started: true, changes: p.chips, note: 'The page now shows the changed trip and runs the search. Say so in one sentence.' } };
 }
 
+/**
+ * The one page's `show` (docs/design/one-page.md §6): checked against the sections the page sent
+ * (unknown ids, fixed sections, mixed kinds, > 3 steps → is_error and nothing changes), then the
+ * page applies the same steps with the same code (src/ui/onepage.js). View only: no data, no call.
+ */
+function showTool(c: ToolCtx, input: any): ToolOut {
+  const label = TOOL_LABELS.show;
+  const a = c.arrangement;
+  if (!a) return err('The page did not send its sections, so nothing can be arranged.', label);
+  const rows = a.sections.filter((x) => !OP_FIXED.includes(x.id));
+  const arr = { order: rows.map((x) => x.id), hidden: rows.filter((x) => x.hidden).map((x) => x.id), collapsed: rows.filter((x) => x.folded).map((x) => x.id), open: rows.filter((x) => x.open).map((x) => x.id), compare: [], moved: [] };
+  const pool = c.result ? resultPool(c.result) : null;
+  const refOk = (ref: string) => {
+    const [kind, ...rest] = String(ref).split(':');
+    const id = rest.join(':');
+    if (kind === 'plan') return Boolean(c.result && (c.result.plans || []).some((p: any) => String(p.key) === id));
+    if (kind === 'flight') return Boolean(pool && pool.flights.has(id));
+    if (kind === 'hotel') return Boolean(pool && pool.hotels.has(id));
+    return false;
+  };
+  const cities: Record<string, string> = {};
+  for (const [k, v] of Object.entries<any>(c.data.places?.cities || {})) cities[k] = v.name;
+  const page = { present: arr.order.filter((id) => !arr.open.includes(id)), available: a.on_demand, refOk, cities, canBook: a.book === true };
+  const steps = (Array.isArray(input.steps) ? input.steps : []).map((x: any) => ({ do: String(x?.do || ''), section: String(x?.section || ''), items: Array.isArray(x?.items) ? x.items.map(String).slice(0, 3) : [], order: Array.isArray(x?.order) ? x.order.map(String).slice(0, 20) : [] }));
+  const r: any = showApply(arr, steps, page);
+  if (!r.ok) return err(r.error, label);
+  const what = r.said.length ? r.said.join('; ') : 'Showed it on the page';
+  c.actions.push({ type: 'show', what, steps });
+  return { label, content: { applied: true, page_sections: arrangementDigest(r.arr, { available: a.on_demand.filter((x) => !r.arr.order.includes(x)), canBook: a.book === true }).sections, note: 'Shown on the page now (free, view only, undone by "undo"). Say the change in one sentence.' } };
+}
+
+/** Round 2: go to a step of the picks (flights, a city's hotel, the plan). Free; the page keeps the picks that still fit. */
+function stepTool(c: ToolCtx, input: any): ToolOut {
+  const label = TOOL_LABELS.go_to_step;
+  if (!c.result || !(c.result.plans || []).length) return err('The steps open once there are results with plans.', label);
+  const cities: string[] = Array.isArray(c.brief?.cities) && c.brief.cities.length > 1 ? c.brief.cities.map((x: any) => x.value) : [c.brief?.destination?.value].filter(Boolean);
+  const step = String(input.step || '').trim().toLowerCase().replace(':', '_');
+  const ok = step === 'flights' || step === 'plan' || cities.some((k) => step === `hotel_${k}`);
+  if (!ok) return err(`There is no step "${input.step}". The steps are flights, ${cities.map((k) => `hotel_${k}`).join(', ')} and plan.`, label);
+  const name = step === 'flights' ? 'the flights' : step === 'plan' ? 'your plan' : `the ${c.data.places?.cities?.[step.slice(6)]?.name || step.slice(6)} hotel`;
+  c.actions.push({ type: 'step', what: `Back to ${name}`, step });
+  return { label, content: { opened: step, note: `The page now shows ${name}; the other picks are kept where they still fit. Say so in one sentence.` } };
+}
+
+function shareTool(c: ToolCtx): ToolOut {
+  const label = TOOL_LABELS.share_link;
+  if (!c.runId) return err('A trip can be shared once it has been searched.', label);
+  c.actions.push({ type: 'share', what: 'Shared the link' });
+  return { label, content: { shared: true, note: 'The page copies the link and says so under your reply. Say in one sentence that the link is ready.' } };
+}
+
 /** Run one tool call. Unknown tools are refused. Never throws. */
 export async function runTool(name: string, input: any, c: ToolCtx): Promise<ToolOut> {
   const inp = input && typeof input === 'object' ? input : {};
   let out: ToolOut;
   try {
-    if (!ASK_TOOL_NAMES.includes(name)) out = err(`There is no tool "${name}". Itinera can't book or hold from the chat; a new search runs only through propose_brief_change and the traveler's yes.`, 'Thinking…');
+    if (!(c.onePage ? ASK_TOOL_NAMES_ONE_PAGE : ASK_TOOL_NAMES).includes(name)) out = err(`There is no tool "${name}". Itinera can't book or hold from the chat; a new search runs only through propose_brief_change and the traveler's yes.`, 'Thinking…');
     else if (name === 'get_flight') out = getFlight(c, inp);
     else if (name === 'get_hotel') out = await getHotel(c, inp);
     else if (name === 'city_guide') out = await getGuide(c, inp);
@@ -508,6 +579,10 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'choose_option') out = chooseOption(c, inp);
     else if (name === 'undo_last_change') out = undoLast(c);
     else if (name === 'propose_brief_change') out = await proposeChange(c, inp);
+    else if (name === 'show') out = showTool(c, inp);
+    else if (name === 'share_link') out = shareTool(c);
+    else if (name === 'go_to_step') out = stepTool(c, inp);
+    else if (name === 'pick_theme') { c.actions.push({ type: 'theme', what: 'Opened the theme picker' }); out = { label: TOOL_LABELS.pick_theme, content: { shown: true, note: 'The picker is in the chat now. Say so in one short sentence.' } }; }
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

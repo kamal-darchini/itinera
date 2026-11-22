@@ -9,7 +9,7 @@ import { shiftSplit } from '../../../lib/split-shift.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 100; // seconds; the update itself stops at ITINERA_RUN_TIMEOUT_MS (90 s)
+export const maxDuration = 270; // seconds; the update itself stops at ITINERA_RUN_TIMEOUT_MS (240 s); Cloud Run cuts at 300 s
 
 export async function POST(req: Request) {
   let body: any;

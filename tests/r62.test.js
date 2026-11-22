@@ -127,7 +127,7 @@ test('AC129: fare, bags, price checked and "View on" sit under the timeline; oth
   const flightSect = app.slice(app.indexOf('<h4>Flight</h4>'), app.indexOf('<h4>Stay</h4>'));
   // Polish 1 (P1-7): no separate phone summary; the timeline is the summary.
   assert.doesNotMatch(flightSect, /class="fsum"/);
-  const order = ['timelineHtml(ft.timeline)', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
+  const order = ['timelineHtml(ft.timeline', 'flightFactsHtml(ft.current, n)', 'Flights from your other plans', 'flightAltHtml(o, n)'];
   const at = order.map((x) => flightSect.indexOf(x));
   assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((x, i) => at[i] < 0)}`);
   assert.deepEqual([...at].sort((x, y) => x - y), at);

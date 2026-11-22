@@ -7,6 +7,7 @@
 // that is checks.js.
 
 import { MISSING, known, minutesBetween, localDate, nightsBetween } from './time.js';
+import { cabinKey } from './cabin-label.js';
 
 /** Party size helpers. brief.travelers = { adults, children: [ages] }. */
 export function partySize(brief) {
@@ -85,6 +86,8 @@ function normalizeDirection(dir, airports) {
     dep_terminal: orMissing(s.dep_terminal),
     arr_terminal: orMissing(s.arr_terminal),
     duration_min: minutesBetween(s.dep, s.dep_tz, s.arr, s.arr_tz),
+    // Kamal round 6: the cabin of this flight, only when the source lists it.
+    ...(cabinKey(s.cabin) ? { cabin: cabinKey(s.cabin) } : {}),
   }));
 
   const layovers = [];
@@ -233,6 +236,8 @@ export function normalizeFlight(raw, brief, config, airports) {
     // 'unknown' today; a source that does would set 'included' or 'not_included' (and the brand's name).
     seat_choice: ['included', 'not_included'].includes(raw.seat_choice) ? raw.seat_choice : 'unknown',
     fare_brand: typeof raw.fare_brand === 'string' && raw.fare_brand.trim() ? raw.fare_brand.trim().slice(0, 40) : null,
+    // Kamal round 6: the fare's cabin as the source states it (Ignav's cabin_class); null when it doesn't say.
+    provider_cabin: cabinKey(raw.cabin_class),
     // Decision #86: the last search offered it, this one didn't list it, and a re-check by its id priced it.
     rechecked: raw.rechecked === true,
     bags,

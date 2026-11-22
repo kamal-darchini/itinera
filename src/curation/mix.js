@@ -20,6 +20,7 @@ import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
 import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
+import { flightCabinLabel } from './cabin-label.js';
 
 export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
 
@@ -142,6 +143,8 @@ export function flightCard(f, ctx) {
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),
+    // Kamal round 6: the cabin, one quiet label ("Economy", "Business", the fare brand when the source names one).
+    cabin: flightCabinLabel(f, ctx.brief),
     // Decision #86: brought back by a re-check of its id after this search didn't list it.
     recheck: f.rechecked === true ? RECHECKED_TEXT : '',
   };

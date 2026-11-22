@@ -18,6 +18,7 @@ import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapte
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';
 import { checkContrast, readTokens, contrastRatio, blend } from '../scripts/contrast.mjs';
+import { artHtml, searchMarkSvg, ART_THEMES, ART_BASE, ART_ACCENTS } from '../src/ui/art.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = fs.readFileSync(path.join(ROOT, 'src/ui/styles.css'), 'utf8');
@@ -420,10 +421,11 @@ test('AC-N3: the page itself adds no control before the plan beyond the step\'s 
   const { dom } = start('#/', { width: 1440 });
   try {
     const outside = () => countControls(document.getElementById('opSecs')).count + countControls(document.querySelector('header.site')).count;
-    assert.equal(outside(), 1, 'the mark');
+    // Kamal, round 6 (5): the start page also has the quiet look switch in the header (its list is closed).
+    assert.equal(outside(), 2, 'the mark and the look switch');
     send('A week in Lisbon in early October, the two of us.');
     await until(() => state() === 'asking', 'asking');
-    assert.equal(outside(), 1);
+    assert.equal(outside(), 1, 'past the start page, the mark only');
     assert.ok(countControls(widget()).count >= 1, 'the question\'s own choices, in the chat');
   } finally { dom.restore(); }
 });
@@ -877,12 +879,12 @@ test('Round 4 (3): each theme\'s ink (buttons, rings, accent text) is >= 4.5:1 o
   assert.match(r4, /\.op\{--ring-sel:0 0 0 2px var\(--op-btn\)/, 'the chosen card in the theme');
 });
 
-test('Round 4 (1): a faint scene per theme, an SVG shape masked over the theme\'s colour at 7% (no colour in the shape), fixed behind the page; text keeps its contrast', () => {
+test('Round 4 (1), as of round 6: Classic keeps its paper dot grid behind the page; the other themes\' masked scenes made way for pictures (src/ui/art.js); text keeps its contrast', () => {
   const r4 = css.slice(css.indexOf('/* ---- Kamal, round 4'));
   assert.doesNotMatch(r4, /#[0-9a-f]{3,6}\b/i, 'no raw colour: the shapes carry none');
-  for (const id of ['coastal', 'alpine', 'desert', 'city']) assert.match(r4, new RegExp(`\\[data-op-theme="${id}"\\][^\\n]*--op-scene:url\\("data:image/svg\\+xml,`), id);
-  assert.match(r4, /html\[data-op-theme\] body::before\{content:"";position:fixed;left:0;right:0;bottom:0;height:38vh;z-index:-1;pointer-events:none;background:var\(--op-accent\);opacity:\.07;/);
-  assert.match(r4, /html\[data-op-theme="classic"\] body::before\{[^}]*repeat/, 'Classic: a faint paper grid');
+  assert.doesNotMatch(r4, /--op-scene:url\(/, 'round 6: no masked scene shapes left');
+  assert.match(r4, /html\[data-op-theme="classic"\] body::before\{content:"";position:fixed;left:0;right:0;bottom:0;z-index:-1;pointer-events:none;top:0;height:auto;[^}]*repeat/, 'Classic: a faint paper grid');
+  assert.doesNotMatch(r4, /html\[data-op-theme\] body::before\{content/, 'no scene for every theme');
   const tok = readTokens(css);
   for (const mode of ['light', 'dark']) {
     const T = tok[mode];
@@ -900,7 +902,7 @@ test('Round 4 (2, 4): the emoji beside the theme\'s name; the searching line in 
   try {
     await until(() => document.querySelector('.opthemes'), 'the picker');
     for (const c of document.querySelectorAll('.opthc')) assert.ok(c.querySelector('.opthe').textContent.trim() && c.querySelector('.opthn').textContent.trim(), 'emoji and name');
-    document.querySelector('input[value="coastal"]').dispatchEvent(new Event('change', { bubbles: true }));
+    document.querySelector('.opthr[value="coastal"]').dispatchEvent(new Event('change', { bubbles: true }));
     assert.match(lastTurn(), /^🌊 Coastal it is\./);
     send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
     await until(() => state() === 'searching', 'searching');
@@ -924,7 +926,8 @@ test('Round 5 (1): each theme paints the page in its own colour and draws its sc
   for (const id of ['coastal', 'alpine', 'desert', 'city']) {
     assert.ok(r5.includes(`html[data-op-theme="${id}"]{--bg:var(--th-${id}-bg);--op-scene-c:var(--th-${id}-scene)}`), id);
   }
-  assert.match(r5, /html\[data-op-theme\]:not\(\[data-op-theme="classic"\]\) body::before\{height:44vh;background:var\(--op-scene-c\);opacity:1\}/);
+  // Round 6: the full-strength scene became a picture (src/ui/art.js); its colours are tested in the round 6 tests.
+  assert.doesNotMatch(r5, /html\[data-op-theme\]:not\(\[data-op-theme="classic"\]\) body::before/);
   assert.match(r5, /html\[data-op-theme="classic"\] body::before\{background:var\(--th-classic-scene\);opacity:1;/);
   for (const mode of ['light', 'dark']) {
     const T = tok[mode];
@@ -1029,4 +1032,181 @@ test('Round 5 (4): a 90-character hotel name never spills out: the Choose button
   assert.ok(r5.includes('.opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'));
   assert.ok(r5.includes('.mixbar .mixtot,.mixbar #mixReview{flex:none}'));
   assert.match(css, /\.ibm,\.ibs\{overflow:hidden;white-space:nowrap;text-overflow:ellipsis\}/);
+});
+
+// ---- Kamal, round 6: pictures, themed search rounds, the cabin, bigger plan prices, a look switch ----------
+
+test('Round 6 (4): every theme has a picture; its base colours keep ink, ash and the theme\'s ink >= 4.5:1, light and dark (also blended, and at the softer strength under the plans)', () => {
+  const tok = readTokens(css);
+  for (const mode of ['light', 'dark']) {
+    const T = tok[mode];
+    for (const id of ART_THEMES) {
+      const inks = [T.ink, T.ash, id === 'classic' ? T.terra : T[`th-${id}-ink`]];
+      const page = id === 'classic' ? T.bg : T[`th-${id}-bg`];
+      const base = ART_BASE.map((c) => T[`art-${id}-${c}`]);
+      const accents = ART_ACCENTS.map((c) => T[`art-${id}-${c}`]);
+      assert.ok(base.every(Boolean) && accents.every(Boolean) && page, `${id} ${mode}: tokens`);
+      // Each base colour, every pair of them half and half (an edge, a gradient), each over the page at 60%.
+      const bgs = [...base, ...base.flatMap((a) => base.map((b) => blend(a, b, 0.5))), ...base.map((b) => blend(b, page, 0.6)), ...base.map((b) => blend(b, page, 0.5))];
+      for (const bg of bgs) for (const fg of inks) assert.ok(contrastRatio(fg, bg) >= 4.5, `${id} ${mode}: ${fg} on ${bg} = ${contrastRatio(fg, bg).toFixed(2)}`);
+    }
+  }
+  // The pictures carry no colour of their own: classes only (b1–b8 base, k1–k8 accents), mapped to tokens in CSS.
+  for (const id of ART_THEMES) {
+    const h = artHtml(id);
+    assert.doesNotMatch(h, /#[0-9a-f]{3,6}\b|rgb\(|url\(http/i, `${id}: no raw colour, nothing fetched`);
+    assert.equal((h.match(/<svg /g) || []).length, 4, `${id}: base and accents, bottom and top`);
+    assert.match(h, /class="opart-b opart-bot"[\s\S]*class="opart-k opart-bot"[\s\S]*class="opart-b opart-top"[\s\S]*class="opart-k opart-top"/);
+    const used = [...new Set([...h.matchAll(/class="([bk]\d)"/g)].map((m) => m[1]))];
+    assert.ok(used.every((c) => ART_BASE.includes(c) || ART_ACCENTS.includes(c)), `${id}: ${used}`);
+    // Accents only in the accent layers.
+    const [baseBot, , baseTop] = h.split('</svg>');
+    assert.doesNotMatch(baseBot + baseTop, /class="k\d"/, `${id}: no accent colour in the base`);
+    assert.ok(h.length < 8000, `${id}: small (${h.length} characters)`);
+  }
+  // CSS: the accents show only on the start page's margins (beside the 760 px column, above the footer) and fade
+  // out when the chat docks; the picture is fixed, behind the page, never printed, and static (no animation).
+  const r6 = css.slice(css.indexOf('/* ---- Kamal, round 6'));
+  assert.ok(r6.includes('.opart{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}'));
+  assert.match(r6, /\.opart \.opart-k\{opacity:var\(--art-k-on,0\);[^}]*mask-image:linear-gradient\(90deg,black calc\(50% - 420px\),transparent calc\(50% - 384px\),transparent calc\(50% \+ 384px\),black calc\(50% \+ 420px\)\)/);
+  assert.match(r6, /\.opart \.opart-k\.opart-bot\{[^}]*linear-gradient\(0deg,transparent 104px,black 128px\)[^}]*mask-composite:intersect\}/);
+  assert.ok(r6.includes('@media (min-width:68.75em){body:is([data-op-state="empty"],[data-op-state="reading"],[data-op-state="asking"]):not(.opdock){--art-k-on:1}}'));
+  assert.ok(r6.includes('@media print{.opart{display:none}}'));
+  assert.doesNotMatch(r6.slice(0, r6.indexOf('/* (1) The search rounds')), /animation/, 'the picture never moves');
+  for (const id of ART_THEMES.slice(1)) assert.match(r6, new RegExp(`html\\[data-op-theme="${id}"\\]\\{--ab1:var\\(--art-${id}-b1\\);[^}]*--ak8:var\\(--art-${id}-k8\\)\\}`), id);
+});
+
+test('Round 6 (4): the picture is drawn behind the page for the theme on screen, and redrawn when the look changes', async () => {
+  const { dom } = start('#/', { theme: 'alpine', prefs: null });
+  try {
+    const art = document.getElementById('opArt');
+    assert.ok(art && art.getAttribute('aria-hidden') === 'true', 'decorative');
+    assert.equal(document.body.firstElementChild, art, 'behind everything');
+    assert.equal(art.dataset.t, 'alpine');
+    assert.equal(art.querySelectorAll('svg').length, 4);
+    // A look picked in the chat's words ("change theme") redraws it too.
+    document.getElementById('opThemeBtn').click();
+    const r = document.querySelector('#opThemePop .opthpr[value="desert"]');
+    r.checked = true;
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(document.getElementById('opArt').dataset.t, 'desert');
+    assert.equal(document.querySelectorAll('#opArt').length, 1, 'one picture');
+  } finally { dom.restore(); }
+});
+
+test('Round 6 (1): the search rounds take the theme\'s look: the working step is the theme\'s small scene, finished steps its ink; calm loops, still with reduced motion', async () => {
+  const { dom } = start('#/', { theme: 'coastal' });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'searching' && document.querySelector('#progBody .s-now'), 'searching');
+    const mark = document.querySelector('#progBody .s-now .si .smk');
+    assert.ok(mark, 'the working step\'s round is the themed mark');
+    for (const id of ART_THEMES) assert.ok(mark.querySelector(`.sm-${id}`), id);
+    assert.equal(document.querySelectorAll('#progBody .smk').length, 1, 'only the working step');
+    assert.equal(document.querySelector('#progBody .s-now .si').getAttribute('aria-hidden'), 'true', 'the words say the state');
+  } finally { dom.restore(); }
+  const r6 = css.slice(css.indexOf('/* (1) The search rounds'));
+  assert.match(r6, /html:not\(\[data-op-theme\]\) \.smk \.sm-classic,html\[data-op-theme="classic"\] \.smk \.sm-classic,html\[data-op-theme="coastal"\] \.smk \.sm-coastal,html\[data-op-theme="alpine"\] \.smk \.sm-alpine,html\[data-op-theme="desert"\] \.smk \.sm-desert,html\[data-op-theme="city"\] \.smk \.sm-city\{display:inline\}/);
+  assert.ok(r6.includes('.op .opsteps .s-done .si{background:var(--op-btn)}'));
+  assert.ok(r6.includes('.op .opsteps .s-todo .si{box-shadow:var(--ring-step)}'));
+  for (const k of ['smturn', 'smwave', 'smrise', 'smblink']) assert.match(r6, new RegExp(`@keyframes ${k}\\{`), k);
+  // Every loop is 2.4 s or slower; the global reduced-motion rule stills them all.
+  for (const m of r6.matchAll(/animation:\w+ ([\d.]+)s/g)) assert.ok(Number(m[1]) >= 2.4, m[0]);
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\*\{transition:none !important;animation:none !important\}\}/);
+  assert.ok(searchMarkSvg().includes('aria-hidden="true"'));
+});
+
+test('Round 6 (2): each flight option says its cabin, quietly: the cards, the list, the folded Flights row and Your plan\'s flight lines', async () => {
+  const { dom } = start('#/', { theme: 'classic' });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'results', 'results');
+    const cards = [...document.querySelectorAll('#mixWrap .fcard')];
+    assert.ok(cards.length >= 1);
+    for (const c of cards) assert.equal(c.querySelector('.mhead .mcab').textContent, ' · Economy');
+    assert.equal(document.querySelectorAll('#mixWrap .fcard button.mcab, #mixWrap .fcard input.mcab').length, 0, 'a label, not a control');
+    while (document.querySelector('#mixWrap [data-step]')) click(document.querySelector('#mixWrap [data-step]'));
+    const fold = document.querySelector('.opfold[data-opfold="flights"] .opfoldt');
+    assert.ok(fold && /^[^·]+ · Economy · /.test(fold.textContent), fold && fold.textContent);
+    click(document.getElementById('mixReview'));
+    assert.equal(state(), 'plan');
+    const caps = [...document.querySelectorAll('#sec-flight .tlcap .tlcab')].map((x) => x.textContent);
+    assert.ok(caps.length >= 2 && caps.every((t) => t === ' · Economy'), caps.join('|'));
+  } finally { dom.restore(); }
+});
+
+test('Round 6 (3): Your plan\'s prices are larger, in one order: the total 34 px, each part 24 px, other plans\' parts 20 px, the per-person line 16 px', async () => {
+  const { dom } = start('#/', { theme: 'coastal' });
+  try {
+    send('From Seattle, a week in Lisbon Oct 4 to Oct 11 2027 with my wife.');
+    await until(() => state() === 'results', 'results');
+    while (document.querySelector('#mixWrap [data-step]')) click(document.querySelector('#mixWrap [data-step]'));
+    click(document.getElementById('mixReview'));
+    const fare = document.querySelector('#sec-flight .ffacts dd.pprice .strong');
+    assert.ok(fare && /^\$[\d,]+$/.test(fare.textContent), 'the flight\'s fare');
+    const stay = document.querySelector('#sec-stay .sg dd.pprice');
+    assert.ok(stay && /\$[\d,]+/.test(stay.textContent), 'the stay\'s price');
+    assert.equal(document.querySelector('#sec-stay .sfacts').querySelectorAll('dd.pprice').length, 1, 'only the price, not "Price checked"');
+    assert.ok(document.querySelector('.opbook .pbar #tot') && document.querySelector('.opbook .pbar #tSub'));
+  } finally { dom.restore(); }
+  const r6 = css.slice(css.indexOf('/* (3) Your plan'));
+  assert.ok(r6.includes('.op .ffacts dd.pprice .strong,.op .sg dd.pprice{font-size:var(--fs-h3);font-weight:500'));
+  assert.ok(r6.includes('.op .salt .sp .strong{font-size:var(--fs-title)'));
+  assert.ok(r6.includes('.opbook .pbar .t{font-size:var(--fs-total);line-height:1}'));
+  assert.ok(r6.includes('.opbook .pbar .t small{font-size:var(--fs-body);letter-spacing:0;color:var(--ash)}'));
+  assert.ok(r6.includes('@media (min-width:68.75em){.opbook .pbar .t{font-size:var(--fs-total)}.opbook .pbar .t small{font-size:var(--fs-body)}}'), 'desktop too (the polish round had made it 20 px)');
+  // The pinned bar keeps its height (72 px), so the larger total moves nothing.
+  assert.match(css, /\.opbook \.pbar\{position:fixed;left:0;right:0;bottom:0;z-index:6;min-height:72px;/);
+});
+
+test('Round 6 (5): a quiet look switch on the start page: the theme\'s emoji and name, a list of five looks; a pick applies at once and is kept; gone past the start page', async () => {
+  const { dom, prefsSaved } = start('#/', { theme: 'classic', prefs: null });
+  try {
+    const btn = document.getElementById('opThemeBtn');
+    assert.ok(btn && btn.closest('header.site'), 'in the header line');
+    assert.equal(btn.getAttribute('aria-label'), 'Look: Classic. Change the look');
+    assert.match(btn.textContent, /🧭\s*Classic/);
+    assert.equal(btn.getAttribute('aria-expanded'), 'false');
+    const pop = document.getElementById('opThemePop');
+    assert.ok(pop.hidden, 'closed at rest');
+    click(btn);
+    assert.equal(btn.getAttribute('aria-expanded'), 'true');
+    assert.ok(!pop.hidden);
+    assert.deepEqual([...pop.querySelectorAll('.opthpr')].map((r) => r.value), OP_THEMES.map((t) => t.id));
+    assert.equal(pop.querySelector('.opthpr:checked').value, 'classic');
+    const r = pop.querySelector('.opthpr[value="city"]');
+    r.checked = true;
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(document.documentElement.dataset.opTheme, 'city', 'applied at once');
+    assert.equal(localStorage.getItem('itinera.theme'), 'city', 'kept in this browser');
+    await until(() => prefsSaved.some((x) => x.theme === 'city'), 'and for the traveler');
+    assert.deepEqual(prefsSaved.at(-1), { theme: 'city' });
+    assert.match(btn.textContent, /City lights/);
+    // Esc closes the list and gives focus back to the switch.
+    const esc = new Event('keydown', { bubbles: true });
+    esc.key = 'Escape';
+    r.dispatchEvent(esc);
+    assert.ok(pop.hidden);
+    assert.equal(document.activeElement, btn);
+    // Past the start page it is gone (the chat's "change theme" does it there).
+    send('A week in Lisbon in early October, the two of us.');
+    await until(() => state() === 'asking', 'asking');
+    assert.ok(document.getElementById('opThemeSw').hidden);
+  } finally { dom.restore(); }
+  // First visit: the welcome picker in the chat has its answer once the switch is used.
+  const first = start('#/', { theme: false, prefs: null });
+  try {
+    await until(() => document.querySelector('.opthemes'), 'the welcome picker');
+    click(document.getElementById('opThemeBtn'));
+    const r = document.querySelector('#opThemePop .opthpr[value="alpine"]');
+    r.checked = true;
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(document.querySelector('.opthemes'), null, 'the picker made way');
+    assert.doesNotMatch(turns().join(' '), /Pick a look you like/);
+  } finally { first.dom.restore(); }
+  const r6 = css.slice(css.indexOf('/* (5) A quiet look switch'));
+  assert.ok(r6.includes('body:not([data-op-state="empty"]) .opthsw{display:none}'));
+  assert.match(r6, /\.opthb\{[^}]*min-height:44px;margin:calc\(-1 \* var\(--s-2\)\) calc\(-1 \* var\(--s-3\)\);[^}]*color:var\(--ash\)/, '44 px target, no height of its own in the header, ash');
+  assert.ok(r6.includes('.opthb:hover,.opthb[aria-expanded="true"]{color:var(--op-btn);box-shadow:var(--ring)}'));
+  assert.match(r6, /\.opthpop\{position:absolute;/, 'the list floats: nothing below moves');
 });

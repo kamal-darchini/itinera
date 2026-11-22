@@ -17,7 +17,7 @@
 import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween, addDays } from './time.js';
 import { bookLink, priceLabel } from './labels.js';
 import { partySize } from './normalize.js';
-import { CABIN_NAMES } from './options.js';
+import { flightCabinLabel } from './cabin-label.js';
 import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 import { multiParts } from './present-multi.js';
@@ -28,15 +28,16 @@ const hoText = (v) => (known(v) && String(v).trim() && !/^(unknown|undefined|nul
 const hoClock = (v) => (hoText(v) && /^\d{1,2}:\d\d/.test(hoText(v)) ? fmtTime(hoText(v).slice(0, 5)) : '');
 const hoCity = (code, airports) => (airports && airports[code] ? airports[code].city : code);
 const hoAirport = (code, airports) => (airports && airports[code] ? `${airports[code].city} (${code})` : code);
-const hoCap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const hoNights = (n) => `${n} night${n === 1 ? '' : 's'}`;
 /** Whole days from one "YYYY-MM-DD" to another (0 = same day). */
 const hoDaysAfter = (fromDate, toDate) => nightsBetween(fromDate, toDate);
 
-/** The cabin of a flight: its own (#73 cabin flights), else the search's (the brief's, Economy when unsaid). */
+/**
+ * The cabin of a flight: its fare brand or the cabin the source states, else its own (#73 cabin flights),
+ * else the search's (the brief's, Economy when unsaid). Kamal round 6: the same label as the flight cards.
+ */
 export function cabinOf(flight, brief) {
-  const c = flight.cabin || (brief && brief.cabin && brief.cabin.value) || 'economy';
-  return hoCap(CABIN_NAMES[c] || hoText(c));
+  return flightCabinLabel(flight, brief);
 }
 
 /** "Live, Ignav, 4 min ago" / "Cached, Aviasales, 3 h ago" / "Estimate, Itinera"; sample data says so. */

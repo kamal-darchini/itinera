@@ -76,6 +76,20 @@
      same hue picked by luminance, so ink, ash and the theme's ink stay >= 4.5:1 on both (tested). */
   --th-coastal-bg:#E6F1F6; --th-alpine-bg:#E8F1E9; --th-desert-bg:#F6EEE6; --th-city-bg:#F0EEF7;
   --th-coastal-scene:#D2EAF6; --th-alpine-scene:#D5EBDA; --th-desert-scene:#F9E2CD; --th-city-scene:#E7E1FF; --th-classic-scene:#E8E6E0;
+  /* Round 6 (Kamal): each theme's picture (src/ui/art.js). b1-b8: the base, in the text-safe band (WCAG luminance
+     >= .785 here, <= .0295 in dark), so ink, ash and the theme's ink stay >= 4.5:1 on any of them (tested);
+     k1-k8: the accents, drawn only in the start page's side margins, where no text sits. */
+  --ring-step:inset 0 0 0 1.5px var(--op-accent); /* round 6: a waiting search step's round, in the theme's colour */
+  --art-coastal-b1:#D3E9F3; --art-coastal-b2:#CCEBF9; --art-coastal-b3:#C5EBFF; --art-coastal-b4:#FBFDFE; --art-coastal-b5:#F4E4C8; --art-coastal-b6:#D5EAE3; --art-coastal-b7:#FFEFC4; --art-coastal-b8:#FBF2DA;
+  --art-coastal-k1:#D0644F; --art-coastal-k2:#2E4D66; --art-coastal-k3:#FFFFFF; --art-coastal-k4:#DCE8EF; --art-coastal-k5:#7D8E96; --art-coastal-k6:#4F6B7E; --art-coastal-k7:#FFD27A; --art-coastal-k8:#9AABB2;
+  --art-alpine-b1:#DDE7ED; --art-alpine-b2:#D5EBDC; --art-alpine-b3:#D2ECD8; --art-alpine-b4:#FFFFFF; --art-alpine-b5:#D5E9F0; --art-alpine-b6:#F1F6F3; --art-alpine-b7:#FFF0CF; --art-alpine-b8:#FAF4E4;
+  --art-alpine-k1:#2F5A40; --art-alpine-k2:#4E7D5B; --art-alpine-k3:#6E5848; --art-alpine-k4:#4A5E55; --art-alpine-k5:#FFC861; --art-alpine-k6:#9C5B45; --art-alpine-k7:#FFD98E; --art-alpine-k8:#FFFFFF;
+  --art-desert-b1:#F7E3CF; --art-desert-b2:#F7E4CC; --art-desert-b3:#FEE1BD; --art-desert-b4:#FFE1B7; --art-desert-b5:#FDF2E3; --art-desert-b6:#FFE3B8; --art-desert-b7:#FCEBD5; --art-desert-b8:#FFF8EE;
+  --art-desert-k1:#6A4630; --art-desert-k2:#557A4E; --art-desert-k3:#3F5F3B; --art-desert-k4:#D9A574; --art-desert-k5:#C98F5E; --art-desert-k6:#7A5A44; --art-desert-k7:#C98F5E; --art-desert-k8:#FFFFFF;
+  --art-city-b1:#E9E3FA; --art-city-b2:#EAE2FF; --art-city-b3:#E9E5F6; --art-city-b4:#EAE1FF; --art-city-b5:#FFF5DE; --art-city-b6:#F6E8F0; --art-city-b7:#F0EAF8; --art-city-b8:#FFFFFF;
+  --art-city-k1:#4A3F6E; --art-city-k2:#FFCB6B; --art-city-k3:#FFE3A3; --art-city-k4:#E0605A; --art-city-k5:#F2C46C; --art-city-k6:#6A5E94; --art-city-k7:#FFFFFF; --art-city-k8:#FFFFFF;
+  --art-classic-b1:#E8E6E0; --art-classic-b2:#EDE6D6; --art-classic-b3:#EEE5D3; --art-classic-b4:#FBF8F1; --art-classic-b5:#F1ECE2; --art-classic-b6:#F1ECE2; --art-classic-b7:#F1ECE2; --art-classic-b8:#F1ECE2;
+  --art-classic-k1:#2B2A27; --art-classic-k2:#A44A27; --art-classic-k3:#FBF8F1; --art-classic-k4:#FFFDF8; --art-classic-k5:#3D6F8E; --art-classic-k6:#B8AE9A; --art-classic-k7:#DCEAF0; --art-classic-k8:#E9A23B;
 }
 [data-theme="dark"]{
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
@@ -86,6 +100,16 @@
   --th-coastal-ink:#7FB6D1; --th-alpine-ink:#8FBF9A; --th-desert-ink:#D9A774; --th-city-ink:#A797D6;
   --th-coastal-bg:#151B1F; --th-alpine-bg:#161B17; --th-desert-bg:#1F1915; --th-city-bg:#1B1920;
   --th-coastal-scene:#1C2E38; --th-alpine-scene:#202F24; --th-desert-scene:#37291D; --th-city-scene:#2D2A3A; --th-classic-scene:#2D2C28;
+  --art-coastal-b1:#14242E; --art-coastal-b2:#172C38; --art-coastal-b3:#193241; --art-coastal-b4:#1B3243; --art-coastal-b5:#2A251D; --art-coastal-b6:#16252A; --art-coastal-b7:#2E2A1E; --art-coastal-b8:#1E2228;
+  --art-coastal-k1:#C8695A; --art-coastal-k2:#7F97A8; --art-coastal-k3:#D5DEE4; --art-coastal-k4:#9FB3C1; --art-coastal-k5:#3A4A52; --art-coastal-k6:#8FA9B9; --art-coastal-k7:#F2D489; --art-coastal-k8:#4D5F68;
+  --art-alpine-b1:#18212A; --art-alpine-b2:#1A2A22; --art-alpine-b3:#1C3024; --art-alpine-b4:#2B3034; --art-alpine-b5:#152229; --art-alpine-b6:#1E2523; --art-alpine-b7:#2A2A22; --art-alpine-b8:#20221E;
+  --art-alpine-k1:#3F6B4E; --art-alpine-k2:#5D8C69; --art-alpine-k3:#6B5646; --art-alpine-k4:#8DA397; --art-alpine-k5:#FFC861; --art-alpine-k6:#7A4A3A; --art-alpine-k7:#E9E3C9; --art-alpine-k8:#FFFFFF;
+  --art-desert-b1:#241D17; --art-desert-b2:#2A2118; --art-desert-b3:#2E241A; --art-desert-b4:#33281C; --art-desert-b5:#392D22; --art-desert-b6:#3A2A1A; --art-desert-b7:#2A2017; --art-desert-b8:#262019;
+  --art-desert-k1:#B08A66; --art-desert-k2:#6F9A66; --art-desert-k3:#4E7449; --art-desert-k4:#5A432E; --art-desert-k5:#8A6A4C; --art-desert-k6:#B59A80; --art-desert-k7:#E8D3B0; --art-desert-k8:#FFFFFF;
+  --art-city-b1:#1F1C2B; --art-city-b2:#24203A; --art-city-b3:#181622; --art-city-b4:#2A2540; --art-city-b5:#2C2A26; --art-city-b6:#221F2A; --art-city-b7:#1E1C26; --art-city-b8:#2A2830;
+  --art-city-k1:#2E2846; --art-city-k2:#FFC96B; --art-city-k3:#E8B86A; --art-city-k4:#FF6B5E; --art-city-k5:#F4EFD8; --art-city-k6:#8C80B8; --art-city-k7:#FFFFFF; --art-city-k8:#FFFFFF;
+  --art-classic-b1:#2D2C28; --art-classic-b2:#24221E; --art-classic-b3:#2B2823; --art-classic-b4:#1C1B19; --art-classic-b5:#22201D; --art-classic-b6:#22201D; --art-classic-b7:#22201D; --art-classic-b8:#22201D;
+  --art-classic-k1:#D8D3C7; --art-classic-k2:#E08A62; --art-classic-k3:#1C1B19; --art-classic-k4:#2E2C28; --art-classic-k5:#6E9AB5; --art-classic-k6:#6B655A; --art-classic-k7:#23313A; --art-classic-k8:#E3A548;
   --shadow-1:0 0 0 1px var(--mist);
   --shadow-2:0 0 0 1px var(--mist);
   --shadow-3:0 0 0 1px var(--line-strong),0 16px 48px -12px rgba(0,0,0,.6);
@@ -2083,13 +2107,12 @@ body.opphone .foot{margin-bottom:var(--s-4)}
 /* ---- Kamal, round 4: themes through the journey (docs/design/themes.md; desktop first, phones unchanged) ---- */
 /* The ink of each theme: buttons, the chosen ring, focus rings and the accent text (via --terra). Classic keeps ink and terra. */
 :root{--op-btn:var(--ink)}
-[data-op-theme="coastal"]{--op-btn:var(--th-coastal-ink);--terra:var(--th-coastal-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 230C240 190 480 270 720 230S1200 190 1440 230V320H0Z' fill-opacity='.55'/%3E%3Cpath d='M0 270C200 245 420 295 720 268S1180 240 1440 270V320H0Z'/%3E%3Cpath d='M0 190C260 160 520 220 760 190S1220 160 1440 192' fill='none' stroke='black' stroke-width='2' stroke-opacity='.6'/%3E%3C/svg%3E")}
-[data-op-theme="alpine"]{--op-btn:var(--th-alpine-ink);--terra:var(--th-alpine-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200V320H0Z' fill-opacity='.35'/%3E%3Cpath d='M0 290L180 230L330 270L500 200L660 260L820 215L980 275L1150 220L1300 260L1440 235V320H0Z'/%3E%3Cpath d='M0 250L150 180L260 220L420 110L560 200L700 140L860 230L1010 130L1170 210L1300 160L1440 200' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
-[data-op-theme="desert"]{--op-btn:var(--th-desert-ink);--terra:var(--th-desert-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 240Q300 170 620 235T1440 225V320H0Z' fill-opacity='.45'/%3E%3Cpath d='M0 285Q360 235 760 280T1440 270V320H0Z'/%3E%3C/svg%3E")}
-[data-op-theme="city"]{--op-btn:var(--th-city-ink);--terra:var(--th-city-ink);--op-scene:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 1440 320' preserveAspectRatio='none'%3E%3Cpath d='M0 320V262H50V230H90V250H140V190H175V172H200V190H240V240H290V210H330V150H360V138H380V150H410V226H470V250H520V200H560V232H610V176H650V240H700V218H760V160H790V142H815V160H850V236H900V206H950V250H1000V188H1040V228H1090V170H1120V152H1150V170H1190V244H1240V214H1290V246H1340V198H1380V236H1440V320Z'/%3E%3C/svg%3E")}
-/* (1) a faint scene at the bottom of the window, behind the page only (cards, bars and the chat sit on their own surfaces). */
-html[data-op-theme] body::before{content:"";position:fixed;left:0;right:0;bottom:0;height:38vh;z-index:-1;pointer-events:none;background:var(--op-accent);opacity:.07;-webkit-mask:var(--op-scene) bottom / 100% 100% no-repeat;mask:var(--op-scene) bottom / 100% 100% no-repeat}
-html[data-op-theme="classic"] body::before{top:0;height:auto;background:var(--line-strong);opacity:.5;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat}
+[data-op-theme="coastal"]{--op-btn:var(--th-coastal-ink);--terra:var(--th-coastal-ink)}
+[data-op-theme="alpine"]{--op-btn:var(--th-alpine-ink);--terra:var(--th-alpine-ink)}
+[data-op-theme="desert"]{--op-btn:var(--th-desert-ink);--terra:var(--th-desert-ink)}
+[data-op-theme="city"]{--op-btn:var(--th-city-ink);--terra:var(--th-city-ink)}
+/* (1) Classic's paper dot grid behind the page (round 6: the other themes draw a picture, src/ui/art.js). */
+html[data-op-theme="classic"] body::before{content:"";position:fixed;left:0;right:0;bottom:0;z-index:-1;pointer-events:none;top:0;height:auto;background:var(--line-strong);opacity:.5;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 24 24' preserveAspectRatio='xMidYMid meet'%3E%3Ccircle cx='12' cy='12' r='1.1'/%3E%3C/svg%3E") 0 0 / 24px 24px repeat}
 @media print{html[data-op-theme] body::before{display:none}}
 /* (3) the theme marks the journey: steps, rows, choices, the total and Book, links, the send button, focus. */
 .op{--ring-sel:0 0 0 2px var(--op-btn);--ring-sel-in:inset 0 0 0 2px var(--op-btn);--ring-op:inset 0 0 0 1px var(--op-btn)}
@@ -2115,7 +2138,6 @@ html[data-op-theme="coastal"]{--bg:var(--th-coastal-bg);--op-scene-c:var(--th-co
 html[data-op-theme="alpine"]{--bg:var(--th-alpine-bg);--op-scene-c:var(--th-alpine-scene)}
 html[data-op-theme="desert"]{--bg:var(--th-desert-bg);--op-scene-c:var(--th-desert-scene)}
 html[data-op-theme="city"]{--bg:var(--th-city-bg);--op-scene-c:var(--th-city-scene)}
-html[data-op-theme]:not([data-op-theme="classic"]) body::before{height:44vh;background:var(--op-scene-c);opacity:1}
 html[data-op-theme="classic"] body::before{background:var(--th-classic-scene);opacity:1;-webkit-mask-size:20px 20px;mask-size:20px 20px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='1.6'/%3E%3C/svg%3E")}
 
 /* (2) While the search runs, only the calm progress: no plans heading or outline; the footer stays below the fold. */
@@ -2127,3 +2149,105 @@ html[data-op-theme="classic"] body::before{background:var(--th-classic-scene);op
 .opchn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mixbar .ibslot[data-slot="hotel"]{flex-grow:1.6}
 .mixbar .mixtot,.mixbar #mixReview{flex:none}
+
+/* ---- Kamal, round 6: pictures, themed search rounds, the cabin, bigger plan prices, a quiet look switch (desktop first) ---- */
+/* (4) Each theme's picture (src/ui/art.js): four inline SVGs in one fixed layer behind the page, nothing downloaded.
+   Base shapes use b1-b8, tokens in the text-safe band, so text may cross them; accents (k1-k8) show only in the
+   side margins of the start page (empty, reading, asking; >= 1100 px, not docked), above the footer, and fade out
+   when the chat docks. Static: the picture never moves. */
+html{--ab1:var(--art-classic-b1);--ab2:var(--art-classic-b2);--ab3:var(--art-classic-b3);--ab4:var(--art-classic-b4);--ab5:var(--art-classic-b5);--ab6:var(--art-classic-b6);--ab7:var(--art-classic-b7);--ab8:var(--art-classic-b8);--ak1:var(--art-classic-k1);--ak2:var(--art-classic-k2);--ak3:var(--art-classic-k3);--ak4:var(--art-classic-k4);--ak5:var(--art-classic-k5);--ak6:var(--art-classic-k6);--ak7:var(--art-classic-k7);--ak8:var(--art-classic-k8)}
+html[data-op-theme="coastal"]{--ab1:var(--art-coastal-b1);--ab2:var(--art-coastal-b2);--ab3:var(--art-coastal-b3);--ab4:var(--art-coastal-b4);--ab5:var(--art-coastal-b5);--ab6:var(--art-coastal-b6);--ab7:var(--art-coastal-b7);--ab8:var(--art-coastal-b8);--ak1:var(--art-coastal-k1);--ak2:var(--art-coastal-k2);--ak3:var(--art-coastal-k3);--ak4:var(--art-coastal-k4);--ak5:var(--art-coastal-k5);--ak6:var(--art-coastal-k6);--ak7:var(--art-coastal-k7);--ak8:var(--art-coastal-k8)}
+html[data-op-theme="alpine"]{--ab1:var(--art-alpine-b1);--ab2:var(--art-alpine-b2);--ab3:var(--art-alpine-b3);--ab4:var(--art-alpine-b4);--ab5:var(--art-alpine-b5);--ab6:var(--art-alpine-b6);--ab7:var(--art-alpine-b7);--ab8:var(--art-alpine-b8);--ak1:var(--art-alpine-k1);--ak2:var(--art-alpine-k2);--ak3:var(--art-alpine-k3);--ak4:var(--art-alpine-k4);--ak5:var(--art-alpine-k5);--ak6:var(--art-alpine-k6);--ak7:var(--art-alpine-k7);--ak8:var(--art-alpine-k8)}
+html[data-op-theme="desert"]{--ab1:var(--art-desert-b1);--ab2:var(--art-desert-b2);--ab3:var(--art-desert-b3);--ab4:var(--art-desert-b4);--ab5:var(--art-desert-b5);--ab6:var(--art-desert-b6);--ab7:var(--art-desert-b7);--ab8:var(--art-desert-b8);--ak1:var(--art-desert-k1);--ak2:var(--art-desert-k2);--ak3:var(--art-desert-k3);--ak4:var(--art-desert-k4);--ak5:var(--art-desert-k5);--ak6:var(--art-desert-k6);--ak7:var(--art-desert-k7);--ak8:var(--art-desert-k8)}
+html[data-op-theme="city"]{--ab1:var(--art-city-b1);--ab2:var(--art-city-b2);--ab3:var(--art-city-b3);--ab4:var(--art-city-b4);--ab5:var(--art-city-b5);--ab6:var(--art-city-b6);--ab7:var(--art-city-b7);--ab8:var(--art-city-b8);--ak1:var(--art-city-k1);--ak2:var(--art-city-k2);--ak3:var(--art-city-k3);--ak4:var(--art-city-k4);--ak5:var(--art-city-k5);--ak6:var(--art-city-k6);--ak7:var(--art-city-k7);--ak8:var(--art-city-k8)}
+.opart{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.opart svg{position:absolute;left:0;width:100%;height:auto;display:block;overflow:hidden}
+.opart .opart-bot{bottom:0;aspect-ratio:3 / 1}
+.opart .opart-top{top:0;aspect-ratio:24 / 5}
+.opart .b1{fill:var(--ab1);stroke:var(--ab1)}.opart .b2{fill:var(--ab2);stroke:var(--ab2)}.opart .b3{fill:var(--ab3);stroke:var(--ab3)}.opart .b4{fill:var(--ab4);stroke:var(--ab4)}.opart .b5{fill:var(--ab5);stroke:var(--ab5)}.opart .b6{fill:var(--ab6);stroke:var(--ab6)}.opart .b7{fill:var(--ab7);stroke:var(--ab7)}.opart .b8{fill:var(--ab8);stroke:var(--ab8)}.opart .k1{fill:var(--ak1);stroke:var(--ak1)}.opart .k2{fill:var(--ak2);stroke:var(--ak2)}.opart .k3{fill:var(--ak3);stroke:var(--ak3)}.opart .k4{fill:var(--ak4);stroke:var(--ak4)}.opart .k5{fill:var(--ak5);stroke:var(--ak5)}.opart .k6{fill:var(--ak6);stroke:var(--ak6)}.opart .k7{fill:var(--ak7);stroke:var(--ak7)}.opart .k8{fill:var(--ak8);stroke:var(--ak8)}
+.opart :not([data-s]){stroke:none}
+.opart [data-s]{fill:none}
+.opart .opart-k{opacity:var(--art-k-on,0);transition:opacity var(--dur-drawer) var(--ease);-webkit-mask-image:linear-gradient(90deg,black calc(50% - 420px),transparent calc(50% - 384px),transparent calc(50% + 384px),black calc(50% + 420px));mask-image:linear-gradient(90deg,black calc(50% - 420px),transparent calc(50% - 384px),transparent calc(50% + 384px),black calc(50% + 420px))}
+.opart .opart-k.opart-bot{-webkit-mask-image:linear-gradient(90deg,black calc(50% - 420px),transparent calc(50% - 384px),transparent calc(50% + 384px),black calc(50% + 420px)),linear-gradient(0deg,transparent 104px,black 128px);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,black calc(50% - 420px),transparent calc(50% - 384px),transparent calc(50% + 384px),black calc(50% + 420px)),linear-gradient(0deg,transparent 104px,black 128px);mask-composite:intersect}
+@media (min-width:68.75em){body:is([data-op-state="empty"],[data-op-state="reading"],[data-op-state="asking"]):not(.opdock){--art-k-on:1}}
+@media print{.opart{display:none}}
+
+/* (1) The search rounds take the theme's look: the working step is a small scene of its own (art.js searchMarkSvg),
+   finished steps fill with the theme's ink, waiting steps a ring in its colour. Calm loops; reduced motion: still. */
+.op .opsteps .step{grid-template-columns:24px minmax(0,1fr)}
+.op .opsteps .si{width:24px;height:24px;margin-top:calc(var(--s-1) / -2)}
+.op .opsteps .s-now .si{box-shadow:none}
+.op .opsteps .s-now .si::before{content:none}
+.op .opsteps .s-todo .si{box-shadow:var(--ring-step)}
+.op .opsteps .s-done .si{background:var(--op-btn)}
+.op .opsteps .s-done .si::after{left:9px;top:5px;width:6px;height:11px}
+.op .opsteps .s-skip .si::after{left:7px;right:7px;top:11px}
+.smk{display:block;width:24px;height:24px}
+.smk .sm{display:none}
+html:not([data-op-theme]) .smk .sm-classic,html[data-op-theme="classic"] .smk .sm-classic,html[data-op-theme="coastal"] .smk .sm-coastal,html[data-op-theme="alpine"] .smk .sm-alpine,html[data-op-theme="desert"] .smk .sm-desert,html[data-op-theme="city"] .smk .sm-city{display:inline}
+.smk .sm-ring{fill:none;stroke:var(--op-btn);stroke-width:1.5}
+.smk .sm-soft{fill:var(--op-scene-c,var(--mist))}
+.smk .sm-ink{fill:var(--op-btn)}
+.smk .sm-acc{fill:var(--op-accent)}
+.smk .sm-classic .sm-acc{fill:var(--terra)}
+.smk .sm-sun{fill:var(--ak7)}
+.smk .sm-snow{fill:var(--sheet)}
+.smk .sm-ray{fill:none;stroke:var(--op-btn);stroke-width:1.4;stroke-linecap:round}
+.smk .sm-dots{fill:none;stroke:var(--op-btn);stroke-width:1.8;stroke-linecap:round;stroke-dasharray:.1 3.3}
+.smk .smw{fill:var(--ak2)}
+.smk .sm-orbit{transform-origin:12px 12px;animation:smturn 4.8s linear infinite}
+.smk .sm-w1{animation:smwave 3.2s linear infinite}
+.smk .sm-w2{animation:smwave 2.4s linear infinite reverse}
+.smk .sm-rise{animation:smrise 2.8s var(--ease) infinite alternate}
+.smk .sm-turn{transform-origin:12px 10px;animation:smturn 9s linear infinite}
+.smk .smw{animation:smblink 2.4s ease-in-out infinite}
+.smk .smw2{animation-delay:-.8s}
+.smk .smw3{animation-delay:-1.6s}
+@keyframes smturn{to{transform:rotate(360deg)}}
+@keyframes smwave{to{transform:translateX(-12px)}}
+@keyframes smrise{from{transform:translateY(3px)}to{transform:translateY(-2.5px)}}
+@keyframes smblink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* (2) The cabin on each flight: one quiet label, never a control. */
+.mcab{color:var(--ash)}
+.tlcap .tlcab{color:var(--ash);font-weight:400}
+
+/* (3) Your plan: the prices larger, in one clear order: the total (34 px), each part (24 px), other plans' parts
+   (20 px), the per-person line and the breakdown (16 px). Heights are fixed where a bar is pinned: no layout shift. */
+.op .ffacts dd.pprice .strong,.op .sg dd.pprice{font-size:var(--fs-h3);font-weight:500;letter-spacing:var(--track-title);line-height:var(--lh-snug)}
+.op .ffacts dd.pprice small,.op .sg dd.pprice small{font-size:var(--fs-meta);letter-spacing:0;font-weight:400}
+.op .salt .sp .strong{font-size:var(--fs-title);font-weight:500;letter-spacing:var(--track-title)}
+.op .brk,.op .brk .tbl{font-size:var(--fs-body)}
+.op .brk .tbl td.r{font-weight:500}
+.opbook .pbar .t{font-size:var(--fs-total);line-height:1}
+.opbook .pbar #tot{font-weight:500;letter-spacing:-.03em}
+.opbook .pbar .t small{font-size:var(--fs-body);letter-spacing:0;color:var(--ash)}
+@media (min-width:68.75em){.opbook .pbar .t{font-size:var(--fs-total)}.opbook .pbar .t small{font-size:var(--fs-body)}}
+
+/* (5) A quiet look switch on the start page: the theme's emoji and name at the right of the header, ash; it opens
+   the five looks as a small list (one radio group); a pick applies at once and is kept like the chat's. 44 px target,
+   no height of its own in the header (no layout shift); only on the start page. */
+.opthsw{position:relative;margin-left:auto}
+body:not([data-op-state="empty"]) .opthsw{display:none}
+.opthb{display:inline-flex;align-items:center;gap:var(--s-2);min-height:44px;margin:calc(-1 * var(--s-2)) calc(-1 * var(--s-3));padding:0 var(--s-3);border-radius:var(--r-pill);font-size:var(--fs-ui);color:var(--ash);transition:color var(--dur-hover) var(--ease),box-shadow var(--dur-hover) var(--ease)}
+.opthb:hover,.opthb[aria-expanded="true"]{color:var(--op-btn);box-shadow:var(--ring)}
+.opthb:focus-visible{color:var(--op-btn)}
+.opthbe{font-size:var(--fs-body);line-height:1}
+.opthbc{width:12px;height:12px;flex:none}
+.opthpop{position:absolute;right:calc(-1 * var(--s-3));top:calc(100% + var(--s-2));z-index:20;width:15rem;margin:0;padding:var(--s-2);border:0;background:var(--sheet-2);border-radius:var(--r-m);box-shadow:var(--shadow-3);animation:popin var(--dur-hover) var(--ease-out)}
+.opthpop[hidden]{display:none}
+.opthpi{display:flex;align-items:center;gap:var(--s-3);min-height:44px;padding:0 var(--s-3);border-radius:var(--r-s);font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
+.opthpi:hover{background:var(--tint)}
+.opthpi:has(.opthpr:checked){font-weight:500}
+.opthpi:has(.opthpr:checked)::after{content:"";margin-left:auto;width:5px;height:10px;border:solid var(--op-btn);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px)}
+.opthpi:has(.opthpr:focus-visible){outline:2px solid var(--terra);outline-offset:-2px}
+.opthpr{position:absolute;clip-path:inset(50%);width:1px;height:1px}
+.opthsws{flex:none;width:20px;height:20px;border-radius:var(--r-pill);box-shadow:var(--ring-strong)}
+.opthsws[data-t="classic"]{background:radial-gradient(circle at 50% 50%,var(--ink) 0 4px,var(--th-classic-scene) 4.5px)}
+.opthsws[data-t="coastal"]{background:radial-gradient(circle at 50% 50%,var(--th-coastal-ink) 0 4px,var(--th-coastal-scene) 4.5px)}
+.opthsws[data-t="alpine"]{background:radial-gradient(circle at 50% 50%,var(--th-alpine-ink) 0 4px,var(--th-alpine-scene) 4.5px)}
+.opthsws[data-t="desert"]{background:radial-gradient(circle at 50% 50%,var(--th-desert-ink) 0 4px,var(--th-desert-scene) 4.5px)}
+.opthsws[data-t="city"]{background:radial-gradient(circle at 50% 50%,var(--th-city-ink) 0 4px,var(--th-city-scene) 4.5px)}
+/* (4) Where the plans and the plan sit (dense text), the picture steps back a little; it stays in the safe band. */
+.opart .opart-b{transition:opacity var(--dur-drawer) var(--ease)}
+body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-bot{opacity:.6}

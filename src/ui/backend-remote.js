@@ -66,6 +66,9 @@ export async function readLayout(reader, decoder, buf, onLayout, onNearby) {
  */
 export const STREAM_TIMING = { stallMs: 30_000, pollMs: 2_000, resumeMs: 300_000 };
 
+/** HF-403: how long the chat waits for one answer before it says so (the server bounds a message at 25 s). Tests shorten it. */
+export const ASK_CLIENT = { ms: 45_000 };
+
 class StreamLost extends Error {}
 
 /** One read of the stream, or StreamLost after stallMs with no bytes (0 = no limit). */
@@ -381,11 +384,22 @@ export function remoteBackend({ sample, data, timing = null }) {
      * Ask Itinera (docs/specs/ask-itinera.md): one message (POST /api/ask). The server runs one
      * short Haiku tool-use loop under the $ caps and 40 messages a day; nothing searches from it.
      * -> { ok: true, body } | { ok: false, status, body: { reason } }. Throws only when offline.
+     * HF-403: an answer that never comes ends at ASK_CLIENT.ms (the server's own bound is 25 s) as a failed
+     * answer (status 0, reason timeout), so the chat says so and offers Try again; no spinner is left hanging.
      */
     async ask(body) {
-      const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const out = await res.json().catch(() => ({}));
-      return res.ok ? { ok: true, body: out } : { ok: false, status: res.status, body: out };
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), ASK_CLIENT.ms) : null;
+      try {
+        const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(ctrl ? { signal: ctrl.signal } : {}) });
+        const out = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true, body: out } : { ok: false, status: res.status, body: out };
+      } catch (e) {
+        if (ctrl && ctrl.signal.aborted) return { ok: false, status: 0, body: { reason: 'timeout' } };
+        throw e;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     },
   };
 }

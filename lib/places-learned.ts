@@ -22,8 +22,8 @@ import type { Budget } from './cost.ts';
 import { llmUsd, llmUsdCached } from './cost.ts';
 import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
-import { HttpError, fetchJson } from './http.ts';
-import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
+import { HttpError } from './http.ts';
+import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from './intake/haiku.ts';
 import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
 import type { EntrySource } from './entry-sources.ts';
@@ -273,14 +273,14 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   const what = String(name).slice(0, 40).replace(/\s+/g, '_');
   let body: any;
   try {
-    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+    body = await fetchAnthropic(deps.fetch, {
       method: 'POST',
       headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
       body: JSON.stringify(req),
-    }, CITY_TIMEOUT_MS);
+    }, CITY_TIMEOUT_MS, 'places');
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
-    if (e instanceof HttpError) console.warn(`[places] Anthropic HTTP ${e.status}`);
+    logAnthropicError('places', e);
     const reason = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
     console.log(llmLogLine('places', what, Date.now() - started, undefined, 0, reason));
     return { ok: false, reason, usd: 0 };

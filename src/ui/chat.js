@@ -44,8 +44,10 @@ export const ASK_COPY = {
   send: 'Send',
   close: 'Close Ask',
   empty: 'Ask about anything on this page, or say what you would like changed. Nothing is searched unless you say yes to it here.',
-  error: "We couldn't answer that just now. Press Send to try again.",
-  offline: "We couldn't reach Itinera. Check your connection, then press Send again.",
+  // HF-403 (live: every AI call refused for a while): one calm line in the reply's place, and a small Try again.
+  error: "I can't reach the AI right now. Your trip is safe; try again in a minute.",
+  offline: "We couldn't reach Itinera. Check your connection, then try again.",
+  again: 'Try again',
   limit: ['No more questions today.', "Today's limit for Ask is reached; it resets at midnight UTC.", 'Your trip is still here, and Edit trip still works.'],
   paused: ['Ask is paused.', 'Your trip is still here.'],
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
@@ -90,7 +92,11 @@ function askNoteHtml(p) {
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
 export function askStateHtml(kind) {
   const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.limit, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
-  return `<div class="askturn askstate"><p class="askstrong">${askEsc(lines[0])}</p>${lines.slice(1).map((l) => `<p class="asknote">${askEsc(l)}</p>`).join('')}</div>`;
+  // HF-403: a failed answer (the AI or the connection) stands in the reply's place with a small Try again,
+  // which sends the last words once more (askAgain). A limit or a pause has none: trying again can't help.
+  const failed = !['limit', 'llm_cap', 'paused', 'live'].includes(kind);
+  const again = failed ? `<p class="asknote"><button class="ul askagain" type="button" data-askact="again">${askEsc(ASK_COPY.again)}</button></p>` : '';
+  return `<div class="askturn askai askstate"${failed ? ' role="status"' : ''}><p class="askstrong">${askEsc(lines[0])}</p>${lines.slice(1).map((l) => `<p class="asknote">${askEsc(l)}</p>`).join('')}${again}</div>`;
 }
 
 /** The conversation: the traveler's words right, the replies left, then the waiting line or a state. */
@@ -525,6 +531,7 @@ export function startAsk({ backend, hooks }) {
   panel.hidden = true;
   document.body.appendChild(panel);
   panel.addEventListener('click', (e) => { const t = e.target && e.target.closest ? e.target.closest('[data-askact="close"]') : null; if (t) askClose(); });
+  panel.addEventListener('click', askAgainClick);
   panel.addEventListener('keydown', askOnKey);
   panel.addEventListener('submit', (e) => { e.preventDefault(); askSend(); });
   panel.addEventListener('input', (e) => { if (e.target && e.target.id === 'askIn') askGrow(e.target); });
@@ -800,18 +807,33 @@ async function askContinue(message, then) {
   await askTakeReply(res.body || {}, c, message); // no further continuation: one per message
 }
 
-async function askSend(forced = null, extra = null) {
+/** HF-403: Try again under a failed answer sends the traveler's last words once more (no second history entry). */
+function askAgain() {
+  const last = ASK.turns[ASK.turns.length - 1];
+  if (ASK.pending || !ASK.status || !last || last.role !== 'traveler' || !last.text) return;
+  askSend(last.text);
+}
+function askAgainClick(e) {
+  const t = e.target && e.target.closest ? e.target.closest('[data-askact="again"]') : null;
+  if (t) { e.preventDefault(); askAgain(); }
+}
+
+/** resend: words sent for the traveler (Try again, a tapped reply); extra: what goes with them (UX-2: tap_yes). */
+async function askSend(resend, extra = null) {
   if (ASK.pending || (!ASK.live && !ASK.one)) return;
   const input = askById('askIn');
-  const message = String(forced !== null ? forced : (input && input.value) || '').trim();
+  const typed = String((input && input.value) || '').trim();
+  const message = typeof resend === 'string' ? resend : typed;
   if (!message) return;
+  // Try again leaves anything new the traveler typed in the box (the box held the same words, or nothing).
+  const clearBox = !(typeof resend === 'string' && typed && typed !== message);
   // One page: the first words are the trip (the page reads them); without Ask, an answer is read with the trip.
   // One page: with Ask live, every message (the first words too) goes to the model, which decides what
   // the traveler wants now (Kamal: a question is answered, a trip is planned only when asked). Without
   // Ask, the page reads the words as the trip, as before.
   if (ASK.one && (ASK.hooks.intercept(message, ASK.live) || (!ASK.live && ASK.hooks.fallback(message)))) {
     ASK.turns.push({ role: 'traveler', text: message });
-    if (input) { input.value = ''; askGrow(input); }
+    if (input && clearBox) { input.value = ''; askGrow(input); }
     ASK.status = '';
     askSaveNow();
     askDraw();
@@ -822,7 +844,7 @@ async function askSend(forced = null, extra = null) {
   // A retry after an error sends the same words again without a second history entry.
   const retry = ASK.status && ASK.turns.length && ASK.turns[ASK.turns.length - 1].role === 'traveler' && ASK.turns[ASK.turns.length - 1].text === message;
   if (!retry) ASK.turns.push({ role: 'traveler', text: message });
-  if (input && forced === null) { input.value = ''; askGrow(input); }
+  if (input && clearBox) { input.value = ''; askGrow(input); }
   ASK.pending = true;
   ASK.status = '';
   if (ASK.one && ASK.hooks.waitLine) ASK.waiting = ASK.hooks.waitLine();
@@ -951,6 +973,7 @@ export function startAskOnePage({ backend, hooks }) {
   panel.addEventListener('input', (e) => { if (e.target && e.target.id === 'askIn') askGrow(e.target); });
   panel.addEventListener('keydown', askOnKeyOne);
   panel.addEventListener('click', (e) => { const t = e.target && e.target.closest ? e.target.closest('#opStrip') : null; if (t) askSheet(!ASK.sheet); });
+  panel.addEventListener('click', askAgainClick);
   // The composer may sit in the page (the hero): its events reach it there too.
   const compose = askById('opCompose');
   compose.addEventListener('submit', (e) => { if (!panel.contains(compose)) { e.preventDefault(); askSend(); } });

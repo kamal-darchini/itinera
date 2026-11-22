@@ -20,8 +20,8 @@ import type { Budget } from './cost.ts';
 import { llmUsd, llmUsdCached } from './cost.ts';
 import { llmLogLine, tokensOf } from './llm-log.ts';
 import type { FetchLike } from './http.ts';
-import { HttpError, fetchJson } from './http.ts';
-import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
+import { HttpError } from './http.ts';
+import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from './intake/haiku.ts';
 import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
 
@@ -207,15 +207,15 @@ export async function cityGuide(runId: string, city: string, deps: GuideDeps): P
     };
     let body: any;
     try {
-      body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+      body = await fetchAnthropic(deps.fetch, {
         method: 'POST',
         headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
         body: JSON.stringify(req),
-      }, deps.timeoutMs ?? GUIDE_TIMEOUT_MS);
+      }, deps.timeoutMs ?? GUIDE_TIMEOUT_MS, 'guide');
     } catch (e: any) {
       await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
       const why = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
-      if (e instanceof HttpError) console.warn(`[guide] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+      logAnthropicError('guide', e);
       console.log(llmLogLine('guide', city, now() - started, undefined, 0, why));
       await step('failed', why);
       return refuse(502, 'llm');

@@ -16,12 +16,29 @@ import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import { llmUsd, llmUsdCached } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
-import { HttpError, fetchJson } from '../http.ts';
+import { HttpError, describeHttpError, fetchJsonEdgeRetry } from '../http.ts';
 import { llmLogLine, tokensOf, type LlmTokens } from '../llm-log.ts';
 import { readingSchema, systemPrompt } from './schema.ts';
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_VERSION = '2026-10-21';
+
+/**
+ * HF-403 (live, rev 00194: every call from Cloud Run got a 403 with no API error in it): a failed call, in
+ * one server log line: `[tag] Anthropic HTTP 403 (text/html; request-id …; cf-ray …): body "…"`. A timeout
+ * says so. Never the request headers, never a key.
+ */
+export function logAnthropicError(tag: string, e: unknown, note = ''): void {
+  if (e instanceof HttpError) console.warn(`[${tag}] Anthropic ${describeHttpError(e)}${note}`);
+}
+
+/**
+ * Every Anthropic call: fetchJson to the Messages API with one more try after an edge 403 (a 403 with no
+ * JSON error body), logged as it happens. A JSON 4xx is never tried again.
+ */
+export function fetchAnthropic(fetchFn: FetchLike, init: any, timeoutMs: number, tag: string): Promise<any> {
+  return fetchJsonEdgeRetry(fetchFn, ANTHROPIC_URL, init, timeoutMs, (e) => logAnthropicError(tag, e, '; one more try'));
+}
 /** The reading alone, with no thinking: 410–620 tokens on 20 measured readings; a long 2-city text with 3 questions ≈ 900. */
 export const INTAKE_MAX_TOKENS = 1500;
 
@@ -64,11 +81,11 @@ export async function readWithHaiku(text: string, today: string, places: any, de
     const res = await budget.reserveLlm(worst);
     if (!res.ok) return done({ ok: false, reason: res.reason!, usd: spent, ms: Date.now() - started });
     try {
-      const body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+      const body = await fetchAnthropic(deps.fetch, {
         method: 'POST',
         headers: { 'x-api-key': s.keys.anthropic!, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
         body: JSON.stringify(req),
-      }, s.timeouts.llmMs);
+      }, s.timeouts.llmMs, 'intake');
       const usd = body.usage ? llmUsdCached(body.usage, s) : worst;
       await budget.settleLlm(res.reserved!, usd);
       spent += usd;
@@ -83,7 +100,7 @@ export async function readWithHaiku(text: string, today: string, places: any, de
       // A failed request isn't billed; release the reservation.
       await budget.settleLlm(res.reserved!, 0);
       // P0: say why in the server log: the API's error type and message, never headers or keys.
-      if (e instanceof HttpError) console.warn(`[intake] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+      logAnthropicError('intake', e);
       const retryable = e instanceof HttpError && (e.status === 0 || e.status >= 500);
       if (!retryable || attempt === 2) {
         const reason = e instanceof HttpError ? (e.status === 429 ? 'rate_limited' : e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';

@@ -20,8 +20,8 @@ import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
 import { llmUsd, llmUsdCached } from './cost.ts';
 import type { FetchLike } from './http.ts';
-import { HttpError, fetchJson } from './http.ts';
-import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
+import { HttpError } from './http.ts';
+import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from './intake/haiku.ts';
 import { LAYOUT_LIBRARY, checkLayout } from '../src/curation/layout.js';
 import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
@@ -293,15 +293,15 @@ export async function composeLayout(result: any, brief: any, deps: { settings: S
   if (!res.ok) return fail(res.reason || 'budget');
   let body: any;
   try {
-    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+    body = await fetchAnthropic(deps.fetch, {
       method: 'POST',
       headers: { 'x-api-key': s.keys.anthropic, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
       body: JSON.stringify(req),
-    }, deps.timeoutMs ?? LAYOUT_TIMEOUT_MS);
+    }, deps.timeoutMs ?? LAYOUT_TIMEOUT_MS, 'layout');
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
     // The reason goes on the timing line; an HTTP error's own detail (never the body) gets a line of its own.
-    if (e instanceof HttpError && e.status !== 0) console.warn(`[layout] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+    if (e instanceof HttpError && e.status !== 0) logAnthropicError('layout', e);
     return fail(e instanceof HttpError ? (e.status === 0 ? 'timeout' : e.status === 429 ? 'rate_limited' : `http_${e.status}`) : 'error');
   }
   const u = body.usage;
@@ -482,14 +482,14 @@ export async function composeArrangement(steps: any[], brief: any, planParts: st
   if (!res.ok) return fail(res.reason || 'budget');
   let body: any;
   try {
-    body = await fetchJson(deps.fetch, ANTHROPIC_URL, {
+    body = await fetchAnthropic(deps.fetch, {
       method: 'POST',
       headers: { 'x-api-key': s.keys.anthropic, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' },
       body: JSON.stringify(req),
-    }, deps.timeoutMs ?? ARRANGE_TIMEOUT_MS);
+    }, deps.timeoutMs ?? ARRANGE_TIMEOUT_MS, 'arrange');
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0);
-    if (e instanceof HttpError && e.status !== 0) console.warn(`[arrange] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+    if (e instanceof HttpError && e.status !== 0) logAnthropicError('arrange', e);
     return fail(e instanceof HttpError ? (e.status === 0 ? 'timeout' : e.status === 429 ? 'rate_limited' : `http_${e.status}`) : 'error');
   }
   const u = body.usage;

@@ -23,6 +23,7 @@ _Owner: PL. Last updated 2026-11-22 (ARR-1: cards one size in one wider grid (#9
 
 ## Status (pick up here)
 
+- **2026-11-22: rev 00190 is on the MAIN URL (100%)**: ARR-1, cards one size (#99; 2 a row up to ~1366 px, 3 at 1440+), first-search shift 0.25–0.49 → 0.001, the pick bar above the chat at 1024, 4 high + 6 medium audit findings fixed. Rollback: `--to-revisions itinera-00188-caf=100`. Not verified: a live search with the AI's real arrangement after #99. Building: compare plans phase 1 (#97); running: the first UX review (#98).
 - **2026-11-22: ARR-1 on `next` rev 00190 (itinera-00190-xoh) (image `8d76f60`), no traffic; main traffic unchanged (00188); `classic` untouched. Branch from origin/main (00186 → merged 00188 and the compare-plans spec).**
   - **Kamal's report (#99):** every flight and hotel card is the standard card; the AI and the chat order, group, fold and feature (quietly: reason line + thin theme ring), never resize. One grid: 2 a row 1024–1366, 3 at 1440/1520. Before/after: `docs/design/shots/arranged/04-*`, `05-*` (1280, 1520).
   - **First search holds still:** 0.25–0.49 → 0.001 over a whole run (causes and fixes in `docs/design/arranged-audit.md`); the plans open at the step's top unless the traveler scrolled to the first flights.

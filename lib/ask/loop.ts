@@ -39,7 +39,7 @@ import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
+import { runTool, knownCite, waitingVersions, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
@@ -107,7 +107,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[] };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -120,7 +120,30 @@ export function readReply(text: string): AskReply | null {
   const change_said = (ASK_CHANGE_SAID_ONE_PAGE as readonly string[]).includes(raw.change_said) ? raw.change_said : 'none';
   // One page: what the model heard (a question is answered, never read as a trip answer by the page).
   const heard = (ASK_HEARD as readonly string[]).includes(raw.heard) ? raw.heard : '';
-  return { parts, cites, change_said, ...(heard ? { heard } : {}) };
+  // UX-2 (H6): the versions the reply says it proposed or started (checked against the tools: versionsBacked).
+  const day = (v: any) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const vs = Array.isArray(raw.versions_said) ? raw.versions_said.filter((v: any) => v && day(v.start) && day(v.end)).slice(0, 6).map((v: any) => ({ start: v.start, end: v.end })) : [];
+  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}) };
+}
+
+/**
+ * UX-2 (H6): a reply may name as proposed or started only the versions a tool proposed or started in this message
+ * (live: "I've started both versions" when the yes ran one). Every version it names must be one of them.
+ */
+export function versionsBacked(said: { start: string; end: string }[] | undefined, actions: any[], proposal: { versions?: VersionAdd[] } | null): boolean {
+  if (!said || !said.length) return true;
+  const done = [...actions.filter((a) => a.type === 'versions' && a.do === 'add').flatMap((a) => a.add || []), ...((proposal && proposal.versions) || [])];
+  return said.every((v) => done.some((d) => d.start === v.start && d.end === v.end));
+}
+
+/** UX-2 (H6): the honest reply when the model still names versions nobody started: what the tools really did, in code's words. */
+export function versionsHonest(actions: any[], proposal: { versions?: VersionAdd[] } | null): string {
+  const and = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const started = actions.filter((a) => a.type === 'versions' && a.do === 'add').flatMap((a) => a.add || []);
+  if (started.length) return `Started ${started.length === 1 ? 'one new search' : `${started.length} new searches`}: ${and(started.map((v: VersionAdd) => v.label))}, next to the trip on screen.`;
+  const proposed = (proposal && proposal.versions) || [];
+  if (proposed.length) return `I can add ${and(proposed.map((v) => v.label))} next to this trip.`;
+  return 'No new version has started. Say which dates to add and I will set them up.';
 }
 
 /** The honest line when a reply says it changed something that no tool changed (G2b). */
@@ -194,6 +217,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   // One page: the confirmation the previous reply asked for (act on a {confirm} control), by id only.
   const lastConfirmId = typeof input.last_confirm_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_confirm_id) ? input.last_confirm_id : '';
   const page = result || screen === 'trip' || screen === 'home' || onePage ? cleanPage(input.page) : null;
+  // UX-2 (H6): the versions the previous reply proposed, still waiting for their yes (a follow-up joins them).
+  const waiting = onePage && result && lastProposalId ? await waitingVersions(deps.store, lastProposalId, now()) : null;
   // One page: the page's own state (start over's trip to go back to, saved trips, the open hotel step),
   // and from it what can be done right now (now.where, now.you_can), so the model picks an action.
   const view = onePage ? cleanView(input.view) : null;
@@ -201,12 +226,12 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
-    searchesLeft, versionsLeft: versionsLeftToday, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+    searchesLeft, versionsLeft: versionsLeftToday, waitingVersions: waiting, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
   const toolResults: any[] = [];
@@ -302,6 +327,19 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
           continue;
         }
         reply = { parts: [{ text: NOT_CHANGED_TEXT, source: 'our_data' }], cites: [], change_said: 'none' };
+      }
+      // UX-2 (H6): the versions it names must be the ones proposed or started now; once more, then code's own words.
+      if (onePage && reply && !versionsBacked(reply.versions_said, ctx.actions, ctx.proposal)) {
+        log.unbacked = (log.unbacked || 0) + 1;
+        if (round + 1 < ASK_MAX_ROUNDS && now() - started <= totalMs - roundMs) {
+          const did = [...ctx.actions.filter((a: any) => a.type === 'versions' && a.do === 'add').flatMap((a: any) => a.add || []), ...((ctx.proposal && ctx.proposal.versions) || [])];
+          const note = `Your reply names versions (versions_said) that were not proposed or started in this message. ${did.length ? `Only these were: ${did.map((v: VersionAdd) => `${v.label} (${v.start} to ${v.end})`).join(', ')}.` : 'None was.'} Write your reply afresh naming exactly those (never mention this note).`;
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: [replyUse ? { type: 'tool_result', tool_use_id: replyUse.id, is_error: true, content: note } : { type: 'text', text: note }] });
+          reply = null;
+          continue;
+        }
+        reply = { parts: [{ text: versionsHonest(ctx.actions, ctx.proposal), source: 'trip' }], cites: [], change_said: ctx.actions.length || ctx.proposal ? 'version' : 'none' };
       }
       break;
     }

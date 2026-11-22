@@ -16,8 +16,8 @@ test('Window: "late february or early march" is one window Feb 20 – Mar 10, qu
   const q = weekQuestion(b);
   assert.equal(q.text, 'Which week in late February or early March?');
   assert.deepEqual(q.options.map((o) => [o.label, o.sub]), [
-    ['Feb 20 – 27', 'Sat to Sat · 7 nights'], ['Feb 24 – Mar 3', 'Wed to Wed · 7 nights'],
-    ['Feb 27 – Mar 6', 'Sat to Sat · 7 nights'], ['Mar 3 – 10', 'Wed to Wed · 7 nights'],
+    ['Feb 20 – 27', 'Sat to Sat · 7 nights away'], ['Feb 24 – Mar 3', 'Wed to Wed · 7 nights away'],
+    ['Feb 27 – Mar 6', 'Sat to Sat · 7 nights away'], ['Mar 3 – 10', 'Wed to Wed · 7 nights away'],
   ]);
 });
 

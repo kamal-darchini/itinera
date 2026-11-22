@@ -25,7 +25,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, leadParts, nearbyLines, searchChatLines,
+  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, totalCovers, leadParts, nearbyLines, searchChatLines,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -2271,8 +2271,46 @@ function mixState() {
     // Decision #73: the cabin shown starts as the search's own (the brief's, else Economy).
     S.mix = { for: r, m, f: m.pick.flightId, s: m.pick.stayId, cabin: baseCabin(S.brief), pending: null, msg: null };
   }
+  if (ONE) opRecommendedPicks(S.mix); // UX-2 (H10, review 1 M2): what we pick for them is what the cards call Recommended
   restorePlace(S.mix); // roadmap #18: Back or refresh opens where the traveler was
   return S.mix;
+}
+
+/**
+ * UX-2 (H10, review 1 M2): the picks made for the traveler before they choose are the cards marked Recommended (the
+ * flight, then each hotel for the dates that flight gives), the same ranking the cards' labels come from, so the bar,
+ * the steps bar and a plan reached early hold what the page recommends ("If you recommend it, why did you pick the
+ * other one?"). A kept place, a link or the traveler's own picks still win (restorePlace, the M1 carry, a tap).
+ */
+function opRecommendedPicks(st) {
+  const r = S.result;
+  const ro = rankOpts();
+  const recOf = (picks) => { const p = picks.find((x) => x.labels.includes('Recommended')); return p ? p.offer : null; };
+  try {
+    if (!r.multi) {
+      const all = cabinAll(st);
+      const f = recOf(flightPicks(all, S.brief, { ...ro, prior: stickyPrior('flight', 'trip', st) }).picks);
+      if (f && flightChoosable(f)) { st.f = f.id; st.m.pick.flightId = f.id; }
+      const flight = all.find((x) => x.id === st.f) || r.plans[0].flight;
+      const pool = st.m.staysFor(flight) || [];
+      const h = recOf(hotelPicks(onePerHotel(pool), S.brief, { ...ro, prior: stickyPrior('hotel', '0') }).picks);
+      if (h && !hotelPrice(h, pool, ctx()).unpriced) { st.s = h.id; st.m.pick.stayId = h.id; }
+      return;
+    }
+    st.m.legs.forEach((l, i) => {
+      const f = recOf(flightPicks(legAll(l), S.brief, { ...ro, prior: stickyPrior('flight', l.key, st) }).picks);
+      if (f && flightChoosable(f)) { st.f[i] = f.id; st.m.pick.flightIds[i] = f.id; }
+    });
+    const dates = multiCityDates(S.brief);
+    if (!dates) return;
+    const flights = st.m.legs.map((l, i) => legAll(l).find((x) => x.id === st.f[i]) || l.flights[0]);
+    st.m.cities.forEach((city, i) => {
+      const w = cityWindowFor(i, flights, dates, st.m.between);
+      const win = city.stays.filter((s) => s.check_in_date === w.check_in && s.check_out_date === w.check_out);
+      const h = recOf(hotelPicks(onePerHotel(win), S.brief, { ...ro, prior: stickyPrior('hotel', String(i)) }).picks);
+      if (h && hotelPrice(h, cityPool(city, w), ctx()).offer) { st.s[i] = h.id; st.m.pick.stayIds[i] = h.id; }
+    });
+  } catch { /* the plans' own picks stay */ }
 }
 
 // ---- Roadmap #18: keep my place ------------------------------------------------------------
@@ -3888,7 +3926,8 @@ function wireMix() {
     st.note = null; // the traveler chose: a restore note has done its job
     if (ONE) OP.pickedRefs.add(inp.value); // approved item 6: their own pick is never folded
     if (m[2] === '') st[part] = inp.value; else st[part][Number(m[2])] = inp.value;
-    if (part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
+    // UX-2 (H10): on the one page a tap chooses and stays; the bar's button moves on (the step it names is one not seen yet).
+    if (!ONE && part === 'f' && !S.result.multi && st.ptr && Date.now() - st.ptr < 1500) {
       st.ptr = 0;
       const f = cabinAll(st).find((x) => x.id === inp.value);
       openStep(st, 'hotel');
@@ -4669,7 +4708,7 @@ function renderMultiPlan(key) {
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget))}</span>` : ''}</small></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -4871,7 +4910,7 @@ function renderPlan(key) {
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget))}</span>` : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -4941,7 +4980,7 @@ function tripRowHtml(t, now, sel) {
   const full = !on && sel.length >= TRIPS_COMPARE;
   const id = `tr_${t.run_id.slice(0, 8)}`;
   return `<li class="trow${on ? ' on' : ''}">
-    <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare</span></label>
+    <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare trips</span></label>
     <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc((t.versions && t.versions.open) || t.run_id)}">${esc(t.title)}</a>
       <p class="tmeta num">${esc(tripMeta(t, now))}</p></div>
     <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" data-confirm="${esc(`Remove ${t.title} from Your trips`)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
@@ -5160,6 +5199,9 @@ const OP = {
   theme: 'classic', // the look the traveler picked (onepage.js OP_THEMES), kept per user
   ready: false, // the traveler asked to plan or search (Kamal, 2026-11-22): only then does the first search start
   offered: '', // the brief the "ready to search" offer was said for (said once)
+  promise: false, // UX-2 (H9): the question asked now said "… and we'll start the search": answering it is the go-ahead
+  seen: new Set(), // UX-2 (H10): the steps the traveler has opened on this trip (the bar's next step is one not seen yet)
+  homeNote: '', // UX-2 (M5): the trip just left, said once on the first page ("Your Lisbon trip is saved in Your trips")
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
   themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
   gen: 0, // Home: bumped by every fresh start, so a reading still on its way can't bring the trip back
@@ -5198,6 +5240,7 @@ function opShell() {
     <section class="ophero" id="opHero" data-sec="hero">
       <h1 tabindex="-1">${esc(OP_COPY.headline)} <span>${esc(OP_COPY.headlineSub)}</span></h1>
       <p class="lede">${esc(OP_COPY.lede)}</p>
+      <p class="ophomenote" id="opHomeNote" hidden></p>
       <div class="opheroslot" id="opHeroSlot"></div>
     </section>
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
@@ -5209,6 +5252,8 @@ function opShell() {
     <div class="opbook" id="opBook" hidden></div>
     <div id="opmain" hidden></div>
   </div>`;
+  // UX-2 (H10): "Suggested for you: … Change" on Your plan opens that hotel step.
+  opById('sec-status').addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opsugg]') : null; if (b) opGoToStep(b.dataset.opsugg); });
   return opById('op');
 }
 
@@ -5242,6 +5287,13 @@ function opSetState(st) {
   // Home, start over: the first page rises back in (opacity and 8 px; none with reduced motion).
   if (st === 'empty' && OP.was && OP.was !== 'empty') calmRise(opById('opHero'), { from: 0.6 });
   OP.was = st;
+  // UX-2 (M5): the first page right after a trip says once, calmly, where that trip is kept (it never seems lost).
+  const note = opById('opHomeNote');
+  if (note) {
+    if (st !== 'empty') OP.homeNote = '';
+    note.hidden = !OP.homeNote;
+    note.innerHTML = OP.homeNote ? `Your ${esc(OP.homeNote)} is saved in <a href="#/trips">Your trips</a>.` : '';
+  }
   opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
   if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
@@ -5398,6 +5450,7 @@ function opThemeWidget(box) {
 
 function opMountWidget(box, kind) {
   if (kind === 'question') opQuestionWidget(box);
+  else if (kind === 'findplans') opFindPlansWidget(box);
   else if (kind === 'theme') opThemeWidget(box);
   else if (box) box.remove();
 }
@@ -5573,6 +5626,8 @@ function opAfterBrief() {
     const q = qs[0];
     const same = OP.asking && OP.asking.id === q.id && OP.asking.text === q.text;
     OP.asking = q;
+    // UX-2 (H9): the last question says "Pick a week and we'll start the search" (questionHtml's `last`): its answer is the go-ahead.
+    OP.promise = qs.length === 1 && BACKEND.canSearch(b).ok;
     if (!OP.asked.includes(q.id)) OP.asked.push(q.id);
     opDraw();
     askEndWidget('question');
@@ -5581,8 +5636,12 @@ function opAfterBrief() {
   }
   OP.asking = null;
   askEndWidget('question');
+  const promised = OP.promise;
+  OP.promise = false;
   const can = BACKEND.canSearch(b);
   if (!can.ok) { opDraw(); askSay([can.why, can.note].filter(Boolean).join(' ')); return; }
+  // UX-2 (H9): they answered the question that promised the search: the search starts, as it said.
+  if (promised && !OP.ready) { OP.ready = true; opSaveDraft(); }
   // Kamal's choice 2: the first search starts by itself once nothing is left to settle.
   const key = opBriefKey(b);
   if (S.searchState === 'running' && key === OP.autoKey) return;
@@ -5590,7 +5649,7 @@ function opAfterBrief() {
   // the trip is complete, so the page offers the search once; their go-ahead is the chat's plan_trip.
   if (!OP.ready) {
     opDraw();
-    if (OP.offered !== key) { OP.offered = key; opSaveDraft(); askSay(OP_COPY.readyOffer); }
+    if (OP.offered !== key) { OP.offered = key; opSaveDraft(); askEndWidget('findplans'); askSay(OP_COPY.readyOffer, { widget: 'findplans' }); }
     return;
   }
   OP.autoKey = key;
@@ -5602,7 +5661,7 @@ function opAfterBrief() {
  * Without one (the reload came before the server named the run): nothing is searched; a new search
  * waits for their go-ahead in words ("find plans": the chat's plan_trip).
  */
-const OP_RELOAD_ASK = 'The reload stopped your search before it began. Say "find plans" when you want me to search again.';
+const OP_RELOAD_ASK = 'The reload stopped your search before it began. Nothing was charged. Find plans when you are ready.';
 function opAfterReload(runId) {
   OP.asking = null;
   if (runId && BACKEND && typeof BACKEND.resume === 'function') { OP.autoKey = opBriefKey(S.brief); opResumeSearch(runId); return; }
@@ -5610,7 +5669,30 @@ function opAfterReload(runId) {
   OP.offered = opBriefKey(S.brief); // the offer below says it; the usual one isn't said again
   opSaveDraft();
   opDraw();
-  askSay(OP_RELOAD_ASK);
+  askEndWidget('findplans');
+  askSay(OP_RELOAD_ASK, { widget: 'findplans' });
+}
+
+/**
+ * UX-2 (H9): the go-ahead as a button in the chat, under the offer ("Find plans →"), never a phrase to type. A tap is
+ * the traveler's own: their words go in the conversation and the search starts (it is the page's one paid control here).
+ */
+function opFindPlansWidget(box) {
+  if (!box) return;
+  if (S.result || !S.brief || S.searchState === 'running' || opOpenQuestions(S.brief).length) { box.remove(); return; }
+  box.innerHTML = `<div class="opqgo"><button type="button" class="btn sm" data-opfind="1" data-paid="the search">${esc(OP_COPY.findPlans)} →</button></div>`;
+  const b = box.querySelector('[data-opfind]');
+  if (b) b.addEventListener('click', () => opFindPlansNow());
+}
+function opFindPlansNow() {
+  if (S.result || !S.brief || S.searchState === 'running') return;
+  ACT_GATE.until = 0; // the traveler's own tap
+  askEndWidget('findplans');
+  askEcho(OP_COPY.findPlans);
+  OP.ready = true;
+  OP.offered = '';
+  opSaveDraft();
+  opAfterBrief();
 }
 
 /** The trip's search key: the first search starts once per brief. */
@@ -5662,7 +5744,7 @@ function opAfterReply(actions, message, heard = '') {
   if ((actions || []).some((a) => a.type !== 'brief')) return;
   // Kamal (2026-11-22): a question (or small talk) gets its answer and nothing else: it is never read as an
   // answer to the trip check, and the open question is not asked again; its component stays under the reply.
-  if (!changed && heard && heard !== 'trip') { if (q && !S.result) askWidgetOnLast('question'); return; }
+  if (!changed && heard && heard !== 'trip') { if (q && !S.result) askWidgetOnLast('question'); else if (!q && !S.result && OP.offered && !OP.ready) askWidgetOnLast('findplans'); return; }
   if (q && !changed && message) { opFallbackAnswer(message); return; }
   if (q && q.ai && !OP.aiDone.includes(q.ai)) OP.aiDone.push(q.ai);
   opAfterBrief();
@@ -6040,7 +6122,7 @@ function opStatusLine() {
   if (S.relaxed.length) parts.push(relaxedNote(S.relaxed, S.brief));
   const hid = OP.arr ? OP.arr.hidden.filter((id) => opSecEl(id)) : [];
   if (hid.length) parts.push(OP_COPY.hidden(hid.map((id) => sectionName(id, opCityNames())).join(', ')));
-  return parts.map((p) => `<p class="opline">${esc(p)}</p>`).join('');
+  return parts.map((p) => `<p class="opline">${esc(p)}</p>`).join('') + (OP.chosen ? opSuggestedHtml() : '');
 }
 
 function opCityNames() {
@@ -6091,13 +6173,56 @@ function opMixWords(html, st) {
   return out;
 }
 
-/** UX-1 (H2): the step after this one, for the bar's button: { step, label } (a hotel step), or null at the last step. */
+/**
+ * UX-1 (H2), UX-2 (H10): the bar's button: { step, label } for a hotel step, or null for "See your plan". It goes to
+ * each hotel step the traveler hasn't opened yet (a pick made for them is never the reason to skip one: one tap on a
+ * flight used to turn it into "See your plan"); once every step was seen, to the plan whenever the picks make one.
+ * The steps bar still opens Your plan early; the plan then says which picks were made for them (opSuggestedHtml).
+ */
 function opNextStep(st) {
-  if (opLastStep(st)) return null;
   const cities = S.result.multi ? st.m.cities.map((c) => cityName(c.city)) : [cityName(S.brief.destination.value)];
-  const i = st.step === 'hotel' ? (st.city || 0) + 1 : 0;
-  if (!cities[i]) return null;
-  return { step: S.result.multi ? `hotel${i}` : 'hotel', label: `Continue to the ${cities[i]} hotel` };
+  const ids = opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => x.id);
+  const hs = cities.map((name, i) => ({ i, id: ids[i], step: S.result.multi ? `hotel${i}` : 'hotel', label: `Continue to the ${name} hotel` }));
+  const cur = st.step === 'hotel' ? (st.city || 0) : -1;
+  const seen = opSeenSteps();
+  const unseen = hs.filter((h) => h.i !== cur && !seen.has(h.id));
+  const next = unseen.find((h) => h.i > cur) || unseen[0];
+  if (next) return { step: next.step, label: next.label };
+  if (cur >= hs.length - 1) return null;
+  let ready = false;
+  try { ready = mixPicksReady(st); } catch { ready = false; }
+  return ready ? null : { step: hs[cur + 1].step, label: hs[cur + 1].label };
+}
+
+/**
+ * UX-2 (H10): the steps the traveler has opened on this trip (Flights is where it starts). Kept across its versions and
+ * across a new search that kept their picks (M1); a saved trip reopened was walked through before (all of them).
+ */
+function opSeenSteps() {
+  const key = S.versionOf || S.runId || '';
+  if (OP.seenFor !== key) {
+    const keep = Boolean(OP.seenFor) && OP.keepRefs && OP.keepRefs.size > 0;
+    if (!keep) OP.seen = new Set(['flights']);
+    if (!keep && S.reopened && S.result) for (const x of opSteps()) OP.seen.add(x.id);
+    OP.seenFor = key;
+  }
+  return OP.seen;
+}
+
+/**
+ * UX-2 (H10): on Your plan, a hotel the traveler never looked at is said to be ours, with the way to it: "Suggested
+ * for you: Pensão Rossio (Lisbon hotel). Change". Only for a step they haven't opened (the steps bar opens the plan early).
+ */
+function opSuggestedHtml() {
+  const p = OP.chosen ? currentPlan(OP.chosen) : null;
+  if (!p || !S.result) return '';
+  const seen = opSeenSteps();
+  const stays = (Array.isArray(p.stays) ? p.stays : [p.stay]).filter(Boolean);
+  return opSteps().filter((x) => x.id.startsWith('hotel:')).map((x, i) => {
+    const s = stays[i];
+    if (!s || seen.has(x.id)) return '';
+    return `<p class="opline opsugg">Suggested for you: <span class="strong">${esc(s.name)}</span> (${esc(x.name)}), our Recommended pick. <button type="button" class="ul" data-opsugg="${esc(x.id)}" aria-label="${esc(`Change the ${x.name}`)}">Change</button></p>`;
+  }).join('');
 }
 
 /** True at the last hotel step (the plan can be seen). */
@@ -6192,6 +6317,7 @@ function opGoToStep(step) {
   }
   st.step = target.id === 'flights' ? 'flight' : 'hotel';
   st.city = target.id === 'flights' ? 0 : target.city;
+  opSeenSteps().add(target.id); // UX-2 (H10)
   if (OP.chosen) {
     OP.chosen = null;
     if (S.runId) { const h = plansHash(S.runId); if (location.hash !== h) { location.hash = h; if (opFiresHashchange()) return was; } }
@@ -6203,8 +6329,43 @@ function opGoToStep(step) {
   // under the pinned strip with the next step right below it; back: the step that opened again.
   const forward = steps.findIndex((x) => x.id === target.id) > steps.findIndex((x) => x.id === was);
   const rows = [...document.querySelectorAll('#sec-plans .opfold')];
-  opScrollToPart(forward && rows.length ? rows[rows.length - 1] : document.querySelector('#mixWrap .mstep') || opSecEl('plans'));
+  const part = forward && rows.length ? rows[rows.length - 1] : document.querySelector('#mixWrap .mstep') || opSecEl('plans');
+  // UX-2 (M9): a hotel step lands with its first row's prices above the pinned bar, however it was opened.
+  if (target.id.startsWith('hotel:')) opLandHotelStep(part); else opScrollToPart(part);
   return was;
+}
+
+/**
+ * UX-2 (M9): every way into a hotel step (the bar, the steps bar, the chat, a reopened trip) lands it as Continue does:
+ * the first row's prices above the pinned bar, never scrolled past the step's own heading. One calm scroll.
+ * part: what the move would bring under the pinned strip (the row of the step just finished, or the step); null: no move.
+ */
+function opLandHotelStep(part, o = {}) {
+  const cur = window.scrollY || 0;
+  let base = o.from ?? cur;
+  if (part && part.getBoundingClientRect) {
+    const off = opPinned() + MOTION.gap;
+    const rc = part.getBoundingClientRect();
+    if (!(rc.top >= off - 1 && rc.top <= off + (window.innerHeight || 0) / 4)) base = Math.round(rc.top + cur - off);
+  }
+  const y = opFirstPricesY(base);
+  if (Math.abs(y - cur) >= 1) calmScrollTo(y);
+}
+/** The scroll (from `base` on) that shows the open hotel step's first prices above the pinned bar, up to its heading. */
+function opFirstPricesY(base) {
+  const step = document.querySelector('#mixWrap .mstep');
+  const price = document.querySelector('#mixWrap .mstep .mcard .mprice');
+  if (!step || !price || !price.getBoundingClientRect) return base;
+  const cur = window.scrollY || 0;
+  const vh = window.innerHeight || 0;
+  const bar = document.querySelector('.mixbar');
+  const br = bar && bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
+  const barTop = br && br.height ? Math.min(br.top, vh) : vh;
+  const pr = price.getBoundingClientRect();
+  if (!pr.height && !pr.top) return base; // no layout (tests): as before
+  const need = Math.round(pr.bottom + cur + 16 - barTop);
+  const most = Math.round(step.getBoundingClientRect().top + cur - (opPinned() + MOTION.gap));
+  return Math.max(base, Math.min(need, most));
 }
 
 /** What a step change replaces: the finished-step rows and the open step (backlog 3). */
@@ -7186,7 +7347,9 @@ function opOpenTrip(runId, hash) {
     OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
     noteTrip();
     const had = askOpenThread(thread); // the trip's thread as it was (this tab's, or the store's when newer)
+    VS.kept = null; // UX-2 (L11): "Kept your …" is said right after a switch, not when the trip opens again
     opRoute();
+    if (opState() === 'results' && opStepNow().startsWith('hotel:')) opLandHotelStep(null, { from: 0 }); // UX-2 (M9)
     if (!had) askSay(opOpenerLine(res.run), { opener: true });
   });
   return OP.opening;
@@ -7321,7 +7484,10 @@ function opStartOverNow(o) {
   clearTimers();
   if (OP.slowTimer) { clearTimeout(OP.slowTimer); OP.slowTimer = null; }
   Object.assign(S, { brief: null, result: null, runId: null, text: '', readText: null, intakeNote: '', searchState: 'idle', searchFail: null, searchMessage: '', relaxed: [], undo: [], swaps: {}, mix: null, nearby: null, priceChange: null, reopened: false, bookOpen: false, checkedAt: null });
-  Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '' });
+  Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '', promise: false, seen: new Set(), seenFor: null });
+  VS.kept = null; // UX-2 (L11)
+  // UX-2 (M5): the first page says once, calmly, where the trip just left is kept.
+  OP.homeNote = left ? (running ? '' : left.title) : '';
   opSaveDraft(); // no trip: the tab's draft goes
   const said = askFreshThread(!o.quiet);
   if (OP.left) OP.left.chat = said; // north-star #7: the search left running keeps the conversation that led to it
@@ -7473,6 +7639,10 @@ function opViewInfo() {
   out.trail = OP.trail.map((x) => (other(x) ? { place: `trip_${x.run}`, label: `${x.label} of your ${x.trip}` } : { place: x.place, label: x.label }));
   const versions = st === 'results' || st === 'plan' ? vsView() : null; // compare plans (#97)
   if (versions) out.versions = versions;
+  // UX-2 (H7, #100/#101): the nights at each hotel as the page shows them, so the chat says the page's numbers.
+  const nn = st === 'results' || st === 'plan' ? nightsNow(S.brief) : null;
+  if (nn && nn.one) out.stays = [{ city: cityName(S.brief.destination.value), nights: nn.one.nights, check_in: nn.one.check_in, check_out: nn.one.check_out }];
+  else if (nn && nn.two) out.stays = nn.two.cities.map((c, i) => ({ city: cityName(S.brief.cities[i].value), nights: c.nights, check_in: c.check_in, check_out: c.check_out }));
   return out;
 }
 
@@ -7701,7 +7871,7 @@ export function opAskHooks() {
       }
       if (OP.filters) Object.assign(picked, { flight_filters: OP.filters.flight_filters, hotel_filters: OP.filters.hotel_filters, hotel_sort: OP.filters.hotel_sort });
       // The trip check as it stands, so the model sees what is answered and never asks it again, and whether they asked to search.
-      const tripCheck = !S.result && S.brief ? { open: opOpenQuestions(S.brief).map((q) => ({ id: q.id, text: opQuestionText(q) })), answered: [...OP.answered], ready_to_search: OP.ready } : null;
+      const tripCheck = !S.result && S.brief ? { open: opOpenQuestions(S.brief).map((q) => ({ id: q.id, text: opQuestionText(q) })), answered: [...OP.answered], ready_to_search: OP.ready, ...(OP.promise && !OP.ready ? { answer_starts_search: true } : {}) } : null;
       // Round 2 (A): while the first search runs, the chat stays live; a trip change there is a
       // proposal, and the typed yes restarts the search (the running one is cancelled cleanly).
       const searching = st === 'searching';
@@ -7853,7 +8023,7 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set() });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set(), promise: false, seen: new Set(), seenFor: null, homeNote: '' });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   vsReset(null); Object.assign(VS, { running: 0, asked: new Set(), flips: 0 }); // compare plans: a fresh page has no versions
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
@@ -8014,7 +8184,14 @@ function vsTileAria(t) {
   return [t.label, t.sub, t.main, t.d ? `${t.d.replace('−', 'minus ').replace('+', 'plus ')}` : '', t.line].filter(Boolean).join(', ');
 }
 
+/** UX-2 (L9): versions in date order (then by place), however they were added; the one on screen is marked, not moved. */
+function vsInOrder(models) {
+  const key = (m) => `${m.start || (m.brief && m.brief.dates && m.brief.dates.start) || '9999'}|${m.dest || ''}|${m.id}`;
+  return [...models].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+}
+
 function vsStripHtml(models) {
+  models = vsInOrder(models);
   const onPlan = (models.find((m) => m.on) || {}).plan || null;
   const tiles = models.map((m) => {
     const t = tileModel({ ...m, total: m.total }, onPlan);
@@ -8029,6 +8206,7 @@ function vsStripHtml(models) {
 }
 
 function vsBoardHtml(models) {
+  models = vsInOrder(models);
   const m = boardModel(models.map((x) => ({ id: x.id, label: x.label, sub: x.sub, on: x.on, state: x.state, plan: x.plan, brief: x.brief, checkedAt: x.checkedAt })), { places: DATA.places, now: Date.now(), order: VS.rows || [] });
   const n = m.cols.length;
   const heads = m.cols.map((c) => {

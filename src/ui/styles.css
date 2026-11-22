@@ -1925,6 +1925,17 @@ body.askdock .page{margin-right:var(--ask-w)}
 .opsep{color:var(--ash);margin:0 var(--s-2)}
 .opstatus{margin-top:var(--s-3)}
 .opline{margin:0 0 var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+/* UX-2 (H10): a pick made for the traveler, said on Your plan with the way to change it */
+.opline.opsugg{color:var(--ink)}
+.opline.opsugg .strong{font-weight:500}
+.opline.opsugg .ul{margin-left:var(--s-1)}
+/* UX-2 (M4): what the total covers, its own line under "for two · $1,270 each" (the total aligns with the first) */
+.pbar .t small .tcov{display:block;margin-top:var(--s-1)}
+/* Below 1100 px the bar sits on the bottom chat (UX-1 H4: bar + chat ≤ 180 px): the price breakdown on the page says it */
+@media (max-width:68.74em){.pbar .t small .tcov{display:none}}
+/* UX-2 (M5): the trip just left, said once on the first page */
+.ophomenote{margin:var(--s-3) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.ophomenote a{color:var(--ink)}
 .opline .stop{margin-left:var(--s-2)}
 .opsteps{margin-top:var(--s-3)}
 .opsecs > .opsec{margin-top:var(--sect-gap);overflow-anchor:auto;min-width:0}

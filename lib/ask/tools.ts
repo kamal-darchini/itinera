@@ -30,7 +30,7 @@ import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
-import { versionLabel, searchesLine, VERSION_ROWS, VERSIONS_MAX, VERSION_BATCH_MAX } from '../../src/ui/versions.js';
+import { versionLabel, versionsAsk, VERSION_ROWS, VERSIONS_MAX, VERSION_BATCH_MAX } from '../../src/ui/versions.js';
 
 export const MAX_TOOL_CALLS = 4;
 /** A proposed search waits this long for the traveler's yes. */
@@ -72,6 +72,8 @@ export type ToolCtx = {
   searchesLeft: number;
   /** Compare plans (#97): version searches left today (ITINERA_VERSIONS_PER_DAY). */
   versionsLeft?: number;
+  /** UX-2 (H6): the versions the previous reply proposed, still waiting for the traveler's yes (a follow-up adds to them). */
+  waitingVersions?: VersionAdd[] | null;
   /** The proposal_id of the previous reply, if it proposed a search (from the tab), and the chat's changes. */
   lastProposalId: string;
   changes: Change[];
@@ -532,6 +534,18 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
 
 const propId = (id: string) => `askprop_${id}`;
 
+/**
+ * UX-2 (H6): the versions still waiting for the traveler's yes (the previous reply's proposal), so a follow-up
+ * ("and the week after too") adds to them instead of replacing them. Unused, fresh, a versions proposal; else null.
+ */
+export async function waitingVersions(store: Store, id: string, now: number): Promise<VersionAdd[] | null> {
+  if (!id) return null;
+  let p: Proposal | null = null;
+  try { const snap = await store.getResult(propId(id)); p = snap ? snapshotResult(snap) : null; } catch { p = null; }
+  if (!p || p.id !== id || p.used || now - p.at > PROPOSAL_TTL_MS || !Array.isArray(p.versions) || !p.versions.length) return null;
+  return p.versions;
+}
+
 /** The server's own reasons a trip can't be searched (lib/validate.ts), in plain words for the model to pass on. */
 const BLOCK_WORDS: Record<string, string> = {
   'nights per city missing': 'the nights in each city are not set',
@@ -566,9 +580,27 @@ const blocked = (why: string) => `That would leave the trip unsearchable: ${why}
 /** Brief fields that change only what the page shows, never what a search finds: they apply at once, also after the search. */
 const FREE_FIELDS = ['pref:seats'];
 
+/**
+ * Decision #101: "nights" are the model's to read. Nights at the hotel ("5 nights in Lisbon", hotel_nights) count from
+ * the day they land, which the page knows once the flights are on screen (view.stays): code sets the return day from it.
+ * Before the flights (no landing day yet) they are nights away from the start. A 2-city trip says nights per city
+ * (city_nights, already hotel nights). An end date the model gave wins.
+ */
+export function hotelNightsInput(c: ToolCtx, input: any): any {
+  const n = input && Number.isInteger(input.hotel_nights) ? input.hotel_nights : -1;
+  if (n < 1 || n > 30 || (Array.isArray(c.brief?.cities) && c.brief.cities.length > 1)) return input;
+  if (typeof input.end === 'string' && input.end) return input;
+  const stays = c.view && Array.isArray(c.view.stays) ? c.view.stays : [];
+  const start = typeof input.start === 'string' && input.start ? input.start : c.brief?.dates?.start;
+  const land = stays.length === 1 && stays[0].check_in && !input.start ? stays[0].check_in : start;
+  if (!land) return { ...input, nights: n };
+  return { ...input, nights: -1, end: addDays(land, n) };
+}
+
 async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.propose_brief_change;
   if (!c.brief || !c.brief.destination) return err(c.onePage ? 'There is no trip yet to change. If they want one planned, call plan_trip; otherwise answer in words.' : 'There is no trip yet to change. Ask the traveler to write their trip on Home first.', label);
+  input = hotelNightsInput(c, input);
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).
@@ -630,7 +662,8 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
     // Compare plans (#97): the versions named in the proposal, each a normal search of its own brief (≤ 2 at once on the page).
     if (c.searchesLeft < p.versions.length || (c.versionsLeft ?? Infinity) < p.versions.length) return err("Today's search limit wouldn't cover these versions; it resets at midnight UTC. Nothing was searched.", label);
     c.actions.push({ type: 'versions', do: 'add', what: p.chips.join('; '), add: p.versions, proposal_id: id });
-    return { label, content: { started: true, versions: p.chips, note: 'The page adds the versions beside this trip now and searches them; the trip on screen stays as it is. Say so in one sentence.' } };
+    // UX-2 (H6): the reply may claim exactly these (versions_said, checked in code), never one more.
+    return { label, content: { started: true, versions: p.versions.map((v) => ({ label: v.label, sub: v.sub, start: v.start, end: v.end })), note: `The page adds ${p.versions.length === 1 ? 'this version' : `these ${p.versions.length} versions`} beside this trip now and searches ${p.versions.length === 1 ? 'it' : 'them'}; the trip on screen stays as it is. Say so in one sentence, naming exactly ${p.versions.length === 1 ? 'it' : 'these'}; versions_said = exactly these.` } };
   }
   if (p.act && p.act.length) {
     // A control that costs money (Check prices again, a cabin's fares …): the page presses it now, as the traveler would.
@@ -655,9 +688,15 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const named = (x: any) => `${x.label}${x.sub ? ` (${String(x.sub).toLowerCase()})` : ''}`;
   const what = String(input.do || '');
   if (what === 'add') {
-    const items = (Array.isArray(input.add) ? input.add : []).slice(0, VERSION_BATCH_MAX + 1);
-    if (!items.length) return err('Say the dates (or the place) of each version to add.', label);
-    if (items.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
+    const asked = (Array.isArray(input.add) ? input.add : []).slice(0, VERSION_BATCH_MAX + 1);
+    // UX-2 (H6): versions still waiting for a yes stay in the proposal ("…the week after too": one proposal names
+    // both), unless the traveler's words replace them (the model says so: keep_waiting false). Code merges them.
+    const waiting = input.keep_waiting === false ? [] : (c.waitingVersions || []);
+    const fromWaiting = waiting.map((w) => ({ start: w.start, end: w.end, destination_city: w.dest && w.dest !== c.brief.destination?.value ? w.dest : '' }));
+    const key = (x: any) => `${x.start}|${x.end}|${x.destination_city || ''}`;
+    const items = [...fromWaiting, ...asked.filter((x: any) => !fromWaiting.some((w) => key(w) === key({ start: String(x?.start || ''), end: String(x?.end || ''), destination_city: String(x?.destination_city || '').trim() })))];
+    if (!asked.length) return err('Say the dates (or the place) of each version to add.', label);
+    if (items.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions${fromWaiting.length ? ` (${fromWaiting.length} already wait for their yes: ${waiting.map((w) => w.label).join(', ')})` : ''}. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
     const have = Math.max(1, list.length);
     if (have + items.length > VERSIONS_MAX) {
       const drop = list.filter((x: any) => !x.on_screen).map(named);
@@ -678,14 +717,18 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
       const t = { start: String(r.brief.dates?.start || ''), end: String(r.brief.dates?.end || ''), dest: String(r.brief.destination?.value || '') };
       const placeName = cityName(c.data.places, t.dest).toLowerCase();
       const same = list.find((x: any) => x.dates === `${t.start} to ${t.end}` && (!x.place || String(x.place).toLowerCase() === placeName));
-      if (same || out.some((x) => x.start === t.start && x.end === t.end && x.dest === t.dest)) return err(`${same ? named(same) : 'That'} is already a version of this trip. Say "go with ${same ? same.label : 'it'}" to see it, or name other dates.`, label);
+      if (same) return err(`${named(same)} is already a version of this trip. Say "go with ${same.label}" to see it, or name other dates.`, label);
+      if (out.some((x) => x.start === t.start && x.end === t.end && x.dest === t.dest)) continue; // named twice (or already waiting): once
       const l = versionLabel(c.brief, r.brief, c.data.places);
       out.push({ ops, label: l.label, sub: l.sub, start: t.start, end: t.end, dest: t.dest });
     }
+    if (out.length > VERSION_BATCH_MAX) return err(`One yes covers up to ${VERSION_BATCH_MAX} new versions. Ask which ${VERSION_BATCH_MAX} to search first.`, label);
+    if (have + out.length > VERSIONS_MAX) return err(`This trip has ${have} version${have === 1 ? '' : 's'}; at most ${VERSIONS_MAX} fit side by side, so ${out.length} more would be too many. Nothing was searched. Ask which to search${list.length > 1 ? ', or which to drop first' : ''}.`, label);
     const id = randomUUID();
     const at = c.now ? c.now() : Date.now();
     const left = Math.min(c.searchesLeft, c.versionsLeft ?? c.searchesLeft);
-    const note = searchesLine(out.length, Math.max(0, left - out.length));
+    // UX-2 (M10): the page's own question under the reply: what a yes adds beside the trip, and what it runs.
+    const note = versionsAsk(out.map((x) => x.label), Math.max(0, left - out.length));
     const p: Proposal = { id, chips: out.map((x) => `${x.label}${x.sub && x.sub !== 'Same dates' ? `, ${x.sub.toLowerCase()}` : ''}`), ops: [], run_id: c.runId, at, used: false, versions: out, note };
     try {
       await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
@@ -699,7 +742,8 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
         proposal_id: id,
         versions: out.map((x) => ({ label: x.label, sub: x.sub, dates: fmtDateRange(x.start, x.end), ...(x.dest !== c.brief.destination?.value ? { place: cityName(c.data.places, x.dest) } : {}) })),
         new_searches: out.length, searches_left_today: left,
-        note: `Nothing is searched yet. Name each version in words (its dates, and the place if it changes), say it sits next to the trip on screen, and ask whether to search ${out.length === 1 ? 'it' : 'them'}. The page adds the line "${note}" under your reply. If their next message says yes, call run_search with this proposal_id.`,
+        ...(c.waitingVersions && c.waitingVersions.length && input.keep_waiting !== false ? { kept_waiting: c.waitingVersions.map((w) => w.label) } : {}),
+        note: `Nothing is searched yet. In one or two sentences name every version above (its dates, and the place if it changes; all of them, the ones that were already waiting too) and say they sit next to the trip on screen, which stays as it is. Don't ask the question yourself and never say "search again": the page adds its own question under your reply ("${note}"). versions_said = exactly these versions. If their next message says yes, call run_search with this proposal_id.`,
       },
     };
   }

@@ -9,12 +9,13 @@
 // the trade-off in the chat (checked like every AI line).
 
 import { fmtMoney, fmtDateRange, fmtDay, fmtDuration, fmtAge, nightsBetween, fmtShortDate } from '../curation/time.js';
+import { landDate } from '../curation/nights.js';
 
 export const VERSIONS_MAX = 4;
 export const VERSION_BATCH_MAX = 3;
 /** The board's rows the AI may order (all are drawn; an unknown or missing key keeps the default order). */
 export const VERSION_ROWS = ['total', 'dates', 'flight_out', 'flight_back', 'hotel', 'split', 'cancel', 'checked'];
-export const VERSION_ROW_NAMES = { total: 'Total', dates: 'Dates', flight_out: 'Flights out', flight_back: 'Flights back', hotel: 'Hotel', split: 'Flights · hotel', cancel: 'Cancellation', checked: 'Prices checked' };
+export const VERSION_ROW_NAMES = { total: 'Total', dates: 'Dates', flight_out: 'Flights out', flight_back: 'Flights back', hotel: 'Hotel', split: 'Flights and hotel', cancel: 'Cancellation', checked: 'Prices checked' };
 export const VERSION_COPY = {
   board: 'Side by side',
   close: 'Close',
@@ -136,7 +137,7 @@ export function versionPlan(result, brief, picks) {
   return { flights, stays, total, per: Math.round(total / vrParty(brief)), kept: { flight: allF, hotel: keptH }, basis: vrBasisText(allF, keptH) };
 }
 function vrBasisText(f, h) {
-  if (f && h) return 'Your picks, moved';
+  if (f && h) return 'Same picks, new dates'; // UX-2 (L10)
   if (h) return 'Your hotel · new flights';
   if (f) return 'Your flights · new hotel';
   return 'Recommended';
@@ -219,7 +220,9 @@ export function boardModel(cols, o = {}) {
   // A version with no plan (searching, no plans fit, couldn't search) says so once, in its total; its other cells stay empty.
   const cell = (c, f, say = false) => (c.plan ? f(c) : { main: say ? (c.state === 'searching' ? VERSION_COPY.searching : c.state === 'empty' ? VERSION_COPY.noPlans : c.state === 'failed' ? VERSION_COPY.failed : '') : '', sub: say && c.state === 'failed' ? VERSION_COPY.failedSub : '', key: `none:${c.id}`, none: true });
   rows.total = cols.map((c) => cell(c, (x) => ({ main: fmtMoney(x.plan.total), sub: `${fmtMoney(x.plan.per)} each`, key: String(Math.round(x.plan.total)), d: x.on || !onPlan ? '' : deltaText(x.plan.total - onPlan.total), up: Boolean(onPlan && x.plan.total > onPlan.total), n: x.plan.total }), true));
-  rows.dates = cols.map((c) => { const t = vrTripOf(c.brief); return { main: t.start ? `${fmtDay(t.start)} → ${fmtDay(t.end)}` : 'Not set', sub: vrPlural(t.nights, 'night'), key: `${t.start}|${t.end}` }; });
+  // UX-2 (H8, decision #100): the dates you fly, and the nights at the hotel as the summary says them ("6 nights in
+  // Lisbon · land Sat Oct 2"; 2 cities: each city's), never the 7 of the days away (the board said 7 under a 6).
+  rows.dates = cols.map((c) => { const t = vrTripOf(c.brief); const n = vrHotelNights(c, o.places); return { main: t.start ? `${fmtDay(t.start)} → ${fmtDay(t.end)}` : 'Not set', sub: n ? n.text : `${vrPlural(t.nights, 'night')} away`, key: `${t.start}|${t.end}|${n ? n.text : ''}` }; });
   if (cols.some((c) => c.brief && c.brief.destination && on.brief && on.brief.destination && c.brief.destination.value !== on.brief.destination.value)) {
     rows.place = cols.map((c) => { const t = vrTripOf(c.brief); const name = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + '); return { main: name || 'Not set', sub: '', key: t.dest }; });
   }
@@ -233,7 +236,7 @@ export function boardModel(cols, o = {}) {
     const stars = s[0] && vrFin(s[0].stars) ? `${s[0].stars}★` : '';
     return { main: [s.map((y) => y.name).join(' + '), ...(s.length === 1 ? [stars, r !== null ? String(r) : ''] : [])].filter(Boolean).join(' · '), sub: s.length === 1 && w !== null ? `${w} min to ${(c.brief && c.brief.anchor && c.brief.anchor.value) || 'the centre'}` : '', key: s.map(versionHotelKey).join('|'), rating: r, walk: w };
   }));
-  rows.split = cols.map((c) => cell(c, (x) => { const fl = x.plan.flights.reduce((t, f) => t + f.total, 0); const st = x.plan.stays.reduce((t, s) => t + s.total, 0); return { main: `${fmtMoney(fl)} · ${fmtMoney(st)}`, sub: '', key: `${Math.round(fl)}|${Math.round(st)}` }; }));
+  rows.split = cols.map((c) => cell(c, (x) => { const fl = x.plan.flights.reduce((t, f) => t + f.total, 0); const st = x.plan.stays.reduce((t, s) => t + s.total, 0); return { main: `Flights ${fmtMoney(fl)} · ${x.plan.stays.length > 1 ? 'Hotels' : 'Hotel'} ${fmtMoney(st)}`, sub: '', key: `${Math.round(fl)}|${Math.round(st)}` }; })); // UX-2 (L10): each part named
   rows.cancel = cols.map((c) => cell(c, (x) => ({ main: vrCancelText(x.plan.stays), sub: '', key: vrCancelText(x.plan.stays) })));
   rows.checked = cols.map((c) => { const t = Date.parse(c.checkedAt || ''); const m = vrFin(t) ? Math.max(0, (now - t) / 60000) : NaN; const v = vrFin(m) ? (m < 1 ? 'Just now' : `${fmtAge(m)} ago`) : ''; return { main: v, sub: '', key: v || `none:${c.id}`, none: !v }; });
 
@@ -269,6 +272,29 @@ export function boardModel(cols, o = {}) {
   const common = b ? [vrPartyWords(b), vrCabinWord(b), 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
   return { cols: cols.map((c) => ({ id: c.id, label: c.label, sub: c.on ? VERSION_COPY.onScreen : c.sub, basis: c.on ? 'Your picks' : c.plan ? c.plan.basis : '', on: Boolean(c.on), state: c.state })), rows: shown, same: [...common, ...sameIn] };
 }
+/**
+ * UX-2 (H8): a version's nights at the hotel for its plan (#100: from the day you land), in the summary's words:
+ * 1 city "6 nights in Lisbon · land Sat Oct 2" (the landing only when it is after the day you leave); 2 cities
+ * "Lisbon 3 nights · Porto 3 nights". null when the version has no plan yet (it says nights away instead).
+ */
+function vrHotelNights(c, places) {
+  const p = c && c.plan;
+  if (!p || !Array.isArray(p.stays) || !p.stays.length) return null;
+  const b = c.brief || {};
+  const n = (s) => (Number.isInteger(s && s.nights) ? s.nights : s && s.check_in_date && s.check_out_date ? nightsBetween(s.check_in_date, s.check_out_date) : null);
+  if (p.stays.length > 1) {
+    const cities = Array.isArray(b.cities) ? b.cities.map((x) => vrCityName(places, x.value)) : [];
+    if (p.stays.some((s) => n(s) === null)) return null;
+    return { nights: p.stays.reduce((t, s) => t + n(s), 0), text: p.stays.map((s, i) => `${cities[i] || s.name} ${vrPlural(n(s), 'night')}`).join(' · ') };
+  }
+  const k = n(p.stays[0]);
+  if (k === null) return null;
+  const land = landDate(p.flights && p.flights[0]);
+  const out = b.dates && b.dates.start;
+  const city = vrCityName(places, b.destination && b.destination.value);
+  return { nights: k, text: `${vrPlural(k, 'night')}${city ? ` in ${city}` : ''}${land && out && land > out ? ` · land ${fmtDay(land)}` : ''}` };
+}
+
 const vrPartyWords = (b) => {
   const t = (b && b.travelers) || {};
   const kids = (t.children || []).length;
@@ -295,7 +321,9 @@ export function versionsDigest(list, onId, o = {}) {
     const t = vrTripOf(v.brief);
     const p = v.plan;
     const out = { id: v.id, label: v.label, sub: v.sub, state: v.state, on_screen: v.id === onId };
-    if (t.start) Object.assign(out, { dates: `${t.start} to ${t.end}`, nights: t.nights });
+    // UX-2 (H7, H8): the nights the chat says are the hotel nights the board and the summary show (#100).
+    const hn = vrHotelNights({ plan: p, brief: v.brief }, o.places);
+    if (t.start) Object.assign(out, { dates: `${t.start} to ${t.end}` }, hn ? { nights: hn.nights } : {});
     if (t.dest) out.place = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + ');
     if (p) {
       Object.assign(out, { total: Math.round(p.total), total_per_person: p.per, basis: p.basis });
@@ -309,7 +337,25 @@ export function versionsDigest(list, onId, o = {}) {
   });
 }
 
-/** "2 new searches · 96 left today" (code-made, under the chat's proposal). */
+/** "2 new searches · 96 left today" (the older line; the proposal now says versionsAsk). */
 export function searchesLine(n, left) {
   return `${vrPlural(n, 'new search').replace('searchs', 'searches')}${vrFin(left) ? ` · ${left} left today` : ''}`;
+}
+
+/** UX-2 (M10): today's searches are only said when few are left (a count of 30 reads like a quota or a bill). */
+export const VERSIONS_FEW_LEFT = 5;
+
+/** "Sep 28 – Oct 5", "Sep 28 – Oct 5 and Oct 8 – 15", "A, B and C". */
+const vrAnd = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/**
+ * UX-2 (M10): the code-made question under a versions proposal: what a yes adds, beside the trip (never "search
+ * again", which reads like replacing it), and what it runs. labels: each version's label ("Sep 28 – Oct 5", or a
+ * place); left: the searches still possible today after these. "Add Sep 28 – Oct 5 to compare? This runs one more
+ * search." · "Add Sep 28 – Oct 5 and Oct 8 – 15 to compare? This runs 2 more searches (3 left today after that)."
+ */
+export function versionsAsk(labels, left) {
+  const n = labels.length;
+  const few = vrFin(left) && left <= VERSIONS_FEW_LEFT ? ` (${left} left today after ${n === 1 ? 'it' : 'that'})` : '';
+  return `Add ${vrAnd(labels)} to compare? This runs ${n === 1 ? 'one more search' : `${n} more searches`}${few}.`;
 }

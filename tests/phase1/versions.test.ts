@@ -73,7 +73,7 @@ test('AC-V1 · "what if we leave 3 days earlier and come back 3 days earlier?" i
   assert.equal(r.status, 200);
   assert.ok(r.body.proposal, 'a proposal');
   assert.deepEqual(r.body.proposal.chips, ['Oct 1 – 8, 3 days earlier']);
-  assert.match(r.body.proposal.note, /^1 new search · \d+ left today$/);
+  assert.equal(r.body.proposal.note, 'Add Oct 1 – 8 to compare? This runs one more search.', 'UX-2 (M10): what a yes adds beside the trip; no quota while many are left');
   assert.deepEqual(r.body.actions, [], 'nothing applied before the yes');
   const before = await searches(store);
   assert.equal(before, 1, 'only the first search ran (none for the version)');
@@ -94,7 +94,7 @@ test('AC-V1 · "what if we leave 3 days earlier and come back 3 days earlier?" i
 test('AC-V3 · "compare the week before and the week after" is one proposal with 2 versions; one yes covers both', async () => {
   const { r, store } = await ask({ message: 'compare the week before and the week after', script: [{ tools: [add({ start: '2027-09-27', end: '2027-10-04' }, { start: '2027-10-11', end: '2027-10-18' })] }, { reply: 'Two new searches, next to this plan. Search both?', said: 'version' }] });
   assert.deepEqual(r.body.proposal.chips, ['Sep 27 – Oct 4, the week before', 'Oct 11 – 18, the week after']);
-  assert.match(r.body.proposal.note, /^2 new searches · /);
+  assert.equal(r.body.proposal.note, 'Add Sep 27 – Oct 4 and Oct 11 – 18 to compare? This runs 2 more searches.');
   const yes = await ask({ store, message: 'yes, both', last: r.body.proposal.id, script: [{ tools: [{ name: 'run_search', input: { proposal_id: r.body.proposal.id } }] }, { reply: 'Searching both now.', said: 'search' }] });
   assert.equal(yes.r.body.actions[0].add.length, 2);
 });
@@ -169,7 +169,7 @@ const EVALS: [string, any, (r: any, res: any) => void][] = [
   ['same plan the week after', add({ start: '2027-10-11', end: '2027-10-18' }), (r) => assert.deepEqual(r.body.proposal.chips, ['Oct 11 – 18, the week after'])],
   ['and Porto instead?', add({ start: '2027-10-04', end: '2027-10-11', destination_city: 'Porto' }), (r) => assert.deepEqual(r.body.proposal.chips, ['Porto'])],
   ['compare the week before and the week after', add({ start: '2027-09-27', end: '2027-10-04' }, { start: '2027-10-11', end: '2027-10-18' }), (r) => assert.equal(r.body.proposal.chips.length, 2)],
-  ['what if we leave a few days earlier?', add({ start: '2027-10-01', end: '2027-10-08' }), (r) => assert.match(r.body.proposal.note, /^1 new search/)],
+  ['what if we leave a few days earlier?', add({ start: '2027-10-01', end: '2027-10-08' }), (r) => assert.equal(r.body.proposal.note, 'Add Oct 1 – 8 to compare? This runs one more search.')],
   ['side by side', { name: 'versions', input: { do: 'board' } }, (r) => assert.equal(r.body.actions[0].do, 'board')],
   ['which is cheaper?', { name: 'versions', input: { do: 'board', rows: ['total'] } }, (r) => assert.deepEqual(r.body.actions[0].rows, ['total'])],
   ['go with the later dates', { name: 'versions', input: { do: 'choose', version: 'v1' } }, (r) => assert.equal(r.body.actions[0].version, 'v1')],

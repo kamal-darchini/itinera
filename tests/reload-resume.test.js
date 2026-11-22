@@ -120,7 +120,7 @@ test('A reload before the server named the run searches nothing; the typed yes (
     assert.equal(again.searches.length, 0, 'no search on the reload');
     assert.equal(again.resumes.length, 0);
     assert.equal(state(), 'asking');
-    assert.match(turns().at(-1), /The reload stopped your search before it began\. Say "find plans" when you want me to search again\./);
+    assert.match(turns().at(-1), /The reload stopped your search before it began\. Nothing was charged\. Find plans when you are ready\./);
     send('find plans');
     await until(() => again.searches.length === 1, 'the yes searches');
     await tick(20);

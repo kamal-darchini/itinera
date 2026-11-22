@@ -160,7 +160,7 @@ test('Your trips: compare two saved trips by ticks; "remove this trip" without t
   const two = twoCity();
   let step = '';
   const x = start('#/trips', { trips: [[RUN, one], [RUN2, two]], script: (body) => {
-    if (/compare/.test(body.message)) return reply('Comparing your two trips.', [act('Compare', [{ ref: refOf(body, /^Compare \(Seattle → Lisbon · Oct/), op: 'toggle' }, { ref: refOf(body, /^Compare \(Seattle → Lisbon · Mar/), op: 'toggle' }])]);
+    if (/compare/.test(body.message)) return reply('Comparing your two trips.', [act('Compare', [{ ref: refOf(body, /^Compare trips \(Seattle → Lisbon · Oct/), op: 'toggle' }, { ref: refOf(body, /^Compare trips \(Seattle → Lisbon · Mar/), op: 'toggle' }])]);
     if (/sneak/.test(body.message)) return reply('Removed.', [act('Remove', [{ ref: refOf(body, /^Remove Seattle → Lisbon · Oct/) }])]);
     if (/remove/.test(body.message)) return reply('Removed it.', [act('Remove', [{ ref: refOf(body, /^Remove Seattle → Lisbon · Oct/) }], { confirmed: true })]);
     step = 'clear';

@@ -233,8 +233,22 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
     await page.evaluate(() => window.scrollTo(0, 600));
     await check(page, 'flights-down', tag, report);
     await openFold(page, 'flights-open', tag, report);
+    // UX-2 (H10): Your plan straight from Flights (the steps bar) says the hotel was ours ("Suggested for you: … Change").
+    const early = page.locator('.opprog [data-opstep="plan"]');
+    if (await early.count()) {
+      await early.click(); await page.waitForTimeout(1200);
+      if ((await state(page)) === 'plan') {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await check(page, 'plan-suggested', tag, report);
+        const change = page.locator('#sec-status [data-opsugg]').first();
+        if (await change.count()) await change.click(); else await page.locator('.opprog [data-opstep="flights"]').click();
+        await page.waitForTimeout(1000);
+      }
+    }
     // UX-1 (H2): the bar's button is the next step ("Continue to the Lisbon hotel →", then "See your plan →").
+    // UX-2: "Change" on the plan opened the hotel step: measured as it lands.
     let hotelSeen = false;
+    if ((await state(page)) === 'results' && (await page.locator('#mixWrap .hcard').count())) { hotelSeen = true; await check(page, 'hotel', tag, report); }
     for (let i = 0; i < 6 && (await state(page)) === 'results'; i++) {
       const review = page.locator('#mixReview');
       if ((await review.count()) && (await review.isEnabled())) {
@@ -254,6 +268,9 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
       const H = await page.evaluate(() => document.documentElement.scrollHeight);
       const vh = await page.evaluate(() => innerHeight);
       for (let y = vh - 160, k = 1; y < H; y += vh - 160, k++) { await page.evaluate((yy) => window.scrollTo(0, yy), y); await check(page, `plan-${k}`, tag, report); }
+      // UX-2 (M5): Home right after the trip says where it is kept, over the first page's art.
+      const home = page.locator('#opHome');
+      if (await home.count()) { await home.click(); await waitState(page, ['empty'], 8000); await page.waitForTimeout(900); await check(page, 'home-after-trip', tag, report); }
     }
   }
   await ctx.close();

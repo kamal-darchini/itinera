@@ -64,7 +64,7 @@ export function weekOptions(dates, today) {
   const tomorrow = addDays(today, 1);
   return starts.filter((s) => s >= tomorrow).map((start) => {
     const end = addDays(start, nights);
-    return { start, end, label: fmtDateRange(start, end), sub: `${DP_DAY_SHORT[dpDate(start).getUTCDay()]} to ${DP_DAY_SHORT[dpDate(end).getUTCDay()]} · ${nights} nights` };
+    return { start, end, label: fmtDateRange(start, end), sub: `${DP_DAY_SHORT[dpDate(start).getUTCDay()]} to ${DP_DAY_SHORT[dpDate(end).getUTCDay()]} · ${nights} nights away` }; // UX-2 (H8): the days you fly; the hotel nights come with the flights (#100)
   });
 }
 
@@ -72,7 +72,7 @@ export function weekOptions(dates, today) {
 export function weeksHeader(dates, today) {
   const w = dateWindow(dates, today);
   const { nights, guess } = panelNights(dates);
-  return w ? `From “${w.quote}” · ${nights} nights${guess ? ' (our guess)' : ''}` : '';
+  return w ? `From “${w.quote}” · ${nights} nights away${guess ? ' (our guess)' : ''}` : '';
 }
 
 // ---- Calendar ----------------------------------------------------------------------
@@ -98,7 +98,7 @@ export const calendarEnd = (sel) => sel.end || sel.proposed || null;
 export function calendarStatus(sel, hover) {
   if (!sel.start) return 'Tap the day you leave.';
   if (sel.error === 'cap') return `Up to ${DP_MAX_NIGHTS} nights for now.`;
-  const range = (end) => `${dpShort(sel.start)} – ${dpShort(end)} · ${nightsBetween(sel.start, end)} nights`;
+  const range = (end) => `${dpShort(sel.start)} – ${dpShort(end)} · ${nightsBetween(sel.start, end)} nights away`; // UX-2 (H8)
   if (sel.end) return range(sel.end);
   if (hover && hover > sel.start && nightsBetween(sel.start, hover) <= DP_MAX_NIGHTS) return range(hover);
   if (sel.proposed) return `${range(sel.proposed)}. Tap another day to change the return.`;

@@ -430,7 +430,7 @@ export function windowWeeks(window, nights, today) {
   return starts.filter((s) => s >= tomorrow).map((start) => {
     const end = addDaysIso(start, n);
     const endLabel = end.slice(5, 7) === start.slice(5, 7) ? `${Number(end.slice(8))}` : `${MONTH_SHORT[Number(end.slice(5, 7)) - 1]} ${Number(end.slice(8))}`;
-    return { value: { start, end }, label: `${MONTH_SHORT[Number(start.slice(5, 7)) - 1]} ${Number(start.slice(8))} – ${endLabel}`, sub: `${dow(start)} to ${dow(end)} · ${n} nights` };
+    return { value: { start, end }, label: `${MONTH_SHORT[Number(start.slice(5, 7)) - 1]} ${Number(start.slice(8))} – ${endLabel}`, sub: `${dow(start)} to ${dow(end)} · ${n} nights away` }; // UX-2 (H8): the days you fly (hotel nights come with the flights)
   });
 }
 

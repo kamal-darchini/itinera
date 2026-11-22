@@ -142,7 +142,8 @@ export function remoteBackend({ sample, data, timing = null }) {
       const ai = typeof location !== 'undefined' && new URLSearchParams(location.search).get('layout') === 'ai';
       // Roadmap #1: fresh skips the saved result of the same search ("Check prices again").
       // Roadmap #23: with it, the run on screen and the kept pair, for the price compare (0 calls).
-      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}), ...(opts.fresh ? { fresh: true, ...(opts.compareTo ? { compare_to: opts.compareTo, pick: opts.pick || null } : {}) } : {}) });
+      // Compare plans (#97): a version of the trip (its limits are checked on the server; its AI layout waits for its first opening).
+      const res = await postJson('/api/search', { brief, relaxations: opts.relaxations || [], ...(ai ? { layout: 'ai' } : {}), ...(opts.fresh ? { fresh: true, ...(opts.compareTo ? { compare_to: opts.compareTo, pick: opts.pick || null } : {}) } : {}), ...(opts.version ? { version: { trip: opts.version.trip, id: opts.version.id } } : {}) });
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -233,6 +234,42 @@ export function remoteBackend({ sample, data, timing = null }) {
         return { ok: res.ok, status: res.status };
       } catch {
         return { ok: false, status: 0 };
+      }
+    },
+
+    /**
+     * Compare plans (#97): the trip's versions (GET /api/runs/<trip>/versions, the owner's only). A read only.
+     * → { ok: true, versions, chosen, at } | { ok: false, status }. Never throws.
+     */
+    async loadVersions(trip) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(trip)}/versions`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        return res.ok && Array.isArray(body.versions) ? { ok: true, versions: body.versions, chosen: body.chosen || null, at: Number(body.at) || 0 } : { ok: false, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
+    /** Compare plans (#97): keep the trip's versions (POST /api/runs/<trip>/versions { versions, chosen, at }). Never throws. */
+    async saveVersions(trip, body) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(trip)}/versions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        return { ok: res.ok, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
+    /**
+     * Compare plans (#97, AC-V12): a version's AI layout and arrangement, when it is first opened (POST /api/runs/<run>/layout).
+     * Once per run (≈ $0.002 of Anthropic). → { ok: true, layout, result } | { ok: false }. Never throws.
+     */
+    async layoutLater(runId) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/layout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+        const body = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true, layout: body.layout || null, result: body.result ? withStaysFor(body.result) : null } : { ok: false };
+      } catch {
+        return { ok: false };
       }
     },
 

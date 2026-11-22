@@ -5,7 +5,7 @@
 // without carrying data-paid (so a new paid button can't ship unmarked), and checks the refs are stable.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onePageTestStart } from '../src/ui/app.js';
+import { onePageTestStart, versionsTestSeed } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { pageControls, findControl, actVisible, actPerform, actKind, actEffect } from '../src/ui/act.js';
@@ -74,6 +74,22 @@ const toPlan = () => { while (document.querySelector('#mixWrap [data-step]')) cl
 /** A trip reopened 3 days after its search, on its plan: the stale line offers Check prices again. */
 const stalePlan = () => { const x = start(`#/trip/${RUN}`, { ...results(), checkedAt: new Date(Date.now() - 3 * 86400000).toISOString(), reopened: true }); toPlan(); return x; };
 
+/** Compare plans (#97): the trip on screen with 2 more versions (one still searching when asked), drawn at once. */
+const RUN3 = '33333333-4444-4555-8666-777777777777';
+function seedVersions(o = {}) {
+  const b = oneCity();
+  const v1 = runSample(LISBON_TEXT, { start: '2027-10-01', end: '2027-10-08' });
+  const runs = { [RUN2]: { result: v1.result, brief: v1.brief, checkedAt: new Date(NOW).toISOString(), sample: true, text: LISBON_TEXT } };
+  const rows = [
+    { id: 'v0', run: RUN, label: 'Oct 4 – 11', sub: 'First search', state: 'landed', start: b.brief.dates.start, end: b.brief.dates.end, dest: 'lisbon' },
+    { id: 'v1', run: RUN2, label: 'Oct 1 – 8', sub: '3 days earlier', state: 'landed', start: '2027-10-01', end: '2027-10-08', dest: 'lisbon' },
+    o.searching ? { id: 'v2', run: null, label: 'Oct 11 – 18', sub: 'The week after', state: 'searching', stage: 'Checking hotels…', start: '2027-10-11', end: '2027-10-18', dest: 'lisbon' }
+      : { id: 'v2', run: null, label: 'Oct 18 – 25', sub: 'Two weeks after', state: 'failed', start: '2027-10-18', end: '2027-10-25', dest: 'lisbon' },
+  ];
+  versionsTestSeed(rows, runs);
+  assert.equal(document.querySelectorAll('#sec-versions [data-vtile]').length, 3, 'the strip is drawn');
+}
+
 /** Every state of the one page, each built fresh: [name, build]. */
 const STATES = [
   ['the first page', () => start('#/')],
@@ -91,6 +107,10 @@ const STATES = [
   ['the plan, the share menu open', () => { const x = start(`#/trip/${RUN}`, results()); toPlan(); const b = document.getElementById('shareBtn'); if (b) b.click(); return x; }],
   ['the plan, the price breakdown open', () => { const x = start(`#/trip/${RUN}`, results()); toPlan(); const d = document.querySelector('#sec-costs details'); if (d) d.open = true; return x; }],
   ['a stale trip\'s plan (check prices again)', () => stalePlan()],
+  ['versions: the strip, a tile searching', () => { const x = start(`#/trip/${RUN}`, results()); seedVersions({ searching: true }); return x; }],
+  ['versions: the strip, a tile that couldn\'t search', () => { const x = start(`#/trip/${RUN}`, results()); seedVersions(); return x; }],
+  ['versions: side by side', () => { const x = start(`#/trip/${RUN}`, results()); seedVersions(); click('#vsBoard'); assert.equal(document.querySelectorAll('#sec-versions .vhead').length, 3, 'the board is drawn'); return x; }],
+  ['versions: on the plan, with the strip', () => { const x = start(`#/trip/${RUN}`, results()); seedVersions(); toPlan(); return x; }],
   ['2 cities: the flights', () => start(`#/trip/${RUN}`, results(true))],
   ['2 cities: the Lisbon hotel', () => { const x = start(`#/trip/${RUN}`, results(true)); click('#mixWrap [data-step]'); return x; }],
   ['2 cities: the Porto hotel', () => { const x = start(`#/trip/${RUN}`, results(true)); click('#mixWrap [data-step]'); click('#mixWrap [data-step]'); return x; }],

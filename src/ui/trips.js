@@ -60,6 +60,13 @@ export function cleanTrip(raw) {
   if (raw.change && typeof raw.change === 'object' && tpFinite(raw.change.delta)) t.change = { delta: Math.round(raw.change.delta) };
   const sum = cleanSummary(raw.sum);
   if (sum) t.sum = sum;
+  // Compare plans (#97): a trip with versions keeps one row: how many, the chosen one (its run opens), its label and total.
+  const v = raw.versions;
+  if (v && typeof v === 'object' && Number.isInteger(v.n) && v.n >= 2 && v.n <= 4 && typeof v.open === 'string' && TP_RUN_RE.test(v.open)) {
+    t.versions = { n: v.n, open: v.open };
+    if (tpText(v.label)) t.versions.label = v.label.slice(0, 40);
+    if (tpFinite(v.total) && v.total >= 0) t.versions.total = Math.round(v.total);
+  }
   return t;
 }
 
@@ -256,6 +263,8 @@ export function checkedAgo(checkedAt, nowMs) {
 export function tripMeta(t, nowMs) {
   const checked = checkedAgo(t.checked_at, nowMs);
   const moved = t.change ? pwTripWords(t.change.delta) : '';
+  // Compare plans (#97): "3 versions · Sep 28 – Oct 5 chosen · $2,286 · Prices checked 2 h ago".
+  if (t.versions) return [`${t.versions.n} versions`, t.versions.label ? `${t.versions.label} chosen` : '', tpFinite(t.versions.total) ? fmtMoney(t.versions.total) : '', checked].filter(Boolean).join(' · ');
   return [
     tpFinite(t.cheapest) ? `From ${fmtMoney(t.cheapest)}` : '',
     t.chosen && (t.chosen.flight || t.chosen.stay) ? `Your pick: ${[t.chosen.flight, t.chosen.stay].filter(Boolean).join(', ')}` : '',

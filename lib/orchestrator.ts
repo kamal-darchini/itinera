@@ -40,7 +40,7 @@ import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
-import { saveSnapshot } from './trip.ts';
+import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
@@ -51,6 +51,7 @@ import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
 import { recheckMissing, recheckMayAdd, withRecheckLinks } from './flight-recheck.ts';
 import { limiter } from './concurrency.ts';
+import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './versions.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -85,7 +86,7 @@ const keepsPlans = (deps: SearchDeps) => (deps.env || process.env).ITINERA_ONE_P
  * Approved item 6 (the AI owns the page): the arrangement calls run on the one page only, with the AI layout
  * (ITINERA_AI_LAYOUT or the request's layout: 'ai') and paid calls on; never on sample data.
  */
-const arrangesPage = (deps: SearchDeps, opts: { layout?: 'ai' }, sample: boolean) => keepsPlans(deps) && (deps.settings.aiLayout || opts.layout === 'ai') && deps.settings.searchEnabled && !sample;
+const arrangesPage = (deps: SearchDeps, opts: { layout?: 'ai'; lazy?: boolean }, sample: boolean) => keepsPlans(deps) && (deps.settings.aiLayout || opts.layout === 'ai') && deps.settings.searchEnabled && !sample && !opts.lazy;
 
 /** An arrangement call in flight: its result once it has landed (the plans don't wait for it). */
 type EarlyArrange = { promise: Promise<{ arrange: Arrangement | null; log: ArrangeLog } | null>; done: boolean; value: Arrangement | null; log: ArrangeLog | null };
@@ -159,8 +160,10 @@ export function serializeResult(result: any) {
  * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
  * for (AP1). Never throws: a layout failure leaves the plans as sent.
  */
-async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean; config?: any; arrange?: { early: EarlyArrange | null } | null }, runId: string, emit: (e: SearchEvent) => void) {
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai'; lazy?: boolean }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean; config?: any; arrange?: { early: EarlyArrange | null } | null }, runId: string, emit: (e: SearchEvent) => void) {
   const s = d.settings;
+  // Compare plans (#97): a version's layout and arrangement wait until it is first opened (layoutLater).
+  if (opts.lazy) return null;
   if (!((s.aiLayout || opts.layout === 'ai') && s.searchEnabled && !d.sample && result.plans.length)) return null;
   try {
     // Approved item 6: each city's hotel grid is arranged alongside the layout (neither waits for the other).
@@ -211,7 +214,9 @@ async function nearbyAfterResult(result: any, brief: any, d: { sources: Sources;
 
 // Roadmap #23: compareTo / pick, sent with fresh ("Check prices again"): the run on screen and the pair kept on it.
 // onRun (north-star #6): told the run id once the run is in the store, so the page can resume by id.
-type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any; onRun?: (runId: string) => void };
+// version / lazy (compare plans, #97): a version of the trip `version.trip`, checked against the version limits
+// (lib/versions.ts), its AI layout and arrangement left for when it is first opened (layoutLater).
+type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any; onRun?: (runId: string) => void; version?: VersionAsk | null; lazy?: boolean };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
 export function sourcesTag(s: Sources): string {
@@ -246,7 +251,7 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
   const intake = await linkedIntake(deps.store, opts.intakeId);
   const store = withRunCost(deps.store, meter, intake, () => now() - started);
   const of = hit.entry.run_id;
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: false, steps: [], usd: 0, cache: 'hit', cache_of: of, brief_key: key, ...runLogStart(pickTeamConfig(), config, brief, opts.relaxations, intake) });
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: false, steps: [], usd: 0, cache: 'hit', cache_of: of, brief_key: key, ...versionFields(opts), ...runLogStart(pickTeamConfig(), config, brief, opts.relaxations, intake) });
   const ageMin = Math.round(hit.ageMs / 60000);
   await store.addStep(runId, { step: 'cache', status: 'done', ms: now() - started, calls: 0, note: `Same search as run ${of}, ${ageMin} min ago: its result is shown.`, details: { of_run: of, checked_at: hit.entry.checked_at, age_min: ageMin }, at: new Date(now()).toISOString() });
   emit({ type: 'result', run_id: of, sample: false, result: hit.result, cached: { checked_at: hit.entry.checked_at, of_run: of } });
@@ -259,7 +264,21 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
   });
 }
 
+/** Compare plans (#97): what a version's run record carries. */
+const versionFields = (opts: SearchOpts) => ({ ...(opts.version ? { version_of: opts.version.trip } : {}), ...(opts.lazy ? { lazy_layout: true } : {}) });
+
+/**
+ * One search. A version (opts.version) first checks the trip's limits: at most 4 versions, at most 2 of them
+ * searching at once (lib/versions.ts); a refusal is a `blocked` event and spends nothing.
+ */
 export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
+  if (!opts.version) return searchOnce(brief, opts, deps, emit);
+  const hold = await holdVersion(deps.store, opts.version);
+  if (!hold.ok) { emit({ type: 'blocked', reason: hold.reason, message: hold.message }); return; }
+  try { await searchOnce(brief, opts, deps, emit); } finally { hold.release(); }
+}
+
+async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: (e: SearchEvent) => void): Promise<void> {
   const now = deps.now || Date.now;
   const runId = (deps.newId || (() => crypto.randomUUID()))();
   const started = now();
@@ -295,8 +314,15 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
       return;
     }
   }
+  // Compare plans (#97): a version that really searches counts against ITINERA_VERSIONS_PER_DAY (a saved answer doesn't).
+  const versionDay = opts.version ? await countVersion(store, settings, now()) : null;
+  if (versionDay && !versionDay.ok) {
+    emit({ type: 'blocked', reason: 'version_day_cap', message: VERSION_TEXT.day_cap });
+    return;
+  }
   const gate = await budget.startSearch();
   if (!gate.ok) {
+    if (versionDay) await store.increment(versionDay.key, -1).catch(() => 0); // nothing searched: the version isn't counted
     emit({ type: 'blocked', reason: gate.reason!, message: BLOCKED_TEXT[gate.reason!] || 'Searches are paused.' });
     return;
   }
@@ -307,7 +333,7 @@ export async function runSearch(brief: any, opts: SearchOpts, deps: SearchDeps, 
   const meter = meterBudget(budget);
   const intake = await linkedIntake(store, opts.intakeId);
   store = withRunCost(deps.store, meter, intake, () => now() - started);
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...runLogStart(rl, config, brief, opts.relaxations, intake) });
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...versionFields(opts), ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   try { opts.onRun?.(runId); } catch { /* the stream is only told; the run goes on */ }
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
@@ -599,7 +625,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[] } = {},
+async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[]; lazy?: boolean } = {},
   reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
@@ -837,4 +863,39 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
   }
+}
+
+/**
+ * Compare plans (#97, AC-V12): a version's AI layout and arrangement, when the version is first opened (a version
+ * that is never opened never spends them, ≈ $0.002). The same calls a search makes after its plans (the Flights
+ * step's and Your plan's arrangement, the layout, each city's hotels), on the stored result; the result is kept
+ * again with them. Once per run (a second opening, or two tabs at once, read the kept result: 0 calls).
+ * → 200 { layout, result } (layout null when nothing was arranged) | 404 | 409.
+ */
+export async function layoutLater(runId: string, deps: SearchDeps): Promise<{ status: number; body: any }> {
+  const now = deps.now || Date.now;
+  if (!/^[0-9a-f-]{36}$/.test(runId)) return { status: 404, body: { reason: 'missing' } };
+  const run = await deps.store.getRun(runId);
+  if (!run) return { status: 404, body: { reason: 'missing' } };
+  if (run.status !== 'done') return { status: 409, body: { reason: 'unfinished' } };
+  const snap = await deps.store.getResult(runId);
+  if (!snap) return { status: 409, body: { reason: 'not_kept' } };
+  let kept: any;
+  try { kept = snapshotResult(snap); } catch { return { status: 409, body: { reason: 'not_kept' } }; }
+  // Not a version, or already arranged: what is kept (0 calls).
+  if (!run.lazy_layout || kept.layout_done) return { status: 200, body: { layout: kept.layout_done ? kept.layout || {} : null, result: kept.layout_done ? kept : null, calls: 0 } };
+  const once = await deps.store.incrementIfBelow(`layout_later_${runId}`, 1, 1);
+  if (!once.ok) return { status: 200, body: { layout: null, result: null, calls: 0, reason: 'in_progress' } };
+  const brief: any = run.brief;
+  const config = configWithRelaxations(deps.data.config, snap.relaxations || []);
+  const result = kept.multi ? kept : { ...kept, staysFor: (f: any) => ((kept.stays_by_window || {})[f && f.stay_window && f.stay_window.key] || []) };
+  const sample = snap.sample === true;
+  const flightSteps = arrangesPage(deps, {}, sample) ? resultScopes(result, brief).filter((x: string) => x.startsWith('flights')).map((x: string) => stepFromResult(result, brief, config, x)).filter(Boolean) : [];
+  const early = flightSteps.length ? startArrange(() => composeArrangement(flightSteps, brief, resultPlanParts(result, brief), { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, now }), runId) : null;
+  let event: any = null;
+  const log = await layoutAfterResult(result, brief, {}, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, now, sample, keepPlans: keepsPlans(deps), config, arrange: arrangesPage(deps, {}, sample) ? { early } : null }, runId, (e) => { if (e.type === 'layout') event = e; });
+  const next = { ...serializeResult(result), layout_done: true };
+  await saveSnapshot(deps.store, runId, next, { checkedAt: Date.parse(snap.checked_at) || now(), sample, relaxations: snap.relaxations, prices: snap.prices || null, picks: snap.picks || null });
+  if (log) await deps.store.finishRun(runId, { layout: log as any });
+  return { status: 200, body: { layout: event ? event.layout : null, result: event ? event.result : null, calls: log ? 1 : 0 } };
 }

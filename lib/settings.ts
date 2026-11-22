@@ -44,6 +44,11 @@ export type Settings = {
      * LiteAPI sandbox fail (live, 2026-11-20). Each window's own calls stay one after another.
      */
     staysConcurrency: number;
+    /**
+     * Compare plans (decision #97): version searches per UTC day, all users together (ITINERA_VERSIONS_PER_DAY).
+     * Inside searchesPerDay, so versions can never use up the first searches. ≤ 4 versions a trip, ≤ 2 at once (lib/versions.ts).
+     */
+    versionsPerDay: number;
   };
   timeouts: { providerMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
@@ -117,6 +122,7 @@ export function readSettings(env: Env = process.env): Settings {
       hotelsPerSearchMulti: num(env, 'ITINERA_HOTELS_PER_SEARCH_MULTI', 100),
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
       staysConcurrency: Math.max(1, Math.floor(num(env, 'ITINERA_STAYS_CONCURRENCY', 2))),
+      versionsPerDay: num(env, 'ITINERA_VERSIONS_PER_DAY', 30),
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),

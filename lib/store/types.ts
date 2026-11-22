@@ -62,6 +62,10 @@ export type RunRecord = {
   /** Roadmap #27: a night moved between the cities of run `shift_of`; `split` = the new nights per city. */
   shift_of?: string;
   split?: number[];
+  /** Compare plans (#97): this run is a version of the trip whose first run is `version_of` (lib/versions.ts). */
+  version_of?: string;
+  /** Compare plans (#97): the AI layout and arrangement wait until the version is first opened (POST /api/runs/:id/layout). */
+  lazy_layout?: boolean;
 };
 
 /**

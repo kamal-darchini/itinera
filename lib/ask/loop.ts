@@ -36,6 +36,7 @@ import type { FetchLike } from '../http.ts';
 import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
+import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
@@ -133,6 +134,9 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   if (said === 'none' || !said) return true;
   const types = new Set(actions.map((a) => a.type));
   if (said === 'trip') return proposed || types.has('brief');
+  // Compare plans (#97): the versions tool adds (a proposal, then a search), opens, chooses or drops a version.
+  if (said === 'version') return types.has('versions') || proposed;
+  if (types.has('versions') && ['show', 'go', 'choose', 'search'].includes(said)) return true;
   // act is the catch-all: a reply may name what the control did (moved, chose, showed) when act did it.
   const acted = actions.some((a) => a.type === 'act' && !a.paid);
   if (said === 'search') return types.has('search') || actions.some((a) => a.type === 'act' && a.paid === true);
@@ -179,6 +183,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
 
   const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
   const searchesLeft = Math.max(0, s.limits.searchesPerDay - searchesUsed);
+  // Compare plans (#97): version searches left today (read only), for the versions tool and its proposal line.
+  const versionsLeftToday = onePage ? await versionsLeft(deps.store, s, now()) : undefined;
   const picked = cleanPicked(input.picked);
   const subject = input.subject && typeof input.subject === 'object' && typeof input.subject.id === 'string' && (ASK_CITE_KINDS as readonly string[]).includes(input.subject.kind)
     ? { kind: input.subject.kind, id: input.subject.id.slice(0, 80) } : null;
@@ -195,12 +201,12 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
-    searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+    searchesLeft, versionsLeft: versionsLeftToday, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
   const toolResults: any[] = [];
@@ -301,6 +307,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     }
   } catch (e: any) {
     const why = e?.message === 'paused' ? 'paused' : e?.message === 'llm_cap' ? 'llm_cap' : e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
+    // An error of our own (not the API's): its message, so the run log can say what broke (no keys or words in it).
+    if (why === 'error') console.warn(`[ask] error: ${String(e?.message || e).slice(0, 200)}`);
     if ((why === 'llm_cap' || why === 'paused') && log.rounds === 1) {
       await deps.store.increment(`ask_${day}`, -1).catch(() => 0); // no call was made: the message doesn't count
       log.ms = now() - started;
@@ -332,7 +340,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips, ...(ctx.proposal.note ? { note: ctx.proposal.note } : {}) } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
 }

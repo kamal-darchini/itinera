@@ -700,6 +700,13 @@ async function askApply(actions, c) {
       else if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
     else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true);
+    // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).
+    else if (a.type === 'versions' && ASK.hooks.versions) {
+      let r = ASK.hooks.versions(a) || {};
+      if (r && typeof r.then === 'function') { try { r = (await r) || {}; } catch { r = {}; } }
+      if (r.note) notes.push(r.note);
+      if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
+    }
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
     else if (a.type === 'undo') {
       const last = list.pop();
@@ -742,6 +749,8 @@ async function askTakeReply(b, c, message) {
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
   const notes = await askApply(b.actions, c);
+  // Compare plans (#97): the code-made line under a versions proposal ("2 new searches · 96 left today").
+  if (ASK.one && b.proposal && typeof b.proposal.note === 'string' && b.proposal.note) notes.push(b.proposal.note);
   if (ASK.one) {
     if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => (t && typeof t === 'object' ? { text: String(t.text || ''), href: String(t.link || ''), source: 'note' } : { text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
     ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
@@ -794,17 +803,24 @@ async function askSend() {
   askDraw();
   const token = ++ASK.token;
   const prior = ASK.turns.slice(0, -1);
+  // Compare plans (#97): an answer to a versions proposal: the page draws its tiles at the typed answer (input, so
+  // nothing shifts later); a yes makes them searches, any other reply takes them away.
+  const asked = ASK.one && ASK.hooks.reserve && !retry && prior.length && prior[prior.length - 1].role === 'itinera' ? prior[prior.length - 1].proposal : null;
+  if (asked && asked.note) ASK.hooks.reserve(asked);
+  const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;
   try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), askToday(), askPageNow())); } catch { res = { offline: true }; }
-  if (token !== ASK.token) return;
+  if (token !== ASK.token) { unreserve(); return; }
   ASK.pending = false;
   if (res && res.ok) {
     const then = await askTakeReply(res.body || {}, c, message);
+    unreserve();
     // #94: the model moved the page to do something there ("remove this trip" from the trip: Your trips first).
     // The page asks it once more with the new page's controls, to finish it (once per message).
     if (ASK.one && then) await askContinue(message, then);
     return;
   }
+  unreserve();
   // One page, before the first results: Ask unavailable → the page reads the answer with the trip itself.
   if (ASK.one && ASK.hooks.fallback(message)) { ASK.status = ''; askSaveNow(); askDraw(); return; }
   ASK.status = askStatusFor(res);
@@ -935,7 +951,8 @@ export function startAskOnePage({ backend, hooks }) {
 export function askRouteOne() {
   if (!ASK.started || !ASK.one) return;
   const c = ASK.hooks.ctx();
-  const key = askKey(c.runId);
+  // Compare plans (#97): every version of a trip shares the trip's one thread (keyed by its first run).
+  const key = askKey(c.thread || c.runId);
   if (key !== ASK.key) {
     const store = askStore();
     // A fresh page with no trip yet starts a fresh conversation (the draft lived in the page, not the tab).

@@ -2331,6 +2331,64 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .opsecfold:hover{box-shadow:var(--ring-strong)}
 .opsecfold:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opsecfn{font-weight:500}
+
+/* ---- Compare plans, phase 1 (decision #97, docs/design/compare-plans-mock.html; desktop first) ----
+   The strip: 2–4 compact tiles above the steps, one radio group; a tile never changes size once drawn (its total
+   line is the only part that fills in). The board: the tiles unfolded into column heads, aligned rows, the same
+   as on screen in ash, the change against it (+ terra, − ink), a quiet dot for the best in a row. Tokens only. */
+.opvers{margin-top:var(--s-4)}
+.opvers[hidden]{display:none}
+.vstrip{display:flex;align-items:stretch;gap:var(--s-3);min-width:0}
+.vtiles{display:flex;gap:var(--s-3);flex:1 1 auto;min-width:0}
+.vtile{flex:1 1 0;min-width:0;max-width:11.5rem;height:6rem;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:var(--s-2) var(--s-3) var(--s-3);border:0;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.vtile:hover{box-shadow:var(--ring-strong)}
+.vtile.on{box-shadow:var(--ring-sel, 0 0 0 2px var(--ink));cursor:default}
+.vtile[aria-disabled="true"]{cursor:default}
+.vtile:focus-visible,.vhead:focus-visible,.vbtn:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.vlab,.vsub,.vline,.vtot{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vlab{font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-ui)}
+.vsub{font-size:var(--fs-micro);color:var(--ash);line-height:var(--lh-ui)}
+.vtot{margin-top:auto;font-size:var(--fs-body);font-weight:500;line-height:var(--lh-ui);font-variant-numeric:tabular-nums}
+.vtot.vtq{font-size:var(--fs-meta);color:var(--ash);font-weight:400}
+.vtile.quiet .vtot.vtq{color:var(--ink);font-weight:500}
+.vd{font-size:var(--fs-meta);font-weight:500;margin-left:var(--s-2);color:var(--ink);font-variant-numeric:tabular-nums}
+.vd.up{color:var(--terra)}
+.vline{font-size:var(--fs-micro);color:var(--ash);line-height:var(--lh-ui)}
+.vprog{display:block;align-self:stretch;height:2px;border-radius:var(--r-pill);background:var(--mist);position:relative;overflow:hidden;margin-top:var(--s-1)}
+.vprog::after{content:"";position:absolute;top:0;bottom:0;left:0;width:40%;border-radius:var(--r-pill);background:var(--ink);animation:vprog 2.4s var(--ease) infinite}
+@keyframes vprog{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+@media (prefers-reduced-motion:reduce){.vprog::after{animation:none;width:45%}}
+.vbtn{flex:none;align-self:center;min-height:44px;padding:0 var(--s-1);border:0;background:none;color:var(--ink);font:500 var(--fs-ui)/1 var(--f);white-space:nowrap;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;cursor:pointer;transition:text-decoration-color var(--dur-hover) var(--ease)}
+.vbtn:hover{text-decoration-color:var(--ink)}
+/* The board: its head takes the steps strip's place (Home stays); the steps, the plan and the total bar step aside. */
+.opvers.vsboard{margin-top:var(--s-2)}
+.vbhead{display:flex;align-items:center;gap:var(--s-3);min-height:2.75rem;border-bottom:1px solid var(--mist);margin-bottom:var(--s-4)}
+.vbhead .ophome{border-right:0;margin-right:0}
+.vbvr{width:1px;height:1.125rem;background:var(--mist);flex:none}
+.vbttl{margin:0;flex:1 1 auto;min-width:0;font-size:var(--fs-ui);font-weight:500;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:var(--s-4);min-width:0}
+.vgrid.vc2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.vgrid.vc4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.vheads{display:contents}
+.vhead{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0;min-height:5.25rem;box-sizing:border-box;padding:var(--s-2) var(--s-6) var(--s-2) var(--s-3);margin-bottom:var(--s-1);border:0;border-radius:var(--r-m);background:var(--sheet);box-shadow:var(--ring);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:box-shadow var(--dur-hover) var(--ease)}
+.vhead:hover{box-shadow:var(--ring-strong)}
+.vhead.on{box-shadow:var(--ring-sel, 0 0 0 2px var(--ink))}
+.vhead[aria-disabled="true"]{cursor:default}
+.vbasis{display:block;max-width:100%;margin-top:var(--s-1);font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vradio{position:absolute;top:var(--s-3);right:var(--s-3);width:18px;height:18px;border-radius:var(--r-pill);box-shadow:var(--ring-ash)}
+.vhead.on .vradio{box-shadow:var(--ring-sel-in, inset 0 0 0 2px var(--ink))}
+.vhead.on .vradio::after{content:"";position:absolute;top:4px;right:4px;bottom:4px;left:4px;border-radius:var(--r-pill);background:var(--op-btn, var(--ink))}
+.vrl{grid-column:1 / -1;margin:var(--s-1) 0 0;padding:var(--s-2) 0 0;border-top:1px solid var(--mist);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.vc{min-width:0;padding-bottom:var(--s-1);font-size:var(--fs-ui);font-weight:500;line-height:var(--lh-snug);overflow-wrap:anywhere}
+.vc small{display:block;font-size:var(--fs-micro);font-weight:400;color:var(--ash);line-height:var(--lh-ui)}
+.vc.same,.vc.none{color:var(--ash);font-weight:400}
+.vc.vct .vm{font-size:var(--fs-title);font-weight:500}
+.vc.vct.none .vm{font-size:var(--fs-ui)}
+.vbest{display:flex;align-items:center;gap:var(--s-1);margin-top:0;font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
+.vbest::before{content:"";width:5px;height:5px;border-radius:var(--r-pill);background:var(--ash);flex:none}
+.vsame{margin:var(--s-3) 0 0;padding-top:var(--s-3);border-top:1px solid var(--mist);font-size:var(--fs-micro);color:var(--ash)}
+body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
+
 /* ---- Arranged audit (docs/design/arranged-audit.md): the AI's arrangement, calm at every size ---- */
 /* A-3: folded rows that follow each other read as one short list (8 px apart, not 24 or 48). */
 .mgroups > .mgfolded + .mgfolded{margin-top:calc(var(--s-2) - var(--s-5))}

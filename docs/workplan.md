@@ -1,6 +1,6 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-22 (AI-6, approved item 6 phase 1: the AI arranges every step's cards and Your plan, on `next` rev 00183; main is rev 00181; the AI one-page version is main, #92)._
+_Owner: PL. Last updated 2026-11-22 (AI-6b: AI-6 seen end to end on a live search's first view; 2-city trips kept, soft nonstop soft, trip check closes, Book fixed; on `next` rev 00184; main is rev 00181; the AI one-page version is main, #92)._
 
 ## Assumptions to confirm with Kamal
 - **Backlog 3, the AI layout's own plans (2026-11-22):** on the one page the late AI layout no longer swaps in its own choice of the 2 alternative plans (it lands ~13 s in, when the traveler is already picking from the plans on screen; taking it would change cards and labels under them). Its words, order and emphasis still apply where a part is drawn next, and the server keeps the plans that were shown, so a reopened trip matches. Item 6 (the AI owns the page) is the place to let the AI choose before the plans are drawn.
@@ -22,6 +22,16 @@ _Owner: PL. Last updated 2026-11-22 (AI-6, approved item 6 phase 1: the AI arran
 - **Round 5 "stopped twice":** the logs show one 90 s stop in Kamal's rev-00156 test (run 494639af, 23:14 UTC, 90.3 s; LiteAPI rates timed out and were retried) and the same 90.2 s stop twice earlier the same day (07:03 and 07:05 UTC, revs 00082/00083, "LiteAPI timed out twice (rates)"); his later 2-city runs took 77–83 s. Neither the 120 s request timeout nor the page's 150 s give-up was reached.
 
 ## Status (pick up here)
+
+- **2026-11-22: AI-6 follow-up (AI-6b) on `next` rev 00184 (itinera-00184-mub) (image `3bd8416`), no traffic; main traffic unchanged (00181); `classic` untouched. Branch `ai-owned-page`, fast-forwarded into main. Includes AI-6 (rev 00183).**
+  - **Seen end to end on a live search's first view** (local, real keys, merged code): Lisbon + Porto text → reading (2 cities, between by plane, nonstop soft, no questions) → 1 search → Flights, the Lisbon hotel, the Porto hotel and Your plan each arranged by the AI on first view (shots 04–05 in `docs/design/shots/ai-page/`) → 2 chat arrangements → Book. See loop-log AI-6b.
+  - **(b) 2-city trips:** the reading never dropped Porto (2 cities 40/40 before the fix, thinking off and at effort low; 20/20 after). The chat did: restating the destination made a 2-city trip one city. Restating the first city is no change now; keeping only it is said with its nights alone.
+  - **(a) soft nonstop:** "nonstop wherever there is one" was read hard 14 of 15 (and prefs stops 0 beside it). Prompt line + a code check (a stops 0 beside a soft or inferred toggle goes): hard 0/25 after, "nonstop only" still hard 5/5; thinking stays off (2.0–2.9 s; effort low took 6–9 s and didn't fix it). A soft nonstop on a route with none is set aside with a note (test).
+  - **(c) trip check:** the chat records "fly between the cities" (`between_mode` on propose_brief_change) and "no budget"; a go-ahead while a question is still open reads their words with the trip once. Tests with the live sentences as fixtures.
+  - **Book fixed:** after the plan was drawn a second time (its hotels' details landing), Book did nothing (wired to the old button). Found in the e2e, fixed, re-checked in the browser.
+  - Tests 1210/1210, tsc, next build. **Spend ≈ $0.068 Anthropic (mostly the 150-reading bench) + 1 search.**
+  - Not done: reopening the e2e trip shifts the page 0.132 at 1280 (the summary line wraps when its last chips arrive, plus the status line), not this build's parts, for a polish pass; the first flights group can read "Other connecting options" when the AI's nonstop group above it had no card (phase 2: titles that refer to a dropped group); not verified on the deployed URL with a signed-in session.
+  - Promote (PL): `gcloud run services update-traffic itinera --region us-west1 --to-tags next=100`. Rollback: `--to-revisions itinera-00181-guz=100`.
 
 - **2026-11-22: the AI owns the page, phase 1 (approved item 6, AI-6, decision #96), on `next` rev 00183 (itinera-00183-jig) (image `f6acd06`), no traffic; main traffic unchanged (00181); `classic` untouched. Branch `ai-owned-page` (from origin/main 00177, READ-1 and BACK-1 merged in), fast-forwarded into main.**
   - What the AI decides now, per card grid (a step's flights, each leg's, each city's hotels): up to 3 groups, each with a basis code checks on every card and a title in the traveler's terms; big / regular / compact cards; up to 2 featured cards with a reason; what folds (one row: count, labels, Show); or a grouping by a fact (stops, airline, time of day, class). For Your plan: the order of its parts and up to 3 folded parts (on 2 cities each city's stay is its own part). Design note: `docs/design/ai-owned-page.md`.

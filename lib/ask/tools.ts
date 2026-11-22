@@ -408,7 +408,12 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     }
     if (typeof input.destination_city === 'string' && input.destination_city.trim()) {
       const k = city(input.destination_city);
-      if (k !== b.destination?.value || Array.isArray(b.cities)) { chips.push(`To ${cityName(places, b.destination?.value)} → ${cityName(places, k)}`); apply('destination', k); }
+      // PL follow-up to AI-6 (b): on a 2-city trip, naming its first city restates the trip, it doesn't drop the
+      // second (live: "To Lisbon → Lisbon" made Lisbon + Porto a Lisbon-only trip, twice). Keeping only the first city
+      // is said with its nights alone (city_nights [n]); the second city or another one is the one destination now.
+      const restated = Array.isArray(b.cities) && k === b.destination?.value;
+      const onlyIt = restated && Array.isArray(input.city_nights) && input.city_nights.filter((n: any) => Number.isInteger(n) && n > 0).length === 1;
+      if (onlyIt || (!restated && (k !== b.destination?.value || Array.isArray(b.cities)))) { chips.push(`To ${Array.isArray(b.cities) ? b.cities.map((c: any) => cityName(places, c.value)).join(' + ') : cityName(places, b.destination?.value)} → ${cityName(places, k)}`); apply('destination', k); }
     }
     // Hotfix (Kamal, live 2026-11-22): the dates and the nights per city change together, dates first, so
     // the brief stays searchable ("Lisbon one day longer" = 5 + 3, and the trip ends a day later). The model
@@ -448,6 +453,14 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       // New dates of another length on a 2-city trip: the old split no longer adds up, so it is open again.
       throw new Error(`With ${b.dates?.nights} nights, the split (${split0.join(' + ')} in ${b.cities.map((c: any) => cityName(places, c.value)).join(' and ')}) no longer adds up. Ask how many nights in each city, then propose the dates and city_nights together.`);
     }
+    // PL follow-up to AI-6 (c): "fly between the cities" said in the trip check is recorded (live: the reply said it
+    // and nothing changed, so the question was asked again and the trip check never closed).
+    const between = ['flight', 'ground', 'self'].includes(input.between_mode) ? input.between_mode : null;
+    if (between && Array.isArray(b.cities) && b.cities.length === 2 && !(b.between && b.between[0] && b.between[0].mode === between)) {
+      const word = (m: any) => ({ flight: 'by plane', ground: 'by train, bus or car', self: 'their own way' } as Record<string, string>)[m] || 'not said';
+      chips.push(`Between the cities: ${word(b.between && b.between[0] && b.between[0].mode)} → ${word(between)}`);
+      apply('between', between);
+    }
     const t0 = b.travelers || { adults: 1, children: [] };
     const adults = Number.isInteger(input.adults) && input.adults > 0 ? input.adults : t0.adults;
     let kids = [...(t0.children || [])];
@@ -467,7 +480,8 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     if (Number.isInteger(input.budget_usd) && input.budget_usd >= 0) {
       const was = b.budget?.amount || null;
       const now = input.budget_usd > 0 ? input.budget_usd : null;
-      if (was !== now) { chips.push(`${was ? `Budget ${fmtMoney(was)}` : 'No budget'} → ${now ? `Budget ${fmtMoney(now)}` : 'No budget'}`); apply('budget', now); }
+      // (c): "no budget" on a trip whose budget wasn't said yet is an answer too: it is recorded (and the question closes).
+      if (was !== now || (now === null && b.budget?.mark !== 'set')) { chips.push(`${was ? `Budget ${fmtMoney(was)}` : 'No budget'} → ${now ? `Budget ${fmtMoney(now)}` : 'No budget'}`); apply('budget', now); }
     }
     if (typeof input.area === 'string' && input.area.trim()) {
       const before = b.anchor?.value || 'the centre';

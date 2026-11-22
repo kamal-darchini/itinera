@@ -1,0 +1,461 @@
+{
+ "about": "Trip readings that went wrong live (AI-6 follow-up, 2026-11-22), as Claude Haiku 5.5 read them (thinking off, the fixed prompt) on 2026-11-22. Each keeps its 2 cities, and a nonstop wish said softly stays soft (never a hard rule, never stops 0). Bench before the fix: 2 cities 40/40 (off and low effort); hard nonstop S1 5/5, S2 5/5, S3 4/5. After: 2 cities 20/20, hard nonstop 0/25.",
+ "today": "2026-11-22",
+ "cases": {
+  "S1": {
+   "why": "AI-6 live try 1 (Lisbon + Porto, \"nonstop flights wherever there is one\")",
+   "text": "From Seattle to Lisbon on Feb 20 2027, 4 nights in Lisbon then 3 nights in Porto, then home to Seattle. Me and my wife. We hate connections, so nonstop flights wherever there is one. Hotels should be luxury and very walkable. Please find plans.",
+   "expect": {
+    "cities": [
+     "lisbon",
+     "porto"
+    ],
+    "nonstop": "soft"
+   },
+   "reading": {
+    "origin": {
+     "city": "seattle",
+     "mark": "read"
+    },
+    "destination": {
+     "city": "lisbon",
+     "ambiguous": "",
+     "mark": "read"
+    },
+    "other_places": [
+     {
+      "name": "Porto",
+      "role": "destination"
+     }
+    ],
+    "dates": {
+     "start": "2027-02-20",
+     "end": "2027-02-27",
+     "nights": 7,
+     "window_start": "",
+     "window_end": "",
+     "window_quote": ""
+    },
+    "travelers": {
+     "adults": 2,
+     "children_ages": [],
+     "mark": "inferred"
+    },
+    "budget_usd": -1,
+    "cabin": "none",
+    "anchor": "",
+    "walkable": "read",
+    "toggles": {
+     "nonstop_only": "inferred",
+     "no_overnight": "off",
+     "checked_bags": "off",
+     "free_cancellation_only": "off",
+     "separate_beds": "off"
+    },
+    "must_haves": [],
+    "hotel_class": {
+     "min_stars": 4,
+     "budget": false,
+     "mark": "inferred",
+     "said": "luxury"
+    },
+    "unchecked_wishes": [],
+    "loop4": {
+     "depart_after": "",
+     "depart_strength": "off",
+     "arrive_before": "",
+     "arrive_strength": "off",
+     "budget_kind": "none",
+     "budget_said": "",
+     "soft_must_haves": []
+    },
+    "multi_city": {
+     "cities": [
+      {
+       "city": "lisbon",
+       "nights": 4
+      },
+      {
+       "city": "porto",
+       "nights": 3
+      }
+     ],
+     "between_mode": "none"
+    },
+    "prefs": [
+     {
+      "name": "walk",
+      "value": "10",
+      "said": "very walkable"
+     },
+     {
+      "name": "stops",
+      "value": "0",
+      "said": "nonstop flights wherever there is one"
+     }
+    ],
+    "questions": []
+   }
+  },
+  "S2": {
+   "why": "AI-6 live try 2 (the chat then restated \"To Lisbon\" and the trip lost Porto)",
+   "text": "From Seattle to Lisbon on Feb 20 2027, 4 nights in Lisbon then 3 nights in Porto, then home to Seattle. Me and my wife, economy. We fly between Lisbon and Porto. We hate connections, so nonstop flights wherever there is one. Hotels should be luxury and very walkable. Please find plans.",
+   "expect": {
+    "cities": [
+     "lisbon",
+     "porto"
+    ],
+    "nonstop": "soft",
+    "between": "flight"
+   },
+   "reading": {
+    "origin": {
+     "city": "seattle",
+     "mark": "read"
+    },
+    "destination": {
+     "city": "lisbon",
+     "ambiguous": "",
+     "mark": "read"
+    },
+    "other_places": [
+     {
+      "name": "Porto",
+      "role": "destination"
+     }
+    ],
+    "dates": {
+     "start": "2027-02-20",
+     "end": "2027-02-27",
+     "nights": 7,
+     "window_start": "",
+     "window_end": "",
+     "window_quote": ""
+    },
+    "travelers": {
+     "adults": 2,
+     "children_ages": [],
+     "mark": "read"
+    },
+    "budget_usd": -1,
+    "cabin": "economy",
+    "anchor": "",
+    "walkable": "read",
+    "toggles": {
+     "nonstop_only": "soft",
+     "no_overnight": "off",
+     "checked_bags": "off",
+     "free_cancellation_only": "off",
+     "separate_beds": "off"
+    },
+    "must_haves": [],
+    "hotel_class": {
+     "min_stars": 4,
+     "budget": false,
+     "mark": "inferred",
+     "said": "luxury"
+    },
+    "unchecked_wishes": [],
+    "loop4": {
+     "depart_after": "",
+     "depart_strength": "off",
+     "arrive_before": "",
+     "arrive_strength": "off",
+     "budget_kind": "none",
+     "budget_said": "",
+     "soft_must_haves": []
+    },
+    "multi_city": {
+     "cities": [
+      {
+       "city": "lisbon",
+       "nights": 4
+      },
+      {
+       "city": "porto",
+       "nights": 3
+      }
+     ],
+     "between_mode": "flight"
+    },
+    "prefs": [
+     {
+      "name": "walk",
+      "value": "10",
+      "said": "very walkable"
+     },
+     {
+      "name": "reviews",
+      "value": "",
+      "said": ""
+     },
+     {
+      "name": "upgrade",
+      "value": "",
+      "said": ""
+     }
+    ],
+    "questions": []
+   }
+  },
+  "S3": {
+   "why": "AI-6 live try 3 (read with a hard nonstop + stops 0: no plans)",
+   "text": "From Seattle to Lisbon and then Porto, Feb 20 to Feb 27 2027, me and my wife, 4 nights in Lisbon then 3 nights in Porto, fly between the cities, economy, around $8k all in. We hate connections, so nonstop wherever there is one. Luxury hotels that are very walkable. Please find plans.",
+   "expect": {
+    "cities": [
+     "lisbon",
+     "porto"
+    ],
+    "nonstop": "soft",
+    "between": "flight"
+   },
+   "reading": {
+    "origin": {
+     "city": "seattle",
+     "mark": "read"
+    },
+    "destination": {
+     "city": "lisbon",
+     "ambiguous": "",
+     "mark": "read"
+    },
+    "other_places": [
+     {
+      "name": "Porto",
+      "role": "destination"
+     }
+    ],
+    "dates": {
+     "start": "2027-02-20",
+     "end": "2027-02-27",
+     "nights": 7,
+     "window_start": "",
+     "window_end": "",
+     "window_quote": ""
+    },
+    "travelers": {
+     "adults": 2,
+     "children_ages": [],
+     "mark": "read"
+    },
+    "budget_usd": 8000,
+    "cabin": "economy",
+    "anchor": "",
+    "walkable": "read",
+    "toggles": {
+     "nonstop_only": "soft",
+     "no_overnight": "off",
+     "checked_bags": "off",
+     "free_cancellation_only": "off",
+     "separate_beds": "off"
+    },
+    "must_haves": [],
+    "hotel_class": {
+     "min_stars": 4,
+     "budget": false,
+     "mark": "inferred",
+     "said": "Luxury hotels"
+    },
+    "unchecked_wishes": [],
+    "loop4": {
+     "depart_after": "",
+     "depart_strength": "off",
+     "arrive_before": "",
+     "arrive_strength": "off",
+     "budget_kind": "total",
+     "budget_said": "around $8k all in",
+     "soft_must_haves": []
+    },
+    "multi_city": {
+     "cities": [
+      {
+       "city": "lisbon",
+       "nights": 4
+      },
+      {
+       "city": "porto",
+       "nights": 3
+      }
+     ],
+     "between_mode": "flight"
+    },
+    "prefs": [
+     {
+      "name": "walk",
+      "value": "10",
+      "said": "very walkable"
+     },
+     {
+      "name": "stops",
+      "value": "0",
+      "said": "nonstop wherever there is one"
+     }
+    ],
+    "questions": []
+   }
+  },
+  "K1": {
+   "why": "Kamal's own Lisbon + Porto text (runs 1b5c3394, 7119dcd3, 87bf3eec)",
+   "text": "from Seattle to Lisbon late February. 3 days in Lisbon and 3 days in porto and come back. I go with my wife. hotel should be luxury and very walkable.",
+   "expect": {
+    "cities": [
+     "lisbon",
+     "porto"
+    ],
+    "nonstop": "off"
+   },
+   "reading": {
+    "origin": {
+     "city": "Seattle",
+     "mark": "read"
+    },
+    "destination": {
+     "city": "Lisbon",
+     "ambiguous": "",
+     "mark": "read"
+    },
+    "other_places": [
+     {
+      "name": "Porto",
+      "role": "destination"
+     }
+    ],
+    "dates": {
+     "start": "",
+     "end": "",
+     "nights": 6,
+     "window_start": "2027-02-20",
+     "window_end": "2027-02-28",
+     "window_quote": "late February"
+    },
+    "travelers": {
+     "adults": 2,
+     "children_ages": [],
+     "mark": "inferred"
+    },
+    "budget_usd": 0,
+    "cabin": "none",
+    "anchor": "",
+    "walkable": "read",
+    "toggles": {
+     "nonstop_only": "off",
+     "no_overnight": "off",
+     "checked_bags": "off",
+     "free_cancellation_only": "off",
+     "separate_beds": "off"
+    },
+    "must_haves": [],
+    "hotel_class": {
+     "min_stars": 4,
+     "budget": false,
+     "mark": "inferred",
+     "said": "luxury"
+    },
+    "unchecked_wishes": [],
+    "loop4": {
+     "depart_after": "",
+     "depart_strength": "off",
+     "arrive_before": "",
+     "arrive_strength": "off",
+     "budget_kind": "none",
+     "budget_said": "",
+     "soft_must_haves": []
+    },
+    "multi_city": {
+     "cities": [
+      {
+       "city": "Lisbon",
+       "nights": 3
+      },
+      {
+       "city": "Porto",
+       "nights": 3
+      }
+     ],
+     "between_mode": "none"
+    },
+    "prefs": [
+     {
+      "name": "walk",
+      "value": "10",
+      "said": "very walkable"
+     }
+    ],
+    "questions": []
+   }
+  },
+  "N1": {
+   "why": "a 1-city control: \"nonstop if we can\" is a preference",
+   "text": "Seattle to Lisbon, Mar 10 to Mar 17 2027, 2 adults, nonstop if we can.",
+   "expect": {
+    "cities": [],
+    "nonstop": "soft"
+   },
+   "reading": {
+    "origin": {
+     "city": "seattle",
+     "mark": "read"
+    },
+    "destination": {
+     "city": "lisbon",
+     "ambiguous": "",
+     "mark": "read"
+    },
+    "other_places": [],
+    "dates": {
+     "start": "2027-03-10",
+     "end": "2027-03-17",
+     "nights": 7,
+     "window_start": "",
+     "window_end": "",
+     "window_quote": ""
+    },
+    "travelers": {
+     "adults": 2,
+     "children_ages": [],
+     "mark": "read"
+    },
+    "budget_usd": 0,
+    "cabin": "none",
+    "anchor": "",
+    "walkable": "off",
+    "toggles": {
+     "nonstop_only": "soft",
+     "no_overnight": "off",
+     "checked_bags": "off",
+     "free_cancellation_only": "off",
+     "separate_beds": "off"
+    },
+    "must_haves": [],
+    "hotel_class": {
+     "min_stars": -1,
+     "budget": false,
+     "mark": "default",
+     "said": ""
+    },
+    "unchecked_wishes": [],
+    "loop4": {
+     "depart_after": "",
+     "depart_strength": "off",
+     "arrive_before": "",
+     "arrive_strength": "off",
+     "budget_kind": "none",
+     "budget_said": "",
+     "soft_must_haves": []
+    },
+    "multi_city": {
+     "cities": [],
+     "between_mode": "none"
+    },
+    "prefs": [
+     {
+      "name": "stops",
+      "value": "0",
+      "said": "nonstop if we can"
+     }
+    ],
+    "questions": []
+   }
+  }
+ }
+}

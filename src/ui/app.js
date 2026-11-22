@@ -5003,6 +5003,7 @@ const OP = {
   stepGroups: {}, // scope → its groups as drawn (titles, counts, folds), for the chat
   pickedRefs: new Set(), // cards the traveler chose themselves (a tick, Choose, the chat): never folded
   stepResult: null, // the result the grids' state above was drawn for
+  reread: "", // (c): the traveler words already read again with the trip after a go-ahead (once each)
 };
 
 const opById = (id) => document.getElementById(id);
@@ -7212,7 +7213,18 @@ function opGo(place, view, o = {}) {
 function opPlanFromChat(agreed, ready) {
   ACT_GATE.until = 0; // their go-ahead to plan (and search) is not a press of the chat's
   const st = opState();
-  if (st === 'asking') { if (ready) { OP.ready = true; opSaveDraft(); opAfterBrief(); } return; }
+  if (st === 'asking') {
+    if (!ready) return;
+    OP.ready = true;
+    opSaveDraft();
+    // PL follow-up to AI-6 (c): their go-ahead while a question is still open that the chat's tools didn't settle
+    // (live: "fly between the cities, you pick anything else" → "searching now", and the same question again):
+    // their words are read with the trip once, so what they said is taken and nothing is asked twice.
+    const latest = askTravelerWords().slice(-1)[0] || '';
+    if (opOpenQuestions(S.brief).length && latest && OP.reread !== latest) { OP.reread = latest; opFallbackAnswer(latest); return; }
+    opAfterBrief();
+    return;
+  }
   if (st === 'reading') return;
   if (S.result || st === 'searching') opStartOver(); // a new trip: the one on the page stays in Your trips
   // Their latest words, and what earlier turns of the chat add, as the model judged it (live: the raw earlier

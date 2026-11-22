@@ -11,6 +11,7 @@
 
 import { parseTrip, finishBrief, CABINS, defaultHotelClass, readWindow, windowLabel } from '../../src/intake/parse.js';
 import { checkPrefs, MIN_CONNECTION_NOTE } from '../../src/curation/prefs.js';
+import { isSoft } from '../../src/curation/checks.js';
 import defaultConfig from '../../config/good-criteria.json' with { type: 'json' };
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
@@ -346,8 +347,21 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   applyLoop4Reading(b, r);
   if (opts.multiCity) applyMultiCityReading(b, r, places);
   applyPrefsReading(b, r, places, opts.config);
+  softNonstopStaysSoft(b);
   applyQuestionsReading(b, r, opts.text);
   return finishBrief(b, places);
+}
+
+/**
+ * PL follow-up to AI-6 (a): a soft nonstop wish ("nonstop wherever there is one", "nonstop if we can") never becomes
+ * a hard rule through the stops limit. Live, the reading set the toggle soft and also prefs stops 0 from the same
+ * words, and stops 0 is a hard check: a Lisbon + Porto search found no plans. The model reads which it is (#57);
+ * code keeps the two fields from contradicting: with the toggle soft (or inferred), a stops 0 from the reading goes.
+ */
+export function softNonstopStaysSoft(b: any) {
+  const t = b.toggles && b.toggles.nonstop_only;
+  if (!t || !t.on || !isSoft(t)) return;
+  if (b.prefs && b.prefs.max_stops && b.prefs.max_stops.value === 0) delete b.prefs.max_stops;
 }
 
 // ---- AI pages phase 2 (AQ1–AQ3): the questions the model picked -------------------

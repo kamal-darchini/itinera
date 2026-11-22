@@ -95,18 +95,21 @@ done
 # `--update-env-vars`, which changes only the keys it names and keeps the rest.
 # ITINERA_MULTI_CITY is now one of Kamal's switches (on since 2026-11-20): a redeploy keeps it as set.
 IMAGE_ENV="ITINERA_STORE=firestore,GOOGLE_CLOUD_PROJECT=$PROJECT,NEXT_TELEMETRY_DISABLED=1"
-# One page (decision #91, docs/design/one-page.md): ITINERA_ONE_PAGE is on only for the `next` tag.
-# Env vars are carried from the service's template, so every deploy sets it explicitly: false by
-# default (a live deploy from main never inherits the one page), true only with NEXT=1, which
-# deploys a NEW revision with no traffic, tagged `next` (traffic and other tags are not changed).
+# One page (decision #92, Kamal 2026-11-22): the AI chat version is the main implementation, so
+# every deploy sets ITINERA_ONE_PAGE=true. Env vars are carried from the service's template, so it is
+# set explicitly each time. CLASSIC=1 builds the old step-page flow (false) for a rollback fix only.
+# NEXT=1 deploys a NEW revision with no traffic, tagged `next` (traffic and other tags not changed).
 #   NEXT=1 I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh
 TRAFFIC_FLAG=()
-if [ "${NEXT:-}" = "1" ]; then
-  IMAGE_ENV="$IMAGE_ENV,ITINERA_ONE_PAGE=true"
-  TRAFFIC_FLAG=(--no-traffic --tag next)
-  echo "NEXT=1: a new revision tagged next, no traffic, ITINERA_ONE_PAGE=true on it only."
-else
+if [ "${CLASSIC:-}" = "1" ]; then
   IMAGE_ENV="$IMAGE_ENV,ITINERA_ONE_PAGE=false"
+  echo "CLASSIC=1: the old step-page flow (ITINERA_ONE_PAGE=false)."
+else
+  IMAGE_ENV="$IMAGE_ENV,ITINERA_ONE_PAGE=true"
+fi
+if [ "${NEXT:-}" = "1" ]; then
+  TRAFFIC_FLAG=(--no-traffic --tag next)
+  echo "NEXT=1: a new revision tagged next, no traffic."
 fi
 # ITINERA_RATING_OPEN (roadmap #7): rating from the page without the admin token; must be off before gate #2.
 SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS ITINERA_AI_LAYOUT ITINERA_MULTI_CITY ITINERA_RATING_OPEN)

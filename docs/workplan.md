@@ -1,6 +1,6 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-22 (one page, Kamal round 5)._
+_Owner: PL. Last updated 2026-11-22 (the AI one-page version is main, #92)._
 
 ## Assumptions to confirm with Kamal
 - **NS-9 entry rules (2026-11-21):** for a country outside the 5 hand-checked ones, the link is the page Claude names, kept only if code finds it on that country's government domain (or `europa.eu` for EU/Schengen, or a 34-host allowlist such as auswaertiges-amt.de, canada.ca, esteri.it). A refused or unknown page is kept as a neutral line ("Check your country's travel advice for X"), so it is never asked again; to retry a country, remove its key from `entry_sources` in run_results/places_learned.
@@ -16,6 +16,7 @@ _Owner: PL. Last updated 2026-11-22 (one page, Kamal round 5)._
 
 ## Status (pick up here)
 
+- **2026-11-22: the AI one-page version is MAIN (#92).** The main URL https://itinera-1040045265193.us-west1.run.app serves rev itinera-00157-bob (100%, round 5). Checked: /login 200, / → /login, /api/trips and /api/ask 401 without a session, /api/health 200; the revision has ITINERA_ONE_PAGE=true. `northstar-one-page` is merged into main; every deploy now sets the flag on (`CLASSIC=1` for the old flow, `NEXT=1` for a no-traffic preview on `next`). **Rollback:** `gcloud run services update-traffic itinera --region us-west1 --to-tags classic=100` (rev 00102, git tag `classic-final` = 876c2f6). Round 6 (themed search animation, cabin on flights, bigger plan prices, theme art) is building; promote it to 100% after its checks. Then the approved backlog 1–5 (roadmap top).
 - **2026-11-22: Kamal's round 5 on `next`, rev 00157 (commit `09717bc`, branch `northstar-one-page`). 100% traffic still rev 00100; `classic` (00102) untouched. Stopped for Kamal's review.**
   - (1) Each theme paints the page in its own soft colour (`--bg` per theme) and draws its scene at full strength in a contrast-safe pastel of its hue, 44vh tall; Classic's dot grid is larger. Ink, ash and the theme ink ≥ 4.5:1 on page, scene and its layers, light and dark (tested); cards, bars and the chat stay solid.
   - (2) While a search runs: only the progress and Stop; no "The plans" heading, outline or steps bar until the plans land (also on a search restarted from the chat). A saved trip opening keeps a blank outline (no heading).

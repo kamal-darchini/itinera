@@ -60,11 +60,11 @@ test('Redeploy of a service without the kill switch set: adds ITINERA_SEARCH_ENA
   assert.deepEqual([r.after.ITINERA_SEARCH_ENABLED, r.after.ITINERA_FLIGHT_SOURCE], ['false', 'ignav']);
 });
 
-test('One page (#91): a deploy from main always sets ITINERA_ONE_PAGE=false (never inherits next\'s true); NEXT=1 is a new no-traffic revision tagged next with it on', () => {
-  const r = deploy({ ITINERA_SEARCH_ENABLED: 'true', ITINERA_ONE_PAGE: 'true' });
+test('One page is main (#92): every deploy sets ITINERA_ONE_PAGE=true (never inherits an old false); NEXT=1 is a new no-traffic revision tagged next; CLASSIC=1 builds the old flow', () => {
+  const r = deploy({ ITINERA_SEARCH_ENABLED: 'true', ITINERA_ONE_PAGE: 'false' });
   assert.equal(r.code, 0, r.out);
-  assert.match(r.deployCall[r.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_ONE_PAGE=false/);
-  assert.equal(r.after.ITINERA_ONE_PAGE, 'false');
+  assert.match(r.deployCall[r.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_ONE_PAGE=true/);
+  assert.equal(r.after.ITINERA_ONE_PAGE, 'true');
   assert.ok(!r.deployCall.includes('--no-traffic') && !r.deployCall.includes('--tag'));
   const prev = process.env.NEXT;
   process.env.NEXT = '1';
@@ -76,6 +76,13 @@ test('One page (#91): a deploy from main always sets ITINERA_ONE_PAGE=false (nev
     assert.equal(n.deployCall[n.deployCall.indexOf('--tag') + 1], 'next');
     assert.ok(!n.calls.some((c: string[]) => c[0] === 'run' && c[2] === 'update-traffic'), 'traffic is never moved');
   } finally { if (prev === undefined) delete process.env.NEXT; else process.env.NEXT = prev; }
+  const prevC = process.env.CLASSIC;
+  process.env.CLASSIC = '1';
+  try {
+    const c = deploy({ ITINERA_SEARCH_ENABLED: 'true', ITINERA_ONE_PAGE: 'true' });
+    assert.equal(c.code, 0, c.out);
+    assert.match(c.deployCall[c.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_ONE_PAGE=false/);
+  } finally { if (prevC === undefined) delete process.env.CLASSIC; else process.env.CLASSIC = prevC; }
 });
 
 test('deploy.sh parses with bash -n', () => {

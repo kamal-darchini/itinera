@@ -1,5 +1,10 @@
 # Itinera roadmap
 
+## Next priority (Kamal, 2026-11-22): compare across plans
+Kamal: "Next priority is I want plan comparison … compare dates for example (if I fly a few days earlier and come back a few days earlier), or same plan the week after, or same dates another destination. … that's how people plan their trips, play with dates, maybe even destinations, and compare across the plans." A PM designs the user flow and how to show the comparison (docs/specs/compare-plans.md), then Kamal approves before building. Variations that need new searches are a cost question for Kamal.
+
+The PL's proposed 10 (2026-11-22) are dropped except what was already built: faster 2-city plans (live, rev 00188) and the design pass on the arranged page (building). Kamal: "none of your top 10 should go."
+
 ## Approved backlog (Kamal, 2026-11-22): build in this order, after his round 6 feedback
 Kamal approved items 1–5 of the PL's proposal ("your backlog 1-5 are good. 6-10, ignore"). This list wins over everything below. All are on the one-page version (`next`), desktop first, no new cost.
 

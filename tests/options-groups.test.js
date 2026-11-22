@@ -217,7 +217,7 @@ test('#74 the prototype path renders: 1 city, both steps, lists open, filters on
   assert.match(h1, /<li aria-current="step"><span class="msn num">1<\/span>Flight<\/li>/);
   assert.match(h1, /<span class="plab rec">Recommended<\/span>/);
   assert.match(h1, /<span class="plab">Cheapest<\/span>/);
-  assert.match(h1, /<small class="mwhy">/);
+  assert.match(h1, /<small class="mtrade" title="[+−]\$\d/, 'backlog 5: a trade-off line against the cheapest card');
   assert.match(h1, /aria-label="All flights"/);
   assert.match(h1, /layover<\/small>/, 'the layover wait shows in the compact rows too');
   assert.match(h1, /data-step="hotel" aria-expanded="false"/, 'the hotel step is folded while the flight step is open');

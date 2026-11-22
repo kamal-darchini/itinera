@@ -26,24 +26,26 @@ test('#2 (a): each alternative gets one code-built line against Lowest price; ev
     const facts = new Set([Math.abs(t.delta), p.stay.stars, p.stay.review.score10, Math.abs(base.stay.minutes_to_anchor - p.stay.minutes_to_anchor)]);
     const saved = Math.abs(base.flight.journey_total_min - p.flight.journey_total_min);
     facts.add(Math.floor(saved / 60)); facts.add(saved % 60); facts.add(saved);
+    // Backlog 5: a clock time the part of the day changed ("departs 10:15 am").
+    for (const d of p.flight.directions) for (const k of ['dep', 'arr']) { const [h, m] = d[k].slice(11, 16).split(':').map(Number); facts.add(h % 12 === 0 ? 12 : h % 12); facts.add(m); }
     for (const n of numbersIn(t.line)) assert.ok(facts.has(n), `${n} in "${t.line}"`);
     // Only what differs: a shared part is "same", never described.
-    if (p.flight.id === base.flight.id) assert.match(t.line, /; same flight$/);
-    if (p.stay.id === base.stay.id) assert.match(t.line, /; same stay$/);
+    if (p.flight.id === base.flight.id) assert.match(t.line, / · same flight$/);
+    if (p.stay.id === base.stay.id) assert.match(t.line, / · same stay$/);
   }
   const t = comparisonTable(result.plans, { brief: result.plans[0] && runSample(LISBON_TEXT, LISBON_DATES).brief, airports, config, now: NOW, sample: true, staysFor: result.staysFor });
   assert.equal(t.rows.find((r) => r.id === 'why').cells[1].main, alts[0].tradeoff.line);
 });
 
 test('#2 (c): the AI why line never contradicts the trade-off; on a conflict the code line wins', () => {
-  const t = { line: '+$496 for a 5★ rated 9.8; same flight', delta: 496, same: 'flight' };
+  const t = { line: '+$496 · 5★, rated 9.8 · same flight', delta: 496, same: 'flight' };
   assert.equal(aiAgrees('A calmer, bigger room near the river.', t), true);
   assert.equal(aiAgrees('A 5★ rated 9.8 for $496 more.', t), true);
   assert.equal(aiAgrees('Cheaper and nicer.', t), false, 'price direction');
   assert.equal(aiAgrees('A faster flight and a nicer hotel.', t), false, 'calls the same flight different');
   assert.equal(aiAgrees('Rated 9.9 by guests.', t), false, 'a number the code line does not have');
-  assert.equal(aiAgrees('Same hotel, better seats.', { line: '+$80 for 40 m less travel; same stay', delta: 80, same: 'stay' }), true);
-  assert.equal(aiAgrees('Same flight, quieter hotel.', { line: '+$80 for 40 m less travel; same stay', delta: 80, same: 'stay' }), false);
+  assert.equal(aiAgrees('Same hotel, better seats.', { line: '+$80 · 40 m less travel · same stay', delta: 80, same: 'stay' }), true);
+  assert.equal(aiAgrees('Same flight, quieter hotel.', { line: '+$80 · 40 m less travel · same stay', delta: 80, same: 'stay' }), false);
   // In the compare table: the code line stays the cell; an agreeing AI line joins as its sub, a conflicting one is dropped.
   const rows = [{ id: 'why', cells: [{ main: 'Lowest total.' }, { main: t.line, tradeoff: t }, { main: t.line, tradeoff: t }] }];
   const out = layoutRows(rows, { compare_rows: ['why'], why_lines: { cheapest: 'Best value.', more_comfort: 'Cheaper overall.', best_located: 'A quieter room.' } }, ['cheapest', 'more_comfort', 'best_located']);

@@ -12,6 +12,8 @@
 //   - layoutSections() orders the page sections.
 // With no layout the pages are exactly as before (AP1).
 
+import { aiFits, tradeNumbers } from './tradeoff.js';
+
 /** The block library. Phase 1 renders every id here except `cards` and `found_flights` (see LAYOUT_DROPPED). */
 export const LAYOUT_LIBRARY = {
   plans_page: ['lead', 'compare_table', 'cards', 'notes', 'found_flights', 'how_we_picked'],
@@ -70,30 +72,14 @@ function cleanList(raw, name, dropped) {
 }
 
 /**
- * Roadmap #2 (c): may an AI why line stand beside the code-built trade-off?
- * No when it says the price goes the other way, calls a changed part "same" (or a
- * same part changed), or has a number the trade-off line doesn't. The code line wins.
+ * Roadmap #2 (c), approved backlog 5: may an AI why line stand beside the code-built trade-off?
+ * No when it says the price goes the other way, calls a changed part "same" (or a same part changed),
+ * says the other way of a fact the line names, or has a number the trade-off line doesn't. The code
+ * line wins. The check lives with the line (src/curation/tradeoff.js aiFits).
  */
-export function aiAgrees(line, t) {
-  if (!line || !t) return false;
-  const l = String(line).toLowerCase();
-  if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
-  if (t.delta < 0 && /\b(pricier|more expensive|costs? more|extra cost|higher (price|total))\b/.test(l)) return false;
-  if (t.delta === 0 && /\b(cheaper|pricier|more expensive|costs? (more|less)|saves?)\b/.test(l)) return false;
-  const sameFlight = t.same === 'flight' || t.same === 'flights';
-  const sameStay = t.same === 'stay' || t.same === 'stays';
-  if (!sameFlight && /\bsame flights?\b/.test(l)) return false;
-  if (!sameStay && /\bsame (stays?|hotels?)\b/.test(l)) return false;
-  if (sameFlight && /\b(another|different|other|faster|shorter|nonstop) flights?\b/.test(l)) return false;
-  if (sameStay && /\b(another|different|other|better|closer|nicer) (stays?|hotels?)\b/.test(l)) return false;
-  const ok = new Set(numbersIn(t.line));
-  return numbersIn(line).every((n) => ok.has(n));
-}
-
+export const aiAgrees = aiFits;
 /** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
-export function numbersIn(text) {
-  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
-}
+export const numbersIn = tradeNumbers;
 
 /** Every number in the plan summary, from number values and from numbers inside its strings. */
 function summaryNumbers(summary) {

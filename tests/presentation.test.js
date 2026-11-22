@@ -73,8 +73,8 @@ test('AC18 (copy): "why this one" follows the spec patterns', () => {
   const whys = result.plans.map((p) => whyText(p, ctx.brief, airports));
   assert.deepEqual(whys, [
     'Lowest total. Trade-off: 1 stop, 4 h 15 m in Newark; about 14 min walk to Chiado.', // Designer loop-1 copy; Loop 5 "about" (R33)
-    '+$106 for 4 h 15 m less travel, both ways combined; same stay', // Loop 5 (R30); roadmap #2 trade-off
-    '+$408 for a 4★ rated 9.2, 10 min closer to Chiado; same flight',
+    '+$106 · 4 h 15 m less travel, both ways combined, departs 10:15 am · same stay', // Loop 5 (R30); roadmap #2 trade-off; backlog 5 format
+    '+$408 · 4★, rated 9.2, 10 min closer to Chiado · same flight',
   ]);
 });
 

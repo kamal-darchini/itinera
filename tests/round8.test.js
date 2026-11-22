@@ -75,7 +75,8 @@ test('#9 area line: the district only when it reads as a place (no street number
   assert.equal(card.district, 'Graça');
   assert.equal(card.area_note, 'Quiet, hilly, viewpoints');
   assert.equal(card.lat, 38.71);
-  assert.match(app, /\$\{card\.area_note \? `<span class="hline hnote">\$\{esc\(card\.area_note\)\} <span class="ash">· AI summary<\/span><\/span>` : ''\}/);
+  // Backlog 5: the AI note stays only when it agrees with the card's trade-off line (fits).
+  assert.match(app, /\$\{fits\(card\.area_note\) \? `<span class="hline hnote">\$\{esc\(card\.area_note\)\} <span class="ash">· AI summary<\/span><\/span>` : ''\}/);
 });
 
 test('badges come from in_plans: each card names the suggested plans it is in', () => {

@@ -21,6 +21,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const MODULES = [
   'src/curation/time.js',
   'src/curation/cabin-label.js',
+  'src/curation/tradeoff.js',
   'src/curation/labels.js',
   'src/curation/normalize.js',
   'src/curation/checks.js',

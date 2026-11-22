@@ -23,6 +23,7 @@ _Owner: PL. Last updated 2026-11-22 (READ-1, the trip reading and the chat answe
 
 ## Status (pick up here)
 
+- **2026-11-22: rev 00181 is on the MAIN URL (100%)**: "go back N steps" walks the trip's steps, stops at Flights (BACK-1), on top of 00179. Rollback: `--to-revisions itinera-00179-dab=100`. Building: item 6 phase 1.
 - **2026-11-22: rev 00179 is on the MAIN URL (100%)**: trip reading and chat in ~3 s (thinking off, cached prompts, the reply is a tool so actions take 2 rounds), on top of 00177. Spend this build ≈ $0.26 (mostly measurement benches). Rollback: `--to-revisions itinera-00177-faj=100`. Open: "go back two steps" after a chat jump to the Porto step went to the start page (the page counted its own history, not the steps bar). Building: item 6 phase 1.
 - **2026-11-22: the trip reading and the chat answer in ~3 s (READ-1), on `next` rev 00179 (itinera-00179-dab) (image `015c3a6`), no traffic; main traffic unchanged (00177); `classic` untouched. Branch `read-speed` (from origin/main 00177), fast-forwarded into main.**
   - Cause: every Haiku 5.5 call but the layout ran with its default thinking. The reading spent ~6 s of ~7.5 s thinking (prod p50 8.0 s, p95 11.4 s); the chat took 3 rounds for most actions (reply written first, no tool, G2b nudge, tool, reply again: prod p50 7.5 s, p95 13.2 s for messages with a tool); the entry-page lookup ran out of its 300-token cap while thinking (7 of 8 countries cut off).

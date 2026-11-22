@@ -6,13 +6,19 @@
 // schema's field descriptions and the short system prompt (#58), not in code.
 //
 // Same pattern as the intake (lib/intake/haiku.ts): every call goes through
-// the cost guard (reserve the worst case, settle to the real usage). No retry:
-// the whole call has 4 s. Any failure → no layout, and the page keeps its
-// fixed layout. src/curation/layout.js checks the reply.
+// the cost guard (reserve the worst case, settle to the real usage). No retry.
+// Any failure → no layout, and the page keeps its fixed layout.
+// src/curation/layout.js checks the reply.
+//
+// Speed (2026-11-22, loop-log LAYOUT-1): Claude Haiku 5.5 thinks before it answers unless told not to, and on
+// this call the thinking was ~85% of the output (2,700–3,200 tokens, first text at ~10–12 s, timeouts at 15 s).
+// The layout is a short choice from a fixed menu plus a few short lines, so the call runs without thinking
+// (thinking off: ~600 output tokens, 3–5 s). The fixed part (system prompt + the schema the API adds in front of
+// it) is cached; hotels are referred to by short ids in the reply, mapped back to names here.
 
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
-import { llmUsd } from './cost.ts';
+import { llmUsd, llmUsdCached } from './cost.ts';
 import type { FetchLike } from './http.ts';
 import { HttpError, fetchJson } from './http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from './intake/haiku.ts';
@@ -21,8 +27,10 @@ import { fmtDuration, fmtMoney } from '../src/curation/time.js';
 import { offerAirline } from '../src/curation/present.js';
 import { OPTION_KEYS } from '../src/curation/options.js';
 
-export const LAYOUT_TIMEOUT_MS = 15000; // non-blocking since Polish 3 (plans are sent first)
-export const LAYOUT_MAX_TOKENS = 3500; // live: 1500 cut off once alternatives + caveats were added (rev 00042); +500 for the story words
+export const LAYOUT_TIMEOUT_MS = 15000; // non-blocking since Polish 3 (plans are sent first); a reply now takes 3–5 s
+// The reply alone, with no thinking: ~550–700 tokens on live replays; the worst case (30 hotel notes, 5 why lines) ≈ 1,600.
+// (Before: 3,500, because thinking shared the cap: 1,500 and then 3,000 were cut off.)
+export const LAYOUT_MAX_TOKENS = 2000;
 
 const list = (ids: string[], description: string) => ({ type: 'array', description, items: { type: 'string', enum: ids } });
 
@@ -50,7 +58,7 @@ export function layoutSchema() {
       area_notes: {
         type: 'array', description: 'One item per hotel in "hotels" with something to add; leave the others out. No numbers, no prices.',
         items: { type: 'object', additionalProperties: false, required: ['hotel', 'words', 'transfer', 'story'], properties: {
-          hotel: { type: 'string', description: 'The hotel name exactly as in "hotels".' },
+          hotel: { type: 'string', description: 'The hotel\'s id from "hotels" (e.g. "h3").' },
           words: { type: 'string', description: 'Only when shown is true, else "": 2 to 5 plain words on the character of its neighbourhood that matter to this traveler (e.g. "quiet, hilly, viewpoints"), from what you know of the area. No hotel facts.' },
           transfer: { type: 'string', description: 'Only when shown is true, else "": how most visitors get there from the airport they land at in its city (trip.arrive), a few words that follow "most visitors take" (e.g. "the metro or a taxi"). No times.' },
           story: { type: 'string', description: 'Under 50 characters, else "": what makes the stay itself historic or one of a kind, when its "about" or what you know clearly says so: a historic building, a restored old place (a former palace, convent, factory), a landmark, inside a UNESCO site, or a truly unusual stay (e.g. "restored former convent"). "" for an ordinary hotel; never guess.' },
@@ -83,9 +91,12 @@ export function layoutInput(result: any, brief: any) {
     prefs: brief?.prefs || {},
     wishes: brief?.wishes || [],
     arrive: arrivalAirports(result),
+    // The stay cities once here (each hotel said "lisbon / porto" before); on 2 cities each stay and hotel names its own.
+    cities: result.multi ? (result.cities || []).map((c: any) => c.city).filter(Boolean) : [brief?.destination?.value].filter(Boolean),
   };
   // Polish 3: a 2-city plan has flights per leg and stays per city.
   if (result.multi) {
+    const cityOf = hotelCities(result);
     const plans = (result.plans || []).map((p: any) => ({
       key: p.key, label: p.label, total: fmtMoney(p.total),
       flights: (p.flights || []).map((f: any) => ({
@@ -94,7 +105,7 @@ export function layoutInput(result: any, brief: any) {
         overnight: (f.directions || []).some((d: any) => d.overnight),
       })),
       stays: (p.stays || []).map((st: any) => ({
-        name: st.name, stars: typeof st.stars === 'number' && st.stars > 0 ? `${st.stars}★` : null,
+        name: st.name, city: cityOf.get(st.name) || null, stars: typeof st.stars === 'number' && st.stars > 0 ? `${st.stars}★` : null,
         to_area: typeof st.minutes_to_anchor === 'number' ? `${st.minutes_to_anchor} min` : null,
         reviews: st.review && typeof st.review.score10 === 'number' ? `${st.review.score10}/10 from ${Number(st.review.count || 0).toLocaleString('en-US')} reviews` : null,
         nights: typeof st.nights === 'number' ? `${st.nights} nights` : null,
@@ -102,7 +113,7 @@ export function layoutInput(result: any, brief: any) {
       })),
       caveats: p.caveats || [],
     }));
-    const hotels = hotelList([...(result.plans || []).flatMap((p: any) => p.stays || []), ...(result.cities || []).flatMap((c: any) => c.hotels || [])], candidateStays(result), (result.cities || []).map((c: any) => c.city));
+    const hotels = hotelList([...(result.plans || []).flatMap((p: any) => p.stays || []), ...(result.cities || []).flatMap((c: any) => c.hotels || [])], candidateStays(result), cityOf);
     return { trip, plans, multi: true, hotels };
   }
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
@@ -132,8 +143,17 @@ export function layoutInput(result: any, brief: any) {
       caveats: p.caveats || [],
     };
   });
-  const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], candidateStays(result), [brief?.destination?.value]);
+  const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], candidateStays(result), null);
   return { trip, plans, multi: Boolean(result.multi), hotels };
+}
+
+/** 2 cities: each hotel's own city, from the city it was searched in (plan stays carry no city of their own). */
+function hotelCities(result: any): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const c of result.cities || []) {
+    for (const h of [...(c.stays || []), ...(c.hotels || [])]) if (h && h.name && c.city && !m.has(h.name)) m.set(h.name, c.city);
+  }
+  return m;
 }
 
 /** Roadmap #24: the airports the traveler lands at in each stay city (codes), for the area_notes transfer words. 2 cities: a flight between adds its airport. */
@@ -189,8 +209,10 @@ export function aboutText(d: any): string | null {
  * Roadmap #9: the hotels shown (plan stays and the hotel list) first, then the category candidates, by name,
  * with the district or address we have, the source's type and a short excerpt of its own description.
  * At most LAYOUT_HOTELS; shown: true on the first SHOWN_HOTELS (the ones that get area and transfer words).
+ * Each has a short id (h1, h2, …) that the reply uses instead of the name (fewer output tokens, no misspelt
+ * names); 2 cities add each hotel's own city.
  */
-function hotelList(stays: any[], candidates: any[], cities: any[]) {
+function hotelList(stays: any[], candidates: any[], cityOf: Map<string, string> | null) {
   const seen = new Set<string>();
   const out: any[] = [];
   // A hotel-list entry may lack the source's description and type; its priced stay has them.
@@ -203,22 +225,51 @@ function hotelList(stays: any[], candidates: any[], cities: any[]) {
     const area = typeof h.area === 'string' && h.area !== 'Address not listed' && h.area !== 'missing' ? h.area : null;
     const t = h.type ?? f.type;
     const type = typeof t === 'string' && t.trim() && t !== 'missing' ? t.trim().slice(0, 30) : null;
-    out.push({ name: h.name, area, city: cities.filter(Boolean).join(' / ') || null, type, about: aboutText(h.description ?? f.description), shown: out.length < SHOWN_HOTELS });
+    out.push({ id: `h${out.length + 1}`, name: h.name, ...(cityOf ? { city: cityOf.get(h.name) || null } : {}), area, type, about: aboutText(h.description ?? f.description), shown: out.length < SHOWN_HOTELS });
   }
   return out;
+}
+
+/**
+ * The reply names hotels by id ("h3"); the checks and the page work by name. A name the model copied
+ * instead is kept as it is (checkLayout keeps only names in the summary); anything else is dropped there.
+ */
+export function withHotelNames(raw: any, input: any) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.area_notes)) return raw;
+  const byId = new Map<string, string>((input?.hotels || []).map((h: any) => [h.id, h.name]));
+  return { ...raw, area_notes: raw.area_notes.map((a: any) => (a && typeof a.hotel === 'string' && byId.has(a.hotel.trim()) ? { ...a, hotel: byId.get(a.hotel.trim()) } : a)) };
+}
+
+/**
+ * The summary the reply is checked against: the model's input without the hotel ids, so "h3" never
+ * becomes an allowed number in a why line.
+ */
+function checkSummary(input: any) {
+  return { ...input, hotels: (input.hotels || []).map(({ id, ...h }: any) => h) };
 }
 
 export function buildLayoutRequest(input: any, s: Settings) {
   return {
     model: s.llm.model,
     max_tokens: LAYOUT_MAX_TOKENS,
-    system: layoutSystemPrompt(),
+    // The fixed part is cached (5 min): the schema the API puts in front of the system prompt, and the prompt.
+    system: [{ type: 'text', text: layoutSystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: JSON.stringify(input) }],
+    // A choice from a fixed menu and a few short lines: no thinking (it was ~85% of the output and ~10 s).
+    thinking: { type: 'disabled' },
     output_config: { format: { type: 'json_schema', schema: layoutSchema() } },
   };
 }
 
-export type LayoutLog = { source: 'ai' | 'default'; plan: any; ms: number; usd: number; reason?: string; dropped?: string[] };
+export type LayoutTokens = { in: number; out: number; cache_read: number; cache_write: number };
+export type LayoutLog = { source: 'ai' | 'default'; plan: any; ms: number; usd: number; reason?: string; dropped?: string[]; tokens?: LayoutTokens };
+
+/** The one timing line per layout call (Cloud Run logs): ms, tokens in/out (cache read/write), usd, ok or why not. */
+export function layoutLogLine(runId: string, log: LayoutLog): string {
+  const t = log.tokens;
+  const tok = t ? ` in=${t.in} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.out}` : '';
+  return `[run ${runId}] layout ${log.source} ${log.ms} ms${tok} usd=${log.usd} ${log.source === 'ai' ? 'ok' : log.reason || 'default'}`;
+}
 
 /**
  * One Haiku call → a checked layout plan, or null. Never throws.
@@ -229,7 +280,8 @@ export async function composeLayout(result: any, brief: any, deps: { settings: S
   const started = now();
   const s = deps.settings;
   let usd = 0;
-  const fail = (reason: string): { layout: null; log: LayoutLog } => ({ layout: null, log: { source: 'default', plan: null, ms: now() - started, usd, reason } });
+  let tokens: LayoutTokens | undefined;
+  const fail = (reason: string): { layout: null; log: LayoutLog } => ({ layout: null, log: { source: 'default', plan: null, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, reason, ...(tokens ? { tokens } : {}) } });
   if (!s.searchEnabled || !s.keys.anthropic) return fail('paid_calls_off');
   if (!(result.plans || []).length) return fail('no_plans');
   const input = layoutInput(result, brief);
@@ -246,16 +298,19 @@ export async function composeLayout(result: any, brief: any, deps: { settings: S
     }, deps.timeoutMs ?? LAYOUT_TIMEOUT_MS);
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0); // a failed request isn't billed
-    if (e instanceof HttpError) console.warn(`[layout] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
+    // The reason goes on the timing line; an HTTP error's own detail (never the body) gets a line of its own.
+    if (e instanceof HttpError && e.status !== 0) console.warn(`[layout] Anthropic HTTP ${e.status}${e.detail ? `: ${e.detail.type || ''} ${e.detail.message || ''}` : ''}`.trim());
     return fail(e instanceof HttpError ? (e.status === 0 ? 'timeout' : e.status === 429 ? 'rate_limited' : `http_${e.status}`) : 'error');
   }
-  usd = body.usage ? llmUsd(body.usage, s) : llmUsd({ input_tokens: estIn, output_tokens: LAYOUT_MAX_TOKENS }, s);
+  const u = body.usage;
+  tokens = u ? { in: u.input_tokens || 0, out: u.output_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0 } : undefined;
+  usd = u ? llmUsdCached(u, s) : llmUsd({ input_tokens: estIn, output_tokens: LAYOUT_MAX_TOKENS }, s);
   await deps.budget.settleLlm(res.reserved!, usd);
   const text = (body.content || []).find((b: any) => b.type === 'text');
   if (body.stop_reason === 'max_tokens' || !text) return fail('incomplete_output');
   let raw;
   try { raw = JSON.parse(text.text); } catch { return fail('invalid_json'); }
-  const { layout, dropped } = checkLayout(raw, input);
+  const { layout, dropped } = checkLayout(withHotelNames(raw, input), checkSummary(input));
   if (!layout) return fail('invalid_layout');
-  return { layout, log: { source: 'ai', plan: layout, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, ...(dropped.length ? { dropped } : {}) } };
+  return { layout, log: { source: 'ai', plan: layout, ms: now() - started, usd: Math.round(usd * 1e6) / 1e6, ...(dropped.length ? { dropped } : {}), ...(tokens ? { tokens } : {}) } };
 }

@@ -233,10 +233,12 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   const req = JSON.parse(calls.find((c) => c.url === ANTHROPIC)!.init.body);
   const input = JSON.parse(req.messages[0].content);
   assert.deepEqual(Object.keys(input), ['trip', 'plans', 'multi', 'hotels']);
-  // Roadmap #9 + "Stays with a story": the hotels shown, then the category candidates, by name, with the district
-  // or address, the city, the source's type and a short plain excerpt of its own description; the first 12 are shown.
+  // Roadmap #9 + "Stays with a story": the hotels shown, then the category candidates, by id and name, with the
+  // district or address, the source's type and a short plain excerpt of its own description; the first 12 are shown.
+  // LAYOUT-1: one city's name is said once (trip.cities), not on every hotel; the reply names hotels by id.
   assert.ok(input.hotels.length >= 1 && input.hotels.length <= 30);
-  assert.ok(input.hotels.every((h: any) => Object.keys(h).join() === 'name,area,city,type,about,shown'));
+  assert.ok(input.hotels.every((h: any, i: number) => Object.keys(h).join() === 'id,name,area,type,about,shown' && h.id === `h${i + 1}`));
+  assert.deepEqual(input.trip.cities, ['lisbon']);
   assert.ok(input.hotels.every((h: any) => h.about === null || (h.about.length <= 241 && !/[<>]/.test(h.about))));
   assert.deepEqual(input.hotels.map((h: any) => h.shown), input.hotels.map((_: any, i: number) => i < 12));
   // Decision #65: Lowest price plus every candidate alternative, with its caveats, for the model to choose 2.
@@ -244,7 +246,7 @@ test('AP5: the model sees the brief and a compact plan summary, never raw provid
   assert.ok(input.plans.every((p: any) => Array.isArray(p.caveats)));
   assert.deepEqual(Object.keys(input.plans[0].flight), ['airline', 'stops', 'out', 'back', 'longest_layover', 'overnight']);
   assert.doesNotMatch(req.messages[0].content, /price_total|booking|https?:/);
-  assert.equal(req.max_tokens, 3500);
+  assert.equal(req.max_tokens, 2000, 'the reply alone: thinking is off (LAYOUT-1)');
   assert.equal(typeof layoutInput, 'function');
 });
 

@@ -51,7 +51,7 @@ export type RunRecord = {
   summary?: unknown;
   intake?: IntakeRecord | null;
   /** Decision #59: the AI layout plan for this run, when one was asked for (lib/layout.ts). */
-  layout?: { source: 'ai' | 'default'; plan: unknown; ms: number; usd: number; reason?: string; dropped?: string[] };
+  layout?: { source: 'ai' | 'default'; plan: unknown; ms: number; usd: number; reason?: string; dropped?: string[]; tokens?: { in: number; out: number; cache_read: number; cache_write: number } };
   /** Roadmap #1: 'hit' = answered from a saved result (cache_of = that run), 'miss' = searched; brief_key is the cache key. */
   cache?: 'hit' | 'miss';
   cache_of?: string;

@@ -38,7 +38,7 @@ import type { Sources } from './providers/index.ts';
 import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
-import { composeLayout } from './layout.ts';
+import { composeLayout, layoutLogLine } from './layout.ts';
 import { saveSnapshot } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
 import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
@@ -147,7 +147,7 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai' 
       d.onLayout?.(); // the picks again: the layout may reorder the plans or stress the walk
       emit({ type: 'layout', run_id: runId, layout: l.layout, result: serializeResult(result) });
     }
-    console.log(`[run ${runId}] layout ${l.log.source} ${l.log.ms} ms${l.log.reason ? ` (${l.log.reason})` : ''}`);
+    console.log(layoutLogLine(runId, l.log)); // one timing line per layout call: ms, tokens, usd, ok or why not
     return l.log;
   } catch (e: any) {
     console.warn(`[run ${runId}] layout failed: ${e?.message || e}`);

@@ -31,6 +31,12 @@ export function llmUsd(usage: { input_tokens: number; output_tokens: number }, s
   return (usage.input_tokens * s.llm.usdPerMTokIn + usage.output_tokens * s.llm.usdPerMTokOut) / MICRO;
 }
 
+/** USD for one LLM call that uses the prompt cache: cache writes at 1.25×, cache reads at 0.1× the input price (5-minute cache). */
+export function llmUsdCached(usage: { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }, s: Settings): number {
+  const inTok = (usage.input_tokens || 0) + 1.25 * (usage.cache_creation_input_tokens || 0) + 0.1 * (usage.cache_read_input_tokens || 0);
+  return llmUsd({ input_tokens: inTok, output_tokens: usage.output_tokens || 0 }, s);
+}
+
 /** The most one LLM call can cost: the estimated prompt plus the full max_tokens of output. */
 export function llmWorstCaseUsd(estimatedInputTokens: number, s: Settings): number {
   return llmUsd({ input_tokens: estimatedInputTokens, output_tokens: s.llm.maxTokens }, s);

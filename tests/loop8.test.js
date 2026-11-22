@@ -10,6 +10,7 @@ import { parseTrip, setBriefField, isMultiCity, multiCityDates } from '../src/in
 import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { noteText } from '../src/curation/present.js';
+import { cityChipWords } from '../src/curation/nights.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiFlightSummary, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle,
@@ -49,7 +50,11 @@ test('AC105: chips in R54 order; the between question has exactly three answers,
   assert.equal(b.questions.at(-1).id, 'between'); // where → when → who → split → between
   // The page: chips per city and per anchor, outline when nights are unknown; tapped between answer = outline.
   assert.match(app, /`\$\{o \|\| 'From\?'\} → \$\{b\.cities\.map\(\(c\) => cityName\(c\.value\)\)\.join\(' → '\)\} → \$\{o \|\| 'home'\}`/);
-  assert.match(app, /text: `\$\{cityName\(c\.value\)\} · \$\{c\.nights \? `\$\{c\.nights\} nights` : '\? nights'\}/);
+  // Decision #100: the city chip says hotel nights (the brief's split less the days the flight out takes), and UX-1 (M7)
+  // never "?": "nights to choose" while unknown.
+  assert.match(app, /cityChipWords\(cityName\(c\.value\), asked\[i\]/);
+  assert.equal(cityChipWords('Lisbon', null), 'Lisbon · nights to choose');
+  assert.equal(cityChipWords('Lisbon', 4, '2027-03-03', '2027-03-07'), 'Lisbon · 4 nights, Mar 3 – 7');
   assert.match(app, /text: `\$\{w\.on \? 'Walk to' : 'Near'\} \$\{a\} \(\$\{cityName\(c\.value\)\}\)`/);
   assert.match(app, /mark: hop\.mark === 'set' \? 'inferred' : hop\.mark/);
   assert.match(app, /q\.helper \? `<p class="small ash qhelp">/);

@@ -291,7 +291,9 @@ test('Round 2: step by step: Flights → the city\'s hotel → Your plan; each s
     assert.equal(nowStep(), 'Flights');
     assert.ok(document.querySelector('#mixWrap #mfH'), 'the flight cards');
     assert.equal(document.querySelector('#mixWrap #mhH'), null, 'no hotel step yet');
-    assert.ok(document.getElementById('mixReview').disabled, 'the plan waits for the last step');
+    // UX-1 (H2): the bar's button is the next step (never a greyed "See your plan" with no reason).
+    assert.ok(!document.getElementById('mixReview').disabled);
+    assert.equal(document.getElementById('mixReview').textContent, 'Continue to the Lisbon hotel →');
     click(document.querySelector('#mixWrap [data-step="hotel"]'));
     assert.equal(nowStep(), 'Lisbon hotel');
     assert.ok(document.querySelector('#mixWrap #mhH'), 'the hotel step, with its categories');

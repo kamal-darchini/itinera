@@ -524,8 +524,10 @@ async function walkSteps(page, combo, pre, { arranged = false } = {}) {
   await shootStep(page, combo, `${pre}step-flights`, arranged);
   for (let i = 1; i <= 3; i++) {
     const review = page.locator('#mixReview');
-    if ((await review.count()) && (await review.isEnabled())) break;
-    const cont = page.locator('#mixWrap [data-step^="hotel"]').last();
+    // UX-1 (H2): the bar's button is the next step ("Continue to the Lisbon hotel →") until the last one, "See your plan →".
+    const nextStep = (await review.count()) ? await review.getAttribute('data-opnext') : null;
+    if (!nextStep && (await review.count()) && (await review.isEnabled())) break;
+    const cont = nextStep ? review : page.locator('#mixWrap [data-step^="hotel"]').last();
     if (!(await cont.count())) break;
     await tap(page, cont, combo, `continue to hotel ${i}`); await page.waitForTimeout(600);
     await shootStep(page, combo, `${pre}step-hotel-${i}`, arranged);

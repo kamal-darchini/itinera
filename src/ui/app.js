@@ -57,6 +57,7 @@ import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
+import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights, stayWindowLine, shortWords, leaveEarlierBrief, landDate } from '../curation/nights.js';
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
@@ -217,6 +218,8 @@ function clearTimers() {
 /** The chips for a brief: what we heard, each with its mark (said / guessed / default). */
 function briefChips(b) {
   const chips = [];
+  let nn = null; // decision #100: with the trip on screen, the nights are the hotel nights the picks give
+  try { nn = nightsNow(b); } catch { nn = null; }
   const o = cityName(b.origin.value);
   const d = cityName(b.destination.value) || (b.destination.ambiguous ? 'Portland?' : null);
   if (o || d) {
@@ -227,7 +230,7 @@ function briefChips(b) {
       ? `${o || 'From?'} → ${b.cities.map((c) => cityName(c.value)).join(' → ')} → ${o || 'home'}`
       : `${o || 'From?'} → ${d || 'To?'}`;
     chips.push({ id: 'route', text: route, mark });
-    if (isMultiCity(b)) chips.push(...cityChips(b));
+    if (isMultiCity(b)) chips.push(...cityChips(b, nn && nn.two));
     const hop = isMultiCity(b) && b.between && b.between[0];
     if (hop && hop.mode) {
       const how = { flight: 'flight', ground: 'train or bus (not searched)', self: 'you arrange it' }[hop.mode]; // multi-city.md §A1
@@ -235,7 +238,10 @@ function briefChips(b) {
       chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark === 'set' ? 'inferred' : hop.mark });
     }
   }
-  if (b.dates.start) chips.push({ id: 'dates', text: `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`, mark: b.dates.mark });
+  // Decision #100: once the flights are on screen the chip says the hotel nights and, when you land a day later,
+  // why ("Oct 1 – 8 · 6 nights in Lisbon, you land Sat Oct 2"); a 2-city split moved by the fix says its nights per city.
+  const datesText = () => (nn ? (nn.one || nn.two).chip : isMultiCity(b) && briefLead(b) ? fmtDateRange(b.dates.start, b.dates.end) : `${fmtDateRange(b.dates.start, b.dates.end)} · ${b.dates.nights} nights`);
+  if (b.dates.start) chips.push({ id: 'dates', text: datesText(), mark: b.dates.mark });
   else if (b.dates.window) chips.push({ id: 'dates', text: `${b.dates.window.label[0].toUpperCase()}${b.dates.window.label.slice(1)} · ${b.dates.nights || 7} nights`, mark: 'read' });
   else if (b.dates.nights) chips.push({ id: 'dates', text: `${b.dates.nights} nights`, mark: 'read' });
   const who = travelersText(b);
@@ -288,15 +294,46 @@ function briefChips(b) {
   return chips;
 }
 
-/** Loop 8 (L8-D1): "Lisbon · 4 nights, Mar 3 – 7"; "Lisbon · 4 nights" before dates; "Lisbon · ? nights" (outline) when unknown. */
-function cityChips(b) {
+/**
+ * Loop 8 (L8-D1): "Lisbon · 4 nights, Mar 3 – 7"; "Lisbon · 4 nights" before dates; "Lisbon · nights to choose"
+ * (outline) when unknown (UX-1 M7: never "?"). Decision #100: hotel nights, with the hotel's dates: before the search
+ * what the traveler asked (the brief's split less the days the flight out takes, when known); with the trip on
+ * screen (two: nights.js twoCityNights), what the picks give.
+ */
+function cityChips(b, two = null) {
   const dates = multiCityDates(b);
+  const lead = briefLead(b);
+  const asked = askedCityNights(b);
   return b.cities.map((c, i) => {
-    const range = dates ? (i === 0 ? fmtDateRange(dates.start, dates.change) : fmtDateRange(dates.change, dates.end)) : '';
     // Roadmap #27: a night moved on the Plans page reads "(you set it)"; the searched split stays on the stepper.
     const own = c.mark === 'set' && Number.isInteger(c.base_nights) && c.base_nights !== c.nights ? ' (you set it)' : '';
-    return { id: `city:${i}`, text: `${cityName(c.value)} · ${c.nights ? `${c.nights} nights` : '? nights'}${c.nights && range ? `, ${range}` : ''}${own}`, mark: c.nights ? c.mark : 'inferred' };
+    const x = two && two.cities[i];
+    const text = x ? cityChipWords(cityName(c.value), x.nights, x.check_in, x.check_out)
+      : cityChipWords(cityName(c.value), asked[i], dates ? (i === 0 ? addDays(dates.start, lead) : dates.change) : null, dates ? (i === 0 ? dates.change : dates.end) : null);
+    return { id: `city:${i}`, text: `${text}${own}`, mark: c.nights ? c.mark : 'inferred' };
   });
+}
+
+/**
+ * Decision #100: the hotel nights the picks on screen give ({ one } or { two }, src/curation/nights.js), so the
+ * summary and the steps bar say the same nights as the hotel step and the plan. null when this brief's trip
+ * isn't on screen with plans (before the search, a saved trip's line, the old flow).
+ */
+function nightsNow(b) {
+  const r = S.result;
+  if (!ONE || !b || b !== S.brief || !r || !Array.isArray(r.plans) || !r.plans.length) return null;
+  const st = S.mix && S.mix.for === r ? S.mix : null;
+  if (!r.multi) {
+    const f = (st && cabinAll(st).find((x) => x.id === st.f)) || r.plans[0].flight;
+    return f && Array.isArray(f.directions) ? { one: oneCityNights(b, f, cityName(b.destination.value)) } : null;
+  }
+  const dates = multiCityDates(b);
+  const p0 = r.plans[0];
+  if (!dates || !Array.isArray(p0.flights)) return null;
+  const between = st ? st.m.between : p0.flights.length === 3;
+  const flights = st ? st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]) : p0.flights;
+  if (flights.some((f) => !f || !Array.isArray(f.directions))) return null;
+  return { two: twoCityNights(b, b.cities.map((c, i) => cityWindowFor(i, flights, dates, between)), flights[0]) };
 }
 
 /** Hard · soft · off wording per toggle (chip text and its menu, Designer loop-2 §B3). */
@@ -1173,6 +1210,7 @@ function railHtml() {
  * Only the newest search may update the page (Stop or a new search bumps the token).
  */
 function startSearch(o = {}) {
+  if (ONE && S.result) opCarryPicks(); // UX-1 (M1): a new search of the trip on screen takes the traveler's picks along
   const token = searchBegins();
   if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
@@ -2605,7 +2643,8 @@ function wireCabins(box, st) {
 // Show 10 more and a bottom group for offers that miss a check or have no price. No new calls.
 
 /** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
-const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true">·</span>')}</span>` : '');
+const pickLabels = (pick, keep = false) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true">·</span>')}</span>`
+  : keep ? '<span class="plabs plabs0" aria-hidden="true"></span>' : ''); // UX-1 H3: a card's rows line up with its neighbours' (the name and price row second)
 
 /**
  * Approved backlog 5: the card's one trade-off line against the cheapest card of its group
@@ -2634,12 +2673,12 @@ const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(l
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
-    ${pickLabels(pick)}
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    ${pickLabels(pick, true)}
+    <span class="mtop"><span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span></span>
     ${lookWhyHtml(look, trade)}
     ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
-    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${card.seat ? `<small class="mseat${card.seat.kind === 'included' ? ' inc' : ''}">${esc(card.seat.text)}</small>` : ''}
     ${card.recheck ? `<small class="mrechk">${esc(card.recheck)}</small>` : ''}
@@ -2669,8 +2708,10 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
-      ${pickLabels(pick)}
-      <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
+      ${pickLabels(pick, true)}
+      <span class="mtop"><span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
+      ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
+        : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes`)}</small>${priced.fees ? `<small>${esc(priced.fees)}</small>` : ''}</span>`}</span>
       ${off ? '' : lookWhyHtml(look, trade)}
       ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
@@ -2679,8 +2720,6 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
-      ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
-        : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes${priced.fees ? ` · ${priced.fees}` : ''}`)}</small></span>`}
       ${inPlansHtml(rec)}
     </label>
     ${mapSnapHtml(card, 'card')}
@@ -3348,7 +3387,7 @@ function mixHtml() {
     body += stepDivider(2, 'Hotels');
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
-      <p class="small ash mwin">${esc(hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
+      <p class="small ash mwin">${esc(ONE && w && pool.length ? stayWindowLine(w.check_in, w.check_out, w.check_in > localDate(flight.directions[0].dep)) : hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
       ${hb.html}</section>`;
     } else if (!ONE) {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
@@ -3398,7 +3437,8 @@ function mixHtml() {
       if (st.step === 'hotel' && (!ONE || (st.city || 0) === i)) {
         const nextCity = ONE && i < m.cities.length - 1 ? m.cities[i + 1] : null;
         body += `<section class="msec mstep" aria-labelledby="mhH${i}"><h3 class="mixh" id="mhH${i}" tabindex="-1">Choose your hotel in ${esc(cityName(city.city))}</h3>
-        <p class="small ash mwin">${esc(hotelWindowLine(windowText(w.check_in, w.check_out, nights), pool.length, true))}${checkedHtml(hb.checked)}</p>
+        <p class="small ash mwin">${esc(ONE && pool.length ? stayWindowLine(w.check_in, w.check_out, w.check_in > (i === 0 ? dates.start : dates.change)) : hotelWindowLine(windowText(w.check_in, w.check_out, nights), pool.length, true))}${checkedHtml(hb.checked)}</p>
+        ${ONE && i === 0 ? nightsFixHtml(m, flights, dates) : ''}
         ${hb.html}${nextCity ? `<p class="mnext"><button class="btn sm" type="button" data-step="hotel${i + 1}">Continue to the ${esc(cityName(nextCity.city))} hotel</button></p>` : ''}</section>`;
       }
       stays.push(sel && !pr.unpriced ? sel : null);
@@ -3417,7 +3457,7 @@ function mixHtml() {
     : [st.step === 'hotel' ? 'mixh' : 'mixf'];
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
     <div class="mixsel ibcap" role="group" aria-label="Your itinerary">${barSlotHtml(slots.flight)}${barSlotHtml(slots.hotel)}</div>
-    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small>Choose a hotel priced for these dates.</small>'}</p>
+    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small id="mixWhy">Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
@@ -3443,6 +3483,121 @@ export function mixTestHtml(data, brief, result, setup) {
   // Roadmap #18: setup may restore a kept place or a shared pick, as Back, refresh or a link would.
   if (setup) setup(st, { applyPick: (p) => applyPick(st, p), applyView: (p) => applyView(st, p) });
   return mixHtml();
+}
+
+/**
+ * Decision #100 (UX-1 H5): the first city's step says plainly when the flight out cuts the nights asked short
+ * ("You asked for 4 nights in Lisbon; you land Sun Feb 21, so it has 3.") and offers the fix in one tap: fly out
+ * that many days earlier, for the nights asked in each city. A new search, so it runs only on the traveler's own
+ * tap (data-paid: the chat proposes it and waits for a typed yes).
+ */
+function nightsFixHtml(m, flights, dates) {
+  const b = S.brief;
+  if (!dates || !isMultiCity(b)) return '';
+  const tn = twoCityNights(b, m.cities.map((c, i) => cityWindowFor(i, flights, dates, m.between)), flights[0]);
+  if (!tn.fix) return '';
+  const names = b.cities.map((c) => cityName(c.value));
+  const [a, z] = tn.cities;
+  return `<p class="small mnfix">${esc(shortWords(names[0], a.asked, a.nights))} <button class="ul" type="button" data-nightsfix="${esc(String(tn.fix.days))}" data-paid="a new search">${esc(tn.fix.words)}</button><span class="ash"> for ${esc(`${a.asked} in ${names[0]} and ${z.asked} in ${names[1]}`)} (a new search).</span></p>`;
+}
+
+/** The fix's search: the same trip flying out earlier, the split counting the travel days (nights.js leaveEarlierBrief). */
+function searchLeaveEarlier(days) {
+  if (!S.brief || !isMultiCity(S.brief) || !(days > 0)) return;
+  S.brief = finishBrief(leaveEarlierBrief(S.brief, days), DATA.places);
+  S.undo = [];
+  startSearch();
+}
+
+// ---- UX-1 (M1): the traveler's picks survive a new search ------------------------------------------------
+// "make it 5 nights" → yes reset Air Canada and Hotel Rua Nova to the cheapest pair, with no word. Now the picks the
+// traveler made (a card they chose, by tap or in words) go with the new search; when the same flight or hotel
+// comes back they stay chosen, and the chat says once which were kept and which changed and why. No call.
+
+/**
+ * A flight's identity across searches: per direction its flight numbers (the same flights on other dates match),
+ * else its airline and times of day. '' when it has no directions.
+ */
+export function flightSameKey(f) {
+  if (!f || !Array.isArray(f.directions) || !f.directions.length) return '';
+  return f.directions.map((d) => {
+    const segs = Array.isArray(d.segments) ? d.segments : [];
+    const nos = segs.map((s) => (s && typeof s.flight_no === 'string' && s.flight_no !== 'missing' ? s.flight_no.replace(/\s+/g, '') : '')).filter(Boolean);
+    if (segs.length && nos.length === segs.length) return nos.join('+');
+    return `${String(f.airline || '')}@${String(d.dep || '').slice(11, 16)}>${String(d.arr || '').slice(11, 16)}`;
+  }).join('|');
+}
+const hotelSameKey = (s) => (s && s.hotel_id && s.hotel_id !== 'missing' ? `h:${s.source || ''}:${s.hotel_id}` : `n:${String((s && s.name) || '').trim().toLowerCase()}`);
+
+/** The trip's places, so picks go only with a new search of the same trip (other dates, nights, cabin…). */
+const routeKey = (b) => (b && b.origin ? `${b.origin.value}>${isMultiCity(b) ? b.cities.map((c) => c.value).join('+') : b.destination.value}` : '');
+
+/** Before a new search of the trip on screen: the picks the traveler made, to look for in the new results. */
+function opCarryPicks() {
+  const r = S.result;
+  const st = r && S.mix && S.mix.for === r ? S.mix : null;
+  if (!ONE || !st || !r.plans.length) return;
+  OP.carry = null;
+  const c = ctx();
+  const mine = (id, def) => Boolean(id) && (id !== def || OP.pickedRefs.has(String(id)));
+  const fl = (f) => ({ key: flightSameKey(f), name: flightCard(f, c).airline });
+  const ht = (s) => ({ key: hotelSameKey(s), name: s.name });
+  const out = { multi: Boolean(r.multi), route: routeKey(S.brief), flights: [], hotels: [] };
+  if (!r.multi) {
+    const f = cabinAll(st).find((x) => x.id === st.f);
+    const h = stayById(st, st.s);
+    if (f && mine(st.f, st.m.pick.flightId)) out.flights[0] = fl(f);
+    if (h && mine(st.s, st.m.pick.stayId)) out.hotels[0] = ht(h);
+  } else {
+    st.m.legs.forEach((l, i) => { const f = legAll(l).find((x) => x.id === st.f[i]); if (f && mine(st.f[i], st.m.pick.flightIds[i])) out.flights[i] = fl(f); });
+    st.m.cities.forEach((city, i) => { const h = stayById(st, st.s[i]); if (h && mine(st.s[i], st.m.pick.stayIds[i])) out.hotels[i] = ht(h); });
+  }
+  if (out.flights.some(Boolean) || out.hotels.some(Boolean)) OP.carry = out;
+}
+
+/**
+ * The new results are in (opSearchEnded): choose the carried picks where they came back (flights first, then each
+ * hotel for the dates the chosen flights give). → the chat's one line ("Kept your picks: …"), or '' with nothing carried.
+ */
+function opApplyCarry() {
+  const k = OP.carry;
+  OP.carry = null;
+  const r = S.result;
+  if (!k || !r || !r.plans.length || Boolean(r.multi) !== k.multi || routeKey(S.brief) !== k.route) return '';
+  const st = mixState();
+  const c = ctx();
+  const kept = [];
+  const lost = [];
+  const pickFlight = (want, list, set) => {
+    if (!want) return;
+    const f = list.find((x) => flightChoosable(x) && flightSameKey(x) === want.key);
+    if (f) { set(f.id); kept.push(want.name); OP.keepRefs.add(String(f.id)); } else lost.push({ name: want.name, why: 'isn\'t offered for the new dates' });
+  };
+  const pickHotel = (want, pool, w, set) => {
+    if (!want) return;
+    const s = pool.find((x) => hotelSameKey(x) === want.key && !hotelPrice(x, pool, c).unpriced);
+    const when = w ? fmtDateRange(w.check_in, w.check_out) : 'the new dates';
+    if (s) { set(s.id); kept.push(want.name); OP.keepRefs.add(String(s.id)); } else lost.push({ name: want.name, why: `has no room priced for ${when}` });
+  };
+  if (!r.multi) {
+    pickFlight(k.flights[0], cabinAll(st), (id) => { st.f = id; });
+    const f = cabinAll(st).find((x) => x.id === st.f) || r.plans[0].flight;
+    pickHotel(k.hotels[0], st.m.staysFor(f) || [], f.stay_window, (id) => { st.s = id; });
+  } else {
+    const dates = multiCityDates(S.brief);
+    st.m.legs.forEach((l, i) => pickFlight(k.flights[i], legAll(l), (id) => { st.f[i] = id; }));
+    const flights = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]);
+    st.m.cities.forEach((city, i) => { const w = dates ? cityWindowFor(i, flights, dates, st.m.between) : null; pickHotel(k.hotels[i], w ? cityPool(city, w) : [], w, (id) => { st.s[i] = id; }); });
+  }
+  return carryWords(kept, lost);
+}
+
+/** The chat's one line after a new search: which picks were kept, which changed and why. */
+export function carryWords(kept, lost) {
+  const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const a = kept.length ? `I kept your pick${kept.length === 1 ? '' : 's'}: ${list(kept)}.` : '';
+  const b = lost.map((x) => `${x.name} ${x.why}, so the best match is picked instead.`).join(' ');
+  return [a, b, lost.length ? 'You can choose any other in its step.' : ''].filter(Boolean).join(' ');
 }
 
 /**
@@ -3661,6 +3816,9 @@ function redrawMix(focusSel) {
   if (el) el.focus({ preventScroll: true });
   if (keep) keep();
   savePlace({ scroll: true }); // roadmap #18
+  // UX-1: a pick can change the hotel nights (the summary says them, #100) and whether the plan can be reached
+  // (the steps bar opens it): both follow the picks at once.
+  if (ONE) { opDrawSummary(); opShowProgress(); }
 }
 
 /**
@@ -3748,6 +3906,8 @@ function wireMix() {
     const [start, end] = b.dataset.nearby.split('|');
     searchNearby(start, end);
   }));
+  // Decision #100: the nights fix (fly out earlier for the nights asked): a new search, only on this tap.
+  box.querySelectorAll('[data-nightsfix]').forEach((b) => b.addEventListener('click', () => searchLeaveEarlier(Number(b.dataset.nightsfix))));
   box.querySelectorAll('[data-all]').forEach((b) => b.addEventListener('click', () => {
     const ls = listState(st, b.dataset.all);
     ls.open = !ls.open;
@@ -3815,7 +3975,8 @@ function wireMix() {
     announce(`${sg.label} selected. Total ${fmtMoney(sg.total)}.`);
   }));
   const rv = document.getElementById('mixReview');
-  if (rv) rv.addEventListener('click', reviewMix);
+  // UX-1 (H2): on the one page the bar's button is the next step until the last one, then the plan.
+  if (rv) rv.addEventListener('click', () => (rv.dataset.opnext ? openStep(st, rv.dataset.opnext) : reviewMix()));
   // Roadmap #26: a bar slot opens its step and focuses its heading.
   box.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => openStep(st, b.dataset.slot)));
   animateBar(st, box);
@@ -4636,14 +4797,13 @@ function renderPlan(key) {
   };
   const sOther = toggleText('stay');
   const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
-  // "The other part is unchanged" is only true when exactly one part differs from the shown plan.
   const shown = plans.find((p) => p.key === key);
   // D-03: once a part differs from the opened plan, it is no longer that named plan.
   const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
   const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
   const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
   const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}${changedParts === 1 ? ' · the other part is unchanged' : ''}` : '';
+    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}` : ''; // UX-1 (L4): no "the other part is unchanged"
 
   const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
   const aiLine = L && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
@@ -4997,6 +5157,8 @@ const OP = {
   landing: null, // backlog 3: what the traveler was looking at when the plans landed (held where it was)
   was: '', // backlog 3: the state drawn before (the first page rises in when it comes back)
   routed: null, // backlog 3: the hash just drawn and when (the browser's hashchange for it doesn't draw it twice)
+  carry: null, // UX-1 (M1): the traveler's picks, carried into a new search of the trip ({ multi, flights, hotels })
+  keepRefs: new Set(), // UX-1 (M1): the picks kept by the new search (their own picks there too: never folded)
   // Approved item 6 (the AI owns the page): each card grid's arrangement (src/curation/arrange.js).
   stepRun: '', // the trip the grids' arrangements below belong to
   stepChatMap: {}, // scope → the arrangement the traveler asked for in the chat (wins over the AI's; kept in the tab)
@@ -5207,11 +5369,15 @@ function opPick(q, v, said) {
   opAfterBrief();
 }
 
-/** The theme picker, inside the chat: a calm grid of cards, one radio group (Kamal, round 2). */
+/**
+ * The theme picker, inside the chat: one radio group (Kamal, round 2). UX-1 (H1): one quiet row of five looks
+ * (emoji and name; the feel is the tooltip) with Skip at its end, so the box where you type your trip stays on the
+ * first screen at 768, 800 and 900 px high.
+ */
 function opThemeWidget(box) {
   if (!box) return;
-  box.innerHTML = `<fieldset class="opthemes"><legend class="sr">Pick a look</legend>${OP_THEMES.map((t) => `<label class="opthc" data-optheme="${esc(t.id)}"><input type="radio" class="opthr" name="optheme" value="${esc(t.id)}"${t.id === OP.theme ? ' checked' : ''}><span class="opthe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthn">${esc(t.name)}</span><small class="opthf">${esc(t.feel)}</small></label>`).join('')}</fieldset>`;
-  box.insertAdjacentHTML('beforeend', '<p class="opthskip"><button type="button" class="ul" data-opthskip="1">Skip for now</button><small class="ash"> Classic, and you can change it any time by asking.</small></p>');
+  box.innerHTML = `<div class="opthrow"><fieldset class="opthemes"><legend class="sr">Pick a look</legend>${OP_THEMES.map((t) => `<label class="opthc" data-optheme="${esc(t.id)}" title="${esc(t.feel)}"><input type="radio" class="opthr" name="optheme" value="${esc(t.id)}"${t.id === OP.theme ? ' checked' : ''}><span class="opthe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthn">${esc(t.name)}</span><small class="opthf sr">${esc(t.feel)}</small></label>`).join('')}</fieldset>`
+    + '<button type="button" class="ul opthskip" data-opthskip="1" aria-label="Skip for now: Classic, and you can change it any time by asking" title="Keep Classic for now">Skip</button></div>';
   box.querySelectorAll('.opthr').forEach((r) => r.addEventListener('change', () => opPickTheme(r.value)));
   const skip = box.querySelector('[data-opthskip]');
   if (skip) skip.addEventListener('click', () => opPickTheme('classic', true));
@@ -5225,7 +5391,7 @@ function opMountWidget(box, kind) {
 
 // ---- Themes (Kamal, round 2): a small token set each, remembered per user ----------------------
 const OP_THEME_KEY = 'itinera.theme';
-const OP_WELCOME = 'Welcome. Pick a look you like for your trips; you can change it any time by asking.';
+const OP_WELCOME = 'Welcome. Pick a look, or skip for now; you can change it any time.'; // UX-1 (H1): one line
 function opApplyTheme(id) {
   const t = themeOf(id);
   OP.theme = t.id;
@@ -5651,11 +5817,13 @@ function opSearchEnded() {
     // (held, it scrolled the first view 317 px down and hid the step's title).
     OP.landing = { anchor: window.scrollY > 0 ? calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) : null };
     if (S.runId) opReplace(plansHash(S.runId));
+    const kept = opApplyCarry(); // UX-1 (M1): the traveler's own picks, where they came back
     opRoute();
     OP.landing = null;
-    opSayOutcome(S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine());
+    opSayOutcome(kept || (S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine()));
     return;
   }
+  OP.carry = null;
   const f = S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage });
   // Hotfix (Kamal, live 2026-11-22): after a search that didn't run, the next one waits for their go-ahead
   // again (a trip change then never searches by itself), and the chat says plainly that it didn't run.
@@ -5891,16 +6059,30 @@ function opStepNow() {
 
 /**
  * The one page's words on today's step markup: each Continue names the next step ("Continue to the
- * Porto hotel"), and the bar's button is "See your plan →", enabled only at the last step.
+ * Porto hotel"). UX-1 (H2): the pinned bar's button is always the real next step: "Continue to the Lisbon
+ * hotel →", then "Continue to the Porto hotel →", then "See your plan →". It is never greyed out without a
+ * reason: when the plan can't be shown yet, the line beside it says why (#mixWhy).
  */
 function opMixWords(html, st) {
   const cities = S.result.multi ? st.m.cities.map((c) => cityName(c.city)) : [cityName(S.brief.destination.value)];
+  const next = opNextStep(st);
   let out = html
     .replace(/<div class="mdivide"[^>]*>[\s\S]*?<\/span><\/div>/g, '') // the progress bar separates the steps
     .replace('data-step="hotel">Continue to hotels</button>', `data-step="hotel0">Continue to the ${esc(cities[0] || '')} hotel</button>`)
     .replace('data-step="hotel">Continue to hotel</button>', `data-step="hotel">Continue to the ${esc(cities[0] || '')} hotel</button>`)
-    .replace(/(id="mixReview")( disabled)?>Review plan →</, (m0, id, dis) => `${id}${dis || !opLastStep(st) ? ' disabled' : ''}>See your plan →<`);
+    .replace(/(id="mixReview")( disabled)?>Review plan →</, (m0, id, dis) => (next
+      ? `${id} data-opnext="${esc(next.step)}">${esc(next.label)} →<`
+      : `${id}${dis ? ' disabled aria-describedby="mixWhy"' : ''}>See your plan →<`));
   return out;
+}
+
+/** UX-1 (H2): the step after this one, for the bar's button: { step, label } (a hotel step), or null at the last step. */
+function opNextStep(st) {
+  if (opLastStep(st)) return null;
+  const cities = S.result.multi ? st.m.cities.map((c) => cityName(c.city)) : [cityName(S.brief.destination.value)];
+  const i = st.step === 'hotel' ? (st.city || 0) + 1 : 0;
+  if (!cities[i]) return null;
+  return { step: S.result.multi ? `hotel${i}` : 'hotel', label: `Continue to the ${cities[i]} hotel` };
 }
 
 /** True at the last hotel step (the plan can be seen). */
@@ -5915,11 +6097,11 @@ function opStepPick(step) {
   const c = ctx();
   try {
     if (step.id === 'flights') {
-      if (S.result.multi) { const fl = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean); return `${fl.length} flights · ${fmtMoney(fl.reduce((t, f) => t + f.total, 0))}`; }
+      if (S.result.multi) { const fl = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean); return `${fmtMoney(fl.reduce((t, f) => t + f.total, 0))} · ${fl.length} flights`; }
       const f = cabinAll(st).find((x) => x.id === st.f);
       if (!f) return '';
       const fc = flightCard(f, c);
-      return `${fc.airline} · ${fc.stops.toLowerCase()} · ${fc.price}`;
+      return `${fc.price} · ${fc.airline} · ${fc.stops.toLowerCase()}`; // UX-1 (L5): the price first, so a narrow tab cuts the airline, never the price
     }
     if (step.id.startsWith('hotel:')) {
       const h = stayById(st, S.result.multi ? st.s[step.city] : st.s);
@@ -5929,17 +6111,41 @@ function opStepPick(step) {
   return '';
 }
 
-/** The slim progress bar: Flights · Lisbon hotel · Porto hotel · Your plan; a finished step reopens on a tap. */
+/**
+ * The slim progress bar: Flights · Lisbon hotel · Porto hotel · Your plan; a finished step reopens on a tap.
+ * UX-1 (H2): a later step opens on a tap too when it can be reached with the picks on screen (every hotel step;
+ * Your plan once every part has a priced pick). One that can't says why in its tooltip.
+ */
 function opProgressHtml() {
   const steps = opSteps();
   const now = opStepNow();
   const at = steps.findIndex((x) => x.id === now);
+  let ready = null;
+  const planReady = () => { if (ready === null) { try { ready = mixPicksReady(); } catch { ready = false; } } return ready; };
   return `<ol class="opprog" aria-label="Your picks, step by step">${steps.map((x, i) => {
     const done = i < at;
+    const later = i > at;
+    const reach = later && (x.id !== 'plan' || planReady());
     const pick = done ? opStepPick(x) : '';
     const inner = `<span class="opps num" aria-hidden="true">${i + 1}</span><span class="oppn">${esc(x.name)}</span>${pick ? `<span class="oppk">${esc(pick)}</span>` : ''}`;
-    return `<li class="oppi${done ? ' done' : ''}${i === at ? ' now' : ''}"${i === at ? ' aria-current="step"' : ''}>${done ? `<button type="button" class="oppb" data-opstep="${esc(x.id)}" aria-label="${esc(`${x.name}: ${pick || 'done'}. Change`)}">${inner}</button>` : `<span class="oppb">${inner}</span>`}</li>`;
+    const label = done ? `${x.name}: ${pick || 'done'}. Change` : x.id === 'plan' ? 'Your plan: see it with these picks' : `${x.name}: go to this step`;
+    const why = later && !reach ? ' title="Choose a hotel priced for these dates first" aria-disabled="true"' : '';
+    return `<li class="oppi${done ? ' done' : ''}${reach ? ' reach' : ''}${i === at ? ' now' : ''}"${i === at ? ' aria-current="step"' : ''}>${done || reach ? `<button type="button" class="oppb" data-opstep="${esc(x.id)}" aria-label="${esc(label)}">${inner}</button>` : `<span class="oppb"${why}>${inner}</span>`}</li>`;
   }).join('')}</ol>`;
+}
+
+/** UX-1 (H2): every part has a priced pick, so the plan can be shown (reviewMix's checks, nothing opened). */
+function mixPicksReady(st = mixState()) {
+  const r = S.result;
+  if (!r || !r.plans.length) return false;
+  if (!r.multi) {
+    const f = cabinAll(st).find((x) => x.id === st.f);
+    return Boolean(f) && !hotelPrice(stayById(st, st.s) || { id: st.s }, st.m.staysFor(f) || [], ctx()).unpriced;
+  }
+  const dates = multiCityDates(S.brief);
+  const flights = st.m.legs.map((l, i) => legAll(l).find((x) => x.id === st.f[i]));
+  if (!dates || flights.some((x) => !x)) return false;
+  return st.m.cities.every((city, i) => Boolean(hotelPrice(stayById(st, st.s[i]) || { id: st.s[i] }, cityPool(city, cityWindowFor(i, flights, dates, st.m.between)), ctx()).offer));
 }
 
 function opWireProgress(el) {
@@ -6668,7 +6874,8 @@ function opStepChat() {
     OP.stepPrev = new Set();
     OP.gopen = new Set();
     OP.askedRefs = new Set();
-    OP.pickedRefs = new Set();
+    OP.pickedRefs = new Set(OP.keepRefs); // UX-1 (M1): picks a new search kept stay the traveler's own
+    OP.keepRefs = new Set();
     let saved = null;
     try { saved = JSON.parse(sessionStorage.getItem(OP_STEP_KEY(run)) || 'null'); } catch { saved = null; }
     OP.stepChatMap = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
@@ -7080,6 +7287,7 @@ function opStartOverNow(o) {
   S.searchToken += 1; // the page stops listening to a search still running
   S.tripToken += 1;
   OP.gen += 1; // a reading still on its way belongs to the trip left
+  OP.carry = null; // UX-1 (M1): picks go only with a new search of the same trip
   S.early = {};
   clearTimers();
   if (OP.slowTimer) { clearTimeout(OP.slowTimer); OP.slowTimer = null; }
@@ -7533,6 +7741,7 @@ export function opAskHooks() {
       // "Check the prices again": the same trip, compared with the run on screen (the page's own re-check).
       const opts = recheck ? recheckOpts() : {};
       if (recheck) S.undo = [];
+      opCarryPicks(); // UX-1 (M1): the traveler's picks go with the new search
       S.brief = withOps(ops);
       S.relaxed = [];
       S.undo = [];
@@ -7603,7 +7812,7 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set() });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;

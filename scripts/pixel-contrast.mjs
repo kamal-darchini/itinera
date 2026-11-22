@@ -233,13 +233,21 @@ for (const w of SIZES) for (const scheme of SCHEMES) for (const theme of THEMES)
     await page.evaluate(() => window.scrollTo(0, 600));
     await check(page, 'flights-down', tag, report);
     await openFold(page, 'flights-open', tag, report);
+    // UX-1 (H2): the bar's button is the next step ("Continue to the Lisbon hotel →", then "See your plan →").
+    let hotelSeen = false;
     for (let i = 0; i < 6 && (await state(page)) === 'results'; i++) {
       const review = page.locator('#mixReview');
-      if ((await review.count()) && (await review.isEnabled())) { await review.click(); await page.waitForTimeout(1000); break; }
+      if ((await review.count()) && (await review.isEnabled())) {
+        const next = await review.getAttribute('data-opnext');
+        await review.click(); await page.waitForTimeout(1000);
+        if (next && !hotelSeen) { hotelSeen = true; await check(page, 'hotel', tag, report); }
+        if (next) continue;
+        break;
+      }
       const choose = page.locator('#mixWrap .opchoose:not(.ghost)').first();
       if (await choose.count()) await choose.click(); else break;
       await page.waitForTimeout(800);
-      if (i === 0) { await page.evaluate(() => window.scrollTo(0, 0)); await check(page, 'hotel', tag, report); }
+      if (i === 0 && !hotelSeen) { hotelSeen = true; await page.evaluate(() => window.scrollTo(0, 0)); await check(page, 'hotel', tag, report); }
     }
     if ((await state(page)) === 'plan') {
       await check(page, 'plan', tag, report);

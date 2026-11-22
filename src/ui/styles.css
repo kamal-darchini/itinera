@@ -2352,3 +2352,42 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 /* A-8: the plan's part lines are controls of their own (Price breakdown, Details, Swap in …, Check prices again, the
    provider's link): 24 px tall at least on desktop (they were 17–21 px; touch already has 44). */
 @media (min-width:68.75em){.op .brk > summary.ul,.op .sdet > summary.ul,.op .acts > button.ul,.op .small > button.ul,.op dd > a.ext{display:inline-block;min-height:24px;line-height:24px}}
+/* ---- UX-1 (the first UX review as a traveler, docs/design/ux-review.md) ---- */
+/* H3: a card says its price beside its name (top right), with what it covers small under it, so the first row of
+   flights and of hotels shows every price above the pinned bar at 1280 × 800. The rows line up across a row of cards:
+   an empty label row keeps its line, so every name-and-price row is the second. */
+.mtop{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-1) var(--s-3)}
+.mtop .mhead{flex:1 1 auto;min-width:0;padding-right:0}
+.mtop .mprice{flex:none;flex-direction:column;align-items:flex-end;gap:0;max-width:50%;margin:0;padding:0;text-align:right}
+.mtop .mprice small{line-height:var(--lh-ui)}
+.plabs0::before{content:"\00a0"}
+/* H1: the look picker is one quiet row (five pills: the theme's emoji and name) with Skip at its end, so the box where
+   you type your trip is on the first screen at 1024 × 768, 1280 × 800 and 1440 × 900. */
+.opthrow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3);margin-top:var(--s-2)}
+.opthrow .opthemes{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0}
+.opthrow .opthc{flex-direction:row;align-items:center;gap:var(--s-2);min-height:40px;padding:0 var(--s-3);border-radius:var(--r-pill)}
+.opthrow .opthe{font-size:var(--fs-body);line-height:1}
+.opthrow .opthn{font-size:var(--fs-ui)}
+.opthrow .opthskip{display:inline-flex;align-items:center;min-height:40px;margin:0;color:var(--ash)}
+.opthrow .opthskip:hover{color:var(--ink)}
+@media (pointer:coarse){.opthrow .opthc,.opthrow .opthskip{min-height:44px}}
+/* H2: a later step that can be reached with the picks on screen opens on a tap, like a finished one. */
+.oppi.reach button.oppb:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+/* H5 (decision 100): the first city's nights, cut short by the flight out, said plainly with the fix beside it. */
+.mnfix{margin:calc(-1 * var(--s-2)) 0 var(--s-4);color:var(--ink)}
+.mnfix .ul{min-height:24px;font-weight:500}
+/* H4: between phones and the docked chat (641–1099 px) the chat is the bar at the bottom of the window. The pick bar
+   stands on it in one row (the total and the next step; the steps bar already names the picks) and the plan's total
+   and Book are pinned the same way at every scroll position, so the two bars and the chat take at most ~180 px. */
+@media (min-width:40.0625rem) and (max-width:68.6875em){
+  body.opphone .opmix ~ .mixbar{flex-wrap:nowrap;gap:var(--s-4);padding:var(--s-2) var(--s-5);box-shadow:none}
+  body.opphone .opmix ~ .mixbar .mixsel{display:none}
+  body.opphone .opmix ~ .mixbar .mixtot{flex:1 1 auto;flex-direction:row;align-items:baseline;gap:var(--s-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+  body.opphone.opbooked{--pbar-h:64px;--op-col-pad:max(var(--gutter),calc((100% - 664px) / 2))}
+  body.opphone .opbook .pbar{position:fixed;left:0;right:0;bottom:var(--op-dock,0px);z-index:6;min-height:64px;margin:0;border-radius:0;padding:var(--s-2) var(--op-col-pad);box-shadow:none}
+  body.opphone .opbook .pbar .t{display:flex;align-items:baseline;gap:var(--s-3)}
+  body.opphone .opbook .pbar .t small{margin-top:0}
+  body.opphone .opbook .pbar .chgd:empty{display:none}
+  body.opphone .opbook .book.open{position:fixed;left:0;right:0;bottom:calc(var(--pbar-h) + var(--op-dock,0px));z-index:6;max-height:calc(100vh - var(--pbar-h) - var(--op-dock,0px) - var(--s-8));overflow:auto}
+  body.opphone.opbooked .page{padding-bottom:calc(var(--pbar-h) + var(--op-dock,0px))}
+}

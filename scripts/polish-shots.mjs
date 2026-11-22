@@ -49,6 +49,9 @@ const ONLY = list('states', '');
 const TRIP = opt('trip', 'one');
 const FULL = !flag('no-full');
 const HEIGHT = (w) => (w <= 400 ? 812 : w <= 800 ? 1024 : w <= 1300 ? 800 : 950);
+// Backlog 3 (calm motion, no jumps): the layout shift a state may add since the last shot (Chrome's own CLS,
+// shifts within 0.5 s of an input excluded). The summary lists every shot over it.
+const CLS_BUDGET = 0.02;
 
 const TRIPS = {
   two: 'From Seattle, Lisbon and Porto in late February or early March, me and my wife and our two kids, around $6k all in.',
@@ -157,7 +160,7 @@ function audit(o) {
   const fsOk = new Set(FS.map((v) => tok('fontSize', v)).concat(o.fontExempt));
   const rOk = new Set(['--r-s', '--r-m', '--r-l', '--r-xl', '--r-pill'].map((v) => tok('borderTopLeftRadius', v)).concat(o.radiusExempt));
   const shOk = new Set(['--shadow-1', '--shadow-2', '--shadow-3', '--ring', '--ring-strong', '--ring-ash', '--ring-ink', '--ring-sel', '--ring-sel-in'].map((v) => tok('boxShadow', v)).concat('none'));
-  const durOk = new Set(['--dur-press', '--dur-hover', '--dur-reveal', '--dur-drawer'].map((v) => { const s = root.getPropertyValue(v).trim(); return `${s.endsWith('ms') ? parseFloat(s) / 1000 : parseFloat(s)}s`; }).concat('0s'));
+  const durOk = new Set(['--dur-press', '--dur-hover', '--dur-move', '--dur-reveal', '--dur-drawer'].map((v) => { const s = root.getPropertyValue(v).trim(); return `${s.endsWith('ms') ? parseFloat(s) / 1000 : parseFloat(s)}s`; }).concat('0s'));
   const ez = (e) => e.replace(/\s+/g, '').replace(/(^|[(,])0\./g, '$1.');
   const easeOk = new Set(['--ease', '--ease-out'].map((v) => ez(root.getPropertyValue(v).trim())).concat('ease'));
   probe.remove();
@@ -562,3 +565,7 @@ console.log(`\n${shotCount} shots in ${Math.round((Date.now() - t0) / 1000)} s â
 console.log(['shot', ...cols].join('\t'));
 for (const r of rows) console.log([`${r.id}@${r.w}/${r.scheme}/${r.theme}`, ...cols.map((c) => val(r, c))].join('\t'));
 for (const r of report.filter((x) => x.id.startsWith('_'))) console.log(`${r.id} ${r.w}/${r.scheme}/${r.theme}: ${r.what ? `${r.what}: ` : ''}${r.error || (r.hosts || []).join(', ')}`);
+const overCls = rows.filter((r) => (r.cls || 0) > CLS_BUDGET);
+console.log(overCls.length
+  ? `${overCls.length} shot${overCls.length === 1 ? '' : 's'} over the layout-shift budget (CLS > ${CLS_BUDGET}): ${overCls.map((r) => `${r.id}@${r.w}/${r.scheme}/${r.theme} ${r.cls}`).join(', ')}`
+  : `Layout shift: every shot within the budget (CLS â‰¤ ${CLS_BUDGET}); none over the layout-shift budget.`);

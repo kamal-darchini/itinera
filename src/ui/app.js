@@ -63,6 +63,8 @@ import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, a
 import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
+// Calm motion, no jumps (approved backlog 3): every change of the one page moves the same short, soft way.
+import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom } from './motion.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -1206,6 +1208,7 @@ function searchBegins() {
   S.priceChange = null;
   S.early = {}; // north-star #6, part 2: the first results (flights before hotels), by part
   S.liveRun = null; // the run the server named for this search (kept with the draft: a reload picks it up)
+  S.lateLayout = null; // backlog 3: a layout that came before the plans were drawn (applied when they are)
   return token;
 }
 
@@ -1266,6 +1269,8 @@ function opResumeSearch(runId) {
  * default order they are reading.
  */
 function applyLateLayout(ev) {
+  // Backlog 3: on the one page a late layout never moves the traveler (opLateLayout).
+  if (ONE) { if (S.result) opLateLayout(ev); else S.lateLayout = ev; return; }
   if (!ev || !ev.result || !S.result) return;
   if (S.plansTouched || !onPlansRoute() || Object.keys(S.swaps).length) {
     // Roadmap #9: keep the order they are reading, but add the area notes to the hotel cards in place.
@@ -4950,6 +4955,9 @@ const OP = {
   left: null, // Home during a search: { token } of the search left running (it joins Your trips when done)
   trail: [], // where the traveler has been on the page, oldest first (the chat's "go back two steps")
   opening: null, // a saved trip loading from the store (the chat's next move waits for it)
+  landing: null, // backlog 3: what the traveler was looking at when the plans landed (held where it was)
+  was: '', // backlog 3: the state drawn before (the first page rises in when it comes back)
+  routed: null, // backlog 3: the hash just drawn and when (the browser's hashchange for it doesn't draw it twice)
 };
 
 const opById = (id) => document.getElementById(id);
@@ -5001,6 +5009,12 @@ function opSetState(st) {
   op.dataset.state = st;
   opById('opHero').hidden = st !== 'empty';
   document.body.dataset.opState = st;
+  // Backlog 3: a saved trip's link reserved the page's height before the script ran (app/page.tsx); the state does now.
+  document.body.classList.remove('opopen');
+  if (st !== 'empty') document.body.classList.remove('opfirst');
+  // Home, start over: the first page rises back in (opacity and 8 px; none with reduced motion).
+  if (st === 'empty' && OP.was && OP.was !== 'empty') calmRise(opById('opHero'), { from: 0.6 });
+  OP.was = st;
   opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
   if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
@@ -5419,12 +5433,32 @@ function opAfterReply(actions, message, heard = '') {
 }
 
 function opSearchStarted() {
-  opSaveDraft();
-  opDraw();
-  // Live (backlog 1): the trip check's centred chat could leave the page scrolled; the search's own lines start at the top.
-  window.scrollTo(0, 0);
-  OP.searchLine = themeOf(OP.theme).searching || OP_COPY.searching; // round 4: the theme's own words, once
-  opProgressChat();
+  opReform(() => {
+    opSaveDraft();
+    opDraw();
+    // Live (backlog 1): the trip check's centred chat could leave the page scrolled; the search's own lines start at the top.
+    calmStop();
+    window.scrollTo(0, 0);
+    OP.searchLine = themeOf(OP.theme).searching || OP_COPY.searching; // round 4: the theme's own words, once
+    opProgressChat(); // the chat docks to its column here (chat.js askPlaceOne)
+  });
+}
+
+/**
+ * Backlog 3: the chat docking to its column as a search starts (or coming back to the middle of the first page)
+ * re-forms the whole page: the column, the header and the chat fade in together at their new places (220 ms,
+ * from 0), so the move is never seen as a jump (often no tap starts it: a trip that needs no question searches by
+ * itself; "start over" by chat). Not on the page's first draw.
+ */
+const opDockKey = () => ['opdock', 'opphone', 'opcenter'].map((c) => document.body.classList.contains(c)).join('|');
+function opReform(fn) {
+  const first = !OP.was;
+  const was = document.body ? opDockKey() : '';
+  const out = fn();
+  if (!first && document.body && opDockKey() !== was) {
+    for (const el of [opById('op'), document.querySelector('header.site'), document.querySelector('.samplebar'), document.getElementById('askPanel')]) calmFade(el, { from: 0, ms: MOTION.ms });
+  }
+  return out;
 }
 
 /**
@@ -5541,9 +5575,14 @@ function opKeepLeftSearch(token, brief, res) {
 function opSearchEnded() {
   if (S.result) {
     OP.chosen = null;
+    if (S.lateLayout) { opLateLayout(S.lateLayout); S.lateLayout = null; }
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
+    // Backlog 3: the plans land where the traveler is: a flight they were reading among the first results
+    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself.
+    OP.landing = { anchor: calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) };
     if (S.runId) opReplace(plansHash(S.runId));
     opRoute();
+    OP.landing = null;
     opSayOutcome(S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine());
     return;
   }
@@ -5650,11 +5689,9 @@ function opPlansSection(html) {
   return el;
 }
 
-/** New sections and fill-ins: fade up 8 px over --dur-reveal (none with reduced motion, §7). */
+/** New sections and fill-ins rise into place: from .6 and 8 px lower (backlog 3: 220 ms, ease-out; none with reduced motion, §7). */
 function opReveal(el) {
-  if (!el || reducedMotion()) return;
-  el.classList.add('opin');
-  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('opin')));
+  calmRise(el, { from: 0.6 });
 }
 
 function opDropPlanSections() {
@@ -5864,22 +5901,84 @@ function opGoToStep(step) {
     OP.chosen = null;
     if (S.runId) { const h = plansHash(S.runId); if (location.hash !== h) { location.hash = h; if (opFiresHashchange()) return was; } }
     opDrawResults();
-  } else opDrawSteps();
+  } else opDrawSteps({ moved: true });
   const head = document.querySelector('#mixWrap .mstep .mixh');
   if (head && !opChatFocused()) head.focus({ preventScroll: true });
-  const sec = opSecEl('plans');
-  if (sec) opScrollTo('plans', false);
+  // Backlog 3: the one scroll of a move to a step, calm. Forward: the step just finished, now its row, lands
+  // under the pinned strip with the next step right below it; back: the step that opened again.
+  const forward = steps.findIndex((x) => x.id === target.id) > steps.findIndex((x) => x.id === was);
+  const rows = [...document.querySelectorAll('#sec-plans .opfold')];
+  opScrollToPart(forward && rows.length ? rows[rows.length - 1] : document.querySelector('#mixWrap .mstep') || opSecEl('plans'));
   return was;
 }
 
-/** The plans section as the current step: the progress bar, then the step's cards (today's mix). */
-function opDrawSteps() {
+/** What a step change replaces: the finished-step rows and the open step (backlog 3). */
+function opStepParts(el) {
+  if (!el) return null;
+  const head = el.querySelector('#mixWrap .mstep .mixh');
+  return { rows: new Set([...el.querySelectorAll('.opfold')].map((b) => b.dataset.opfold)), step: head ? head.id : '' };
+}
+
+/**
+ * The plans section as the current step: the progress bar, then the step's cards (today's mix).
+ * o.moved (backlog 3: a step finished or opened again): the step just finished settles into its row, then the
+ * next step rises into place below it (220 ms, ease-out; transform and opacity only). A redraw of the same
+ * step (a pick, a list, a view) moves nothing: it is held where it was (o.hold, or redrawMix's own keep).
+ */
+function opDrawSteps(o = {}) {
   const r = S.result;
   if (!r.plans.length) { opPlansSection(opPlansTableHtml(null)); return; }
+  const before = o.moved ? opStepParts(opSecEl('plans')) : null;
+  const held = o.hold ? calmAnchor(opById('opSecs'), OP_ANCHORS, opPinned()) : null;
   const el = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2>${opFoldsHtml()}<div id="mixWrap">${mixHtml()}</div>`);
   wireMix();
   el.querySelectorAll('[data-opfold]').forEach((b) => b.addEventListener('click', () => opGoToStep(b.dataset.opfold)));
   opShowProgress();
+  if (held) calmHold(held);
+  if (!before) return;
+  const fresh = [...el.querySelectorAll('.opfold')].filter((b) => !before.rows.has(b.dataset.opfold));
+  for (const b of fresh) calmRise(b, { y: 4, ms: MOTION.fade });
+  const head = el.querySelector('#mixWrap .mstep .mixh');
+  if (head && head.id !== before.step) calmRise(el.querySelector('#mix') || el, { delay: fresh.length ? MOTION.delay : 0 });
+}
+
+/** What the traveler may be looking at on the steps and the plan: options, rows, headings, sections (backlog 3). */
+const OP_ANCHORS = '[data-ref], [data-opfold], .mixh[id], #opSecs > [data-sec]';
+/** The bottom of the strip pinned at the top (the steps, and the summary where it is pinned). */
+const opPinned = () => pinnedBottom([opById('sec-summary'), opById('opProg')]);
+
+/**
+ * Backlog 3: scroll calmly so a part lands just under the pinned strip, unless it is already in a good place
+ * (its top within the first quarter of the window below the strip). At most one scroll; reduced motion: at once.
+ */
+function opScrollToPart(el, o = {}) {
+  if (!el || !el.getBoundingClientRect) return;
+  const off = opPinned() + MOTION.gap;
+  const rc = el.getBoundingClientRect();
+  const vh = window.innerHeight || 0;
+  if (!o.always && rc.top >= off - 1 && rc.top <= off + vh / 4) return;
+  calmScrollTo(Math.round(rc.top + (window.scrollY || 0) - off));
+}
+
+/**
+ * Backlog 3 (b): the AI layout lands after the plans, often once the traveler is picking. On the one page it
+ * never moves them: the trip on screen stays as it is (its plans, the current step, the picks, the open lists
+ * and folds, the scroll), and nothing in view is drawn again. Its words are kept with the trip (area notes,
+ * stories, transfer notes; the why and caveat lines only for a plan that is the same pair) and its order and
+ * emphasis show where a part is drawn next. Its own choice of plans is not taken: the steps' cards and picks
+ * come from the plans already on screen (the server keeps those too, lib/orchestrator.ts).
+ */
+const opPlanIds = (p) => (p ? [...(p.flights || [p.flight]), ...(p.stays || [p.stay])].map((x) => (x ? x.id : '')).join('|') : '');
+function opLateLayout(ev) {
+  const r = S.result;
+  const next = ev && ev.result;
+  const L = next && next.layout;
+  if (!r || !L || typeof L !== 'object') return false;
+  const same = (k) => { const a = r.plans.find((p) => p.key === k); const b = (next.plans || []).find((p) => p.key === k); return Boolean(a && b && opPlanIds(a) === opPlanIds(b)); };
+  const forSame = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => same(k)));
+  r.layout = { ...(r.layout || {}), ...L, why_lines: forSame(L.why_lines), caveat_lines: forSame(L.caveat_lines), alternatives: [] };
+  for (const p of r.plans) { const line = r.layout.caveat_lines[p.key]; if (line && p.caveats && p.caveats.length) p.caveat_line = line; }
+  return true;
 }
 
 /**
@@ -6029,18 +6128,29 @@ function opPinOffset() {
   document.documentElement.style.setProperty('--op-sum-h', `${h}px`);
 }
 
+/**
+ * The steps, drawn whole: when the plans land, a saved trip opens, or the traveler comes back to the steps
+ * (Back from the plan, a step of the plan's rows, go back to my results). Backlog 3: the plans land where the
+ * traveler is (a flight they were reading stays where it is); otherwise the steps are a new page: it rises
+ * in and the window goes calmly to its top. A saved trip's outline fades into its steps in place.
+ */
 function opDrawResults() {
   clearTimers();
   OP.chosen = null;
+  const land = OP.landing;
+  const had = Boolean(opSecEl('plans'));
   opSetState('results');
   opDrawSummary();
   opDropPlanSections();
   opDrawSteps();
   OP.present = ['plans'];
   opLoadArrangement();
-  opApplyArrangement();
+  opApplyArrangement({ still: true });
   opStatus(opStatusLine());
-  window.scrollTo(0, 0);
+  const sec = opSecEl('plans');
+  if (land) { calmHold(land.anchor); return; } // a new section rises in by itself (opPlansSection)
+  if (had && sec) calmFade(sec, { from: 0.4 }); // the outline (or the steps before) fades into the steps
+  calmScrollTo(0);
 }
 
 /** A section wrapper for one part of the plan. */
@@ -6114,7 +6224,8 @@ function opDrawPlan(key) {
   opStatus(opStatusLine());
   const t = plans.querySelector('h3, h2');
   if (t && !opChatFocused()) t.focus({ preventScroll: true });
-  window.scrollTo(0, 0);
+  // Backlog 3: the plan is a new page: its parts rise in together and the window goes calmly to its top.
+  calmScrollTo(0);
 }
 
 const opChatFocused = () => Boolean(document.activeElement && document.activeElement.closest && document.activeElement.closest('#askPanel, .opcompose'));
@@ -6308,14 +6419,9 @@ function opApplyArrangement(o = {}) {
     if (!from && words.length) { from = document.createElement('p'); from.className = 'opfrom'; const h = el.querySelector('h2, h3, h4'); if (h) h.parentNode.insertBefore(from, h.nextElementSibling); else el.prepend(from); }
     if (from) { from.hidden = !words.length; from.textContent = words.length ? OP_COPY.arranged(words.join(' · ')) : ''; }
   }
-  // FLIP: the sections that moved glide to their new place; others hold still. None with reduced motion.
-  if (!reduce) {
-    for (const el of kids()) {
-      if (!first.has(el) || el.hidden) continue;
-      const dy = first.get(el) - el.getBoundingClientRect().top;
-      if (Math.abs(dy) > 1 && el.animate) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.2,.7,.2,1)' });
-    }
-  }
+  // FLIP: the sections that moved glide to their new place (backlog 3: 220 ms, ease-out); others hold still.
+  // None with reduced motion, and none on a page drawn whole (o.still: nothing was where it is now).
+  if (!reduce && !o.still) calmGlide(kids(), first);
   opStatus(opStatusLine());
   const target = o.focus || o.scroll;
   if (target) { opScrollTo(target, Boolean(o.focus)); return; }
@@ -6341,8 +6447,10 @@ function opScrollTo(target, highlight) {
   OP.lastShown = el;
   const reduce = reducedMotion();
   const rc = el.getBoundingClientRect();
-  const inView = rc.top >= 0 && rc.bottom <= (window.innerHeight || 0) && (rc.top || rc.bottom);
-  if (!(inView && !highlight)) window.scrollTo({ top: Math.max(0, Math.round(rc.top + (window.scrollY || 0) - 96)), behavior: reducedMotion() ? 'auto' : 'smooth' });
+  const off = Math.max(opPinned() + MOTION.gap, 64);
+  const inView = rc.top >= off - 1 && rc.bottom <= (window.innerHeight || 0) && (rc.top || rc.bottom);
+  // Backlog 3: one calm scroll (a short ease-out glide), landing just under the pinned strip; at once with reduced motion.
+  if (!(inView && !highlight)) calmScrollTo(Math.max(0, Math.round(rc.top + (window.scrollY || 0) - off)));
   if (!highlight) return;
   for (const x of document.querySelectorAll('.ophl, .ophls')) x.classList.remove('ophl', 'ophls');
   clearTimeout(OP.highlight);
@@ -6388,11 +6496,15 @@ function opShare() {
 // ---- Routes (§10) --------------------------------------------------------------------------------
 
 function opRoute() {
+  return opReform(opRouteNow);
+}
+function opRouteNow() {
   const h0 = location.hash || '#/';
   const red = opRedirect(h0, S.runId);
   if (red !== null && red !== h0) opReplace(red);
   const h = location.hash || '#/';
   const r = parseRoute(h);
+  OP.routed = { hash: h, at: Date.now() };
   S.prevRouteName = S.routeName;
   S.routeName = `one:${r.name}`;
   S.bookOpen = false;
@@ -6401,6 +6513,7 @@ function opRoute() {
     if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else renderAbout();
     document.body.dataset.opState = 'page';
     if (opById('opThemeSw')) opById('opThemeSw').hidden = true;
+    calmStop();
     window.scrollTo(0, 0);
     opTrail(); askRouteOne();
     return;
@@ -6542,6 +6655,9 @@ function opRestorePrev() {
  * starts fresh with only this exchange (quiet: none); the trip's own thread stays kept with its run.
  */
 function opStartOver(o = {}) {
+  return opReform(() => opStartOverNow(o));
+}
+function opStartOverNow(o) {
   const left = opLeaveTrip();
   // Home during a search: the run goes on on the server either way (its paid calls are made), so it is
   // not wasted: when it finishes it joins Your trips, and "go back to my results" opens it.
@@ -6564,6 +6680,7 @@ function opStartOver(o = {}) {
   opRoute();
   const box = opById('askIn');
   if (box) box.focus({ preventScroll: true });
+  calmStop(); // a new page: at once (its content is all new)
   window.scrollTo(0, 0);
   return left ? { undo: () => opRestorePrev(), revert: { hash: left.hash } } : {};
 }
@@ -6581,8 +6698,8 @@ function opHotelView(step, view) {
   const cs = catState(st, name);
   const was = { view: hotelView(st, name), cat: cs.key };
   if (view === 'map' || view === 'grid') { if (!st.views) st.views = {}; st.views[name] = view; } else { cs.key = view; cs.shown = CATEGORY_STEP; }
-  opDrawSteps();
-  return () => { if (!st.views) st.views = {}; st.views[name] = was.view; catState(st, name).key = was.cat; if (opStepNow() === step) opDrawSteps(); };
+  opDrawSteps({ hold: true });
+  return () => { if (!st.views) st.views = {}; st.views[name] = was.view; catState(st, name).key = was.cat; if (opStepNow() === step) opDrawSteps({ hold: true }); };
 }
 
 /** The card (or row, or the plan's part) that shows an option now, or null. */
@@ -6622,7 +6739,7 @@ function opGoToItem(kind, id, view) {
       const st = mixState();
       const name = kind === 'hotel' ? opHotelName(step).name : S.result.multi ? `mixf${Math.max(0, st.m.legs.findIndex((l) => legAll(l).some((x) => String(x.id) === String(id))))}` : 'mixf';
       listState(st, name).open = true;
-      opDrawSteps();
+      opDrawSteps({ hold: true });
       el = opItemEl(kind, id);
     }
   }
@@ -6647,7 +6764,7 @@ function opAfterPick(kind, id) {
     if (location.hash === h && opFiresHashchange()) opDrawPlan(OP.chosen);
     return;
   }
-  opDrawSteps();
+  opDrawSteps({ hold: true });
   const el = id ? opItemEl(kind, id) : null;
   if (el) opScrollTo(el, true);
 }
@@ -6896,7 +7013,7 @@ function opAct(steps, o = {}) {
 export function opAskHooks() {
   const withOps = (ops) => (ops || []).reduce((b, o) => setBriefField(b, o.field, o.value, DATA.places), S.brief);
   const GUESS = { dates: 'dates', travelers: 'travelers', origin: 'origin', destination: 'destination', cabin: 'cabin' };
-  const redraw = () => { if (!S.result) return; if (OP.chosen) opDrawPlan(OP.chosen); else opDrawSteps(); };
+  const redraw = () => { if (!S.result) return; if (OP.chosen) opDrawPlan(OP.chosen); else opDrawSteps({ hold: true }); };
   return {
     state: opState,
     ctx() {
@@ -7053,7 +7170,7 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
@@ -7063,8 +7180,14 @@ export function onePageTestStart(env, hash, state = {}) {
 
 // ---- Router ------------------------------------------------------------------------------
 
-function route() {
-  if (ONE) { opRoute(); return; }
+function route(e) {
+  if (ONE) {
+    // Backlog 3: the page already drew this address itself (a move by the page or the chat sets the hash, then
+    // draws): the browser's hashchange for it a moment later doesn't draw it a second time (no flicker, no re-fade).
+    if (e && e.type === 'hashchange' && OP.routed && OP.routed.hash === (location.hash || '#/') && Date.now() - OP.routed.at < 400) return;
+    opRoute();
+    return;
+  }
   const h = location.hash || '#/';
   document.getElementById('announce').textContent = ''; // D-14: no stale announcements across screens
   const focusTitle = () => { const t = app().querySelector('h1, h2, h3'); if (t) t.focus({ preventScroll: true }); };

@@ -58,6 +58,7 @@ const MODULES = [
   'src/ui/onepage.js',
   'src/ui/art.js',
   'src/ui/act.js',
+  'src/ui/motion.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

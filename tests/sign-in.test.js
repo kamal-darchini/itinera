@@ -67,7 +67,7 @@ test('sign-in styles: on the type and spacing scale; 48 px controls, 16 px input
 
 test('footer: a small "Sign out" that posts to /api/logout', () => {
   const page = read('app/page.tsx');
-  assert.match(page, /<form className="signout" method="post" action="\/api\/logout"><button type="submit">Sign out<\/button><\/form>/);
+  assert.match(page, /<form className="signout" method="post" action="\/api\/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out<\/button><\/form>/);
   assert.match(read('app/api/logout/route.ts'), /status: 303, headers: \{ location: '\/login', 'set-cookie': sessionCookie\(''\)/);
 });
 

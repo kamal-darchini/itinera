@@ -65,7 +65,7 @@ test('#73: flights in another cabin are judged like the search\'s and re-price h
 
 test('#73: the page: a radiogroup of 44 px buttons above the flight cards, loading and failure states, on-tap call only', () => {
   assert.match(app, /<div class="seg cabseg" role="radiogroup" aria-label="Cabin">/);
-  assert.match(app, /role="radio" data-cabin="\$\{esc\(c\)\}" aria-checked="\$\{on\}" tabindex="\$\{on \? 0 : -1\}"/);
+  assert.match(app, /role="radio" data-cabin="\$\{esc\(c\)\}"\$\{[^}]*data-paid="a fare check for this cabin"[^}]*\} aria-checked="\$\{on\}" tabindex="\$\{on \? 0 : -1\}"/);
   assert.match(app, /aria-busy="true"/);
   assert.match(app, /data-cabretry=/);
   assert.match(app, /<h3 class="mixh" id="mfH" tabindex="-1">Choose your flight<\/h3>\n\s+\$\{cabinsHtml\(st\)\}/);

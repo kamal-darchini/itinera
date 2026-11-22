@@ -20,7 +20,7 @@ export const ASK_CITE_KINDS = ['flight', 'hotel', 'plan', 'city'] as const;
 // What a reply says was changed (the guardrail checks it against the tools that ran: lib/ask/loop.ts).
 export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'search'] as const;
 /** ITINERA_ONE_PAGE: a reply may also say it arranged the page (show), shared the trip, moved the page (go) or started planning (plan). */
-export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'go', 'plan'] as const;
+export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'go', 'plan', 'act'] as const;
 /** One page: what the traveler's latest message is, as the model reads it (the page never re-reads a question as a trip answer). */
 export const ASK_HEARD = ['question', 'trip', 'change', 'other'] as const;
 /** One page: the places go_to always knows (steps, options and saved trips are named per trip: hotel_<city>, hotel:<id>, trip_<run id>). */
@@ -170,10 +170,26 @@ function onePageTools() {
     },
     {
       name: 'go_to',
-      description: 'Move the page (now.you_can lists the places open now). Free, undone by undo_last_change. start = the first page, an empty box (start over, a new trip; the trip stays kept and results brings it back); results = back to the picks or the trip they left; trip_check = stop a running search; flights, hotel_<city>, plan = a step; flight:<id>, hotel:<id> = that option; your_trips, trip_<run id>, how_we_pick, about; theme; sign_out.',
+      description: 'Move the page (now.you_can lists the places open now). Free, undone by undo_last_change. start = the first page, an empty box (start over, a new trip; the trip stays kept and results brings it back); results = back to the picks or the trip they left; back = where they were before (view: how many steps back, e.g. "2"); trip_check = stop a running search; flights, hotel_<city>, plan = a step; flight:<id>, hotel:<id> = that option; your_trips, trip_<run id> (then go_to a step of that trip in the same turn), how_we_pick, about; theme; sign_out (asks them first).',
       input_schema: obj({
         place: str('e.g. start, results, hotel_porto, hotel:<id>.'),
-        view: str('hotel_<city>: map, grid or a category key; hotel:<id>: details; theme: a theme id; else "".'),
+        view: str('hotel_<city>: map, grid or a category key; hotel:<id>: details; theme: a theme id; back: how many steps; else "".'),
+      }),
+    },
+    {
+      name: 'act',
+      description: 'Anything else on the page, as a click, tick, pick or typing would: controls by ref, when no other tool does it. 1-3 steps. {paid}: a proposal (their yes = run_search). {confirm}: ask first (their yes = act with confirm_id). {external}: only a link they asked for.',
+      input_schema: obj({
+        steps: {
+          type: 'array', description: '1 to 3 steps, done in order.',
+          items: obj({
+            ref: str('A ref from controls.'),
+            op: { type: 'string', enum: ['click', 'toggle', 'select', 'type', 'open'] },
+            value: str('select: an option; type: the text; else "".'),
+          }),
+        },
+        confirm_id: str('pending_confirm, only when they said yes to it; else "".'),
+        asked: str('{external}: their words asking for it, copied; else "".'),
       }),
     },
     {
@@ -201,7 +217,7 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       type: 'array', description: 'Up to 3 items the answer is about.',
       items: obj({ kind: { type: 'string', enum: [...ASK_CITE_KINDS] }, id: str('The item\'s id (a plan key for kind plan, a city key for kind city).') }),
     },
-    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the trip (link, calendar, print); go = moved the page (go_to); plan = started planning a trip or its search (plan_trip);' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
+    change_said: { type: 'string', enum: o.onePage === true ? [...ASK_CHANGE_SAID_ONE_PAGE] : [...ASK_CHANGE_SAID], description: `What your parts say was done on the page in this reply: filter = filtered or re-ordered the lists; choose = picked another flight or hotel${o.onePage === true ? ' or a plan' : ''}; undo = undid a change; trip = changed the trip, or proposed a change to it; search = started a search;${o.onePage === true ? ' show = arranged the page (show); share = shared the trip (link, calendar, print); go = moved the page (go_to); plan = started planning a trip or its search (plan_trip); act = did something with a control (act);' : ''} none = nothing changed (an answer, a question, or saying you could not).` },
     ...(o.onePage === true ? { heard: { type: 'string', enum: [...ASK_HEARD], description: 'Their latest message: question (answer it, change nothing); trip (they describe their trip or answer a trip question); change (change, move or do something on the page); other.' } } : {}),
   });
 }
@@ -225,7 +241,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '7. First decide what their message is (heard). A question gets a real, helpful answer in words, with no tool and no planning (where to go, what a place is like, the usual weather in words); with no trip yet, never ask for dates or where they fly from unless they asked to plan; one short offer at the end is fine ("Want me to plan a trip around that?"). A trip they want planned is plan_trip. For anything to do on the page, now.where says where they are and now.you_can what can be done. When a tool does what they ask (plan, move, change, show), call it first; the JSON reply comes after its result.',
       '8. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
       '9. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, the fields already answered, ready_to_search; never ask an answered field again): settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts once nothing is left to settle and they asked to plan or search; if they were only exploring, the page offers it and their go-ahead is plan_trip with ready_to_search true. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
-      '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.');
+      '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
+      '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.');
   }
   return lines.join('\n');
 }

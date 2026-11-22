@@ -81,6 +81,6 @@ test('#4 (b): a reopened link 24 h or older opens with the stale bar and "Check 
   assert.equal(staleHead(checked, h(24)), 'These prices are 1 day old.');
   assert.equal(staleHead(checked, h(50)), 'These prices are 2 days old.');
   assert.equal(staleHead('not a date', h(50)), '');
-  assert.match(app, /if \(old\) return `<div class="tripbar stale old" role="status">[\s\S]*?data-recheck>Check prices again →<\/button>/);
+  assert.match(app, /if \(old\) return `<div class="tripbar stale old" role="status">[\s\S]*?data-recheck data-paid="a new search">Check prices again →<\/button>/);
   assert.match(app, /if \(old\) return `<div class="tripbar stale old pstale" role="status">/);
 });

@@ -20,6 +20,8 @@
 // focus back. History lives in this tab only (sessionStorage), 20 turns kept, 6 sent.
 // The local prototype has no server, so Ask shows a quiet "live only" note there.
 
+import { pageControls } from './act.js';
+
 export const ASK_SOURCE_LINES = {
   our_data: 'From the offers',
   listing: "From the hotel's listing",
@@ -61,7 +63,8 @@ export function askReplyHtml(t, avatar = '') {
   // One page: a line the page itself says (a trip-check question, "Searching now", a link) has no source line.
   const isNote = (p) => p.source === 'note';
   const srcLine = (p) => (p.source in ASK_SOURCE_LINES ? ASK_SOURCE_LINES[p.source] : ASK_SOURCE_LINES.missing);
-  const parts = (t.parts || []).map((p) => (isNote(p) ? `<p class="askpart asknote1">${askEsc(p.text)}</p>` : `<p class="askpart">${askEsc(p.text)}${srcLine(p) ? `<small class="asksrc">${askEsc(srcLine(p))}</small>` : ''}</p>`)).join('');
+  const link = (p) => (/^https?:\/\//i.test(String(p.href || '')) ? `<a class="ul" href="${askEsc(p.href)}" target="_blank" rel="noopener noreferrer">${askEsc(p.text)} ↗</a>` : askEsc(p.text));
+  const parts = (t.parts || []).map((p) => (isNote(p) ? `<p class="askpart asknote1">${p.href ? link(p) : askEsc(p.text)}</p>` : `<p class="askpart">${askEsc(p.text)}${srcLine(p) ? `<small class="asksrc">${askEsc(srcLine(p))}</small>` : ''}</p>`)).join('');
   // One page: the theme's avatar beside the AI's turns (decorative).
   const av = avatar ? `<span class="opav" aria-hidden="true">${askEsc(avatar)}</span>` : '';
   if ((t.parts || []).length && (t.parts || []).every(isNote)) return `<div class="askturn askai askpage">${av}${parts}</div>`;
@@ -98,7 +101,7 @@ export function askTurnText(t) {
   // One page: a question's turn carries its options in words for the model (the page shows them as a component).
   const parts = t.ctx || (t.parts || []).map((p) => p.text).join(' ');
   const did = (t.actions || []).map((a) => a.what).filter(Boolean);
-  return `${parts}${did.length ? ` [done: ${did.join('; ')}]` : ''}${t.proposal ? ` [proposed a new search: ${(t.proposal.chips || []).join('; ')}]` : ''}`;
+  return `${parts}${did.length ? ` [done: ${did.join('; ')}]` : ''}${t.proposal ? ` [proposed a new search: ${(t.proposal.chips || []).join('; ')}]` : ''}${t.confirm ? ` [asked them to confirm: ${t.confirm.what}]` : ''}`;
 }
 
 /** The request body (pure). Home and Check your trip send their brief; Plans and Plan only the run id. */
@@ -120,6 +123,8 @@ export function askRequest(c, turns, message, changes, today, page) {
     turns: turns.slice(-ASK_SEND).map((t) => ({ role: t.role, text: askTurnText(t).slice(0, 600) })),
     // Only the previous reply's proposal can be run (the server checks it).
     last_proposal_id: last && last.role === 'itinera' && last.proposal ? last.proposal.id : '',
+    // One page: only the previous reply's question can be confirmed (act on a {confirm} control; the server checks it).
+    ...(last && last.role === 'itinera' && last.confirm ? { last_confirm_id: last.confirm.id } : {}),
     message,
     today,
   };
@@ -401,7 +406,7 @@ function askKeepChanges(list) {
  * after a reload), and a new search keeps the run it came from, so undo reopens that run from the
  * store (no search). Undo takes the top entry off and puts it back.
  */
-function askApply(actions, c) {
+async function askApply(actions, c) {
   let list = askChanges();
   const notes = [];
   for (const a of actions || []) {
@@ -420,13 +425,22 @@ function askApply(actions, c) {
     // One page: go_to moves the page (its undo is a function, and plain data for after a reload).
     // "Back to my results" after a fresh start takes that start off the stack instead of adding a move.
     else if (a.type === 'go' && ASK.hooks.go) {
-      const r = ASK.hooks.go(a.place, a.view || '') || {};
+      const r = ASK.hooks.go(a.place, a.view || '', Number.isInteger(a.back) ? { back: a.back } : {}) || {};
       if (r.note) notes.push(r.note);
       if (r.back) {
         let i = list.length - 1;
         while (i >= 0 && list[i].go !== 'start') i -= 1;
         if (i >= 0) { ASK.undo.delete(list[i].id); list.splice(i, 1); }
       } else if (r.undo) keep('view', r.undo, { go: a.place, ...(r.revert ? { revert: r.revert } : {}) });
+      // A saved trip opening from the store: the next move of this reply waits until it is on the page.
+      if (r.ready && typeof r.ready.then === 'function') { askKeepChanges(list); try { await r.ready; } catch { /* the trip says why */ } list = askChanges(); }
+    }
+    // Anything else on the page (act): the page presses the control itself; a paid press is undone by reopening the run before it.
+    else if (a.type === 'act' && ASK.hooks.act) {
+      const r = ASK.hooks.act(a.steps || [], { paid: a.paid === true, confirmed: a.confirmed === true, external: a.external === true }) || {};
+      for (const n of r.notes || []) notes.push(n);
+      if (a.paid) keep('brief', true, { from_run: c.runId || '' });
+      else if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
     else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true);
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
@@ -477,19 +491,26 @@ async function askSend() {
   let page = null;
   try { page = askPageDigest(document.getElementById('app'), window.innerHeight || 800); } catch { page = null; }
   if (ASK.one && ASK.hooks.arrangement) { const a = ASK.hooks.arrangement(); if (a) page = { ...(page || { sections: [], in_view: null }), arrangement: a }; }
+  if (ASK.one) {
+    try {
+      const layout = Boolean(document.documentElement.getClientRects && document.documentElement.getClientRects().length);
+      const controls = pageControls(document, { layout, vh: window.innerHeight || 800, origin: location.origin }).list;
+      if (controls.length) page = { ...(page || { sections: [], in_view: null }), controls };
+    } catch { /* the other tools still work */ }
+  }
   let res;
   try { res = await ASK.backend.ask(askRequest(c, prior, message, askChanges(), today, page)); } catch { res = { offline: true }; }
   if (token !== ASK.token) return;
   ASK.pending = false;
   if (res && res.ok) {
     const b = res.body || {};
-    const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null };
+    const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
     ASK.turns.push(turn);
     askSaveNow();
     if (ASK.open || ASK.one) askDraw();
-    const notes = askApply(b.actions, c);
+    const notes = await askApply(b.actions, c);
     if (ASK.one) {
-      if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => ({ text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
+      if (notes.length) { turn.parts = [...turn.parts, ...notes.map((t) => (t && typeof t === 'object' ? { text: String(t.text || ''), href: String(t.link || ''), source: 'note' } : { text: t, source: 'note' }))]; askSaveNow(); askDraw(); }
       ASK.hooks.afterReply(b.actions || [], message, b.heard || '');
     }
     return;

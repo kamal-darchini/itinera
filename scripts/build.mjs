@@ -56,6 +56,7 @@ const MODULES = [
   'src/ui/rating.js',
   'src/ui/onepage.js',
   'src/ui/art.js',
+  'src/ui/act.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

@@ -77,12 +77,13 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   assert.doesNotMatch(JSON.stringify(askReplySchema()), /share/);
   const on = askTools({ onePage: true });
   // Decision #93: go_to (one tool to move the page) replaces go_to_step and pick_theme; plan_trip starts planning.
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'plan_trip']);
-  assert.equal(on.length, 14, 'the one page keeps 14 tools');
+  // Kamal (2026-11-22, "the AI can do literally anything"): act, the catch-all on any control the page drew.
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip']);
+  assert.equal(on.length, 15, 'the one page has 15 tools'); 
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'plan_trip'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -90,8 +91,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   assert.ok(estTokens(show) <= 400, `${estTokens(show)} tokens`);
   assert.doesNotMatch(JSON.stringify(askTools({ onePage: true })), /anyOf|oneOf|"type":\[/);
   const extra = estTokens({ t: askTools({ onePage: true }), s: askSystemPrompt({ onePage: true }) }) - estTokens({ t: askTools(), s: askSystemPrompt() });
-  // Decision #93 adds go_to, plan_trip and the "what did they mean" line: still a cached prefix (a cache read is 0.1×).
-  assert.ok(extra <= 2000, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // Decision #93 adds go_to, plan_trip and the "what did they mean" line; #94 adds act: still a cached prefix (a cache read is 0.1×).
+  assert.ok(extra <= 2500, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

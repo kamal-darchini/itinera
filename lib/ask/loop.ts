@@ -111,10 +111,15 @@ export const NOT_CHANGED_TEXT = 'Nothing on the page has changed yet. Please ask
  * G2b: a reply may say a change happened only when a tool made it in this message. The template's
  * change_said is compared with what the tools did (the model never decides what was done).
  */
-export function changeBacked(said: string, actions: { type: string }[], proposed: boolean): boolean {
+export function changeBacked(said: string, actions: { type: string; paid?: boolean }[], proposed: boolean): boolean {
   if (said === 'none' || !said) return true;
   const types = new Set(actions.map((a) => a.type));
   if (said === 'trip') return proposed || types.has('brief');
+  // act is the catch-all: a reply may name what the control did (moved, chose, showed) when act did it.
+  const acted = actions.some((a) => a.type === 'act' && !a.paid);
+  if (said === 'search') return types.has('search') || actions.some((a) => a.type === 'act' && a.paid === true);
+  if (said === 'act') return types.has('act');
+  if (['go', 'show', 'choose', 'filter'].includes(said)) return types.has(said) || acted;
   return types.has(said);
 }
 
@@ -161,20 +166,23 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const today = typeof input.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.today) ? input.today : day;
   const changes = cleanChanges(input.changes);
   const lastProposalId = typeof input.last_proposal_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_proposal_id) ? input.last_proposal_id : '';
-  const page = result || screen === 'trip' || screen === 'home' ? cleanPage(input.page) : null;
+  // One page: the confirmation the previous reply asked for (act on a {confirm} control), by id only.
+  const lastConfirmId = typeof input.last_confirm_id === 'string' && /^[0-9a-f-]{36}$/.test(input.last_confirm_id) ? input.last_confirm_id : '';
+  const page = result || screen === 'trip' || screen === 'home' || onePage ? cleanPage(input.page) : null;
   // One page: the page's own state (start over's trip to go back to, saved trips, the open hotel step),
   // and from it what can be done right now (now.where, now.you_can), so the model picks an action.
   const view = onePage ? cleanView(input.view) : null;
   const tripCheck = onePage && !result ? cleanTripCheck(input.trip_check) : null;
   const searching = onePage && !result && input.searching === true;
-  const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
+  const controls = onePage && page && page.controls ? page.controls : null;
+  const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
-    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck } : {}),
+    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
   const toolResults: any[] = [];
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }] }];
@@ -286,7 +294,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? { id: ctx.proposal.id, chips: ctx.proposal.chips } : null, tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
     log,
   };
 }

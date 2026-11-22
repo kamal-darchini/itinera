@@ -8,7 +8,7 @@
 // Check your trip) come back as code-made `actions` the page applies right away (no buttons, Kamal).
 
 import { randomUUID } from 'node:crypto';
-import { flightFacts, hotelFacts, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck } from './snapshot.ts';
+import { flightFacts, hotelFacts, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck, type Control } from './snapshot.ts';
 import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS, ASK_SHARE_AS, ASK_SEATS } from './schema.ts';
 import type { Arrangement } from './snapshot.ts';
 import { showApply, arrangementDigest, OP_FIXED, OP_THEMES } from '../../src/ui/onepage.js';
@@ -45,9 +45,15 @@ export type AskAction =
   | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
   | { type: 'share'; what: string; as: string }
   | { type: 'go'; what: string; place: string; view: string }
-  | { type: 'plan'; what: string; agreed: string; ready: boolean };
+  | { type: 'plan'; what: string; agreed: string; ready: boolean }
+  // Anything else on the page, by the ref of a control the page drew (src/ui/act.js): paid only after a typed
+  // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
+  | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string };
+export type ActStep = { ref: string; op: string; value: string; label: string };
 /** A proposed trip change on Plans / Plan, kept in the store until the traveler's yes (or 30 min). recheck: the same trip, fresh prices. */
-export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean };
+export type Proposal = { id: string; chips: string[]; ops: { field: string; value: any }[]; run_id: string | null; at: number; used: boolean; recheck?: boolean; act?: ActStep[] };
+/** A destructive control the model asked about (remove a trip, clear the list, sign out), kept until the traveler's yes (or 30 min). */
+export type Confirm = { id: string; steps: ActStep[]; what: string; at: number; used: boolean };
 
 export type ToolCtx = {
   screen: AskScreen; runId: string | null; result: any; brief: any; picked: Picked; sample: boolean;
@@ -70,6 +76,11 @@ export type ToolCtx = {
   /** One page: the page's own state (lib/ask/snapshot.ts cleanView) and the trip check as it stands. */
   view?: View | null;
   tripCheck?: TripCheck | null;
+  /** One page: the controls the page drew (act), the traveler's latest words, the confirmation the previous reply asked for, and one made now. */
+  controls?: Control[] | null;
+  message?: string;
+  lastConfirmId?: string;
+  confirm?: { id: string; what: string } | null;
 };
 
 export type ToolOut = { content: any; is_error?: boolean; label: string };
@@ -80,7 +91,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_flight: 'Checking the flight…', get_hotel: "Checking the hotel's listing…", city_guide: 'Reading the city guide…',
   explain_plan: 'Reading how we picked…', compare: 'Comparing them…', filter_current_results: 'Looking through what we found…',
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
-  show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…',
+  show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…', act: 'Doing it on the page…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -581,13 +592,18 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
   if (now - p.at > PROPOSAL_TTL_MS) return err('That proposal is too old; propose the change again.', label);
   if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC. The trip is unchanged.", label);
   // Hotfix: the same check POST /api/search runs, on the trip the page will search (its brief + the ops, in order).
-  if (c.brief) {
+  if (c.brief && !p.act) {
     let next: any = c.brief;
     try { for (const o of p.ops || []) next = setBriefField(next, o.field, o.value, c.data.places); } catch { next = null; }
     const why = searchBlocker(c, next);
     if (why) return err(`The search did not start: ${why}. Nothing was searched. Say so in plain words and ask only for what is missing.`, label);
   }
   try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
+  if (p.act && p.act.length) {
+    // A control that costs money (Check prices again, a cabin's fares …): the page presses it now, as the traveler would.
+    c.actions.push({ type: 'act', what: p.chips.join('; '), steps: p.act, paid: true, proposal_id: id });
+    return { label, content: { started: true, done: p.chips, note: 'The page does it now. Say so in one sentence.' } };
+  }
   c.actions.push({ type: 'search', what: p.chips.join('; '), ops: p.ops, proposal_id: id, ...(p.recheck ? { recheck: true } : {}) });
   return { label, content: { started: true, changes: p.chips, note: 'The page now shows the changed trip and runs the search. Say so in one sentence.' } };
 }
@@ -643,7 +659,7 @@ const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: '
  * has (its steps, its cities, its options by id, the saved trips the page listed). Free: no search,
  * no provider call; the page moves with its own code and keeps the way back (undo_last_change).
  */
-function goTo(c: ToolCtx, input: any): ToolOut {
+async function goTo(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.go_to;
   const place = String(input.place || '').trim().replace(/^hotel-/, 'hotel_');
   const view = String(input.view || '').trim().toLowerCase();
@@ -654,6 +670,17 @@ function goTo(c: ToolCtx, input: any): ToolOut {
     c.actions.push({ type: 'go', what, place, view });
     return { label, content: { moved: place, ...(view ? { view } : {}), note } };
   };
+  // "Go back two steps": where they were, from the page's own trail (oldest first, the last is where they are).
+  if (place === 'back') {
+    const trail = (v && v.trail) || [];
+    const n = Math.max(1, Math.min(7, parseInt(view, 10) || 1));
+    const to = trail[trail.length - 1 - n];
+    if (!to) return err(trail.length > 1 ? `They have been to only ${trail.length - 1} other place${trail.length === 2 ? '' : 's'} on this page: ${trail.slice(0, -1).map((x) => x.label).join(', ')}.` : 'They have not been anywhere else on this page yet.', label);
+    const out = await goTo(c, { place: to.place, view: '' });
+    const last = c.actions[c.actions.length - 1];
+    if (!out.is_error && last && last.type === 'go') { (last as any).back = n; last.what = `Back to ${to.label}`; }
+    return out;
+  }
   if (view && !/^(hotel_|hotel:|theme$)/.test(place)) return err(`view is only for hotel_<city>, hotel:<id> and theme; leave it "" for ${place}.`, label);
   if (place === 'start') return go('A fresh start', c.result || v?.back_to ? 'The page is back to its first box now; the trip stays in Your trips and "go back" returns to it. Say so in one sentence.' : undefined);
   if (place === 'results') {
@@ -666,7 +693,12 @@ function goTo(c: ToolCtx, input: any): ToolOut {
     return go('Stopped the search', 'The search is stopped; nothing was booked or charged. The trip is still on the page. Say so in one sentence.');
   }
   if (PAGES[place]) return go(`Opened ${PAGES[place]}`);
-  if (place === 'sign_out') return go('Signing out', 'The page signs out now. Say so in one short sentence.');
+  if (place === 'sign_out') {
+    // Signing out needs their yes (it ends the session): the Sign out control asks first.
+    const so = (c.controls || []).find((x) => x.effect === 'confirm' && /sign out/i.test(x.label));
+    if (so) return actTool(c, { steps: [{ ref: so.ref, op: 'click', value: '' }] });
+    return err('Signing out needs their yes first, and the Sign out control is not on this page; they can use it in the footer.', label);
+  }
   if (place === 'theme') {
     if (!view) return go('Opened the theme picker', 'The picker is in the chat now. Say so in one short sentence.');
     const t = OP_THEMES.find((x: any) => x.id === view);
@@ -677,7 +709,14 @@ function goTo(c: ToolCtx, input: any): ToolOut {
     const id = place.slice(5);
     const t = v && v.trips.find((x) => x.id === id);
     if (!t) return err('That trip is not in their saved trips on this page.', label);
-    return go(`Opened your ${t.title}`);
+    const out = go(`Opened your ${t.title}`, 'The page opens that trip now (from the store, no search); further go_to calls in this message apply to it (its steps, its hotels). Say so in one sentence.');
+    // The rest of this message works on that trip ("open my Lisbon trip and show the hotel").
+    try {
+      const run = await c.store.getRun(id);
+      const snap = run && run.status === 'done' ? await c.store.getResult(id) : null;
+      if (run && snap) { Object.assign(c, { result: snapshotResult(snap), brief: run.brief, runId: id, picked: {}, screen: 'plans', arrangement: null, controls: null, view: { ...(v as View), state: 'results', back_to: undefined, categories: [] } }); }
+    } catch { /* the page still opens it */ }
+    return out;
   }
   if (!plans) return err('The steps and options open once there are results with plans.', label);
   const ref = /^(flight|hotel):(.+)$/.exec(place);
@@ -725,6 +764,90 @@ function planTrip(c: ToolCtx, input: any): ToolOut {
   return { label, content: { planning: true, ready_to_search: ready, note: 'The page reads their trip now and asks what is still missing itself. Say in one short sentence that you are on it; ask nothing yourself.' } };
 }
 
+const confId = (id: string) => `askconf_${id}`;
+const ACT_OPS_BY_KIND: Record<string, string[]> = { button: ['click'], link: ['open', 'click'], checkbox: ['toggle', 'click'], radio: ['click', 'toggle'], select: ['select'], input: ['type'], tab: ['click'], disclosure: ['toggle', 'click'], row: ['click'] };
+const normWords = (t: string) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * act (Kamal: "make the AI do literally anything … anything in the page"): the catch-all next to the tools
+ * that carry meaning. Each step names a control the page drew (controls, by ref) and what to do with it.
+ * Code checks, never trust: the ref is on the page now and enabled; the op fits its kind; a paid control is
+ * a proposal (a search only after their typed yes, run_search); a destructive one waits for their yes to the
+ * question (confirm_id); a link to another site opens in a new tab only when their words asked for it.
+ * The page then does exactly what a click, a tick, a pick or typing does, and keeps the way back (undo).
+ */
+async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.act;
+  const controls = c.controls || [];
+  if (!controls.length) return err('The page did not send its controls, so act can\'t do anything here. Use the other tools, or say what they can tap.', label);
+  const byRef = new Map(controls.map((x) => [x.ref, x]));
+  const now = c.now ? c.now() : Date.now();
+  // The traveler's yes to a confirmation asked in the previous reply.
+  const cid = String(input.confirm_id || '');
+  if (cid) {
+    if (cid !== c.lastConfirmId) return err('There is nothing waiting for their yes: ask them first (call act without confirm_id), then act on their answer.', label);
+    let k: Confirm | null = null;
+    try { const snap = await c.store.getResult(confId(cid)); k = snap ? snapshotResult(snap) : null; } catch { k = null; }
+    if (!k || k.id !== cid) return err('That confirmation is not known; ask them again.', label);
+    if (k.used) return err('That was already done.', label);
+    if (now - k.at > PROPOSAL_TTL_MS) return err('That question is too old; ask them again.', label);
+    const gone = k.steps.filter((x) => !byRef.has(x.ref));
+    if (gone.length) return err(`"${gone[0].label}" is not on the page any more, so nothing was done.`, label);
+    try { await c.store.saveResult({ run_id: confId(cid), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...k, used: true })) }); } catch { return err('That could not be done just now.', label); }
+    c.actions.push({ type: 'act', what: k.what, steps: k.steps, confirmed: true });
+    return { label, content: { done: k.what, note: 'Done on the page now (they said yes). Say so in one sentence.' } };
+  }
+  const raw = Array.isArray(input.steps) ? input.steps : [];
+  if (!raw.length) return err('Name at least one control: steps [{ ref, op }].', label);
+  if (raw.length > 3) return err('At most 3 steps at a time.', label);
+  const steps: ActStep[] = [];
+  const effects: string[] = [];
+  for (const x of raw) {
+    const ref = String(x?.ref || '').trim();
+    const ctl = byRef.get(ref);
+    if (!ctl) return err(`There is no control "${ref}" on the page now. Use a ref from controls (they change as the page changes).`, label);
+    if ((ctl.state || []).includes('disabled')) return err(`"${ctl.label}" can't be used right now (it is disabled on the page).`, label);
+    const allowed = ACT_OPS_BY_KIND[ctl.kind] || ['click'];
+    const op = allowed.includes(String(x?.op)) ? String(x.op) : '';
+    if (!op) return err(`"${ctl.label}" is a ${ctl.kind}: op ${allowed.join(' or ')}.`, label);
+    const value = typeof x?.value === 'string' ? x.value.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    if (op === 'select' && !(ctl.options || []).some((o) => o.toLowerCase() === value.toLowerCase())) return err(`"${value}" is not one of the options of "${ctl.label}": ${(ctl.options || []).join(', ')}.`, label);
+    if (op === 'type' && !value) return err('Say what to type (value).', label);
+    steps.push({ ref, op, value, label: ctl.label });
+    effects.push(ctl.effect || '');
+  }
+  const what = steps.map((x) => `${x.op === 'type' ? `Typed "${x.value}" in` : x.op === 'select' ? `Picked "${x.value}" in` : x.op === 'toggle' ? 'Switched' : x.op === 'open' ? 'Opened' : 'Pressed'} ${x.label}`).join('; ').slice(0, 200);
+  const special = effects.filter(Boolean);
+  if (special.length && steps.length > 1) return err('A control that costs money, removes something, signs out or leaves Itinera goes alone, in a step of its own.', label);
+  if (special[0] === 'paid') {
+    // A search or a fare check: the proposal path (G1). Nothing happens before their typed yes.
+    if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC.", label);
+    const id = randomUUID();
+    const p: Proposal = { id, chips: [`${steps[0].label} (uses one of today's searches)`], ops: [], run_id: c.runId, at: now, used: false, act: steps };
+    try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
+    c.proposal = p;
+    return { label, content: { proposal_id: id, needs_search: true, searches_left_today: c.searchesLeft, note: `Nothing has been done yet: "${steps[0].label}" costs one of today's searches. Say what it does and ask whether to go ahead. If their next message says yes, call run_search with this proposal_id.` } };
+  }
+  if (special[0] === 'confirm') {
+    // Removing something or signing out: their yes to this question, in their next message.
+    const id = randomUUID();
+    const k: Confirm = { id, steps, what: steps[0].label, at: now, used: false };
+    try { await c.store.saveResult({ run_id: confId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(k)) }); } catch { return err('That could not be prepared just now.', label); }
+    c.confirm = { id, what: steps[0].label };
+    return { label, content: { confirm_id: id, needs_yes: true, note: `Nothing has been done yet. Ask them in one short question whether to ${steps[0].label.toLowerCase()} (it can't be undone from the chat). If their next message says yes, call act with confirm_id ${id}.` } };
+  }
+  if (special[0] === 'external') {
+    // Another site opens only when their own words asked for it (quoted in asked, checked against their message).
+    const asked = normWords(String(input.asked || ''));
+    if (steps[0].op !== 'open') return err('A link to another site takes op open.', label);
+    if (asked.length < 3 || !normWords(c.message || '').includes(asked)) return err('A link to another site opens only when the traveler asked for it: copy their words asking for it into asked. Otherwise name the link in words and let them tap it.', label);
+    c.actions.push({ type: 'act', what: `Opened ${steps[0].label} in a new tab`, steps, external: true });
+    return { label, content: { done: `Opened ${steps[0].label} in a new tab`, note: 'The page opens it in a new tab now (if the browser blocks it, the link shows in the chat). Say so in one sentence.' } };
+  }
+  c.actions.push({ type: 'act', what, steps });
+  return { label, content: { done: what, note: 'Done on the page now (free, undone by "undo"). Say what you did in one sentence.' } };
+}
+
 function shareTool(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.share_link;
   if (!c.runId) return err('A trip can be shared once it has been searched.', label);
@@ -751,8 +874,9 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'propose_brief_change') out = await proposeChange(c, inp);
     else if (name === 'show') out = showTool(c, inp);
     else if (name === 'share_link') out = shareTool(c, inp);
-    else if (name === 'go_to') out = goTo(c, inp);
+    else if (name === 'go_to') out = await goTo(c, inp);
     else if (name === 'plan_trip') out = planTrip(c, inp);
+    else if (name === 'act') out = await actTool(c, inp);
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

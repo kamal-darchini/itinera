@@ -117,7 +117,8 @@ const EVALS: Eval[] = [
   { row: 'A theme by name', screen: 'plans', message: 'make it coastal', page: RESULTS_PAGE, view: view('results'), tools: [{ name: 'go_to', input: { place: 'theme', view: 'coastal' } }], actions: [{ type: 'go', place: 'theme', view: 'coastal' }], said: 'go' },
   { row: 'Stop', screen: 'trip', run: 'none', brief: true, message: 'stop the search', view: view('searching'), searching: true, tools: [{ name: 'go_to', input: { place: 'trip_check' } }], actions: [{ type: 'go', place: 'trip_check', view: '' }], said: 'go' },
   { row: 'Stop with no search running', screen: 'trip', run: 'none', brief: true, message: 'stop', view: view('asking'), tools: [{ name: 'go_to', input: { place: 'trip_check' } }], actions: [], error: true },
-  { row: 'Sign out', screen: 'plans', message: 'sign me out', page: RESULTS_PAGE, view: view('results'), tools: [{ name: 'go_to', input: { place: 'sign_out' } }], actions: [{ type: 'go', place: 'sign_out', view: '' }], said: 'go' },
+  // Kamal (2026-11-22): signing out needs their yes in the chat first (tests/phase1/ask-act.test.ts); never at once.
+  { row: 'Sign out (asks first; no Sign out control on this page)', screen: 'plans', message: 'sign me out', page: RESULTS_PAGE, view: view('results'), tools: [{ name: 'go_to', input: { place: 'sign_out' } }], actions: [], error: true },
   // Picks (choose_option), on 1 and 2 cities
   { row: 'Choose a plan by words', screen: 'plans', message: 'the cheapest one', page: RESULTS_PAGE, view: view('results'), tools: [{ name: 'choose_option', input: { kind: 'plan', id: 'cheapest' } }], actions: [{ type: 'choose', kind: 'plan', id: 'cheapest' }], said: 'choose' },
   { row: 'Swap the hotel (1 city)', screen: 'plan', message: 'use Casa Graça instead', page: PLAN_PAGE, view: view('plan'), tools: [{ name: 'choose_option', input: { kind: 'hotel', id: 'lis-casa-graca' } }], actions: [{ type: 'choose', kind: 'hotel', id: 'lis-casa-graca' }], said: 'choose' },

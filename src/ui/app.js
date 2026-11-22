@@ -59,6 +59,7 @@ import { flightCabinLabel } from '../curation/cabin-label.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askReplaceNote, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast } from './chat.js';
+import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
 
@@ -1414,7 +1415,7 @@ function renderSearch() {
         <h2 id="failH" tabindex="-1">${esc(f.title)}</h2>
         <p class="fmsg">${esc(f.message)}</p>
         <p class="fhelp">${esc(f.help)}</p>
-        <p class="acts">${f.retry ? '<button class="btn" type="button" id="again">Try again →</button><a class="btn ghost" href="#/trip">Edit trip</a>' : '<a class="btn" href="#/trip">Edit trip →</a>'}</p>
+        <p class="acts">${f.retry ? '<button class="btn" type="button" id="again" data-paid="a new search">Try again →</button><a class="btn ghost" href="#/trip">Edit trip</a>' : '<a class="btn" href="#/trip">Edit trip →</a>'}</p>
       </section>
       ${f.retry && Object.keys(S.progress).length ? `<p class="small ash steps-cap">Where the search stopped</p><ol class="steps done-list" id="progBody"></ol>` : ''}
     </div></div>`;
@@ -1614,11 +1615,11 @@ function tripBarOnly() {
   const checked = priceChangeShown() ? 'Prices may have changed since then.' : pricesCheckedLine(S.checkedAt, Date.now());
   if (old) return `<div class="tripbar stale old" role="status">
       <p class="small"><span class="strong">${esc(old)}</span> ${esc(checked)}</p>
-      <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
+      <p class="tacts"><button class="btn sm" type="button" data-recheck data-paid="a new search">Check prices again →</button>${copy}</p>
     </div>`;
   return `<div class="tripbar stale">
       <p class="small info"><span class="dotnote"></span>${esc(checked)}</p>
-      <p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button>${copy}</p>
+      <p class="tacts"><button class="btn sm" type="button" data-recheck data-paid="a new search">Check prices again →</button>${copy}</p>
     </div>`;
 }
 
@@ -1714,8 +1715,8 @@ function planStaleOnly() {
   if (!S.reopened) return '';
   const old = staleHead(S.checkedAt, Date.now()); // roadmap #4: the same bar on the Plan page at 24 h or more
   const checked = planChangeHtml() ? 'Prices may have changed since then.' : pricesCheckedLine(S.checkedAt, Date.now()); // #23: the line above gives the times
-  if (old) return `<div class="tripbar stale old pstale" role="status"><p class="small"><span class="strong">${esc(old)}</span> ${esc(checked)}</p><p class="tacts"><button class="btn sm" type="button" data-recheck>Check prices again →</button></p></div>`;
-  return `<p class="small info pstale"><span class="dotnote"></span>${esc(checked)} <button class="ul" type="button" data-recheck>Check prices again</button></p>`;
+  if (old) return `<div class="tripbar stale old pstale" role="status"><p class="small"><span class="strong">${esc(old)}</span> ${esc(checked)}</p><p class="tacts"><button class="btn sm" type="button" data-recheck data-paid="a new search">Check prices again →</button></p></div>`;
+  return `<p class="small info pstale"><span class="dotnote"></span>${esc(checked)} <button class="ul" type="button" data-recheck data-paid="a new search">Check prices again</button></p>`;
 }
 
 /** Roadmap #23: Check prices again sends the run on screen and the pair kept on it (ids only), for the compare. */
@@ -1926,7 +1927,7 @@ function renderPlans() {
       <div class="notes" style="margin-top:12px">${asideNotes.map((n) => `<p class="small"><span class="dotnote"></span>${esc(noteText(n, b))}</p>`).join('')}</div>
       ${rows.length ? `<table class="tbl stack" style="margin-top:28px;max-width:640px"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
-        <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}">Try this</button></td></tr>`).join('')}</tbody>
+        <tbody>${rows.map((x, i) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td><td class="r go"><button class="btn sm ghost" type="button" data-relax="${i}" data-paid="a new search">Try this</button></td></tr>`).join('')}</tbody>
       </table>` : `<p class="note">${esc(dead || "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again.")}</p>
       <p class="acts deadacts"><a class="btn" href="#/trip">Edit trip →</a></p>`}
       ${nearFlightsHtml(nearFlightsTable(r, { brief: b, config: S.config, now: S.now, sample: S.sample }))}
@@ -2478,11 +2479,11 @@ function cabinsHtml(st) {
     const on = c === st.cabin;
     const none = e && e.status === 'ready' && !e.flights.length;
     const off = !on && !none && !(e && e.status === 'ready') && !canLoadCabin();
-    return `<button type="button" class="cab" role="radio" data-cabin="${esc(c)}" aria-checked="${on}" tabindex="${on ? 0 : -1}"${e && e.status === 'loading' ? ' aria-busy="true"' : ''}${none || off ? ' aria-disabled="true"' : ''} aria-label="${esc(lab.text)}"><span class="cabn">${esc(lab.name)}</span><small class="cabp num">${esc(lab.sub)}</small></button>`;
+    return `<button type="button" class="cab" role="radio" data-cabin="${esc(c)}"${!on && !(e && e.status === 'ready') ? ' data-paid="a fare check for this cabin"' : ''} aria-checked="${on}" tabindex="${on ? 0 : -1}"${e && e.status === 'loading' ? ' aria-busy="true"' : ''}${none || off ? ' aria-disabled="true"' : ''} aria-label="${esc(lab.text)}"><span class="cabn">${esc(lab.name)}</span><small class="cabp num">${esc(lab.sub)}</small></button>`;
   }).join('');
   const shown = cabinEntry(st, st.cabin);
   let msg = '';
-  if (st.msg && st.msg.kind === 'error') msg = `${esc(cabinErrorText(st.msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(st.msg.cabin)}">Try again</button>`;
+  if (st.msg && st.msg.kind === 'error') msg = `${esc(cabinErrorText(st.msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(st.msg.cabin)}" data-paid="a fare check for this cabin">Try again</button>`;
   else if (st.msg && st.msg.kind === 'none') msg = esc(`No ${CABIN_TEXT[st.msg.cabin].toLowerCase()} fares came back for these dates.`);
   else if (shown && shown.closest) msg = esc(`No ${CABIN_TEXT[st.cabin].toLowerCase()} fare meets every check; these come closest.`);
   return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin">${btns}</div><p class="small ash cabmsg" aria-live="polite">${msg}</p>`;
@@ -3364,7 +3365,7 @@ function nearbyHtml(st) {
   const lines = nearbyLines(S.nearby, S.brief, st.cabin || baseCabin(S.brief));
   if (!lines.length) return '';
   const rows = lines.map((l) => `<li class="mnear"><p class="mneart">${esc(l.text)}</p><p class="small ash">${esc(l.sub)}</p>
-    <button class="btn sm ghost" type="button" data-nearby="${esc(`${l.start}|${l.end}`)}" aria-label="${esc(l.aria)}">Search these dates</button></li>`).join('');
+    <button class="btn sm ghost" type="button" data-paid="a new search" data-nearby="${esc(`${l.start}|${l.end}`)}" aria-label="${esc(l.aria)}">Search these dates</button></li>`).join('');
   return `<section class="mnears" aria-labelledby="mnH"><h4 class="mshh" id="mnH">Nearby dates</h4><ul class="mnearl">${rows}</ul></section>`;
 }
 
@@ -3439,7 +3440,7 @@ function splitHtml(st) {
     : `Updating looks up hotels in both cities for these nights${fly ? ` and the ${names[0]} → ${names[1]} flight on ${fmtShortDate(shd.change)}` : ''}.`;
   const pend = sp.pend ? `<div class="msplitp" role="status">
       <p class="small">The plans below are still for ${esc(splitShort(now))}. ${esc(what)}</p>
-      <p class="msplita"><button class="btn sm" type="button" data-splitgo${busy ? ' disabled aria-busy="true"' : ''}>${busy ? 'Updating…' : esc(goText)}</button>${busy ? '' : `<button class="ul" type="button" data-splitundo>Keep ${esc(splitShort(now))}</button>`}</p>
+      <p class="msplita"><button class="btn sm" type="button" data-splitgo data-paid="a new price check for the new split"${busy ? ' disabled aria-busy="true"' : ''}>${busy ? 'Updating…' : esc(goText)}</button>${busy ? '' : `<button class="ul" type="button" data-splitundo>Keep ${esc(splitShort(now))}</button>`}</p>
       ${sp.msg ? `<p class="small msplite">${esc(sp.msg)}</p>` : ''}
     </div>` : '';
   // The searched split (Claude's reading, or the traveler's answer) stays in view, one tap away.
@@ -3917,7 +3918,7 @@ function stayHeadHtml(row, city) {
   const media = hasMedia(row);
   const maps = `<a class="ul ext shmaps" href="${esc(mapsFor(row, city))}" target="_blank" rel="noopener">Open in Google Maps</a>`;
   return `<div class="shead">
-    ${media ? `<button class="sphoto" type="button" tabindex="-1" data-photo="${esc(row.id)}" aria-haspopup="dialog">${photoHtml(row, 'main')}</button>` : ''}
+    ${media ? `<button class="sphoto" type="button" tabindex="-1" data-photo="${esc(row.id)}" aria-haspopup="dialog" aria-label="${esc(`Photos of ${row.name || 'the stay'}`)}">${photoHtml(row, 'main')}</button>` : ''}
     <div class="shtext"><p class="shname">${esc(row.name)}</p>${row.type && !/^hotels?$/i.test(row.type) ? `<p class="small ash">${esc(row.type)}</p>` : ''}<p class="shlinks">${media ? `<button class="ul shopen" type="button" data-photo="${esc(row.id)}" aria-haspopup="dialog">Photos and details</button>` : ''}${maps}</p></div>
   </div>`;
 }
@@ -4672,7 +4673,7 @@ function tripRowHtml(t, now, sel) {
     <label class="tpick"><input type="checkbox" data-tpick="${esc(t.run_id)}"${on ? ' checked' : ''}${full ? ' disabled' : ''} aria-describedby="${id}"><span>Compare</span></label>
     <div class="tmain"><a class="ttl" id="${id}" href="#/trip/${esc(t.run_id)}">${esc(t.title)}</a>
       <p class="tmeta num">${esc(tripMeta(t, now))}</p></div>
-    <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
+    <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" data-confirm="${esc(`Remove ${t.title} from Your trips`)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
   </li>`;
 }
 
@@ -4701,7 +4702,7 @@ export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false,
     <p>The last ${TRIPS_MAX} trips you planned ${where}. They stay on this device; open one to see its plans again, no new search.</p>
     <ul class="tlist" aria-label="Your trips">${list.map((t) => tripRowHtml(t, now, sel)).join('')}</ul>
     <div class="tfoot"><p class="small ash tstat" id="tstat" tabindex="-1">${esc(tripsStatusText(list, sel))}</p>
-      <button class="ul tclr" type="button" data-tclear="1">${confirmClear ? `Clear all ${list.length}? Tap again` : 'Clear all'}</button></div>
+      <button class="ul tclr" type="button" data-tclear="1" data-confirm="Clear all your trips from this list">${confirmClear ? `Clear all ${list.length}? Tap again` : 'Clear all'}</button></div>
     <div id="tcmp"></div>
   </div>`;
 }
@@ -4746,7 +4747,7 @@ function wireTrips() {
       return;
     }
     if (e.target.closest('[data-tclear]')) {
-      if (!TRIPS_UI.confirmClear) { TRIPS_UI.confirmClear = true; renderTrips('[data-tclear]'); return; }
+      if (!TRIPS_UI.confirmClear && !e.itineraConfirmed) { TRIPS_UI.confirmClear = true; renderTrips('[data-tclear]'); return; }
       TRIPS_UI.confirmClear = false;
       TRIPS_UI.sel = [];
       clearTrips(myTripsStore());
@@ -4890,6 +4891,8 @@ const OP = {
   offered: '', // the brief the "ready to search" offer was said for (said once)
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
   themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
+  trail: [], // where the traveler has been on the page, oldest first (the chat's "go back two steps")
+  opening: null, // a saved trip loading from the store (the chat's next move waits for it)
 };
 
 const opById = (id) => document.getElementById(id);
@@ -4920,6 +4923,9 @@ function opShell() {
 /** Leaving the one page for a plain page (Your trips, How we pick, About): the shell goes, the chat stays. */
 function opTeardown() {
   const root = document.getElementById('app');
+  // The conversation sits in the page only while centred (the first page): it stays when the page goes.
+  const panel = document.getElementById('askPanel');
+  if (panel && opById('op') && opById('op').contains(panel)) document.body.appendChild(panel);
   if (opById('op')) root.innerHTML = '';
 }
 
@@ -5792,6 +5798,7 @@ function opShowProgress() {
   bar.innerHTML = on ? `<div class="opprogrow">${opProgressHtml()}<p class="opmini" title="${esc(mini)}">${esc(mini)}</p></div>` : '';
   if (on) opWireProgress(bar);
   opPinOffset();
+  opTrail();
 }
 /** Where the steps bar pins: right under the summary line when the summary is pinned (wide screens), else at the top. */
 function opPinOffset() {
@@ -6174,24 +6181,24 @@ function opRoute() {
     document.body.dataset.opState = 'page';
     if (opById('opThemeSw')) opById('opThemeSw').hidden = true;
     window.scrollTo(0, 0);
-    askRouteOne();
+    opTrail(); askRouteOne();
     return;
   }
   opShell();
-  if (r.name === 'trip_missing') { const m = tripUnavailable('missing'); opSetState('asking'); opStatus(`<p class="opline">${esc(m.title)} ${esc(m.message)}</p>`); askRouteOne(); return; }
+  if (r.name === 'trip_missing') { const m = tripUnavailable('missing'); opSetState('asking'); opStatus(`<p class="opline">${esc(m.title)} ${esc(m.message)}</p>`); opTrail(); askRouteOne(); return; }
   if (r.runId) {
     // The trip a fresh start left, still in this tab (Back, or a link to it): as it was, no store read.
     if (!(S.runId === r.runId && S.result) && OP.prev && OP.prev.runId === r.runId && OP.prev.s) { opRestoreState(); askThreadFor(r.runId, false); }
     if (!(S.runId === r.runId && S.result)) { opOpenTrip(r.runId, h); return; }
     if (r.name === 'plan') opDrawPlan(r.key); else opDrawResults();
-    askRouteOne();
+    opTrail(); askRouteOne();
     return;
   }
-  if (S.result && !S.runId) { if (OP.chosen) opDrawPlan(OP.chosen); else opDrawResults(); askRouteOne(); return; }
+  if (S.result && !S.runId) { if (OP.chosen) opDrawPlan(OP.chosen); else opDrawResults(); opTrail(); askRouteOne(); return; }
   // The mark (or Back) to the first page while a trip is on it: a fresh start; the trip is kept to come back to.
   if (S.result && S.runId && (h === '#/' || h === '')) { opStartOver({ quiet: true }); return; }
   opDraw();
-  askRouteOne();
+  opTrail(); askRouteOne();
 }
 
 /** A saved trip or share link: results or the chosen plan from the store, no search, the default arrangement (AC-N16). */
@@ -6209,7 +6216,7 @@ function opOpenTrip(runId, hash) {
   // nothing jumps), with no "The plans" heading before there are plans.
   opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
-  return load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+  OP.opening = load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
     if (token !== S.tripToken || location.hash !== hash) return;
     if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
@@ -6219,6 +6226,7 @@ function opOpenTrip(runId, hash) {
     opRoute();
     if (fresh) askSay(opOpenerLine(res.run));
   });
+  return OP.opening;
 }
 
 const opNoHistory = () => { try { return !JSON.parse(sessionStorage.getItem(`itinera.ask.${S.runId}`) || '[]').length; } catch { return true; } };
@@ -6417,7 +6425,32 @@ function opAfterPick(kind, id) {
 
 /** The saved trips go_to can open (Your trips, this browser), the trip on the page left out. */
 function opSavedTrips() {
-  try { return readTrips(myTripsStore()).filter((t) => t.run_id !== S.runId).slice(0, 6).map((t) => ({ id: t.run_id, title: t.title })); } catch { return []; }
+  const day = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(t) : ''; };
+  try { return readTrips(myTripsStore()).filter((t) => t.run_id !== S.runId).slice(0, 6).map((t) => ({ id: t.run_id, title: t.title, ...(day(t.checked_at) ? { when: `searched ${day(t.checked_at)}` } : {}) })); } catch { return []; }
+}
+
+/** Where the traveler is now, in go_to's words (null while reading, asking or searching). */
+function opPlaceNow() {
+  const st = opState();
+  if (st === 'page') {
+    const p = { trips: 'your_trips', how: 'how_we_pick', about: 'about' }[parseRoute(location.hash || '#/').name];
+    return p ? { place: p, label: { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About' }[p] } : null;
+  }
+  if (st === 'empty') return { place: 'start', label: 'the first page' };
+  if ((st === 'results' || st === 'plan') && S.result && S.result.plans.length) {
+    const step = opStepNow();
+    return { place: step === 'plan' ? 'plan' : step.replace(':', '_'), label: step === 'plan' ? 'your plan' : step === 'flights' ? 'the flights' : `the ${cityName(step.slice(6))} hotel`, run: S.runId || '', trip: opTripName() };
+  }
+  return null;
+}
+
+/** Note where the traveler is, once per place (the chat's "go back", "go back two steps"). */
+function opTrail() {
+  const p = opPlaceNow();
+  if (!p) return;
+  const last = OP.trail[OP.trail.length - 1];
+  if (last && last.place === p.place && (last.run || '') === (p.run || '')) return;
+  OP.trail = [...OP.trail, p].slice(-8);
 }
 
 /** Where the page is, for the chat (lib/ask/snapshot.ts cleanView → now.where, now.you_can). */
@@ -6432,12 +6465,16 @@ function opViewInfo() {
     if (key && !out.categories.some((c) => c.key === key)) out.categories.push({ key, label: b.textContent.replace(/\s*·\s*\d+\s*$/, '').trim() });
   }
   if (document.querySelector('#mixWrap [data-hview]')) out.hotel_map = true;
+  // Where they have been: a place of another trip goes back through that trip (trip_<id>).
+  const other = (x) => x.run && x.run !== S.runId;
+  out.trail = OP.trail.map((x) => (other(x) ? { place: `trip_${x.run}`, label: `${x.label} of your ${x.trip}` } : { place: x.place, label: x.label }));
   return out;
 }
 
 /** go_to: one place the server checked; the page's own code moves there. → { undo?, revert?, back?, note? } */
-function opGo(place, view) {
+function opGo(place, view, o = {}) {
   const p = String(place || '');
+  if (Number.isInteger(o.back) && o.back > 0) OP.trail = OP.trail.slice(0, Math.max(1, OP.trail.length - o.back));
   const before = location.hash || '#/';
   const away = () => ({ undo: () => { location.hash = before; opRoute(); }, revert: { hash: before } });
   if (p === 'start') return opStartOver();
@@ -6473,7 +6510,9 @@ function opGo(place, view) {
     askThreadFor(id);
     location.hash = plansHash(id);
     opRoute();
-    return left ? { undo: () => opRestorePrev(), revert: { hash: left.hash } } : away();
+    // The next move of the same reply ("… and show the hotel") waits until the trip is on the page.
+    const ready = S.runId === id && S.result ? null : OP.opening;
+    return { ...(left ? { undo: () => opRestorePrev(), revert: { hash: left.hash } } : away()), ...(ready ? { ready } : {}) };
   }
   if (!S.result) return {};
   const wasAway = home();
@@ -6494,6 +6533,7 @@ function opGo(place, view) {
  * nothing is left to settle and they asked to (ready). On a trip being checked, ready is their go-ahead.
  */
 function opPlanFromChat(agreed, ready) {
+  ACT_GATE.until = 0; // their go-ahead to plan (and search) is not a press of the chat's
   const st = opState();
   if (st === 'asking') { if (ready) { OP.ready = true; opSaveDraft(); opAfterBrief(); } return; }
   if (st === 'reading') return;
@@ -6507,6 +6547,121 @@ function opPlanFromChat(agreed, ready) {
 }
 
 // ---- The chat's ways into the one page ---------------------------------------------------------
+
+// ---- act: anything on the page, by the ref of a control (src/ui/act.js) -------------------------
+// Code checks again here, on the page as it is now: the ref still names a visible, enabled control; a
+// {paid} control only with the traveler's typed yes (run_search), a {confirm} one only after their yes, a
+// link to another site only as the server allowed. While the chat presses a free control, a paid call it
+// would start is stopped (ACT_GATE) and the page is put back, so a button added later and not marked
+// {paid} still can't spend money without a yes.
+
+// The gate is up while the chat presses a free control and for a short grace after it (a call the press
+// starts a moment later is still the press's). A time, not a timer: nothing can leave it up.
+const ACT_GATE = { on: false, until: 0, hit: '', restore: null };
+const ACT_GRACE_MS = 40;
+const OP_PAID = ['search', 'searchCabin', 'shiftSplit'];
+const actGateUp = () => ACT_GATE.on || Date.now() < ACT_GATE.until;
+
+/** Wrap the backend's paid calls once: refused while the chat presses a free control. */
+function opGateBackend() {
+  if (!BACKEND) return;
+  for (const k of OP_PAID) {
+    const f = BACKEND[k];
+    if (typeof f !== 'function' || f.actGated) continue;
+    const g = function gated(...a) {
+      if (actGateUp()) {
+        ACT_GATE.hit = k;
+        // Started after the press returned: put the page back here (the press's own check has passed).
+        if (!ACT_GATE.on && ACT_GATE.restore) { const back = ACT_GATE.restore; ACT_GATE.restore = null; Promise.resolve().then(back); }
+        return new Promise(() => {});
+      }
+      return f.apply(this, a);
+    };
+    g.actGated = true;
+    BACKEND[k] = g;
+  }
+}
+
+const opLayout = () => Boolean(document.documentElement.getClientRects && document.documentElement.getClientRects().length);
+/** A copy to put back later (Sets and Maps kept); what can't be copied (a pending call) is kept as it is. */
+const opClone = (v) => { try { return v === undefined ? undefined : structuredClone(v); } catch { return v; } };
+
+/** The page as it is (route, picks, step, arrangement, look, the trip list's ticks), to put back. */
+function opActMemo() {
+  const st = S.result && S.mix && S.mix.for === S.result ? S.mix : null;
+  const mix = st ? Object.fromEntries(Object.entries(st).filter(([k]) => k !== 'for' && k !== 'm').map(([k, v]) => [k, opClone(v)])) : undefined;
+  const keys = ['brief', 'result', 'runId', 'checkedAt', 'sample', 'now', 'mix', 'swaps', 'searchState', 'searchFail', 'searchMessage', 'relaxed', 'priceChange', 'reopened', 'bookOpen'];
+  return { hash: location.hash || '#/', s: Object.fromEntries(keys.map((k) => [k, S[k]])), op: { chosen: OP.chosen, arr: opClone(OP.arr), filters: opClone(OP.filters), theme: OP.theme }, mixFor: st ? st.for : null, mix, sel: [...TRIPS_UI.sel], token: S.searchToken };
+}
+
+/** Put the page back as the memo has it, and draw it. */
+function opActRestore(m) {
+  S.searchToken += 1; // anything the press started is dropped
+  Object.assign(S, m.s);
+  Object.assign(OP, { chosen: m.op.chosen, arr: m.op.arr, filters: m.op.filters });
+  if (m.mix && S.mix && S.mix.for === m.mixFor) Object.assign(S.mix, Object.fromEntries(Object.entries(m.mix).map(([k, v]) => [k, opClone(v)])));
+  TRIPS_UI.sel = m.sel;
+  if (OP.theme !== m.op.theme) opSetTheme(m.op.theme);
+  if ((location.hash || '#/') !== m.hash) location.hash = m.hash;
+  opRoute();
+}
+
+/** An internal link (#/…), followed as the page's own router does. */
+function opActRoute(href) {
+  location.hash = href;
+  opRoute(); // drawn at once (a browser's hashchange draws the same again)
+}
+
+/**
+ * The chat's act: steps [{ ref, op, value, label }] the server checked against the controls this page
+ * sent. → { undo?, note?, notes[] }. o.paid: the traveler's typed yes to the search; o.confirmed: their yes
+ * to the question; o.external: a link to another site they asked for.
+ */
+function opAct(steps, o = {}) {
+  const before = opActMemo();
+  const notes = [];
+  const folds = [];
+  let did = 0;
+  for (const s of steps || []) {
+    const el = findControl(document, s.ref, { layout: opLayout() });
+    if (!el) { notes.push(`"${s.label}" is no longer on the page, so I left it.`); continue; }
+    const eff = actEffect(el);
+    if ((eff === 'paid' && !o.paid) || (eff === 'confirm' && !o.confirmed) || (eff === 'external' && !o.external)) { notes.push(`"${s.label}" needs your yes first, so I left it.`); continue; }
+    const kind = actKind(el);
+    if (kind === 'disclosure' && el.parentNode) folds.push({ ref: s.ref, open: el.parentNode.hasAttribute('open') });
+    // The traveler's typed yes to this press (paid) lets its search through; any other press is gated.
+    const gated = o.paid !== true;
+    ACT_GATE.hit = '';
+    ACT_GATE.until = 0;
+    ACT_GATE.on = gated;
+    let r = { ok: false };
+    try { r = actPerform(el, s.op, s.value || '', { confirmed: o.confirmed === true, external: eff === 'external', route: opActRoute }); } catch { r = { ok: false }; }
+    ACT_GATE.on = false;
+    ACT_GATE.until = gated ? Date.now() + ACT_GRACE_MS : 0;
+    ACT_GATE.restore = gated ? () => opActRestore(before) : null;
+    if (ACT_GATE.hit) {
+      ACT_GATE.until = 0;
+      ACT_GATE.restore = null;
+      opActRestore(before);
+      notes.push(`"${s.label}" would start a new search, so I stopped it. Say yes if you want that search.`);
+      return { notes };
+    }
+    if (r.ok) did += 1; else if (r.error) notes.push(`"${s.label}": ${r.error}.`);
+    if (eff === 'external' && r.ok && !r.opened && r.href) notes.push({ link: r.href, text: `Open ${s.label}` });
+  }
+  if (!did) return { notes };
+  // A paid press is undone by reopening the run before it (the chat's change list); a removal can't be undone here.
+  if (o.paid || o.confirmed || o.external) return { notes };
+  return {
+    notes,
+    undo: () => {
+      opActRestore(before);
+      // A fold the chat opened or closed goes back as it was.
+      for (const f of folds) { const el = findControl(document, f.ref, { layout: opLayout() }); if (el && el.parentNode && el.parentNode.hasAttribute('open') !== f.open) el.parentNode.open = f.open; }
+    },
+    revert: { hash: before.hash },
+  };
+}
 
 /** askHooks() for the one page: the same changes, made on the one page, plus show, go_to, plan_trip, share and the state. */
 export function opAskHooks() {
@@ -6595,6 +6750,7 @@ export function opAskHooks() {
       return () => { S.brief = before; OP.answered = answeredBefore; opSaveDraft(); opDrawSummary(); redraw(); };
     },
     searchWith(ops, what, recheck) {
+      ACT_GATE.until = 0; // the traveler's typed yes: a press just before in this reply doesn't hold it back
       // The typed yes to the previous reply's proposal (G1, checked on the server): the confirmed brief, then the search.
       // "Check the prices again": the same trip, compared with the run on screen (the page's own re-check).
       const opts = recheck ? recheckOpts() : {};
@@ -6621,6 +6777,7 @@ export function opAskHooks() {
     },
     show: opShow,
     go: opGo,
+    act: opAct,
     plan: opPlanFromChat,
     share(as) {
       if (as === 'print') { if (OP.chosen) { try { window.print(); } catch { /* the Share menu still prints */ } } return ''; }
@@ -6646,6 +6803,7 @@ function startOnePage() {
   const h = location.hash || '#/';
   const draft = (h === '#/' || h === '#/trip' || h === '') && !S.brief && opLoadDraft();
   opLoadPrev(); // a trip "start over" left: "go back to my results" still works after a reload (from the store)
+  opGateBackend(); // the chat's presses never start a paid call without the traveler's yes
   startAskOnePage({ backend: BACKEND, hooks: opAskHooks() });
   route();
   if (draft) {
@@ -6664,7 +6822,8 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, trail: [], opening: null });
+  Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
   startOnePage();

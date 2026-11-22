@@ -105,7 +105,45 @@ export type PageItem = { kind: 'flight' | 'hotel'; id: string; text?: string; in
 export type PageSection = { title: string; in_view?: boolean; items: PageItem[]; items_more?: number; lines: string[]; lines_more?: number };
 /** The one page's sections as arranged (docs/design/one-page.md §6), sent only with ITINERA_ONE_PAGE. */
 export type Arrangement = { sections: { id: string; hidden?: boolean; folded?: boolean; open?: boolean }[]; on_demand: string[]; book?: boolean };
-export type Page = { sections: PageSection[]; in_view: { section: string; ids: string[] } | null; arrangement?: Arrangement };
+/** One control the page drew (src/ui/act.js pageControls): what `act` can do on the page, by ref. */
+export type Control = { ref: string; kind: string; label: string; where?: string; state?: string[]; effect?: '' | 'paid' | 'confirm' | 'external'; in_view?: boolean; options?: string[] };
+export const CONTROL_KINDS = ['button', 'link', 'checkbox', 'radio', 'select', 'input', 'tab', 'disclosure', 'row'] as const;
+export const CONTROL_REF_RE = /^[a-z][0-9a-z]{6}(~\d{1,2})?$/;
+export const CONTROLS_MAX = 160;
+export type Page = { sections: PageSection[]; in_view: { section: string; ids: string[] } | null; arrangement?: Arrangement; controls?: Control[] };
+
+/** The controls from the browser, checked: refs, kinds, short plain text only. */
+export function cleanControls(list: any): Control[] {
+  if (!Array.isArray(list)) return [];
+  const text = (v: any, max: number) => (typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const seen = new Set<string>();
+  const out: Control[] = [];
+  for (const c of list.slice(0, 400)) {
+    if (!c || typeof c.ref !== 'string' || !CONTROL_REF_RE.test(c.ref) || seen.has(c.ref) || !(CONTROL_KINDS as readonly string[]).includes(c.kind)) continue;
+    seen.add(c.ref);
+    const state = (Array.isArray(c.state) ? c.state : []).map((x: any) => text(x, 40)).filter(Boolean).slice(0, 6);
+    const effect = ['paid', 'confirm', 'external'].includes(c.effect) ? c.effect : '';
+    const options = c.kind === 'select' && Array.isArray(c.options) ? c.options.map((x: any) => text(x, 30)).filter(Boolean).slice(0, 12) : [];
+    out.push({ ref: c.ref, kind: c.kind, label: text(c.label, 80) || c.kind, ...(text(c.where, 40) ? { where: text(c.where, 40) } : {}), ...(state.length ? { state } : {}), ...(effect ? { effect } : {}), ...(c.in_view === true ? { in_view: true } : {}), ...(options.length ? { options } : {}) });
+    if (out.length >= CONTROLS_MAX) break;
+  }
+  return out;
+}
+
+/**
+ * The controls as the model reads them: grouped by where they sit, one short line each
+ * ("b3uu5pr button: Details: Casa Graça [expanded] {paid}"). Out-of-view groups go first when it must be cut.
+ */
+export function controlsDigest(list: Control[], max = CONTROLS_MAX): Record<string, string[]> {
+  const keep = list.length <= max ? list : [...list.filter((c) => c.in_view || c.effect), ...list.filter((c) => !c.in_view && !c.effect)].slice(0, max);
+  const out: Record<string, string[]> = {};
+  for (const c of list) {
+    if (!keep.includes(c)) continue;
+    const line = `${c.ref} ${c.kind}: ${c.label.slice(0, 60)}${c.state && c.state.length ? ` [${c.state.join(', ')}]` : ''}${c.options && c.options.length ? ` (options: ${c.options.join(' | ')})` : ''}${c.effect ? ` {${c.effect}}` : ''}`;
+    (out[c.where || 'page'] = out[c.where || 'page'] || []).push(line);
+  }
+  return out;
+}
 
 const SEC_RE = /^[a-z][a-z0-9_-]{0,40}$/;
 
@@ -131,16 +169,18 @@ export function cleanTripCheck(t: any): TripCheck | null {
  * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
  */
 export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
-export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean };
+export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[] };
 export function cleanView(v: any): View | null {
   if (!v || typeof v !== 'object' || !(VIEW_STATES as readonly string[]).includes(v.state)) return null;
   const text = (x: any, max: number) => (typeof x === 'string' ? x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
   const run = (x: any) => (typeof x === 'string' && RUN_ID_RE.test(x) ? x : '');
   const back = v.back_to && typeof v.back_to === 'object' && run(v.back_to.run_id) ? { run_id: v.back_to.run_id, title: text(v.back_to.title, 80) || 'your trip' } : null;
-  const trips = (Array.isArray(v.trips) ? v.trips : []).filter((t: any) => t && run(t.id)).slice(0, 6).map((t: any) => ({ id: t.id, title: text(t.title, 80) || 'A trip' }));
+  const trips = (Array.isArray(v.trips) ? v.trips : []).filter((t: any) => t && run(t.id)).slice(0, 6).map((t: any) => ({ id: t.id, title: text(t.title, 80) || 'A trip', ...(text(t.when, 40) ? { when: text(t.when, 40) } : {}) }));
+  // Where they have been on the page, oldest first (go_to back n walks it); places are go_to's own words.
+  const trail = (Array.isArray(v.trail) ? v.trail : []).filter((x: any) => x && typeof x.place === 'string' && /^[a-z_:0-9|.-]{2,80}$/i.test(x.place)).slice(-8).map((x: any) => ({ place: x.place, label: text(x.label, 60) || x.place }));
   const categories = (Array.isArray(v.categories) ? v.categories : []).filter((c: any) => c && typeof c.key === 'string' && /^[a-z]{2,16}$/.test(c.key)).slice(0, 10).map((c: any) => ({ key: c.key, label: text(c.label, 40) }));
   const page = v.state === 'page' && /^[a-z_]{2,20}$/.test(String(v.page || '')) ? v.page : '';
-  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}) };
+  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}) };
 }
 
 /** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
@@ -153,14 +193,14 @@ export function stepIds(brief: any): string[] {
  * One page (decision #93): where the traveler is and what can be done right now, derived from the
  * page's state, so the model picks an action instead of describing one. Code lists; the model chooses.
  */
-export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; result: any; picked: Picked; arrangement: Arrangement | null; tripCheck: TripCheck | null; searching: boolean; pendingProposal: string; changes: Change[]; places: any }): { where: string; you_can: string[] } {
+export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; result: any; picked: Picked; arrangement: Arrangement | null; tripCheck: TripCheck | null; searching: boolean; pendingProposal: string; changes: Change[]; places: any; controls?: boolean; pendingConfirm?: string }): { where: string; you_can: string[] } {
   const v = o.view;
   const state = v ? v.state : o.result ? (o.screen === 'plan' ? 'plan' : 'results') : o.searching ? 'searching' : o.brief ? 'asking' : 'empty';
   const city = (k: string) => o.places?.cities?.[k]?.name || k;
   const can: string[] = [];
   const pages = 'go_to your_trips | how_we_pick | about | theme (view: a theme id applies it)';
   const back = v && v.back_to ? `go_to results: back to their ${v.back_to.title} (kept as it was)` : '';
-  const trips = v && v.trips.length ? `go_to trip_<id>: open a saved trip (${v.trips.map((t) => `${t.id} = ${t.title}`).join('; ')})` : '';
+  const trips = v && v.trips.length ? `go_to trip_<id>: open a saved trip (${v.trips.map((t) => `${t.id} = ${t.title}${t.when ? `, ${t.when}` : ''}`).join('; ')})` : '';
   let where = '';
   if (state === 'empty' || state === 'reading') {
     where = state === 'reading' ? 'The page is reading their trip' : `The first page: no trip yet${v && v.back_to ? `; they left their ${v.back_to.title}, which is kept` : ''}`;
@@ -202,6 +242,9 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     can.push('go_to start: the first page');
     for (const x of [trips, pages]) if (x) can.push(x);
   }
+  if (v && v.trail && v.trail.length > 1) can.push(`go_to back (view: how many steps, default 1): where they were before (${v.trail.slice(0, -1).slice(-4).map((x) => x.label).join(' ← ').slice(0, 160)})`);
+  if (o.controls) can.push('act: anything else on the page by its ref in controls (click, tick, pick, type, open), when no tool above does it');
+  if (o.pendingConfirm) can.push('act with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
   const last = [...o.changes].reverse().find((x) => x.kind);
   if (last) can.push(`undo_last_change: put back "${last.what}"`);
   if (o.pendingProposal) can.push('run_search: only if their message says yes to the search you proposed in your last reply');
@@ -254,7 +297,9 @@ export function cleanPage(p: any): Page | null {
   }
   const iv = p.in_view && typeof p.in_view === 'object' ? { section: line(p.in_view.section, 80), ids: (Array.isArray(p.in_view.ids) ? p.in_view.ids : []).filter((x: any) => typeof x === 'string' && ID_RE.test(x)).slice(0, 12) } : null;
   const arrangement = cleanArrangement(p.arrangement);
-  if (arrangement) return { sections, in_view: iv, arrangement };
+  const controls = cleanControls(p.controls);
+  const extra = { ...(arrangement ? { arrangement } : {}), ...(controls.length ? { controls } : {}) };
+  if (arrangement || controls.length) return { sections, in_view: iv, ...extra };
   return sections.length ? { sections, in_view: iv } : null;
 }
 
@@ -326,7 +371,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null }) {
+export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -355,6 +400,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       in_view: page && page.in_view && (page.in_view.section || page.in_view.ids.length) ? clean(page.in_view) : null,
       page: page ? page.sections : null,
       page_sections: page && page.arrangement ? page.arrangement.sections : null,
+      controls: page && page.controls && page.controls.length ? controlsDigest(page.controls) : null,
       on_demand: page && page.arrangement ? page.arrangement.on_demand : null,
       facts: o.result ? factsFor(o.result, flightIds, hotelIds) : null,
       pool,
@@ -362,6 +408,7 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
       subject: o.subject,
       changes_this_trip: o.changes,
       pending_proposal: o.pendingProposal || null,
+      pending_confirm: o.pendingConfirm || null,
       trip_check: o.tripCheck || null,
       search_running: o.searching ? true : null,
       recent_turns: turns,
@@ -374,6 +421,8 @@ export function askSnapshot(o: { screen: AskScreen; today: string; searchesLeft:
     step();
     snap = build();
   }
+  // Still over: the controls keep what is in view and what needs a yes (the rest is one scroll away).
+  if (estTokens(snap) > cap && page && page.controls && page.controls.length > 40) { page.controls = page.controls.filter((c) => c.in_view || c.effect).slice(0, 40); snap = build(); }
   while (estTokens(snap) > cap && turns.length > 2) { turns.shift(); snap = build(); }
   return snap;
 }

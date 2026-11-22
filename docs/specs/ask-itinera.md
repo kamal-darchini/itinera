@@ -25,6 +25,77 @@ _Owner: PM + Designer (for the PL). 2026-11-21. Status: build-ready, next priori
 
 Where the text below says otherwise (cards, chips, buttons, "Ask about this", subject), this section wins.
 
+## Everything the page does, the chat can do (decision #93, 2026-11-22)
+Kamal: "make AI chat actionable: if user says take me to the first search page, the search results are removed from ui and ui goes back to the first text box", and "the chat box should always be ready to chat with customer. only when traveler is ready to search, the chat does the search". Principles kept: minimal buttons, the model decides (#57/#58), code checks, a reply says something happened only if a tool did it (G2b).
+
+**How the model is helped (not per-phrase code):**
+- **`now` in every snapshot (one page):** `now.where` says where the traveler is ("Choosing step by step (the flights → the Lisbon hotel → the Porto hotel → their plan); now on the Porto hotel") and `now.you_can` lists what can be done right now, derived from the page state by code (`lib/ask/snapshot.ts pageNow`): the steps of this trip, the open hotel step's categories and map, the trip a start-over left, saved trips, the last change to undo, a pending proposal; "or just answer in words" is always last. The page sends its own state as `view` (state, `back_to`, saved trips, categories, map), checked by `cleanView`.
+- **`heard` in the reply template:** question / trip / change / other. A question is answered and nothing else happens: the page never re-reads it as an answer to the trip check (the open question's component stays under the answer), never starts planning, never searches.
+- **The first words go to the model too** (Ask live): it answers a question in the centred chat (no trip check, no origin or date prompts, no reading, no search; a light offer at most), or calls `plan_trip` when the traveler wants a trip planned. Without Ask (prototype, kill switch, error) the page reads the words as the trip, as before.
+- **Planning and the search only when asked:** `plan_trip(agreed, ready_to_search)`. The page reads the traveler's latest words plus what earlier turns settled, as the model sums it up in `agreed` (live: the raw earlier turns made "where should I visit in Portugal?" a destination of its own, so earlier questions never reach the reading). The first search runs once nothing is left to settle **and** `ready_to_search` (they asked to plan or search). While exploring, a complete trip is offered once ("That is everything we need for this trip. Say "find plans" whenever you want me to search."); their go-ahead is `plan_trip` with ready true.
+- **Start over keeps nothing on the page and loses nothing:** `go_to start` (and the Itinera mark) clears the results, the steps bar, the summary and Book; the hero and the first box come back, centred and focused. The conversation starts fresh with only that exchange; the trip keeps its own thread with its run. "Go back to my results", "undo" or Back restore the trip exactly as it was (picks, step, plan, arrangement) from memory, or from the store after a reload (`itinera.op.prev` in the tab). Nothing is searched.
+
+**Tools (14 on the one page, as before):** 10 strict (get_flight, get_hotel, city_guide, explain_plan, compare, filter_current_results, choose_option, undo_last_change, propose_brief_change, run_search) and 4 checked in code (show, share_link, **go_to**, **plan_trip**). `go_to` replaces `go_to_step` and `pick_theme`. Extended: `propose_brief_change` + `seats` (applies at once, also after the search) + `recheck` (check the prices again: a proposal, a search only after a typed yes); `share_link` + `as` (link, calendar, print); `choose_option` now changes the picks on 1 and 2 cities (any leg, any city); `show` can close Book and opens a section's own fold (the price breakdown). Every card and row carries a stable `data-ref` (`flight:<id>`, `hotel:<id>`), and go_to addresses options by ref, never by position.
+
+**The audit:** every action a traveler can take on the one page by clicking, at 1440 px, 1 and 2 cities (rendered from the sample trips), and whether the chat could do it before this build.
+
+| # | Where | Click | Chat before | Chat now |
+|---|---|---|---|---|
+| 1 | First page | Theme card (pick a look) | opened the picker only | `go_to theme` + view theme id (applies it) |
+| 2 | First page | Skip for now (theme) | no | `go_to theme` view classic |
+| 3 | First page | The Itinera mark (home) | no (and the page half-drew) | `go_to start` (the mark does the same fresh start) |
+| 4 | Trip check | Date ranges, calendar, options, city, ages, travelers | `propose_brief_change` | same |
+| 5 | Trip check | "Let's discuss it in chat" | the chat | same |
+| 6 | Searching | Stop | no | `go_to trip_check` |
+| 7 | Steps | Steps bar: a finished step | `go_to_step` | `go_to flights / hotel_<city>` |
+| 8 | Steps | Folded step row ("Change") | `go_to_step` | `go_to` step |
+| 9 | Steps | Continue to the <city> hotel | `go_to_step` | `go_to hotel_<city>` |
+| 10 | Steps | See your plan → / Review plan | only from the last step | `go_to plan` from any step (the plan the picks make) |
+| 11 | Steps | Choose … / card radio, flight (1 city) | `choose_option` | same (picks) |
+| 12 | Steps | Choose … / card radio, hotel (1 city) | partly (a plan swap; the picks kept the old hotel) | `choose_option` (picks, plan rebuilt) |
+| 13 | Steps | Choose … on a 2-city leg or city | no (ignored by the page) | `choose_option` (any leg, any city) |
+| 14 | Steps | Seats: Any seat / Choose seats | no | `propose_brief_change seats` (at once) |
+| 15 | Steps | Cabin row (Premium economy, Business, See price) | `propose_brief_change cabin` | same (a new search after a yes; the tap fetches one cabin) |
+| 16 | Steps | Compare ticks, tray Compare / Clear | `show compare` / collapse | same |
+| 17 | Steps | Compare dialog: Choose this one | `choose_option` | same |
+| 18 | Steps | See all N, list sort and filter chips, Show N more | `filter_current_results` + `show expand` | same |
+| 19 | Steps | Hotel categories (Recommended, Best value, Top rated, Historic & unique) | no (a sort at most) | `go_to hotel_<city>` view category key |
+| 20 | Steps | Show 6 more / See all in this category | `show expand hotels-all` | same + the category through `go_to` |
+| 21 | Steps | Grid · Map | no (`show hotels-map` refused) | `go_to hotel_<city>` view map / grid |
+| 22 | Steps | A map pin (chooses that hotel) | `choose_option` | same |
+| 23 | Steps | Details (the hotel's photos and details) | answered in words only (`get_hotel`) | `go_to hotel:<id>` view details opens it |
+| 24 | Steps | Itinerary bar slots (flight, hotel) | `go_to_step` | `go_to` step |
+| 25 | Steps | Nearby dates line | `propose_brief_change` dates | same |
+| 26 | Plan | Share menu: Copy link | `share_link` | `share_link` as link |
+| 27 | Plan | Share menu: Add to calendar | no | `share_link` as calendar |
+| 28 | Plan | Share menu: Print or save as PDF | no | `share_link` as print |
+| 29 | Plan | Trip bar segments (jump to a part) | `show focus` | same |
+| 30 | Plan | Another plan's Choose (flight or stay) | `choose_option` | same |
+| 31 | Plan | Swap in the Best located plan's stay | `choose_option` | same |
+| 32 | Plan | Details (timeline, stay facts) | `get_flight` / `get_hotel` | same (+ `show focus`) |
+| 33 | Plan | Photos and details (the stay) | answered in words only | `go_to hotel:<id>` view details |
+| 34 | Plan | Price breakdown (fold) | `show expand costs` left it folded | `show expand costs` opens it |
+| 35 | Plan | Before you go: Hide | `show hide` | same |
+| 36 | Plan | Book → | `show expand book` | same |
+| 37 | Plan | Book drawer × | no | `show collapse book` |
+| 38 | Plan | Check prices again (stale line) | no | `propose_brief_change recheck` → yes → `run_search` |
+| 39 | Results | Plan choice (column heads), dead-end table | `choose_option kind plan` / `propose_brief_change` | same |
+| 40 | Anywhere | Start over / new trip / the first search page | no | `go_to start` |
+| 41 | First page | Back to the trip left | no | `go_to results` (or undo, or Back) |
+| 42 | Footer | Your trips | no | `go_to your_trips` |
+| 43 | Footer | How we pick | no | `go_to how_we_pick` |
+| 44 | Footer | About | no | `go_to about` |
+| 45 | Footer | Sign out | no | `go_to sign_out` |
+| 46 | Your trips | Open a saved trip | no | `go_to trip_<run id>` (the page lists its saved trips in `view.trips`) |
+| 47 | Your trips | Compare two trips (ticks) | no | **not covered** (the page's ticks) |
+| 48 | Your trips | Remove a trip, Clear the list | no | **not covered** (removes from this browser's list; deliberate) |
+| 49 | Anywhere | Links that leave Itinera (View on <source>, Google Maps, entry pages, Book handoffs) | content | content: the chat names them, the traveler taps (it never opens other sites) |
+| 50 | 2-city | Nights per city (the stepper, removed by #83) | `propose_brief_change city_nights` | same (a new search after a yes) |
+
+**Result:** 50 actions; 24 had no chat path (or only half of one) before this build (rows 1–3, 6, 10, 12–14, 19, 21, 23, 27, 28, 33, 34, 37, 38, 40–46); all are covered now except rows 47–48 on the Your trips page (comparing two saved trips, removing one) and the external links (row 49, by design).
+
+**Evals (`tests/phase1/ask-actions.test.ts`, stubbed model):** one per action above (31 phrase → tool → action, incl. the refusals: a category the step lacks, a city not on the trip, an option not in the results, a saved trip not listed, Stop with nothing running, Book hidden, calendar before a plan), plus 2-city swaps, the nights split proposal, check prices again (proposal → yes → `search` with recheck; no → nothing), the honest-reply guard for go_to, `now` per state, and Kamal's behaviour: "where should I visit in Portugal?" and "what's the weather like in Porto in March?" answered (no tool, no search; an invented °C still dropped), "plan a week in Lisbon from Seattle in early March for 2" → `plan_trip` ready, exploring then "let's do it" → `plan_trip` with what was agreed, a question mid-results changes nothing. **Page (`tests/one-page.test.js`):** start over removes the results and focuses the centred first box; go back / undo / a reload restore the trip; the Porto hotel map; a category; a 2-city swap on the plan and its undo; check prices again (no search before the yes; the yes runs the page's own re-check, compared with the run); a question on the first page, during the trip check and mid-results; exploring then planning; seats, the breakdown, Book open/close, print, photos.
+
 ## Problem
 A traveler looking at three flights still wonders "Is the JFK connection tight?" or wants "nonstop only", and today that means hunting for the right chip or list. Their own words are the natural way in, if the answer never makes up a price and never spends money without asking. Hand-coding each kind of request would be brittle and against #57; the job is to give the model what it needs to handle any of them.
 

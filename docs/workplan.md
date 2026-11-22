@@ -23,6 +23,7 @@ _Owner: PL. Last updated 2026-11-22 (AI-6b: AI-6 seen end to end on a live searc
 
 ## Status (pick up here)
 
+- **2026-11-22: rev 00184 is on the MAIN URL (100%)**: item 6 phase 1 (the AI arranges each step's cards and the plan's parts; chat `arrange`; #96) seen end to end on a live first view, plus the 2-city destination fix, soft nonstop, trip-check close, and Book re-attached after a plan redraw. Rollback: `--to-revisions itinera-00181-guz=100`. Open: reopening a live trip shifts 0.132 at 1280 (summary wrap, status line); a first flights group titled "Other connecting options" when the nonstop group is empty.
 - **2026-11-22: AI-6 follow-up (AI-6b) on `next` rev 00184 (itinera-00184-mub) (image `3bd8416`), no traffic; main traffic unchanged (00181); `classic` untouched. Branch `ai-owned-page`, fast-forwarded into main. Includes AI-6 (rev 00183).**
   - **Seen end to end on a live search's first view** (local, real keys, merged code): Lisbon + Porto text → reading (2 cities, between by plane, nonstop soft, no questions) → 1 search → Flights, the Lisbon hotel, the Porto hotel and Your plan each arranged by the AI on first view (shots 04–05 in `docs/design/shots/ai-page/`) → 2 chat arrangements → Book. See loop-log AI-6b.
   - **(b) 2-city trips:** the reading never dropped Porto (2 cities 40/40 before the fix, thinking off and at effort low; 20/20 after). The chat did: restating the destination made a 2-city trip one city. Restating the first city is no change now; keeping only it is said with its nights alone.

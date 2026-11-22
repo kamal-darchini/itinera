@@ -1226,7 +1226,12 @@ button.tbb:hover .tbplane{background:var(--tint)}
 /* Pick labels and their one reason line (from offer data). */
 .plabs{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .4em /* scale: a word space between labels */;padding-right:var(--s-6);font-size:var(--fs-micro);font-weight:500;color:var(--ash)}
 .hcard .plabs{padding-top:var(--s-1)}
-.mwhy{color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
+/* Approved backlog 5: one trade-off line against the cheapest card of the group (offer data only). Always one
+   line tall, empty on the cheapest, so the cards line up and nothing moves. Its facts wrap as whole pieces
+   onto a second line that is never shown, so a narrow card drops the least relevant ones, never half a word. */
+.mtrade{display:flex;flex-wrap:wrap;align-items:baseline;height:calc(1em * var(--lh-ui));line-height:var(--lh-ui);overflow:hidden;color:var(--ash);font-size:var(--fs-micro);font-variant-numeric:tabular-nums}
+.mtrade > span{white-space:pre}
+.mtrp{color:var(--terra);font-weight:500}
 /* "See all N": compact rows on the sheet, hairline separators, numbers tabular and right-aligned. */
 .mall{margin-top:var(--s-3)}
 .mallbtn,.mlmore,.mlnone .ul{display:inline-flex;align-items:center;min-height:44px;background:none;border:0;padding:0;font:inherit;font-size:var(--fs-ui);color:var(--ink);cursor:pointer}
@@ -2481,6 +2486,261 @@ function flightCabinLabel(f, brief) {
   if (!brand) return cabin;
   // A brand that names a cabin says it all ("Basic Economy", "Business Saver"); else it stands beside the cabin.
   return /\b(economy|premium|business|first|coach)\b/i.test(brand) ? brand : `${cabin} · ${brand}`;
+}
+
+// ---- src/curation/tradeoff.js ----------------------------------------------
+// ============================================================================
+// THE TRADE-OFF LINE (approved backlog 5; roadmap #2 for the plans)
+//
+// One quiet, code-built line on each option against the cheapest option in its group (a step's
+// flight cards, one leg's, one city's hotel cards, the three plans):
+//
+//   "+$106 · 4 h 15 m less travel"         "+$160 · 5★, rated 9.4, 6 min closer"
+//   "−$80 · 1 stop, arrives 9:40 pm"        "+$408 · 4★, rated 9.2, 10 min closer to Chiado · same flight"
+//
+// The cheapest says nothing. Every number comes from the two options (a price difference, a cabin,
+// stops, travel time, a clock time, a class, a rating, walk minutes); only what differs is named, at
+// most TRADE_MAX facts, the most decision-relevant first: the price, then what it buys (cabin, stops,
+// travel time, the hours; class, rating, the walk, free cancellation). Plain code, no model, no call.
+// An AI line beside it stays only when it agrees (aiFits); on a conflict the code line wins.
+// ============================================================================
+
+
+/** Facts named after the price, at most. */
+const TRADE_MAX = 3;
+/** Travel time that counts as a difference, in minutes (the plans' line used 10 since roadmap #2). */
+const TRADE_MIN_TRAVEL = 10;
+/** Hours of the day: the same defaults as rank.js RANK_DEFAULTS (red_eye_from, red_eye_to, good_times_from). */
+const TRADE_HOURS = { night_from: 21, night_to: 5, early_to: 8 };
+
+const trFin = (n) => typeof n === 'number' && Number.isFinite(n);
+const TR_CABIN_RANK = { economy: 0, premium_economy: 1, business: 2, first: 3 };
+const trStops = (f) => (f.directions || []).reduce((t, d) => t + (d.stops || 0), 0);
+const trJourney = (f) => (trFin(f.journey_total_min) ? f.journey_total_min : (f.directions || []).reduce((t, d) => t + (d.journey_min || 0), 0));
+const trScore = (s) => (s && s.review && trFin(s.review.score10) ? s.review.score10 : null);
+const trStars = (s) => (s && trFin(s.stars) ? s.stars : null);
+const trFree = (s) => Boolean(s && s.cancellation && s.cancellation.free === true);
+/** The walk the card shows (present.js anchorMinutes): the walk when shown, else the time to the anchor and how. */
+const trWalk = (s) => (s.walk_shown ? { min: s.walk_min, mode: 'walk' } : { min: s.minutes_to_anchor, mode: s.anchor_mode || 'walk' });
+/** Stops as the card counts them, per direction: "1 stop" (one way), "1 stop each way", "1 stop out, nonstop back". */
+function trStopsWord(f) {
+  const word = (n) => (n === 0 ? 'nonstop' : `${n} stop${n === 1 ? '' : 's'}`);
+  const ds = (f.directions || []).map((d) => d.stops || 0);
+  if (ds.length < 2) return word(ds[0] || 0);
+  if (ds.every((x) => x === ds[0])) return ds[0] === 0 ? 'nonstop' : `${word(ds[0])} each way`;
+  return `${word(ds[0])} out, ${word(ds[ds.length - 1])} back`;
+}
+/** A local time's part of the day: night (a red-eye's hours), early (before the good times), day. */
+function trHourKind(local) {
+  const h = Number(String(local || '').slice(11, 13));
+  if (!/T\d\d:\d\d/.test(String(local || '')) || !trFin(h)) return null;
+  if (h >= TRADE_HOURS.night_from || h < TRADE_HOURS.night_to) return 'night';
+  return h < TRADE_HOURS.early_to ? 'early' : 'day';
+}
+
+/**
+ * What a flight changes against the base flight, most relevant first: [{ k, dir, text }].
+ * k: cabin | stops | travel | dep | arr; dir: the direction against the base (read by aiFits).
+ * o: { brief, cabin (the option's cabin key, e.g. a plan's upgrade cabin), combined (say a round trip's
+ * travel time is out + back, R30) }.
+ */
+function flightTradeFacts(f, b, o = {}) {
+  const out = [];
+  const ck = o.cabin || flightCabinKey(f, o.brief);
+  const bk = o.baseCabin || flightCabinKey(b, o.brief);
+  if (ck !== bk && CABIN_WORDS[ck]) out.push({ k: 'cabin', dir: (TR_CABIN_RANK[ck] || 0) > (TR_CABIN_RANK[bk] || 0) ? 'higher' : 'lower', text: CABIN_WORDS[ck].toLowerCase() });
+  const sf = trStops(f);
+  const sb = trStops(b);
+  if (sf !== sb) {
+    const text = sf === 0 ? 'nonstop' : sb === 0 ? trStopsWord(f) : `${Math.abs(sb - sf)} ${sf < sb ? 'fewer' : 'more'} stop${Math.abs(sb - sf) === 1 ? '' : 's'}`;
+    out.push({ k: 'stops', dir: sf < sb ? 'fewer' : 'more', text });
+  }
+  const saved = trJourney(b) - trJourney(f);
+  if (trFin(saved) && Math.abs(saved) >= TRADE_MIN_TRAVEL) {
+    const both = o.combined && (f.directions || []).length > 1 ? ', both ways combined' : '';
+    out.push({ k: 'travel', dir: saved > 0 ? 'less' : 'more', text: `${fmtDuration(Math.abs(saved))} ${saved > 0 ? 'less' : 'more'} travel${both}` });
+  }
+  // The hours, only where the part of the day differs (a night or early start or arrival, or one avoided).
+  const fd = f.directions || [];
+  const bd = b.directions || [];
+  for (const [k, word] of [['dep', 'departs'], ['arr', 'arrives']]) {
+    fd.forEach((d, i) => {
+      const x = bd[i];
+      if (!x) return;
+      const kf = trHourKind(d[k]);
+      const kb = trHourKind(x[k]);
+      if (!kf || !kb || kf === kb) return;
+      out.push({ k, dir: kf, text: `${i > 0 ? 'back ' : ''}${word} ${fmtTime(d[k])}` });
+    });
+  }
+  // Nothing else differs (live: three TAP nonstops at one price): the departure is what tells them apart.
+  if (!out.length) {
+    fd.forEach((d, i) => {
+      const x = bd[i];
+      if (x && d.dep && x.dep && String(d.dep).slice(11, 16) !== String(x.dep).slice(11, 16)) out.push({ k: 'dep', dir: trHourKind(d.dep) || 'day', text: `${i > 0 ? 'back ' : ''}departs ${fmtTime(d.dep)}` });
+    });
+  }
+  return out;
+}
+
+/**
+ * What a stay changes against the base stay, most relevant first: class, rating, the walk, free
+ * cancellation. o: { anchor (named in the plans' line: "closer to Chiado") }.
+ */
+function stayTradeFacts(s, b, o = {}) {
+  const out = [];
+  const st = trStars(s);
+  const sb = trStars(b);
+  if (st !== null && st !== sb) out.push({ k: 'stars', dir: sb === null || st > sb ? 'higher' : 'lower', text: `${st}★` });
+  const r = trScore(s);
+  const rb = trScore(b);
+  if (r !== null && (rb === null || r.toFixed(1) !== rb.toFixed(1))) out.push({ k: 'rating', dir: rb === null || r > rb ? 'higher' : 'lower', text: `rated ${r.toFixed(1)}` });
+  const w = trWalk(s);
+  const wb = trWalk(b);
+  if (trFin(w.min) && trFin(wb.min) && w.mode === wb.mode && Math.round(w.min) !== Math.round(wb.min)) {
+    const d = Math.round(wb.min) - Math.round(w.min);
+    out.push({ k: 'walk', dir: d > 0 ? 'closer' : 'farther', text: `${Math.abs(d)} min ${d > 0 ? 'closer' : 'farther'}${o.anchor ? ` ${d > 0 ? 'to' : 'from'} ${o.anchor}` : ''}` });
+  }
+  if (trFree(s) !== trFree(b)) out.push({ k: 'cancel', dir: trFree(s) ? 'free' : 'not_free', text: trFree(s) ? 'free cancellation' : 'no free cancellation' });
+  return out;
+}
+
+/** "+$106", "−$80", or "Same price" (a difference under half a dollar). */
+function tradePriceText(delta) {
+  const d = Math.round(delta);
+  return d === 0 ? 'Same price' : `${d > 0 ? '+' : '−'}${fmtMoney(Math.abs(d))}`;
+}
+
+/**
+ * The line from its parts. groups: [{ name, facts }] in the order they read (a plan's flight, then its
+ * stay; a 2-city plan's legs, then its cities). At most `max` facts in all, taken in turn from each
+ * group (each group's most relevant first), so a plan that changes both parts names both.
+ * → { line, pieces, delta, price, facts: [{ k, dir, text, part }], same }.
+ */
+function tradeOf(delta, groups, same = null, max = TRADE_MAX) {
+  const take = groups.map(() => 0);
+  let left = max;
+  for (let round = 0; left > 0; round++) {
+    let any = false;
+    groups.forEach((g, i) => {
+      if (left > 0 && g.facts.length > round) { take[i]++; left--; any = true; }
+    });
+    if (!any) break;
+  }
+  const kept = groups.map((g, i) => ({ name: g.name || '', facts: g.facts.slice(0, take[i]) })).filter((g) => g.facts.length);
+  const price = tradePriceText(delta);
+  // The line in pieces, each with its own separator: a card too narrow for all of them drops the last
+  // whole pieces (the least relevant), never half a word (styles.css .mtrade).
+  const pieces = [price, ...kept.flatMap((g) => g.facts.map((x, i) => `${i ? ', ' : ` · ${g.name ? `${g.name}: ` : ''}`}${x.text}`)), ...(same ? [` · same ${same}`] : [])];
+  return { line: pieces.join(''), pieces, delta: Math.round(delta), price, facts: kept.flatMap((g) => g.facts.map((x) => ({ ...x, part: g.name }))), same };
+}
+
+/** One flight against the base flight of its group (null for the base itself: the cheapest says nothing). */
+function flightTrade(f, base, o = {}) {
+  if (!f || !base || f.id === base.id || !trFin(f.total) || !trFin(base.total)) return null;
+  return tradeOf((trFin(o.price) ? o.price : f.total) - (trFin(o.basePrice) ? o.basePrice : base.total), [{ name: '', facts: flightTradeFacts(f, base, o) }]);
+}
+
+/** One stay against the base stay of its group; o.price / o.basePrice: the totals for the dates shown. */
+function stayTrade(s, base, o = {}) {
+  if (!s || !base || s.id === base.id) return null;
+  const p = trFin(o.price) ? o.price : s.total;
+  const pb = trFin(o.basePrice) ? o.basePrice : base.total;
+  if (!trFin(p) || !trFin(pb)) return null;
+  return tradeOf(p - pb, [{ name: '', facts: stayTradeFacts(s, base, o) }]);
+}
+
+/**
+ * The trade-offs of one group of options (the cards drawn together): the base is the cheapest option
+ * that passes every check, else the cheapest priced one. items: [{ offer, total, ok }] (total: the price
+ * shown, ok: passes every check). o.baseId: the card the page already calls the cheapest ("Cheapest",
+ * "Best value"), so a tie never puts the silent line on another card; else ties go to the shorter journey
+ * (flights) or the better rating (stays), then the id. → Map(offer id → trade | null); the base and
+ * unpriced options are null.
+ */
+function groupTrades(items, kind, o = {}) {
+  const out = new Map();
+  const priced = items.filter((x) => x && x.offer && trFin(x.total));
+  const pool = priced.some((x) => x.ok) ? priced.filter((x) => x.ok) : priced;
+  const tie = (a, b) => (kind === 'flight' ? trJourney(a.offer) - trJourney(b.offer) : (trScore(b.offer) ?? -1) - (trScore(a.offer) ?? -1)) || String(a.offer.id).localeCompare(String(b.offer.id));
+  const sorted = [...pool].sort((a, b) => a.total - b.total || tie(a, b));
+  const named = o.baseId !== undefined ? pool.find((x) => x.offer.id === o.baseId) : null;
+  const base = (named && named.total === (sorted[0] || {}).total ? named : sorted[0]) || null;
+  for (const x of items) {
+    if (!x || !x.offer) continue;
+    if (!base || !trFin(x.total) || x.offer.id === base.offer.id) { out.set(x.offer.id, null); continue; }
+    const t = kind === 'flight'
+      ? flightTrade(x.offer, base.offer, { ...o, price: x.total, basePrice: base.total })
+      : stayTrade(x.offer, base.offer, { ...o, price: x.total, basePrice: base.total });
+    out.set(x.offer.id, t);
+  }
+  return out;
+}
+
+/** A 1-city plan against Lowest price: its flight, then its stay ("same flight" / "same stay" when shared). */
+function planTrade(plan, base, brief) {
+  const sameFlight = plan.flight.id === base.flight.id;
+  const sameStay = plan.stay.id === base.stay.id;
+  const groups = [
+    { name: '', facts: sameFlight ? [] : flightTradeFacts(plan.flight, base.flight, { brief, cabin: plan.cabin, combined: true }) },
+    { name: '', facts: sameStay ? [] : stayTradeFacts(plan.stay, base.stay, { anchor: brief && brief.anchor && brief.anchor.value }) },
+  ];
+  return tradeOf(plan.total - base.total, groups, sameFlight ? 'flight' : sameStay ? 'stay' : null);
+}
+
+/**
+ * A 2-city plan against Lowest price, per leg and per city: "+$612 · Lisbon: 5★, rated 9.4 · Porto: 3 min
+ * closer to Ribeira · same flights". names: { legs: [name], cities: [name], anchors: [anchor] }.
+ */
+function multiPlanTrade(plan, base, names, brief) {
+  const fl = plan.flights.map((f, i) => ({ name: names.legs[i], facts: f.id === base.flights[i].id ? [] : flightTradeFacts(f, base.flights[i], { brief }) }));
+  const st = plan.stays.map((s, i) => ({ name: names.cities[i], facts: s.id === base.stays[i].id ? [] : stayTradeFacts(s, base.stays[i], { anchor: (names.anchors || [])[i] }) }));
+  const same = plan.flights.every((f, i) => f.id === base.flights[i].id) ? 'flights' : plan.stays.every((s, i) => s.id === base.stays[i].id) ? 'stays' : null;
+  return tradeOf(plan.total - base.total, [...fl, ...st], same);
+}
+
+// ---- The AI line beside it ---------------------------------------------------------------------
+
+/** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
+function tradeNumbers(text) {
+  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
+}
+
+// Words that say the other way of each fact (a check on what the AI line claims, not a reading of the traveler).
+const TR_AGAINST = {
+  stops: { fewer: /\b(more stops|extra stops?|longer layovers?)\b/, more: /\b(nonstop|non-stop|direct|fewer stops)\b/ },
+  travel: { less: /\b(longer|slower|more travel)\b/, more: /\b(faster|shorter|quicker|less travel)\b/ },
+  walk: { closer: /\b(farther|further|more walking)\b/, farther: /\b(closer|nearer|less walking)\b/ },
+  stars: { higher: /\b(lower class|fewer stars|simpler)\b/, lower: /\b(higher class|more stars|more luxurious|fancier)\b/ },
+  rating: { higher: /\b(lower[- ]rated|worse reviews)\b/, lower: /\b(better[- ]rated|higher[- ]rated|top[- ]rated|best[- ]rated|better reviews)\b/ },
+  cabin: { higher: /\b(lower cabin|basic economy)\b/, lower: /\b(upgrade|better cabin|roomier seats)\b/ },
+  cancel: { free: /\b(no free cancellation|non-?refundable)\b/, not_free: /\b(free cancellation|refundable)\b/ },
+};
+
+/**
+ * May an AI line stand beside the code-built trade-off? No when it says the price goes the other way,
+ * calls a changed part "same" (or a same part changed), says the other way of a fact the line names
+ * (fewer stops, less travel, closer, a higher class or rating, free cancellation), or has a number the
+ * line doesn't. The code line wins: the caller drops a line that doesn't fit.
+ */
+function aiFits(line, t) {
+  if (!line || !t) return false;
+  const l = String(line).toLowerCase();
+  if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
+  if (t.delta < 0 && /\b(pricier|more expensive|costs? more|extra cost|higher (price|total))\b/.test(l)) return false;
+  if (t.delta === 0 && /\b(cheaper|pricier|more expensive|costs? (more|less)|saves?)\b/.test(l)) return false;
+  const sameFlight = t.same === 'flight' || t.same === 'flights';
+  const sameStay = t.same === 'stay' || t.same === 'stays';
+  if (!sameFlight && /\bsame flights?\b/.test(l)) return false;
+  if (!sameStay && /\bsame (stays?|hotels?)\b/.test(l)) return false;
+  if (sameFlight && /\b(another|different|other|faster|shorter|nonstop) flights?\b/.test(l)) return false;
+  if (sameStay && /\b(another|different|other|better|closer|nicer) (stays?|hotels?)\b/.test(l)) return false;
+  for (const f of t.facts || []) {
+    const re = TR_AGAINST[f.k] && TR_AGAINST[f.k][f.dir];
+    if (re && re.test(l)) return false;
+  }
+  const ok = new Set(tradeNumbers(t.line));
+  return tradeNumbers(line).every((n) => ok.has(n));
 }
 
 // ---- src/curation/labels.js ------------------------------------------------
@@ -4111,59 +4371,14 @@ function plansWithAlternatives(cheapest, candidates, brief, asked) {
 }
 
 // ---- Roadmap #2: say the trade-off ----------------------------------------------------
-// One code-built line per alternative against Lowest price: "+$496 for a 5★ rated 9.8;
-// same flight". Every number comes from the two plans; only what differs is named.
+// One code-built line per alternative against Lowest price: "+$408 · 4★, rated 9.2, 10 min
+// closer to Chiado · same flight". Every number comes from the two plans; only what differs is
+// named, at most 3 facts (approved backlog 5: the same line as the flight and hotel cards,
+// src/curation/tradeoff.js).
 
-const sOf = (n) => (n === 1 ? '' : 's');
-const score10Of = (s) => (s.review && Number.isFinite(s.review.score10) ? s.review.score10 : null);
-
-/** What a flight changes against the base flight: cabin, stops, travel time; else "another flight". */
-function flightTradeBits(f, b, cabin) {
-  const bits = [];
-  if (cabin) bits.push(CABIN_NAMES[cabin] || cabin);
-  if (f.stops_max !== b.stops_max) bits.push(f.stops_max === 0 ? 'nonstop' : `${f.stops_max} stop${sOf(f.stops_max)}`);
-  const saved = b.journey_total_min - f.journey_total_min;
-  // R30: a round trip's saving is out plus back, and says so.
-  if (Math.abs(saved) >= 10) bits.push(`${fmtDuration(Math.abs(saved))} ${saved > 0 ? 'less' : 'more'} travel${f.directions.length > 1 ? ', both ways combined' : ''}`);
-  return bits.length ? bits : ['another flight'];
-}
-
-/** What a stay changes against the base stay: class and rating, minutes to the anchor, free cancellation; else "another stay". */
-function stayTradeBits(s, b, anchor) {
-  const bits = [];
-  const starsDiff = (Number.isFinite(s.stars) ? s.stars : null) !== (Number.isFinite(b.stars) ? b.stars : null);
-  const sc = score10Of(s);
-  const scoreDiff = sc !== score10Of(b);
-  if (starsDiff || scoreDiff) {
-    const cls = starsDiff && Number.isFinite(s.stars) ? `${s.stars}★` : 'stay';
-    bits.push(`a ${cls}${scoreDiff && sc !== null ? ` rated ${sc.toFixed(1)}` : ''}`);
-  }
-  if (Number.isFinite(s.minutes_to_anchor) && Number.isFinite(b.minutes_to_anchor) && s.minutes_to_anchor !== b.minutes_to_anchor) {
-    const d = b.minutes_to_anchor - s.minutes_to_anchor;
-    bits.push(d > 0 ? `${d} min closer to ${anchor}` : `${-d} min farther from ${anchor}`);
-  }
-  if (Boolean(s.cancellation && s.cancellation.free) !== Boolean(b.cancellation && b.cancellation.free)) bits.push(s.cancellation.free ? 'free cancellation' : 'no free cancellation');
-  return bits.length ? bits : ['another stay'];
-}
-
-/** "+$496", "−$40", or "Same price"; then "for" (costs more) or "with" what changes. */
-function tradeLine(delta, groups, same) {
-  const price = delta === 0 ? 'Same price' : `${delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))}`;
-  const what = groups.filter(Boolean).join(' · ');
-  return `${price}${what ? `${delta > 0 ? ' for ' : ' with '}${what}` : ''}${same ? `; same ${same}` : ''}`;
-}
-
-/** The trade-off of a 1-city alternative against Lowest price: { line, delta, same: 'flight' | 'stay' | null }. */
+/** The trade-off of a 1-city alternative against Lowest price: { line, delta, price, facts, same: 'flight' | 'stay' | null }. */
 function tradeOff(plan, base, brief) {
-  const sameFlight = plan.flight.id === base.flight.id;
-  const sameStay = plan.stay.id === base.stay.id;
-  const delta = plan.total - base.total;
-  const groups = [
-    sameFlight ? '' : flightTradeBits(plan.flight, base.flight, plan.cabin).join(', '),
-    sameStay ? '' : stayTradeBits(plan.stay, base.stay, brief.anchor.value).join(', '),
-  ];
-  const same = sameFlight ? 'flight' : sameStay ? 'stay' : null;
-  return { line: tradeLine(delta, groups, same), delta, same };
+  return planTrade(plan, base, brief);
 }
 
 
@@ -6929,6 +7144,7 @@ function tripBar(plan, ctx) {
 //   - layoutSections() orders the page sections.
 // With no layout the pages are exactly as before (AP1).
 
+
 /** The block library. Phase 1 renders every id here except `cards` and `found_flights` (see LAYOUT_DROPPED). */
 const LAYOUT_LIBRARY = {
   plans_page: ['lead', 'compare_table', 'cards', 'notes', 'found_flights', 'how_we_picked'],
@@ -6987,30 +7203,14 @@ function cleanList(raw, name, dropped) {
 }
 
 /**
- * Roadmap #2 (c): may an AI why line stand beside the code-built trade-off?
- * No when it says the price goes the other way, calls a changed part "same" (or a
- * same part changed), or has a number the trade-off line doesn't. The code line wins.
+ * Roadmap #2 (c), approved backlog 5: may an AI why line stand beside the code-built trade-off?
+ * No when it says the price goes the other way, calls a changed part "same" (or a same part changed),
+ * says the other way of a fact the line names, or has a number the trade-off line doesn't. The code
+ * line wins. The check lives with the line (src/curation/tradeoff.js aiFits).
  */
-function aiAgrees(line, t) {
-  if (!line || !t) return false;
-  const l = String(line).toLowerCase();
-  if (t.delta > 0 && /\b(cheaper|saves?|saving|less expensive|costs? less|lower (price|total))\b/.test(l)) return false;
-  if (t.delta < 0 && /\b(pricier|more expensive|costs? more|extra cost|higher (price|total))\b/.test(l)) return false;
-  if (t.delta === 0 && /\b(cheaper|pricier|more expensive|costs? (more|less)|saves?)\b/.test(l)) return false;
-  const sameFlight = t.same === 'flight' || t.same === 'flights';
-  const sameStay = t.same === 'stay' || t.same === 'stays';
-  if (!sameFlight && /\bsame flights?\b/.test(l)) return false;
-  if (!sameStay && /\bsame (stays?|hotels?)\b/.test(l)) return false;
-  if (sameFlight && /\b(another|different|other|faster|shorter|nonstop) flights?\b/.test(l)) return false;
-  if (sameStay && /\b(another|different|other|better|closer|nicer) (stays?|hotels?)\b/.test(l)) return false;
-  const ok = new Set(numbersIn(t.line));
-  return numbersIn(line).every((n) => ok.has(n));
-}
-
+const aiAgrees = aiFits;
 /** Numbers as written in a text ("$3,008" → 3008, "8.7" → 8.7, "9 min" → 9). */
-function numbersIn(text) {
-  return (String(text).match(/\d+(?:[.,]\d+)*/g) || []).map((s) => Number(s.replace(/,(?=\d{3}\b)/g, '').replace(',', '.')));
-}
+const numbersIn = tradeNumbers;
 
 /** Every number in the plan summary, from number values and from numbers inside its strings. */
 function summaryNumbers(summary) {
@@ -7870,11 +8070,8 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
     for (const f of flights) for (const id of f.failures || []) { misses.push(id); caveats.push(missCaveat(id, f, brief, config)); }
     stays.forEach((s, i) => { for (const id of s.failures || []) { misses.push(id); caveats.push(`${cityName(cities[i])} stay: ${missCaveat(id, s, cities[i].brief, config)}`); } });
     if (budget && total > budget) caveats.push(`${fmtMoney(total - budget)} over your budget`);
-    // Roadmap #2: one code-built line against Lowest price, naming each part that differs.
-    const fl = flights.map((f, i) => (f.id === pick.flights[i].id ? '' : `${legName(legs[i])}: ${flightTradeBits(f, pick.flights[i]).join(', ')}`));
-    const st = stays.map((s, i) => (s.id === pick.stays[i].id ? '' : `${cityName(cities[i])}: ${stayTradeBits(s, pick.stays[i], cities[i].brief.anchor.value).join(', ')}`));
-    const same = fl.every((x) => !x) ? 'flights' : st.every((x) => !x) ? 'stays' : null;
-    const tradeoff = { line: tradeLine(total - pick.total, [...fl, ...st], same), delta: total - pick.total, same };
+    // Roadmap #2, approved backlog 5: one code-built line against Lowest price, per leg and per city (≤ 3 facts).
+    const tradeoff = multiPlanTrade({ flights, stays, total }, pick, { legs: legs.map(legName), cities: cities.map(cityName), anchors: cities.map((c) => c.brief.anchor.value) }, brief);
     return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !(budget && total > budget), tradeoff };
   };
   const pool = (c, w) => [c.goodFor(w), c.nearFor(w)];
@@ -14426,6 +14623,11 @@ function askPageDigest(root, vh = 800) {
     if (!id || cur.items.some((i) => i.id === id)) return;
     const flight = radio ? /^mixf/.test(radio.getAttribute('name') || '') || el.classList.contains('fcard') || el.classList.contains('frow') : false;
     const item = { kind: flight ? 'flight' : 'hotel', id, text: askText(el).slice(0, 140) };
+    // Approved backlog 5: the card's trade-off line in full ("+$106 · 4 h 15 m less travel"), so the chat can
+    // say why one costs more; the cheapest card's line is empty.
+    const tr = el.querySelector && el.querySelector('.mtrade');
+    const trade = tr ? askText(tr).slice(0, 120) : '';
+    if (trade) item.trade = trade;
     if (visible(el)) { item.in_view = true; cur.in_view = true; }
     cur.items.push(item);
   };
@@ -17914,12 +18116,28 @@ function wireCabins(box, st) {
 /** A pick's labels: Recommended in the existing .rec (terra) style, the others in ash. */
 const pickLabels = (pick) => (pick && pick.labels.length ? `<span class="plabs">${pick.labels.map((l) => `<span class="plab${l === 'Recommended' ? ' rec' : ''}">${esc(l)}</span>`).join('<span class="ash" aria-hidden="true">·</span>')}</span>` : '');
 
-function flightCardHtml(card, name, checked, rec, n, pick, cmp = '') {
+/**
+ * Approved backlog 5: the card's one trade-off line against the cheapest card of its group
+ * (src/curation/tradeoff.js): "+$106 · 4 h 15 m less travel", the price difference in the theme ink, the
+ * rest in ash. The cheapest says nothing, but its line is still there (empty), so the cards line up and
+ * nothing moves when the group changes. One line: on a narrow card the last whole facts give way (the full
+ * line is its title, and what a screen reader and the chat read).
+ */
+const tradeLineHtml = (t) => (t && t.line
+  ? `<small class="mtrade" title="${esc(t.line)}">${t.pieces.map((x, i) => `<span class="${i ? 'mtrf' : 'mtrp num'}">${esc(x)}</span>`).join('')}</small>`
+  : '<small class="mtrade" aria-hidden="true"></small>');
+
+/** The trade-offs of one group of flight cards (picks), against its cheapest that passes every check. */
+const flightTrades = (picks) => groupTrades(picks.map((p) => ({ offer: p.offer, total: p.offer.total, ok: !(p.offer.failures || []).length })), 'flight', { brief: S.brief, baseId: labelled(picks, 'Cheapest') });
+/** The id of the pick the page labels so ("Cheapest", "Best value"): the silent card on a tie. */
+const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []).includes(label)); return p ? p.offer.id : undefined; };
+
+function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
-    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+    ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
@@ -17943,19 +18161,21 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
  * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
  * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
  */
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '') {
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null) {
   const off = Boolean(priced.unpriced);
+  // Backlog 5: an AI line on the card (the area, the story) stays only when it agrees with the trade-off line.
+  const fits = (l) => Boolean(l) && (!trade || aiFits(l, trade));
   return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}" data-ref="hotel:${esc(card.id)}">
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
       <span class="hph">${photoHtml(card, 'main')}</span>
       ${pickLabels(pick)}
       <span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
-      ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+      ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
-      ${card.area_note ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
-      ${card.story_on && card.story ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
+      ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
@@ -18494,7 +18714,8 @@ function mixHtml() {
     // Roadmap #17: a Compare tick on each flight that can be chosen; the side-by-side opens from the tray.
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
-    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'))).join('');
+    const trades = flightTrades(picks); // backlog 5: each card against the cheapest of these
+    const cards = picks.map((p) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
     const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
@@ -18547,7 +18768,9 @@ function mixHtml() {
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
-    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'))).join('');
+    // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
+    const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
+    const cards = shown.map((p) => hotelCardHtml(catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id))).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
@@ -20789,9 +21012,13 @@ function opEarlyHtml() {
   const multi = isMultiCity(b);
   const c = { brief: b, config: S.config || DATA.config, baseConfig: DATA.config, airports: DATA.airports, now: Date.now(), sample: BACKEND.sample, priceChanges: [], overBudget: [], staysFor: () => [], transferNotes: {} };
   const n = partyCount(b);
-  const cards = (ev) => `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
-    try { return flightStillHtml(flightCard(p.offer, c), n, p); } catch { return ''; }
-  }).join('')}</div>`;
+  const cards = (ev) => {
+    let trades = new Map();
+    try { trades = flightTrades(ev.picks); } catch { /* the cards still show */ }
+    return `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
+      try { return flightStillHtml(flightCard(p.offer, c), n, p, trades.get(p.offer.id)); } catch { return ''; }
+    }).join('')}</div>`;
+  };
   let where = '';
   let body = '';
   if (multi) {
@@ -20809,11 +21036,11 @@ function opEarlyHtml() {
 }
 
 /** One flight card as the Flights step draws it, without its choice (nothing can be chosen before the plans). */
-function flightStillHtml(card, n, pick) {
+function flightStillHtml(card, n, pick, trade = null) {
   return `<div class="mcard fcard opstill" data-ref="flight:${esc(card.id)}"><div class="fsel">
     ${pickLabels(pick)}
     <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
-    ${pick && pick.reason ? `<small class="mwhy">${esc(pick.reason)}</small>` : ''}
+    ${tradeLineHtml(trade)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
     ${card.caveats.map((x) => `<small class="mcav">${esc(x)}</small>`).join('')}

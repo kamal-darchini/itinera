@@ -2,6 +2,12 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## One page, Kamal round 5 (2026-11-22, `next` rev 00157, no traffic)
+- **Themes you can see:** each theme paints the page in its own soft colour and draws its scene at full strength in a pastel of its hue (about 2× as visible in light, 2.5–2.8× in dark; light can't double the old 7% without dropping text below 4.5:1). Cards, bars and the chat stay solid.
+- **A calm search:** only the progress and Stop while it runs; "The plans" appears with the plans.
+- **Longer searches:** the stop was the 90 s run limit while LiteAPI hotel rates were slow. Now 4 minutes (route 270 s, Cloud Run 300 s, the page waits 300 s), with an honest "Taking longer than usual" line; no extra paid calls.
+- **Long hotel names** end in "…" inside the Choose button and the pick bar, full name on hover. Spend ≈ $0.01.
+
 ## One page: themes through the journey (2026-11-22, `next` rev 00156, no traffic)
 - Each theme now has a faint scene at the bottom of the page and its own colour on everything that marks the journey (steps, rows, Choose, the chosen card, Book, links, focus), checked for contrast in light and dark; the emoji sits beside the theme's name; the searching line and a small plan flourish speak in the theme. What was rejected and why: `docs/design/themes.md`. Spend ≈ $0.01.
 

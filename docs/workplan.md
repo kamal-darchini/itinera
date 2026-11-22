@@ -1,6 +1,6 @@
 # Itinera workplan
 
-_Owner: PL. Last updated 2026-11-22 (approved backlog 1, search progress in the chat, and Kamal's Home on `next`; the AI one-page version is main, #92)._
+_Owner: PL. Last updated 2026-11-22 (approved backlog 4, the chat remembered per trip, on `next` rev 00171; main is rev 00169; the AI one-page version is main, #92)._
 
 ## Assumptions to confirm with Kamal
 - **Round 6 "search rounds" (2026-11-22):** read as the round marks of the search progress (the spinning ring, the checks, the empty rings); nothing in the UI is literally called "rounds". All three states take the theme; the chat's emoji avatars were already themed.
@@ -20,6 +20,15 @@ _Owner: PL. Last updated 2026-11-22 (approved backlog 1, search progress in the 
 - **Round 5 "stopped twice":** the logs show one 90 s stop in Kamal's rev-00156 test (run 494639af, 23:14 UTC, 90.3 s; LiteAPI rates timed out and were retried) and the same 90.2 s stop twice earlier the same day (07:03 and 07:05 UTC, revs 00082/00083, "LiteAPI timed out twice (rates)"); his later 2-city runs took 77–83 s. Neither the 120 s request timeout nor the page's 150 s give-up was reached.
 
 ## Status (pick up here)
+
+- **2026-11-22: the chat remembered per trip (approved backlog 4, north-star #7, decision #95), on `next` rev 00171 (itinera-00171-yiw, image `7290c54`), no traffic; main traffic unchanged (00169); `classic` untouched. Branch `chat-memory`, fast-forwarded into main.**
+  - Reopening a trip (a reload, its link on another device, Your trips, Back, "go back to my results") draws its own conversation as it was, scrolled to the end, no model call; the newer of the tab's and the store's copy wins. Saved a moment after each turn settles (one write per turn; retry once, then logged, the chat carries on). Stored per (trip, signed-in traveler) in `run_results/chat_<run>_<owner>` via GET/POST `/api/runs/:id/chat` (`lib/chat-thread.ts`): only what was shown, last 100 turns, 1,000 characters a text; 401 without a session, 403 for another's record. A shared link shows the plan only (the other person sees their own, empty, conversation). The model's next turn: last 6 turns + one code-made `earlier` line (≤ 900 chars, `earlier_in_chat`, dropped first at the cap).
+  - Fixed on the way: a reload of a trip drew the stale pre-trip thread (later turns vanished); opening a saved trip from Your trips carried the current thread into it; the column scrolls to the end when it docks after a narrow start.
+  - Tests 1115/1115 (+ image-style copy), tsc, next build. New: `tests/chat-memory.test.js` (reload / other device / Your trips, start over, shared view, failed save, slow read, dock, Home mid-search, sign-out, pure caps), `tests/phase1/chat-thread.test.ts` (store round-trip on memory + Firestore fake, owner check, caps, failure, snapshot summary).
+  - Live (local, real keys, memory store): see loop-log CHAT-7. **Spend ≈ $0.007 Anthropic + 1 search (Ignav 2 calls, LiteAPI 10, no fee).**
+  - `next` checked without a session: /api/health 200, /login 200, / 307; /api/trips, /api/ask, /api/prefs, /api/search, /api/runs/<id>/trip, /api/runs/<id>/chat (GET and POST) 401; ITINERA_ONE_PAGE=true.
+  - Not done: removing a trip from Your trips doesn't delete its stored thread (the list is per browser); a same-brief cache hit within 3 h shows the earlier run, so a new conversation then replaces that run's thread for this traveler (edge). Not verified on the deployed URL with a signed-in session (no password typed by the engineer).
+  - Promote (PL): `gcloud run services update-traffic itinera --region us-west1 --to-tags next=100`. Rollback: `--to-revisions itinera-00169-pos=100`.
 
 - **2026-11-22: rev 00169 is on the MAIN URL (100%)**: the chat can press anything visible on the page (`act`, #94; all 50 page actions reachable; paid presses need a typed yes, removals and sign-out a confirming yes), on top of 00167. Rollback: `--to-revisions itinera-00167-kot=100`. Known: chat moves are refused for ~13 s after a search until the AI layout lands; once the page went back to Flights with no action (likely the late AI layout redraw). Both go into approved item 3 (calm motion, no jumps).
 - **2026-11-22: the chat can do anything on the page (#94), on `next` rev 00169 (itinera-00169-pos), no traffic; main traffic unchanged; `classic` untouched. Branch `chat-act` (origin/main merged in), fast-forwarded into main.**

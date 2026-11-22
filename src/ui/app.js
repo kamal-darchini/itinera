@@ -58,7 +58,7 @@ import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread } from './chat.js';
 import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
@@ -5536,9 +5536,11 @@ function opDrawEarly() {
  */
 function opKeepLeftSearch(token, brief, res) {
   if (!OP.left || OP.left.token !== token) return;
+  const chat = OP.left.chat;
   OP.left = null;
   if (!res || res.blocked || !res.result || !res.runId || !brief) return;
   try { recordTrip(myTripsStore(), tripEntry({ runId: res.runId, brief, result: res.result, checkedAt: new Date(res.now || Date.now()).toISOString(), places: DATA.places, now: Date.now(), change: null })); } catch { /* the list is a convenience */ }
+  askKeepThread(res.runId, chat);
   if (!S.result && !(OP.prev && OP.prev.s)) { OP.prev = { runId: res.runId, hash: plansHash(res.runId), title: opTripName(brief) }; opKeepPrev(); }
 }
 
@@ -6521,20 +6523,19 @@ function opOpenTrip(runId, hash) {
   // nothing jumps), with no "The plans" heading before there are plans.
   opPlansSection(`<div class="oph" aria-hidden="true">&nbsp;</div>${plansSkeleton()}`);
   const load = BACKEND.loadRun ? Promise.resolve().then(() => BACKEND.loadRun(runId)) : Promise.resolve({ ok: false, reason: 'missing' });
-  OP.opening = load.catch(() => ({ ok: false, reason: 'offline' })).then((res) => {
+  const chat = askPull(runId); // north-star #7: the traveler's own conversation about it, read from the store beside it
+  OP.opening = Promise.all([load.catch(() => ({ ok: false, reason: 'offline' })), chat]).then(([res]) => {
     if (token !== S.tripToken || location.hash !== hash) return;
     if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
     OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
     noteTrip();
-    const fresh = opNoHistory();
+    const had = askOpenThread(runId); // the trip's thread as it was (this tab's, or the store's when newer)
     opRoute();
-    if (fresh) askSay(opOpenerLine(res.run));
+    if (!had) askSay(opOpenerLine(res.run), { opener: true });
   });
   return OP.opening;
 }
-
-const opNoHistory = () => { try { return !JSON.parse(sessionStorage.getItem(`itinera.ask.${S.runId}`) || '[]').length; } catch { return true; } };
 
 /** "Your Lisbon trip from Nov 20. Prices checked 1 day ago. Ask anything, or say what to change." (§10) */
 function opOpenerLine(run) {
@@ -6644,7 +6645,8 @@ function opStartOverNow(o) {
   Object.assign(S, { brief: null, result: null, runId: null, text: '', readText: null, intakeNote: '', searchState: 'idle', searchFail: null, searchMessage: '', relaxed: [], undo: [], swaps: {}, mix: null, nearby: null, priceChange: null, reopened: false, bookOpen: false, checkedAt: null });
   Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '' });
   opSaveDraft(); // no trip: the tab's draft goes
-  askFreshThread(!o.quiet);
+  const said = askFreshThread(!o.quiet);
+  if (OP.left) OP.left.chat = said; // north-star #7: the search left running keeps the conversation that led to it
   if (running) askSay(`The search for your ${running.title} keeps going; it will be in Your trips when it's done.`);
   askWaiting(''); // no "Reading your trip…" left from the trip left
   if ((location.hash || '#/') !== '#/') location.hash = '#/';

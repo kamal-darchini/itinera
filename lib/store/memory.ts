@@ -2,7 +2,7 @@
 // Counters and runs vanish on restart, so caps reset too: fine locally,
 // never used on Cloud Run (settings pick Firestore there).
 
-import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry } from './types.ts';
+import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry, ChatRecord } from './types.ts';
 
 export class MemoryStore implements Store {
   counters = new Map<string, number>();
@@ -10,6 +10,16 @@ export class MemoryStore implements Store {
   intakes = new Map<string, IntakeRecord>();
   results = new Map<string, ResultSnapshot>();
   briefCache = new Map<string, BriefCacheEntry>();
+  chats = new Map<string, ChatRecord>();
+
+  async saveChat(rec: ChatRecord): Promise<void> {
+    this.chats.set(`${rec.run_id}_${rec.owner}`, structuredClone(rec));
+  }
+
+  async getChat(runId: string, owner: string): Promise<ChatRecord | null> {
+    const r = this.chats.get(`${runId}_${owner}`);
+    return r ? structuredClone(r) : null;
+  }
 
   async incrementIfBelow(key: string, by: number, limit: number): Promise<CounterResult> {
     const now = this.counters.get(key) || 0;

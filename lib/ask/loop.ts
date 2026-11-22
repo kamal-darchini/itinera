@@ -32,7 +32,7 @@ import { HttpError, fetchJson, isRetryable } from '../http.ts';
 import { ANTHROPIC_URL, ANTHROPIC_VERSION } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { askTools, askReplySchema, askSystemPrompt, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
-import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
+import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, MAX_TOOL_CALLS, type ToolCtx } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
@@ -176,7 +176,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),

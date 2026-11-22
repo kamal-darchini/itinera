@@ -17,7 +17,10 @@
 // Always in view: desktop (≥ 1100 px) docks a panel fixed beside the page (the page takes the
 // margin); phones get a handle pinned at the bottom, above the page's own bottom bars, and the sheet
 // opens over where the traveler is. Enter sends, Shift+Enter is a new line, Esc closes and gives
-// focus back. History lives in this tab only (sessionStorage), 20 turns kept, 6 sent.
+// focus back. History lives in this tab (sessionStorage), 100 turns kept, 6 sent in full (the earlier
+// ones as one short line, askEarlier). North-star #7 (one page): each trip's conversation is also kept
+// with its run in the store, per signed-in traveler (lib/chat-thread.ts), so reopening the trip on any
+// device draws it again, as it was (askPull, askOpenThread); it is saved as it goes (askRemember).
 // The local prototype has no server, so Ask shows a quiet "live only" note there.
 
 import { pageControls } from './act.js';
@@ -48,8 +51,12 @@ export const ASK_COPY = {
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
 };
 
-export const ASK_KEEP = 20; // turns kept in the tab
-export const ASK_SEND = 6; // turns sent with a message
+export const ASK_KEEP = 100; // turns kept (the tab, and with the trip in the store: north-star #7)
+export const ASK_SEND = 6; // turns sent in full with a message
+export const ASK_EARLIER_MAX = 900; // characters: the turns before those, as one short line (askEarlier)
+const ASK_TEXT_MAX = 1000; // characters a text, as the store keeps it
+/** North-star #7: when the conversation is kept (after a turn settles), the one retry, and how long a trip waits for it. Tests shorten them. */
+export const ASK_TIMING = { saveMs: 1200, retryMs: 2000, pullMs: 3000 };
 export const ASK_DOCK_MIN = 1100; // px: docked panel at and above, sheet below
 export const ASK_SCREENS_ON = ['home', 'trip', 'plans', 'plan'];
 const ASK_CHANGES_KEY = 'itinera.ask.changes';
@@ -130,6 +137,8 @@ export function askRequest(c, turns, message, changes, today, page) {
     ...(c.view ? { view: c.view } : {}),
     changes: (changes || []).slice(-6).map((x) => ({ when: x.when, what: x.what, kind: x.kind, run_id: x.run_id || '', from_run: x.from_run || '' })),
     turns: turns.slice(-ASK_SEND).map((t) => ({ role: t.role, text: askTurnText(t).slice(0, 600) })),
+    // North-star #7: the turns before those (a trip reopened later, a long chat), summed up in one short line.
+    ...(turns.length > ASK_SEND ? { earlier: askEarlier(turns.slice(0, -ASK_SEND)) } : {}),
     // Only the previous reply's proposal can be run (the server checks it).
     last_proposal_id: last && last.role === 'itinera' && last.proposal ? last.proposal.id : '',
     // One page: only the previous reply's question can be confirmed (act on a {confirm} control; the server checks it).
@@ -150,6 +159,80 @@ export function askStatusFor(res) {
 
 /** Where the thread is kept: per run, or 'home' before there is one. */
 export const askKey = (runId) => `itinera.ask.${runId || 'home'}`;
+const askRunOf = (key) => { const m = /^itinera\.ask\.([0-9a-f-]{36})$/.exec(key || ''); return m ? m[1] : null; };
+
+/**
+ * North-star #7: the conversation before the turns sent in full, as one short line the page makes
+ * (no model call): what the traveler said (their first words, what the trip is, always stay) and what
+ * was done or proposed. At most ASK_EARLIER_MAX characters. '' when there is nothing to say.
+ */
+export function askEarlier(turns) {
+  const said = [];
+  const done = [];
+  for (const t of turns || []) {
+    if (!t) continue;
+    if (t.role === 'traveler') {
+      const w = String(t.text || '').replace(/\s+/g, ' ').trim();
+      if (w) said.push(w.length > 140 ? `${w.slice(0, 139)}…` : w);
+      continue;
+    }
+    for (const a of t.actions || []) if (a && a.what) done.push(String(a.what).replace(/\s+/g, ' ').slice(0, 80));
+    if (t.proposal && (t.proposal.chips || []).length) done.push(`proposed ${t.proposal.chips.slice(0, 3).join('; ')}`.slice(0, 120));
+  }
+  if (!said.length && !done.length) return '';
+  const line = (s, d) => `${turns.length} earlier messages.${s.length ? ` They said: ${s.map((w) => `"${w}"`).join(' · ')}.` : ''}${d.length ? ` Done: ${d.join('; ')}.` : ''}`;
+  let s = said;
+  let d = done.slice(-8);
+  let text = line(s, d);
+  while (text.length > ASK_EARLIER_MAX && s.length > 2) { s = [s[0], ...s.slice(2)]; text = line(s, d); }
+  while (text.length > ASK_EARLIER_MAX && d.length > 1) { d = d.slice(1); text = line(s, d); }
+  return text.slice(0, ASK_EARLIER_MAX);
+}
+
+/** Text as the store keeps it (lib/chat-thread.ts tidies it the same way). */
+const askClip = (v, max = ASK_TEXT_MAX) => (typeof v === 'string' ? v.replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, max) : '');
+
+/**
+ * North-star #7: the thread as the store keeps it: only what the traveler saw (their words, the replies
+ * with their source labels, the search's finished lines, what was done in words). No proposal or
+ * confirmation ids, no page refs, no components; the last ASK_KEEP turns.
+ */
+export function askStoredTurns(turns) {
+  const out = [];
+  for (const t of askSettled((turns || []).filter(Boolean))) {
+    if (t.role === 'traveler') { const text = askClip(t.text); if (text) out.push({ role: 'traveler', text }); continue; }
+    // The opener of a reopened trip ("Prices checked 2 h ago") is said fresh each time, never kept.
+    if (t.role !== 'itinera' || t.opener) continue;
+    const parts = (t.parts || []).slice(0, 8).map((p) => ({ text: askClip(p && p.text), source: String((p && p.source) || 'missing'), ...(p && p.stage ? { stage: String(p.stage) } : {}), ...(p && /^https?:\/\//i.test(String(p.href || '')) ? { href: String(p.href) } : {}) })).filter((p) => p.text);
+    if (!parts.length) continue;
+    const kept = { role: 'itinera', parts };
+    const did = (t.actions || []).filter((a) => a && a.what).slice(0, 8).map((a) => ({ type: String(a.type || ''), what: askClip(a.what, 120) }));
+    if (did.length) kept.actions = did;
+    const chips = t.proposal && Array.isArray(t.proposal.chips) ? t.proposal.chips.slice(0, 8).map((c) => askClip(String(c), 80)).filter(Boolean) : [];
+    if (chips.length) kept.proposal = { chips };
+    if (t.confirm && t.confirm.what) kept.confirm = { what: askClip(t.confirm.what, 160) };
+    if (t.ctx) kept.ctx = askClip(t.ctx);
+    if (t.prog) kept.prog = 'done';
+    out.push(kept);
+  }
+  return out.slice(-ASK_KEEP);
+}
+
+/** The store's thread back as the page's turns (drawn as it was; an old proposal or question can't be answered by id any more). */
+export function askFromStore(turns) {
+  return (Array.isArray(turns) ? turns : [])
+    .filter((t) => t && (t.role === 'traveler' ? typeof t.text === 'string' && t.text : t.role === 'itinera' && Array.isArray(t.parts) && t.parts.length))
+    .slice(-ASK_KEEP)
+    .map((t) => (t.role === 'traveler' ? { role: 'traveler', text: t.text } : {
+      role: 'itinera',
+      parts: t.parts.map((p) => ({ text: String(p.text || ''), source: String(p.source || 'missing'), ...(p.stage ? { stage: String(p.stage) } : {}), ...(p.href ? { href: String(p.href) } : {}) })),
+      actions: Array.isArray(t.actions) ? t.actions.map((a) => ({ type: String(a.type || ''), what: String(a.what || '') })) : [],
+      proposal: t.proposal && Array.isArray(t.proposal.chips) ? { id: '', chips: t.proposal.chips.map(String) } : null,
+      ...(t.confirm && t.confirm.what ? { confirm: { id: '', what: String(t.confirm.what) } } : {}),
+      ...(t.ctx ? { ctx: String(t.ctx) } : {}),
+      ...(t.prog ? { prog: 'done' } : {}),
+    }));
+}
 
 // ---- The page as drawn -------------------------------------------------------------------------
 
@@ -231,7 +314,11 @@ export function askBarOffset(doc = document, vh = window.innerHeight || 0) {
 
 // ---- The live panel ----------------------------------------------------------------------------
 
-const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null };
+const ASK = { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null, ...askKeepState() };
+/** North-star #7: what is waiting to be kept (one trip at a time), what each trip has in the store, the reads in flight. */
+function askKeepState() {
+  return { keep: null, keepTimer: 0, kept: new Map(), pulls: new Map(), pulled: new Map(), noKeep: new Set(), base: null };
+}
 const askStore = () => { try { return window.sessionStorage; } catch { return null; } };
 const askById = (id) => document.getElementById(id);
 const askDocked = () => (window.innerWidth || 0) >= ASK_DOCK_MIN;
@@ -254,14 +341,153 @@ function askSettled(turns) {
   }
   return out;
 }
-function askSave(store, key, turns) {
-  try { store.setItem(key, JSON.stringify(turns.slice(-ASK_KEEP))); } catch { /* full or blocked: the thread stays in memory */ }
+/** The tab's copy; its time of change (`<key>.at`) moves only when the words do (the newer copy wins on reopening, #7). */
+function askSave(store, key, turns, at) {
+  try {
+    const v = JSON.stringify(turns.slice(-ASK_KEEP));
+    if (store.getItem(key) === v && at === undefined) return;
+    store.setItem(key, v);
+    store.setItem(`${key}.at`, String(at === undefined ? Date.now() : at));
+  } catch { /* full or blocked: the thread stays in memory */ }
+}
+function askTabAt(store, key) {
+  try { return Number(store && store.getItem(`${key}.at`)) || 0; } catch { return 0; }
 }
 
 /** Tests only: forget the panel, so the next startAsk() draws it into a fresh page. Returns the state. */
 export function askReset() {
-  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null });
+  if (ASK.keepTimer) clearTimeout(ASK.keepTimer);
+  Object.assign(ASK, { started: false, open: false, live: false, backend: null, hooks: null, key: null, turns: [], pending: false, status: '', opener: null, undo: new Map(), token: 0, raf: 0, one: false, sheet: false, avatar: '', prog: null, ...askKeepState() });
   return ASK;
+}
+
+// ---- North-star #7: the conversation kept with its trip (the store) ---------------------------------
+
+const askCanKeep = () => ASK.one && ASK.live && Boolean(ASK.backend) && typeof ASK.backend.saveChat === 'function';
+const askWait = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (t && t.unref) t.unref(); });
+
+/**
+ * After every change: the trip's conversation is kept in the store a moment after the turn settles
+ * (one write per settled turn, not per progress tick). A trip read from the store holds its save until
+ * that read is in (so it never overwrites what another device kept). Another trip's words still waiting
+ * go first (start over, another trip opening).
+ */
+function askRemember() {
+  if (!askCanKeep()) return;
+  const run = askRunOf(ASK.key);
+  if (ASK.keep && ASK.keep.run !== run) askFlush();
+  if (!run || ASK.noKeep.has(run)) return;
+  const turns = askStoredTurns(ASK.turns);
+  const body = JSON.stringify(turns);
+  if (!turns.length || ASK.kept.get(run) === body) { if (ASK.keep) { clearTimeout(ASK.keepTimer); ASK.keepTimer = 0; ASK.keep = null; } return; }
+  ASK.keep = { run, turns, body, at: askTabAt(askStore(), ASK.key) || Date.now() };
+  if (ASK.keepTimer) clearTimeout(ASK.keepTimer);
+  ASK.keepTimer = ASK.pulls.has(run) ? 0 : setTimeout(() => { askFlush(); }, ASK_TIMING.saveMs);
+}
+
+/** Keep what is waiting now (keepalive when the page is closing). */
+export function askFlush(o = {}) {
+  if (ASK.keepTimer) clearTimeout(ASK.keepTimer);
+  ASK.keepTimer = 0;
+  const k = ASK.keep;
+  ASK.keep = null;
+  if (!k || !askCanKeep()) return Promise.resolve(false);
+  return askPut(ASK.backend, k, o);
+}
+
+/** One save, retried once; a failure never reaches the chat (it stays in the tab, and the console says so). */
+async function askPut(backend, k, o = {}) {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let r = null;
+    try { r = await backend.saveChat(k.run, { turns: k.turns, at: k.at }, o.keepalive ? { keepalive: true } : {}); } catch { r = null; }
+    if (r && r.ok) { if (ASK.backend === backend) ASK.kept.set(k.run, k.body); return true; }
+    // Not this traveler's to keep, or no such trip: a second try would get the same answer.
+    if ((r && [400, 401, 403, 404, 413].includes(r.status)) || o.keepalive || attempt === 2) break;
+    await askWait(ASK_TIMING.retryMs);
+  }
+  try { console.warn('[ask] the conversation was not kept with the trip (it stays in this tab)'); } catch { /* no console */ }
+  return false;
+}
+
+/**
+ * A saved trip is opening: read the traveler's own conversation about it from the store, beside the trip
+ * (at most ASK_TIMING.pullMs: the trip never waits longer). → { turns, at } | null. Never rejects.
+ */
+export function askPull(runId) {
+  if (!ASK.started || !runId || !askCanKeep() || typeof ASK.backend.loadChat !== 'function') return Promise.resolve(null);
+  if (ASK.pulls.has(runId)) return ASK.pulls.get(runId);
+  const backend = ASK.backend;
+  let timer = 0;
+  const late = new Promise((r) => { timer = setTimeout(() => r(null), ASK_TIMING.pullMs); if (timer && timer.unref) timer.unref(); });
+  const p = Promise.race([Promise.resolve().then(() => backend.loadChat(runId)).catch(() => null), late]).then((r) => {
+    clearTimeout(timer);
+    const got = r && r.ok && Array.isArray(r.turns) ? { turns: askFromStore(r.turns), at: Number(r.at) || 0 } : null;
+    if (ASK.backend !== backend) return got;
+    ASK.pulls.delete(runId);
+    ASK.pulled.set(runId, got);
+    // Unknown (offline, refused, too slow): this page never overwrites what the store may have for it.
+    if (!got) ASK.noKeep.add(runId);
+    else ASK.kept.set(runId, JSON.stringify(askStoredTurns(got.turns)));
+    if (ASK.keep && ASK.keep.run === runId && !ASK.keepTimer) { if (got) ASK.keepTimer = setTimeout(() => { askFlush(); }, ASK_TIMING.saveMs); else ASK.keep = null; }
+    return got;
+  });
+  ASK.pulls.set(runId, p);
+  return p;
+}
+
+/**
+ * A saved trip opened (Your trips, its link, a reload, another device): its own conversation, drawn as
+ * it was (no model call), from the newer of this tab's copy and the store's (askPull, read just before).
+ * When askThreadFor moved here first ("open my Lisbon trip"), that latest exchange stays after it.
+ * → true when there is a conversation to show (then the page says no opener line).
+ */
+export function askOpenThread(runId) {
+  if (!ASK.started || !runId) return false;
+  const key = askKey(runId);
+  const store = askStore();
+  const kept = store ? askLoad(store, key) : [];
+  const pulled = ASK.pulled.get(runId) || null;
+  ASK.pulled.delete(runId);
+  const newer = Boolean(pulled && pulled.turns.length && pulled.at > askTabAt(store, key));
+  const own = newer ? pulled.turns : kept;
+  const carry = ASK.key === key && ASK.base && ASK.base.key === key ? ASK.turns.slice(ASK.base.n) : [];
+  ASK.prog = null;
+  ASK.key = key;
+  ASK.turns = [...own, ...carry].slice(-ASK_KEEP);
+  ASK.base = { key, n: Math.max(0, ASK.turns.length - carry.length) };
+  ASK.status = '';
+  if (newer && store) askSave(store, key, own, pulled.at); // the tab takes the store's copy, at its time
+  if (ASK.turns.length) askSaveNow();
+  askDraw();
+  return ASK.turns.length > 0;
+}
+
+/**
+ * Home (or start over) while a search ran: when it finishes, the conversation that led to it becomes that
+ * trip's own (the tab and the store), unless the trip already has one here.
+ */
+export function askKeepThread(runId, turns) {
+  if (!ASK.started || !runId || !Array.isArray(turns) || !turns.length) return;
+  const store = askStore();
+  const key = askKey(runId);
+  if (!store || askLoad(store, key).length) return;
+  const settled = askSettled(turns).map(({ widget, ...t }) => t);
+  if (!settled.length) return;
+  askSave(store, key, settled);
+  const st = askStoredTurns(settled);
+  if (askCanKeep() && st.length && !ASK.noKeep.has(runId)) askPut(ASK.backend, { run: runId, turns: st, body: JSON.stringify(st), at: askTabAt(store, key) || Date.now() });
+}
+
+/** Signing out: what is waiting is kept, then this tab forgets every conversation (the next person starts clean). */
+function askForgetTab() {
+  askFlush({ keepalive: true });
+  const store = askStore();
+  if (!store) return;
+  try {
+    const keys = [];
+    for (let i = 0; i < store.length; i += 1) { const k = store.key(i); if (k && k.startsWith('itinera.ask.')) keys.push(k); }
+    for (const k of keys) store.removeItem(k);
+  } catch { /* blocked storage */ }
 }
 
 /** Start Ask once: "Ask" in the site header, the handle pinned at the bottom, the panel. */
@@ -413,6 +639,7 @@ function askDraw() {
 function askSaveNow() {
   const store = askStore();
   if (store && ASK.key) askSave(store, ASK.key, ASK.turns);
+  askRemember();
 }
 
 /** The changes made from the chat on this trip (newest last), kept in the tab. */
@@ -617,7 +844,7 @@ export function askSay(text, o = {}) {
   // The same line again (a reload of a draft): no second copy.
   if (last && last.role === 'itinera' && (last.parts || []).length === 1 && last.parts[0].text === String(text)) {
     if (o.widget) last.widget = o.widget;
-  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}) });
+  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}), ...(o.opener ? { opener: true } : {}) });
   askSaveNow();
   askDraw();
 }
@@ -683,6 +910,10 @@ export function startAskOnePage({ backend, hooks }) {
   window.addEventListener('hashchange', askRouteOne);
   window.addEventListener('resize', askPlaceOne);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', askPlaceOne);
+  // North-star #7: words still waiting are kept when the tab goes away; signing out forgets this tab's conversations.
+  window.addEventListener('pagehide', () => { askFlush({ keepalive: true }); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') askFlush({ keepalive: true }); });
+  document.addEventListener('submit', (e) => { const f = e && e.target; if (f && !e.defaultPrevented && f.classList && f.classList.contains('signout')) askForgetTab(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== '/' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
@@ -704,9 +935,14 @@ export function askRouteOne() {
     const fresh = !c.runId && ASK.hooks.state() === 'empty' && !ASK.turns.length;
     if (fresh && store) { try { store.removeItem(key); } catch { /* blocked storage */ } }
     const kept = store && !fresh ? askLoad(store, key) : [];
-    if (!ASK.turns.length) ASK.turns = kept;
+    const follows = ASK.turns.length > 0;
+    if (!follows) ASK.turns = kept;
+    // North-star #7: the conversation that led to a trip is now that trip's own; the tab's waiting copy
+    // goes (a reload of the trip later draws the trip's thread, not this older start).
+    else if (c.runId && store && ASK.key === askKey(null)) { try { store.removeItem(ASK.key); store.removeItem(`${ASK.key}.at`); } catch { /* blocked storage */ } }
+    ASK.base = follows ? null : { key, n: ASK.turns.length };
     ASK.key = key;
-    if (store && ASK.turns.length) askSave(store, key, ASK.turns);
+    if (ASK.turns.length) askSaveNow();
     ASK.status = '';
   }
   askDraw();
@@ -738,6 +974,8 @@ export function askPlaceOne() {
   body.classList.toggle('opphone', !dock && !center);
   body.classList.toggle('opcenter', center);
   panel.classList.toggle('opcentered', center);
+  // North-star #7: a thread drawn while the column was a phone bar (log collapsed) shows its end once it docks.
+  const docksNow = dock && !center && !panel.classList.contains('opdocked');
   panel.classList.toggle('opdocked', dock && !center);
   panel.classList.toggle('opbar', !dock && !center);
   // Moving the conversation keeps the traveler's focus in the composer.
@@ -765,6 +1003,7 @@ export function askPlaceOne() {
   document.documentElement.style.setProperty('--ask-kb', `${Math.round(kb)}px`);
   const r = !dock && !center && compose.getBoundingClientRect ? compose.getBoundingClientRect() : null;
   document.documentElement.style.setProperty('--op-dock', `${r && r.height ? Math.round(r.height) : 0}px`);
+  if (docksNow) askScrollEnd();
 }
 
 /** The phone sheet: the whole conversation at 88%, focus kept inside; Esc or the strip again closes it. */
@@ -902,17 +1141,20 @@ function askLastExchange() {
  * the latest exchange (what they asked and the reply); the trip's own thread stays kept with its run.
  */
 export function askFreshThread(withLast = true) {
-  if (!ASK.started) return;
-  const carry = withLast ? askLastExchange() : [];
+  if (!ASK.started) return [];
+  const left = ASK.turns;
+  const carry = withLast ? askLastExchange().map((t) => ({ ...t })) : [];
   for (const t of carry) delete t.widget;
   ASK.prog = null; // a search the page left goes on without its lines (north-star #6)
   ASK.token += 1; // a reply still on its way belongs to the old conversation
   ASK.pending = false;
   ASK.key = askKey(null);
   ASK.turns = carry;
+  ASK.base = null;
   ASK.status = '';
-  askSaveNow();
+  askSaveNow(); // the trip's own thread, still waiting to be kept, goes to the store first (#7)
   askDraw();
+  return left; // north-star #7: a search left running keeps the conversation that led to it (askKeepThread)
 }
 
 /** One page: back to a run's own thread (kept in the tab), with the latest exchange after it. */
@@ -924,6 +1166,8 @@ export function askThreadFor(runId, withLast = true) {
   ASK.prog = null;
   ASK.key = askKey(runId);
   ASK.turns = [...kept.map((t) => ({ ...t, widget: undefined })), ...carry].slice(-ASK_KEEP);
+  // North-star #7: what came from the tab, so a newer copy from the store (askOpenThread) can take its place.
+  ASK.base = { key: ASK.key, n: Math.max(0, ASK.turns.length - carry.length) };
   ASK.status = '';
   askSaveNow();
   askDraw();

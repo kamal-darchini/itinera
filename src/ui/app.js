@@ -2886,7 +2886,7 @@ function hotelPinLabel(e) {
 function hotelMapRowHtml(name, e) {
   const { card, priced } = e;
   const off = Boolean(priced.unpriced);
-  return `<div class="hmrow${e.sel ? ' sel' : ''}${off ? ' off' : ''}" data-hmrow="${esc(card.id)}">
+  return `<div class="hmrow${e.sel ? ' sel' : ''}${off ? ' off' : ''}" data-hmrow="${esc(card.id)}" data-ref="hotel:${esc(card.id)}">
     <label class="hmrl">
       <span class="hmth">${photoHtml(card, 'thumb')}</span>
       <span class="hmtx"><span class="strong hmname">${esc(card.name)}</span><small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span></small><small class="ash">${esc(off ? UNPRICED_TEXT[priced.unpriced] : shortWalk(card) || card.walk)}</small></span>
@@ -6399,10 +6399,12 @@ function opPlanFromChat(agreed, ready) {
   if (st === 'asking') { if (ready) { OP.ready = true; opSaveDraft(); opAfterBrief(); } return; }
   if (st === 'reading') return;
   if (S.result || st === 'searching') opStartOver(); // a new trip: the one on the page stays in Your trips
-  let text = askTravelerWords().join('\n');
-  if (agreed) text = `${text}\n(Agreed in the chat: ${agreed})`;
-  if (text.length > 1000) text = text.slice(text.length - 1000);
-  opStartTrip(text.trim(), ready);
+  // Their latest words, and what earlier turns of the chat add, as the model judged it (live: the raw earlier
+  // turns made a question, "where should I visit in Portugal?", read as a destination of its own).
+  const words = askTravelerWords();
+  const latest = (words[words.length - 1] || '').slice(0, 700);
+  const text = agreed ? `${latest}\n(Earlier in this chat: ${agreed})` : latest;
+  opStartTrip(text.slice(0, 1000).trim(), ready);
 }
 
 // ---- The chat's ways into the one page ---------------------------------------------------------

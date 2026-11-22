@@ -652,7 +652,7 @@ function goTo(c: ToolCtx, input: any): ToolOut {
 function planTrip(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.plan_trip;
   const state = c.view ? c.view.state : c.result ? 'results' : c.brief ? 'asking' : 'empty';
-  const agreed = typeof input.agreed === 'string' ? input.agreed.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  const agreed = typeof input.agreed === 'string' ? input.agreed.replace(/[<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   const ready = input.ready_to_search === true;
   if (state === 'reading') return err('The page is reading their trip right now; answer, or wait for its question.', label);
   if (state === 'asking') {

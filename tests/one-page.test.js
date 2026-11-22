@@ -1215,9 +1215,11 @@ test('#93 (Kamal): exploring, then "ok, plan Lisbon and Porto for a week in Marc
     await until(() => be.asks.length === 1, 'the answer');
     send("ok, let's do it, a week in March");
     await until(() => be.reads.length === 1, 'the reading');
-    assert.match(be.reads[0], /where should I visit in Portugal\?/);
-    assert.match(be.reads[0], /a week in March/);
-    assert.match(be.reads[0], /\(Agreed in the chat: Lisbon and Porto\)/);
+    // Their latest words and what the model says the earlier turns settled; never the earlier question itself
+    // (live: "where should I visit in Portugal?" read as a third destination).
+    assert.doesNotMatch(be.reads[0], /where should I visit/);
+    assert.match(be.reads[0], /^ok, let's do it, a week in March/);
+    assert.match(be.reads[0], /\(Earlier in this chat: Lisbon and Porto\)$/);
     await until(() => state() !== 'reading' && state() !== 'empty', 'the trip check');
   } finally { dom.restore(); }
 });

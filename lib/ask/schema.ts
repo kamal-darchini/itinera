@@ -179,7 +179,7 @@ function onePageTools() {
       name: 'plan_trip',
       description: 'Plan a trip from this conversation, only when they want one planned (they describe a trip, or say "plan it", "let\'s do it"); a question is not a plan. The page reads their own words and asks what is missing itself (dates, where from): don\'t ask. On a trip being checked: ready_to_search true is their go-ahead to search. With a trip on the page it starts a new one (the old one is kept).',
       input_schema: obj({
-        agreed: str('Only what their own words leave out and they accepted in the chat (you suggested Lisbon and Porto, they said "let\'s do it": "Lisbon and Porto"). Usually "": the page has their words.'),
+        agreed: str('What earlier turns add to their latest message: what they said or accepted before (places you suggested and they took, month, length, who, from where), in their words; never a question they asked or a place they did not pick. "" when the latest message says it all.'),
         ready_to_search: { type: 'boolean', description: 'true when they ask for it ("plan a week in…", "find flights", "let\'s do it", a whole trip); false only while they are still deciding ("maybe", "thinking about").' },
       }),
     },

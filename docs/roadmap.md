@@ -9,6 +9,8 @@ Kamal approved items 1–5 of the PL's proposal ("your backlog 1-5 are good. 6-1
 4. **Chat remembered per trip.** Reopening a trip brings its conversation back, from the store, not only the tab (north-star #7).
 5. **One-line trade-off on each option.** A code-built line against the cheapest: "+$496 for a 5★ rated 9.8; same flight".
 
+6. **The AI owns the whole page (Kamal, 2026-11-22: "i really want the AI to own the whole page - eventually even dynamic location of flight cards and hotels").** The model composes the page from a small set of components (summary, steps, flight cards, hotel cards, compare, map, plan parts, notes) and decides what shows, where and how prominently, for this traveler and this moment (e.g. a family's hotel shortlist next to the flight that suits nap time; a nonstop-only traveler sees nonstops first, the rest folded). Code checks every layout (only real ids, every price from data, Book and the total always reachable, nothing hidden that the traveler asked to see) and falls back to the fixed layout. Builds on the AI-composed layout (#62), `show()` and the actionable chat (#93). Each card and section gets a stable id the chat can address, so "put the Porto hotels next to the flights" works. Ranked after 1–5 unless Kamal moves it up.
+
 Ignored (Kamal): one-tap example trips, reusing a recent identical search, price source and age, the calendar file and partner summary, making the one page the main link. Still waiting for his ask: more trip questions by chat, live chat evals, trains, the rating question, nearby dates.
 
 ## North-star queue (Kamal, 2026-11-21): this list wins over the older items below

@@ -2,7 +2,7 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
-## Versions that do what the chat says, nights that match, a calendar for new dates (2026-11-22, `next` REV_NEXT, no traffic; UX-2, the second UX review's fixes, Kamal's calendar, decision #101)
+## Versions that do what the chat says, nights that match, a calendar for new dates (2026-11-22, `next` rev 00197 (itinera-00197-goc), no traffic; UX-2, the second UX review's fixes, Kamal's calendar, decision #101)
 - **Two versions asked for, two proposed (H6):** "3 days earlier", then "and the week after too" is one proposal naming both ("Add Sep 28 – Oct 5 and Oct 8 – 15 to compare? This runs 2 more searches."); the yes runs exactly those. The model decides whether a follow-up adds or replaces; code merges and checks (≤ 3 a yes, ≤ 4 a trip). A reply that says it started a version nobody started is caught and, if the model insists, replaced by code's own line.
 - **The chat knows which trip it is on (H7):** a fresh start leaves the last trip's chat changes with that trip (going back brings them back), the chat hears the nights at the hotel the page shows ("Lisbon 3, asked 4"), and "the week after" is one message, one proposal.
 - **The board's nights are the summary's (H8):** "6 nights in Lisbon · land Sat Oct 2"; 2 cities "Lisbon 3 nights · Porto 3 nights". The date question says "7 nights away".

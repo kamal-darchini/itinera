@@ -123,6 +123,8 @@ const HIDE = '*,*::before,*::after{color:transparent!important;-webkit-text-fill
 
 async function check(page, view, tag, report) {
   await page.waitForTimeout(450);
+  // The Next.js dev badge is not part of the app (it sat on the plan's total, "$2,598", at the bottom left).
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' }).catch(() => {});
   const lines = await page.evaluate(textLines);
   const style = await page.addStyleTag({ content: HIDE });
   await page.waitForTimeout(80);
@@ -130,6 +132,11 @@ async function check(page, view, tag, report) {
   await style.evaluate((el) => el.remove());
   const res = await page.evaluate(measure, { b64, lines });
   const fails = res.filter((r) => r.ratio < r.min);
+  // A view with a line under the bar keeps its pictures: as seen, and with the text hidden (what was measured).
+  if (fails.length) {
+    fs.writeFileSync(path.join(OUT, `fail-${tag}-${view}-hidden.png`), Buffer.from(b64, 'base64'));
+    await page.screenshot({ path: path.join(OUT, `fail-${tag}-${view}.png`) });
+  }
   const worst = res.reduce((w, r) => (!w || r.ratio < w.ratio ? r : w), null);
   report.push({ tag, view, lines: res.length, fails: fails.map(({ text, sel, ratio, min, x, y }) => ({ text, sel, ratio, min, x, y })), worst: worst && { text: worst.text, sel: worst.sel, ratio: worst.ratio } });
   console.log(`${tag} ${view}: ${res.length} lines, ${fails.length} under the line${worst ? ` (lowest ${worst.ratio} "${worst.text}")` : ''}`);

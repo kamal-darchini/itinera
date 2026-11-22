@@ -30,7 +30,7 @@ _Owner: designer-engineer, for the PL. 2026-11-22. Build audited: `origin/main` 
 | L-5 | 1024–1099 px steps | The pinned stack (pick bar 91 + bottom chat 101) is 192 px of a 768 px window, over the 120 px budget (A-9 stacked them instead of overlapping). | Fold the last-reply strip while the pick bar shows. | Low | Left |
 | L-6 | Porto hotel | "About 0 min walk to Ribeira" (data copy). | "On Ribeira" under 1 minute. | Low | Left |
 
-**Counts:** 4 high (the first-search shift counted once; A-2 raised to high by Kamal's live report), 6 medium, 7 low. Fixed: all 4 high, all 6 medium, 1 low (A-3). Left: 6 lows (L-1…L-6). The featured hotel's wide layout (A-7 in the first round) went with #97.
+**Counts:** 4 high (the first-search shift counted once; A-2 raised to high by Kamal's live report), 6 medium, 9 low (L-7 and L-8 found in the re-check below). Fixed: all 4 high, all 6 medium, 1 low (A-3). Left: 8 lows (L-1…L-8). The featured hotel's wide layout (A-7 in the first round) went with #97.
 
 ## The first search's layout shift (AI-6c's open item)
 
@@ -53,6 +53,15 @@ Also: while the search runs, the footer waits a window below the first flights, 
 - `03-pick-bar-1024-before.jpg` / `-after.jpg`: the pick bar under the bottom chat → standing on it.
 - `04-outbound-flights-{1280,1520}-{before,after}.jpg`: a 2-city outbound step the AI drew big (Kamal's report) → standard cards, 2 a row at 1280, 3 at 1520.
 - `05-hotel-step-{1280,1520}-{before,after}.jpg`: a featured hotel across the page → standard cards.
+
+## After the fixes (this branch, sample data and the saved runs, $0)
+- **Arranged walks** (the 1-city sample arranged + the real 2-city run + 2 variants, every step, its first fold, the plan folded and moved) at 1024, 1100, 1280, 1440 and 1520 (light, coastal) and 1280/1520 (dark, city): 252 shots; no sideways scroll; text contrast 0 under 4.5:1; no control covered ("See your plan" clickable at 1024 and 1100); every state ≤ 0.02 except a 2-city trip opened by its link at 1024 (0.021: its 3-line summary over the 2-line reserve; noted, L-7). Card grids measured: no card full width at any width; 2 a row at 1024 (324 px), 1100 (294), 1280 (384); 3 a row at 1440 (304) and 1520 (331); rows equal height.
+- **Default walk** (every state, 1024/1280/1520, light and dark, classic): 86 shots, all ≤ 0.02 but Your trips at 1024 (0.022, as before: the footer rises when the list draws; L-8).
+- **Real-pixel contrast** (`pixel-contrast.mjs --arrange --reopen`, 1280, light and dark, 5 themes): 410 views, 22,680 text lines, 0 under the line (the dev server's own badge, which sat on the plan's total, is now hidden like in the shots).
+- **First search**: 0.001 on both trips at 1280 and 1520 (only the type arriving on the start page).
+
+| L-7 | reopen by link at 1024 | 0.021: a 2-city summary is 3 lines at 664 px, one over the 2-line reserve. | Reserve 3 lines while a trip link opens (`body.opopen`) below 1100. | Low | Left |
+| L-8 | Your trips at 1024 | 0.022: the footer rises as the list draws (a plain page, no height reserve). | `#app` min-height on the trips page too. | Low | Left |
 
 ## Re-run
 `node scripts/polish-shots.mjs --start --sizes 1280,1520 --states step,plan,reopen --arrange tests/fixtures/arranged/one-city-arrange.json --reopen TRIP.json[,…] --reopen-walk` · `node scripts/pixel-contrast.mjs --arrange … --reopen …` · `node scripts/first-search-cls.mjs --trip TRIP.json[,…] [--read-early] [--serial]` (a server on sample data must run; each refuses a server with paid calls on). Saved trips are `GET /api/runs/<id>/trip` bodies (kept out of the repo: real prices and names).

@@ -151,12 +151,12 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
 // Roadmap #6: a timeout or a 5xx gets one more try, within two provider
 // timeouts. Each try goes through the cost guard, so the retry is counted and
 // refused at the cap like any other call. A second failure throws.
-async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg) {
+async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}) {
   const path = leg ? 'one-way' : 'round-trip';
   const body = await fetchJsonRetry(ctx.fetch, `${BASE}/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)),
+    body: JSON.stringify({ ...(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)), ...over }),
   }, ctx.timeoutMs, {
     beforeTry: async () => {
       const ok = await ctx.budget.allowCall('ignav');
@@ -169,11 +169,30 @@ async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?:
   return body;
 }
 
+/**
+ * FLIGHT-1 (Kamal, live: "NYC to Barcelona Jan 15–18 has 2 direct flights, but the app couldn't find them"): Ignav's answer
+ * with max_stops 1 is a capped set of the cheapest fares (33 one-stop fares: 30 ITA via Rome, 3 Air Europa, from $1,470), and the nonstops a few
+ * percent dearer never came back; asked with max_stops 0 the same route has 13 (UA, AA, BA, IB…). When the traveler wants
+ * nonstops (the reading's nonstop wish, firm or soft) and the first answer has none, one more call asks for them only.
+ */
+export const wantsNonstop = (brief: Brief) => Boolean((brief as any)?.toggles?.nonstop_only?.on);
+const nonstopIt = (it: any) => [it.outbound, it.inbound].filter(Boolean).every((l: any) => Array.isArray(l.segments) && l.segments.length === 1);
+const itKey = (it: any) => [it.outbound, it.inbound].filter(Boolean).map((l: any) => (l.segments || []).map((s: any) => `${s.marketing_carrier_code}${s.flight_number}@${s.departure_time_utc || s.departure_time_local || ''}`).join('>')).join('|');
+async function withNonstops(apiKey: string, brief: Brief, ctx: SourceContext, body: any, leg?: FlightLeg): Promise<any> {
+  if (!wantsNonstop(brief) || body.itineraries.some(nonstopIt)) return body;
+  let more: any = null;
+  try { more = await roundTrip(apiKey, brief, ctx, leg, { max_stops: 0 }); } catch (e: any) { console.log(`[ignav] nonstop call: ${e?.message || e}`); return body; }
+  const seen = new Set(body.itineraries.map(itKey));
+  const add = more.itineraries.filter((it: any) => !seen.has(itKey(it)));
+  console.log(`[ignav] nonstop call${leg ? ` ${leg.from}→${leg.to}` : ''}: itineraries=${more.itineraries.length} added=${add.length}`);
+  return { ...body, itineraries: [...body.itineraries, ...add] };
+}
+
 export const ignavFlights = (apiKey: string): FlightSource => ({
   name: 'Ignav',
   sample: false,
   async search(brief: Brief, ctx: SourceContext) {
-    const body = await roundTrip(apiKey, brief, ctx);
+    const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx));
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
@@ -183,7 +202,7 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
   },
   // Loop 7: one call per leg; the response has the same itineraries, outbound only (VERIFY on the first live run).
   async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext) {
-    const body = await roundTrip(apiKey, brief, ctx, leg);
+    const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx, leg), leg);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     console.log(`[ignav] one-way ${leg.from}→${leg.to} ${leg.date}: itineraries=${body.itineraries.length} kept=${kept.length}`);

@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-23: rev 00214 is on the MAIN URL**: HOTEL-1 (#108: tab counts, star city, stable categories, Historic & unique stored per hotel, chat finds any hotel, where-to-stay area). Rollback: `--to-revisions itinera-00212-jay=100`. Next: the small build (docs/next-small-build.md), then Discover (docs/specs/discover.md, approved).
+
 - **2026-11-23: rev 00212 is on the MAIN URL**: STOPS-1 (stops question; extra nonstop call when nonstop wanted, #107) + SWAP-1 (city-order swap keeps both cities; trip-claim guard). Rollback: `--to-revisions itinera-00210-jij=100`. Next: HOTEL-1 (docs/hotel1-inputs.md).
 
 - **2026-11-23: rev 00210 is on the MAIN URL**: UX-4 (review 4 fixes, picks restored on reopen, "what's the total?" answered, cabin check by chat made robust) on top of GRID-1. Rollback: `--to-revisions itinera-00208-xod=100`. FLIGHT-1 (extra nonstop call when nonstops wanted) committed, not deployed; Kamal to decide if the extra call runs whenever the first answer has no nonstop. Next: Kamal retest; HOTEL-1.

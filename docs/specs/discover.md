@@ -46,3 +46,9 @@ Mock: the board in `docs/design/compare-plans-mock.html`, with these rows in pla
 1. **Home airport:** take it from the last trip and show it as "from Seattle · change"? *Recommend yes.* It goes into the phase-4 profile later.
 2. **Transfer cap for small places:** what's the furthest drive from the airport? *Recommend 3 h* (today's lookup allows 150 km. For discovery that becomes about 3 h by road, and anything further is dropped).
 3. **How many suggestions:** 3 per round, "others?" for a fresh round? *Recommend yes.* 3 keeps the board calm and fits the 4-version limit.
+
+## Kamal's answers (2026-11-23)
+1. Home airport: if there is a previous search, assume that airport but confirm it with the traveler ("from Seattle? · change").
+2. Drive from the airport: ask how comfortable the traveler is with driving; the AI turns the answer into a limit (no fixed 3 h).
+3. Suggestions: 3 per round, plus "others?" for up to 2 fresh ones.
+Status: approved; build after HOTEL-1 and the queued small build.

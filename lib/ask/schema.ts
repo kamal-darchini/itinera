@@ -135,6 +135,8 @@ export function askTools(o: { onePage?: boolean } = {}) {
           recheck: { type: 'boolean', description: 'true = the same trip searched again for fresh prices ("check the prices again").' },
           // Decision #101: what "nights" means is the model's to judge from their words; code does the date arithmetic.
           hotel_nights: int('Nights at the hotel ("5 nights in Lisbon"), from the day they land; days away is nights ("5 days" = 4). -1 = no.'),
+          // UX-4 (H15): another place keeps the trip's dates and nights unless their words move them too (code drops them).
+          dates_asked: { type: 'boolean', description: 'With another place: true only if their words also move the dates.' },
         } : {}),
       }),
     },
@@ -254,7 +256,7 @@ function onePageTools() {
     {
       // Compare plans (decision #97): versions of the trip, side by side.
       name: 'versions',
-      description: 'The trip\'s versions (versions). add: new ones beside it, other dates or another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). place: another place, compare or replace unclear: looks it up, gives the question to ask. board: side by side; close; choose: carry on with one; remove: drop one (free).',
+      description: 'The trip\'s versions (versions). add: new ones beside it, other dates or another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). place: another place, compare or replace unclear: looks it up, gives the question to ask (call it first when another place is named). board: side by side; close; choose: carry on with one; remove: drop one (free).',
       input_schema: {
         type: 'object', additionalProperties: false, required: ['do'],
         properties: {

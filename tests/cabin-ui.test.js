@@ -73,7 +73,7 @@ test('#73: the page: a radiogroup of 44 px buttons above the flight cards, loadi
   assert.match(css, /\.cabseg \.cab\{flex:1 1 0;min-width:0;min-height:44px/);
   assert.match(remote, /fetch\('\/api\/cabin'/);
   // The only caller of searchCabin is chooseCabin (a tap, Space/Enter, or Try again).
-  assert.equal(app.match(/BACKEND\.searchCabin\(/g).length, 1);
+  assert.equal((app.match(/BACKEND\.searchCabin\(/g) || []).length + (app.match(/call\.call\(BACKEND, runId, cabin/g) || []).length, 1, 'one loader (UX-4: the yes goes around the free-press gate)');
   // CABIN-2: 2-city trips have the control on each flight (its own radiogroup); the one loader is shared.
   assert.match(app, /aria-label="Cabin for this flight"/);
   assert.match(app, /\$\{legCabinsHtml\(st, i\)\}/);

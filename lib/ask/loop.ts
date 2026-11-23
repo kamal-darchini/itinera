@@ -39,7 +39,7 @@ import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
+import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
@@ -135,8 +135,9 @@ export function readReply(text: string): AskReply | null {
  * reading) needs a tool's answer behind it in this message: a place looked up (versions place or add, propose_brief_change
  * with a city, plan_trip). Live: "Paris" was turned down as "not on our map" with no tool, repeating an earlier answer.
  */
-export function placeBacked(place: string | undefined, ctx: { placeTool?: boolean }): boolean {
-  return !place || ctx.placeTool === true;
+export function placeBacked(place: string | undefined, ctx: { placeTool?: boolean; actions?: any[]; proposal?: any }): boolean {
+  // UX-4 (M18): a reply that acted (a search started, a version added, a proposal made) has its tool behind it already.
+  return !place || ctx.placeTool === true || Boolean(ctx.proposal) || (ctx.actions || []).length > 0;
 }
 
 /**
@@ -150,12 +151,14 @@ export function versionsBacked(said: { start: string; end: string }[] | undefine
 }
 
 /** UX-2 (H6): the honest reply when the model still names versions nobody started: what the tools really did, in code's words. */
-export function versionsHonest(actions: any[], proposal: { versions?: VersionAdd[] } | null): string {
+export function versionsHonest(actions: any[], proposal: { versions?: VersionAdd[]; note?: string; chips?: string[] } | null): string {
   const and = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const started = actions.filter((a) => a.type === 'versions' && a.do === 'add').flatMap((a) => a.add || []);
   if (started.length) return `Started ${started.length === 1 ? 'one new search' : `${started.length} new searches`}: ${and(started.map((v: VersionAdd) => v.label))}, next to the trip on screen.`;
   const proposed = (proposal && proposal.versions) || [];
   if (proposed.length) return `I can add ${and(proposed.map((v) => v.label))} next to this trip.`;
+  // UX-4 (H15): a change of the trip (not a version) says that change, never "No new version has started".
+  if (proposal && (proposal.chips || []).length) return `${(proposal.chips || []).join('; ')}. Nothing changes until you say yes.`;
   return 'No new version has started. Say which dates to add and I will set them up.';
 }
 
@@ -215,7 +218,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   if (!brief && (screen === 'home' || screen === 'trip') && input.brief && typeof input.brief === 'object' && JSON.stringify(input.brief).length < 30_000) brief = input.brief;
 
   // UX-2: the proposal's calendar (an adjusted range, a tapped yes) is answered by code, with no model call and no count.
-  const quick = onePage && Boolean(result) && (Boolean(input.amend && typeof input.amend === 'object') || input.tap_yes === true);
+  const quick = onePage && Boolean(result) && (Boolean(input.amend && typeof input.amend === 'object') || input.tap_yes === true || Boolean(input.tap_place && typeof input.tap_place === 'object'));
   // G4: the daily message limit. Counted before the first call; given back if the $ cap refuses.
   const day = dayKey(new Date(now()));
   const counted = quick ? { ok: true } : await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
@@ -243,7 +246,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}), ...(onePage && view && view.starred ? { starred: view.starred } : {}) });
+  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}), ...(onePage && view && view.starred ? { starred: view.starred } : {}), ...(onePage && view && view.total ? { total: view.total } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
@@ -391,6 +394,13 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     failure = why;
   }
 
+  // UX-4 (H15): a reply about a replacement names the new place (live: "Say which dates to add" for "instead of Lisbon,
+  // Madrid"); one that doesn't is replaced by code's own line, from the proposal.
+  if (onePage && reply && ctx.proposal && !ctx.proposal.versions && ctx.proposal.note && placeOps(ctx.proposal.ops || []).length) {
+    const named = placeNames(ctx.proposal.ops || [], deps.data.places);
+    const said = reply.parts.map((x) => x.text).join(' ').toLowerCase();
+    if (named.length && !named.some((n) => said.includes(n.toLowerCase()))) reply = { ...reply, parts: [{ text: `${(ctx.proposal.chips || []).join('; ')}. Nothing changes until you say yes.`, source: 'trip' }], versions_said: undefined };
+  }
   log.ms = now() - started;
   if (!reply) {
     log.reason = failure || 'invalid_output';
@@ -414,14 +424,31 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, ...(onePage && !ctx.proposal && !ctx.actions.length && (ctx.placeAsk || reply.choices) ? { choices: ctx.placeAsk ? ctx.placeAsk.choices : reply.choices } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}), ...(ctx.learned ? { learned: ctx.learned } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal, deps.data.places) : null, ...(onePage && !ctx.proposal && !ctx.actions.length && (ctx.placeAsk || reply.choices) ? { choices: ctx.placeAsk ? ctx.placeAsk.choices : reply.choices, ...(ctx.placeAsk && ctx.placeAsk.place ? { place_ask: ctx.placeAsk.place } : {}) } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}), ...(ctx.learned ? { learned: ctx.learned } : {}) },
     log,
   };
 }
 
 /** What the page gets of a proposal: its id, the code-made chips and line, and (UX-2) the dates for its calendar. */
-export function proposalOut(p: Proposal) {
-  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}), ...(p.kind ? { kind: p.kind } : {}) };
+export function proposalOut(p: Proposal, places: any = null) {
+  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}), ...(p.kind ? { kind: p.kind } : {}), yes: proposalYes(p, places) };
+}
+
+/** UX-4 (M19, L13): the words on every proposal's tapped yes, code-made from what it runs. */
+export function proposalYes(p: Proposal, places: any = null): string {
+  if (p.cabin) return p.cabin.mode === 'version' ? 'Yes, add it' : 'Yes, check the fares';
+  if (Array.isArray(p.versions) && p.versions.length) return p.versions.length === 1 ? 'Yes, add it' : 'Yes, add them';
+  if (p.recheck) return 'Yes, check again';
+  const named = placeNames(p.ops || [], places);
+  if (named.length) return `Yes, search ${named.join(' and ')}`.slice(0, 40);
+  if (p.dates) return 'Yes, search these dates';
+  return 'Yes, search';
+}
+
+/** UX-4: the places a change moves the trip to, by name. */
+function placeNames(ops: { field: string; value: any }[], places: any): string[] {
+  const name = (k: any) => (places && places.cities && places.cities[k] && places.cities[k].name) || String(k || '');
+  return placeOps(ops).flatMap((o) => (o.field === 'cities' ? (Array.isArray(o.value) ? o.value.map((x: any) => name(x && x.value)) : []) : [name(o.value)])).filter(Boolean);
 }
 
 /**
@@ -435,13 +462,22 @@ export function proposalOut(p: Proposal) {
 async function calendarAnswer(input: any, ctx: ToolCtx, log: AskLog, deps: AskDeps, now: () => number, started: number): Promise<AskAnswer> {
   const done = (status: number, body: any): AskAnswer => { log.ms = now() - started; return { status, body, log }; };
   const say = (text: string) => ({ parts: [{ text, source: 'trip' }], cites: [], actions: ctx.actions, proposal: null, tools: [] });
+  // UX-4 (H14): Compare / Replace under a place question, answered by code with the place it asked about (no model call).
+  if (input.tap_place && typeof input.tap_place === 'object') {
+    const choice = input.tap_place.choice === 'compare' || input.tap_place.choice === 'replace' ? input.tap_place.choice : '';
+    const r = await placeTap(ctx, choice, input.tap_place.place || {});
+    log.tools.push(choice === 'replace' ? 'propose_brief_change' : 'versions');
+    log.proposal = ctx.proposal ? 'paid' : 'none';
+    return done(200, { ...say(r.text), proposal: ctx.proposal ? proposalOut(ctx.proposal, deps.data.places) : null, ...(ctx.learned ? { learned: ctx.learned } : {}) });
+  }
   if (input.tap_yes === true) {
     const out = await runTool('run_search', { proposal_id: ctx.lastProposalId }, ctx);
     log.tools.push('run_search');
     log.actions = ctx.actions.map((a) => a.type);
     if (out.is_error) return done(200, say(String(out.content && out.content.error || 'That search did not start. Nothing was searched.')));
     const a: any = ctx.actions[0];
-    const text = a && a.type === 'versions' ? versionsHonest(ctx.actions, null) : `Searching now: ${String((a && a.what) || 'the new dates').slice(0, 200)}.`;
+    // UX-4 (M19): a cabin's yes says the check started; the page adds what it found (or why it couldn't) under it.
+    const text = a && a.type === 'versions' ? versionsHonest(ctx.actions, null) : a && a.type === 'cabin' ? `Checking now: ${String(a.what || 'the fares').slice(0, 200)}.` : `Searching now: ${String((a && a.what) || 'the new dates').slice(0, 200)}.`;
     return done(200, say(text));
   }
   const m = input.amend || {};
@@ -453,7 +489,7 @@ async function calendarAnswer(input: any, ctx: ToolCtx, log: AskLog, deps: AskDe
   log.tools.push('amend');
   if (typeof r === 'string') return done(200, { refused: r });
   log.proposal = 'paid';
-  return done(200, { proposal: proposalOut(r) });
+  return done(200, { proposal: proposalOut(r, deps.data.places) });
 }
 
 /** The run log (AC-C10): one `ask` step on the run, when there is one. Best effort. */

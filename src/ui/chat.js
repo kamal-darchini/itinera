@@ -52,9 +52,14 @@ export const ASK_COPY = {
   limit: ['No more messages today.', "Today's chat limit is reached; it resets at 4 pm Pacific (5 pm in summer).", 'Your trip is still here: pick flights and hotels on the page as before.'],
   paused: ['Ask is paused.', 'Your trip is still here.'],
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
+  // UX-4 (M19): the second answer under every proposal, and what it says.
+  notNow: 'Not now',
+  nothingChanges: 'Okay, nothing changes and nothing was searched.',
 };
 
-export const ASK_KEEP = 100; // turns kept (the tab, and with the trip in the store: north-star #7)
+/** UX-4: how long the chat waits for the page's cabin check before saying it is still running (Ignav 15 s + one retry). */
+export const ASK_CABIN_WAIT_MS = 40000;
+export const ASK_KEEP = 100;// turns kept (the tab, and with the trip in the store: north-star #7)
 export const ASK_SEND = 6; // turns sent in full with a message
 export const ASK_EARLIER_MAX = 900; // characters: the turns before those, as one short line (askEarlier)
 const ASK_TEXT_MAX = 1000; // characters a text, as the store keeps it
@@ -100,11 +105,21 @@ export function askStateHtml(kind) {
   return `<div class="askturn askai askstate"${failed ? ' role="status"' : ''}><p class="askstrong">${askEsc(lines[0])}</p>${lines.slice(1).map((l) => `<p class="asknote">${askEsc(l)}</p>`).join('')}${again}</div>`;
 }
 
+/**
+ * UX-4 (M19, L13): every proposal has the same tapped answer: "Yes, …" (the words code made from what it runs) and
+ * "Not now". A date proposal has them on its calendar; every other one (a place, a cabin, a replacement, a re-check) here.
+ */
+export function askYesHtml(t, state) {
+  if (!state.one || state.pending || !t || t.role !== 'itinera' || !t.proposal || !t.proposal.id || t.widget === 'datesprop') return '';
+  const yes = String(t.proposal.yes || 'Yes').slice(0, 40);
+  return `<div class="askchoices askyes" role="group" aria-label="Your answer"><button type="button" class="btn sm" data-askyes="${askEsc(yes)}" data-paid="the search">${askEsc(yes)} →</button><button type="button" class="btn sm ghost" data-asknot="1">${askEsc(ASK_COPY.notNow)}</button></div>`;
+}
+
 /** The conversation: the traveler's words right, the replies left, then the waiting line or a state. */
 export function askLogHtml(state) {
   const turns = state.turns || [];
   // One page: the last turn may carry a component (a trip-check question, the theme picker), mounted by the page.
-  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}${Array.isArray(t.choices) && t.choices.length && i === turns.length - 1 && !state.pending ? `<div class="askchoices" role="group" aria-label="Your answer">${t.choices.map((c) => `<button type="button" class="btn sm ghost askchoice" data-askchoice="${askEsc(c)}">${askEsc(c)}</button>`).join('')}</div>` : ''}`)).join('');
+  const rows = turns.map((t, i) => (t.role === 'traveler' ? `<div class="askturn askme"><p>${askEsc(t.text)}</p></div>` : `${askReplyHtml(t, i > 0 && turns[i - 1].role === 'itinera' ? '' : state.avatar || '')}${t.widget && i === turns.length - 1 && !state.pending ? `<div class="opqw" data-opqw="${askEsc(t.widget)}"></div>` : ''}${Array.isArray(t.choices) && t.choices.length && i === turns.length - 1 && !state.pending ? `<div class="askchoices" role="group" aria-label="Your answer">${t.choices.map((c) => `<button type="button" class="btn sm ghost askchoice" data-askchoice="${askEsc(c)}">${askEsc(c)}</button>`).join('')}</div>` : ''}${i === turns.length - 1 ? askYesHtml(t, state) : ''}`)).join('');
   const intro = !turns.length && !state.status && !state.noIntro ? `<p class="askintro">${askEsc(ASK_COPY.empty)}</p>` : '';
   const wait = state.pending ? `<p class="askwait" role="status">${askEsc(state.waiting || ASK_COPY.waiting)}</p>` : '';
   const st = state.status ? askStateHtml(state.status) : '';
@@ -738,8 +753,13 @@ async function askApply(actions, c) {
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
     // CABIN-2: another cabin on the flights named, as the page's cabin control does (fare checks only after their yes).
     else if (a.type === 'cabin' && a.cabin && ASK.hooks.cabin) {
+      // UX-4 (Kamal, live: the yes came back and nothing was checked, with no word): the page's line always comes, and a
+      // check that doesn't answer in time is said as still running, never as done.
       let r = null;
-      try { r = await ASK.hooks.cabin(a); } catch { r = null; }
+      const name = String(a.cabin).replace(/_/g, ' ');
+      let t = 0;
+      try { r = await Promise.race([ASK.hooks.cabin(a), new Promise((res) => { t = setTimeout(() => res({ note: `The ${name} check is still running; its prices show on the flights when they arrive.` }), ASK_CABIN_WAIT_MS); })]); } catch { r = { note: `The ${name} check didn't run, so nothing was checked. Ask me to try again.` }; }
+      clearTimeout(t);
       if (r && r.note) notes.push(r.note);
     }
     else if (a.type === 'undo') {
@@ -787,6 +807,8 @@ async function askTakeReply(b, c, message) {
   if (ASK.one && b.proposal && b.proposal.dates && ASK.hooks.mountWidget) turn.widget = 'datesprop';
   // UX-2 (Kamal: compare places): a choice the reply asks ("Compare" / "Replace") as reply buttons under it.
   if (ASK.one && Array.isArray(b.choices) && b.choices.length) turn.choices = b.choices.slice(0, 3).map((x) => String(x).slice(0, 24));
+  // UX-4 (H14): the place a Compare / Replace question is about (its buttons act on it in code).
+  if (ASK.one && turn.choices && b.place_ask && typeof b.place_ask === 'object') turn.place = b.place_ask;
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
@@ -825,9 +847,22 @@ function askAgain() {
 function askAgainClick(e) {
   const t = e.target && e.target.closest ? e.target.closest('[data-askact="again"]') : null;
   if (t) { e.preventDefault(); askAgain(); return; }
-  // UX-2: a reply button ("Compare" / "Replace") is the traveler's answer, said in their words.
+  // UX-4 (M19): a proposal's tapped yes, or "Not now" (code: nothing changes, no model call).
+  const y = e.target && e.target.closest ? e.target.closest('[data-askyes]') : null;
+  if (y && !ASK.pending) { e.preventDefault(); if (ASK.hooks && ASK.hooks.tapYes) ASK.hooks.tapYes(); askTapYes(y.getAttribute('data-askyes')); return; }
+  const n = e.target && e.target.closest ? e.target.closest('[data-asknot]') : null;
+  if (n && !ASK.pending) { e.preventDefault(); askNotNow(); return; }
+  // UX-2: a reply button ("Compare" / "Replace") is the traveler's answer, said in their words. UX-4 (H14): under a
+  // place question the two buttons act in code on the place it asked about (never the bare word to the model).
   const c = e.target && e.target.closest ? e.target.closest('[data-askchoice]') : null;
-  if (c && !ASK.pending) { e.preventDefault(); askSend(c.getAttribute('data-askchoice')); }
+  if (c && !ASK.pending) {
+    e.preventDefault();
+    const word = c.getAttribute('data-askchoice');
+    const last = ASK.turns[ASK.turns.length - 1];
+    const kind = String(word || '').toLowerCase();
+    if (last && last.role === 'itinera' && last.place && (kind === 'compare' || kind === 'replace')) { const place = last.place; delete last.place; askSend(word, { tap_place: { choice: kind, place } }); return; }
+    askSend(word);
+  }
 }
 
 /** resend: words sent for the traveler (Try again, a tapped reply); extra: what goes with them (UX-2: tap_yes). */
@@ -1293,6 +1328,17 @@ export async function askAmend(index, start, end) {
 }
 
 /** UX-2: the tapped yes under the calendar: said as their words, answered by code (the server runs exactly that proposal). */
+/** UX-4 (M19): "Not now" under a proposal: said in the conversation, the proposal left unanswered (nothing runs, no model call). */
+export function askNotNow() {
+  const last = ASK.turns[ASK.turns.length - 1];
+  if (!ASK.started || !last || last.role !== 'itinera' || !last.proposal) return;
+  delete last.widget;
+  ASK.turns.push({ role: 'traveler', text: ASK_COPY.notNow });
+  ASK.turns.push({ role: 'itinera', parts: [{ text: ASK_COPY.nothingChanges, source: 'note' }], actions: [], proposal: null });
+  askSaveNow();
+  askDraw();
+}
+
 export function askTapYes(words = 'Yes') {
   if (!askProposalNow()) return;
   askSend(words, { tap_yes: true });

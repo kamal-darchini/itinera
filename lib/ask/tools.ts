@@ -149,10 +149,13 @@ export type ToolCtx = {
   /** UX-3 (H12): a tool looked a place up in this message (the honest-reply guard checks a reply about a place has one). */
   placeTool?: boolean;
   /** UX-3 (H12): the code-made Compare / Replace question for a place (#102), shown with its two reply buttons. */
-  placeAsk?: { question: string; choices: string[] } | null;
+  placeAsk?: { question: string; choices: string[]; place?: PlaceAsked } | null;
   /** UX-3 (H12): cities looked up in this message (the page adds them to its lists, as after a reading). */
   learned?: Learned | null;
 };
+
+/** UX-4 (H14): the place a Compare / Replace question is about, as city keys (what its buttons act on). */
+export type PlaceAsked = { destination_city?: string; cities?: string[]; origin_city?: string };
 
 export type ToolOut = { content: any; is_error?: boolean; label: string };
 const err = (reason: string, label: string): ToolOut => ({ content: { error: reason }, is_error: true, label });
@@ -469,11 +472,13 @@ export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: st
   c.placeTool = true;
   await learnPlaces(c, words);
   const names: string[] = [];
+  const keys: string[] = [];
   for (const w of words) {
     const k = cityKey(c.data.places, w);
     if (k.options) return { error: `"${w}" could be ${k.options.join(' or ')}. Ask which one.`, say: `"${w}" could be ${k.options.join(' or ')}. Which one do you mean?` };
     if (!k.key) return { error: placeUnknown(w), say: `I couldn't place "${w}" as a city with an airport. Which city do you mean, and in which country?` };
     names.push(cityName(c.data.places, k.key));
+    keys.push(k.key);
   }
   const b = c.brief || {};
   const two = Array.isArray(b.cities) && b.cities.length > 1;
@@ -481,7 +486,10 @@ export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: st
   const q = from && !dest && !pair.length
     ? `Compare flying from ${names[0]} with your trip from ${cityName(c.data.places, b.origin?.value)}, or replace it?`
     : `Compare ${names.slice(0, pair.length || 1).join(' and ')} with your ${trip} trip, or replace it?`;
-  c.placeAsk = { question: q, choices: ['Compare', 'Replace'] };
+  // UX-4 (H14): the place itself goes with the question, so its two buttons are answered by code (placeTap), never by
+  // sending the bare word "Compare" to the model (live: it opened the board of the date versions and dropped Paris).
+  const place: PlaceAsked = dest ? { destination_city: keys[0] } : pair.length ? { cities: keys.slice(0, pair.length) } : { origin_city: keys[0] };
+  c.placeAsk = { question: q, choices: ['Compare', 'Replace'], place };
   return { question: q, choices: ['Compare', 'Replace'] };
 }
 
@@ -658,7 +666,8 @@ export function proposalDates(brief: any, p: Proposal, places: any = null): Prop
     return proposed.length ? { current, proposed, kind: 'versions' } : null;
   }
   const dated = (p.ops || []).some((o) => o.field === 'dates' || o.field === 'nights');
-  if (!dated) return null;
+  // UX-4 (H15): a change of place shows no calendar (live: "instead of Lisbon, Madrid" got one, and a night less).
+  if (!dated || placeOps(p.ops || []).length) return null;
   let next: any = brief;
   try { for (const o of p.ops || []) next = setBriefField(next, o.field, o.value, places); } catch { return null; }
   const nd = next && next.dates;
@@ -785,6 +794,11 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   // UX-3 (H12): a place we don't have yet is looked up first (as the reading does), never sent to "Edit trip".
   const places = [input.destination_city, input.origin_city].filter((x: any) => typeof x === 'string' && x.trim());
   if (places.length) { c.placeTool = true; await learnPlaces(c, places); }
+  // UX-4 (H15): another place keeps the trip's dates and nights unless their words also move them (the model's reading:
+  // dates_asked). Live, "instead of Lisbon let's do Madrid" came with Lisbon's 6 hotel nights read back as the trip's.
+  const keyOf = (w: any) => (typeof w === 'string' && w.trim() ? cityKey(c.data.places, w).key || '' : '');
+  const moves = (keyOf(input.destination_city) && keyOf(input.destination_city) !== c.brief.destination?.value) || (keyOf(input.origin_city) && keyOf(input.origin_city) !== c.brief.origin?.value);
+  if (c.onePage && c.result && moves && input.dates_asked !== true) input ={ ...input, start: '', end: '', nights: -1, hotel_nights: -1, city_nights: [] };
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).
@@ -811,6 +825,9 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const chips = r.ops.length ? r.chips : ['Same trip, prices checked again'];
   const p: Proposal = { id, chips, ops: r.ops, run_id: c.runId, at, used: false, ...(recheck && !r.ops.length ? { recheck: true } : {}), input: keptInput(input) };
   p.dates = proposalDates(c.brief, p, c.data.places);
+  // UX-4 (H15): the page's own question under the reply names the new place plainly, with the dates it keeps.
+  const placeLine = c.onePage ? replaceLine(c, r.brief, r.ops) : '';
+  if (placeLine) p.note = placeLine;
   try {
     await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
   } catch {
@@ -821,9 +838,65 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     label,
     content: {
       proposal_id: id, changes: chips, needs_search: true, searches_left_today: c.searchesLeft,
-      note: `Nothing has changed yet. Say the change in words and ask whether to search again (it uses one of today's searches).${p.dates ? ' The page shows the new dates on a calendar under your reply; they can move them there.' : ''} If their next message says yes, call run_search with this proposal_id.`,
+      ...(placeLine ? { asks: placeLine } : {}),
+      note: placeLine
+        ? `Nothing has changed yet. In one sentence say the new place by name and that the trip on screen stays until their yes; don't ask the question yourself: the page adds its own ("${placeLine}") with a Yes button. If their next message says yes, call run_search with this proposal_id.`
+        : `Nothing has changed yet. Say the change in words and ask whether to search again (it uses one of today's searches).${p.dates ? ' The page shows the new dates on a calendar under your reply; they can move them there.' : ''} If their next message says yes, call run_search with this proposal_id.`,
     },
   };
+}
+
+/** UX-4 (H15): the ops of a change that move the trip somewhere else (the destination, the city pair, the home city). */
+export const placeOps = <T extends { field: string }>(ops: T[]): T[] => ops.filter((o) => o.field === 'destination' || o.field === 'origin' || o.field === 'cities');
+
+/**
+ * UX-4 (H15): a replacement in plain words, code-made: "Replace Lisbon with Madrid, same dates (Oct 1 – 8, 7 nights)? This
+ * runs a new search." ('' when the change moves no place.)
+ */
+export function replaceLine(c: ToolCtx, next: any, ops: { field: string; value: any }[]): string {
+  const moves = placeOps(ops);
+  if (!moves.length || !c.brief) return '';
+  const b = c.brief;
+  const placeOf = (x: any) => (Array.isArray(x?.cities) && x.cities.length > 1 ? x.cities.map((y: any) => cityName(c.data.places, y.value)).join(' and ') : cityName(c.data.places, x?.destination?.value));
+  const dated = ops.some((o) => o.field === 'dates' || o.field === 'nights');
+  const d = (dated ? next?.dates : b.dates) || {};
+  const when = d.start && d.end ? `${fmtDateRange(d.start, d.end)}, ${d.nights || 0} night${d.nights === 1 ? '' : 's'}` : '';
+  const datesWords = when ? (dated ? `for ${fmtDateRange(d.start, d.end)} (${d.nights || 0} night${d.nights === 1 ? '' : 's'})` : `same dates (${when})`) : '';
+  const home = moves.some((o) => o.field === 'origin') && !moves.some((o) => o.field !== 'origin');
+  const what = home
+    ? `Fly from ${cityName(c.data.places, next?.origin?.value)} instead of ${cityName(c.data.places, b.origin?.value)}`
+    : `Replace ${placeOf(b)} with ${placeOf(next)}`;
+  return `${what}${datesWords ? `, ${datesWords}` : ''}? This runs a new search.`;
+}
+
+/**
+ * UX-4 (H14, M19): the Compare / Replace buttons under a place question, answered by code (no model call): Compare = that
+ * place as a version beside the trip on its dates (the versions proposal, one yes); Replace = the trip with that place
+ * (the replacement's proposal, the same dates and nights). → { text, proposal } or { text } (why not, in plain words).
+ */
+export async function placeTap(c: ToolCtx, choice: string, place: any): Promise<{ text: string }> {
+  if (!c.result || !c.brief || !c.brief.dates) return { text: 'There is no trip on screen to compare it with yet.' };
+  const clean = (k: any) => { const r = cityKey(c.data.places, String(k || '')); return r.key || ''; };
+  const dest = clean(place?.destination_city);
+  const pair = Array.isArray(place?.cities) ? place.cities.slice(0, 2).map(clean).filter(Boolean) : [];
+  const from = clean(place?.origin_city);
+  if (!dest && pair.length < 2 && !from) return { text: 'Which place would you like to look at?' };
+  const name = dest ? cityName(c.data.places, dest) : pair.length ? pair.map((k: string) => cityName(c.data.places, k)).join(' and ') : `flying from ${cityName(c.data.places, from)}`;
+  c.placeTool = true;
+  if (choice === 'compare') {
+    const item = { start: c.brief.dates.start, end: c.brief.dates.end, destination_city: dest, cities: pair, origin_city: from };
+    const out = await versionsTool(c, { do: 'add', add: [item], keep_waiting: false });
+    if (out.is_error || !c.proposal) return { text: String(out.content?.error || `${name} couldn't be set up next to this trip.`) };
+    const trip = Array.isArray(c.brief.cities) && c.brief.cities.length > 1 ? c.brief.cities.map((x: any) => cityName(c.data.places, x.value)).join(' and ') : cityName(c.data.places, c.brief.destination?.value);
+    return { text: `${name[0].toUpperCase()}${name.slice(1)} on your trip's dates (${fmtDateRange(c.brief.dates.start, c.brief.dates.end)}) would sit next to your ${trip} trip, which stays as it is.` };
+  }
+  if (choice === 'replace') {
+    if (pair.length) return { text: `Say which two cities, in order, and I'll set up the trip with them instead.` };
+    const out = await proposeChange(c, { ...(dest ? { destination_city: dest } : { origin_city: from }), dates_asked: false });
+    if (out.is_error || !c.proposal) return { text: String(out.content?.error || `The trip couldn't be changed to ${name} just now.`) };
+    return { text: `${name[0].toUpperCase()}${name.slice(1)} instead, keeping your dates. Nothing changes until you say yes.` };
+  }
+  return { text: 'Say compare or replace.' };
 }
 
 /**
@@ -896,6 +969,9 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
     if (why) return err(`The search did not start: ${why}. Nothing was searched. Say so in plain words and ask only for what is missing.`, label);
   }
   try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
+  // UX-4 (M18): the yes to a place's proposal is the tool behind that place (live: the yes started Barcelona, then the
+  // place guard asked "Compare Barcelona … or replace it?" in the same reply).
+  if (placeOps(p.ops || []).length || (p.versions || []).some((v) => (v.ops || []).some((o) => o.field !== 'dates'))) c.placeTool = true;
   if (p.versions && p.versions.length) {
     // Compare plans (#97): the versions named in the proposal, each a normal search of its own brief (≤ 2 at once on the page).
     if (c.searchesLeft < p.versions.length || (c.versionsLeft ?? Infinity) < p.versions.length) return err("Today's search limit wouldn't cover these versions; it resets at midnight UTC. Nothing was searched.", label);

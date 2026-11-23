@@ -258,6 +258,25 @@ export function remoteBackend({ sample, data, timing = null }) {
         return { ok: false, status: 0 };
       }
     },
+    /** UX-4: this traveler's picks on a run (GET /api/runs/<run>/picks). → { ok, picks, at } | { ok: false }. Never throws. */
+    async loadPicks(run) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(run)}/picks`, { cache: 'no-store' });
+        const body = await res.json().catch(() => ({}));
+        return res.ok ? { ok: true, picks: body.picks || null, at: Number(body.at) || 0 } : { ok: false, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
+    /** UX-4: keep this traveler's picks on a run (POST /api/runs/<run>/picks { picks, at }). Never throws. */
+    async savePicks(run, picks) {
+      try {
+        const res = await fetch(`/api/runs/${encodeURIComponent(run)}/picks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ picks, at: Date.now() }) });
+        return { ok: res.ok, status: res.status };
+      } catch {
+        return { ok: false, status: 0 };
+      }
+    },
     /** Compare plans (#97): keep the trip's versions (POST /api/runs/<trip>/versions { versions, chosen, at }). Never throws. */
     async saveVersions(trip, body) {
       try {

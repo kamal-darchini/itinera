@@ -201,7 +201,7 @@ test('CABIN-2 compare: after the yes, one call per flight; the flights stay Econ
   try {
     const picks = [...S.mix.f];
     say('yes');
-    await until(() => /Seattle → Lisbon: Economy \$[\d,]+ · Premium economy \$[\d,]+ \(\+\$[\d,]+\)\./.test(document.getElementById('askLog').textContent), 'the compare line');
+    await until(() => /Seattle → Lisbon: Economy \$[\d,]+ · Premium economy \$[\d,]+ \(\+\$[\d,]+\)( for \d)?\./.test(document.getElementById('askLog').textContent), 'the compare line');
     assert.deepEqual(cabinCalls.map((c) => c[2]).sort(), ['between', 'home', 'out'], 'one call per flight');
     assert.deepEqual(S.mix.f, picks, 'the flights stay as they were');
     for (let i = 0; i < S.mix.m.legs.length; i++) assert.equal(checked(i), 'economy');

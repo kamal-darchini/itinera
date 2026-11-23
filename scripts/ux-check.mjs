@@ -475,6 +475,39 @@ for (const [w, h] of SIZES.filter(([x]) => x === 1280)) {
     await shot(page, `h13-two-city-bar-${w}`);
     await ctx.close();
   }
+  { // UX-4: a cabin proposal's tapped yes runs exactly its fare checks (live: none ran); a Business version, then the plan
+    const { ctx, page } = await newPage(w, h);
+    const calls = await liveLooking(page);
+    const PID = '11111111-2222-4333-8444-000000000001';
+    let last = '';
+    await stubAsk(page, (body) => {
+      const m = body.message || '';
+      if (/premium/.test(m)) { last = 'pe'; return { parts: [{ text: 'I can check premium economy on the flight home.', source: 'trip' }], proposal: { id: PID, chips: ['Premium economy next to Economy on Porto → Seattle'], note: 'This checks premium economy fares on 1 flight (1 search).', kind: 'cabin', yes: 'Yes, check the fares' } }; }
+      if (body.tap_yes && last === 'pe') return { parts: [{ text: 'Checking now.', source: 'trip' }], actions: [{ type: 'cabin', what: 'Premium economy next to Economy', cabin: 'premium_economy', legs: ['home'], mode: 'compare', proposal_id: PID }] };
+      if (/business/.test(m)) return { parts: [{ text: 'Business is beside your trip now.', source: 'trip' }], actions: [{ type: 'cabin', what: 'Business beside your trip', cabin: 'business', legs: [], mode: 'version' }] };
+      return null;
+    });
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, TWO); await answer(page, '4 in Lisbon, 3 in Porto');
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1200);
+    await send(page, 'can you compare economy and premium economy on the flight home?'); await page.waitForTimeout(1500);
+    const yes = page.locator('[data-askyes]');
+    const hadYes = await yes.count();
+    if (hadYes) await yes.click();
+    await page.waitForTimeout(2000);
+    const line = await page.evaluate(() => document.getElementById('askLog').innerText);
+    check(size, 'UX-4 a cabin proposal has a tapped Yes; it runs exactly its 1 fare check and the chat says the prices', hadYes && calls.filter((c) => c.startsWith('premium_economy:')).length === 1 && /Porto → Seattle: Economy \$[\d,]+ · Premium economy \$[\d,]+/.test(line), `yes ${hadYes} · calls ${calls.join(',')}`);
+    await send(page, 'what would the whole trip cost in business class?');
+    await page.waitForFunction(() => document.querySelectorAll('#sec-versions .vhead').length === 2, null, { timeout: 15000 }).catch(() => {});
+    await page.locator('#vsClose').click().catch(() => {}); await page.waitForTimeout(800);
+    await page.locator('.opprog [data-opstep="hotel:lisbon"]').click(); await page.waitForTimeout(900);
+    const atLisbon = await page.evaluate(() => (document.querySelector('.opprog .oppi.now .oppn') || {}).textContent);
+    for (let k = 0; k < 2 && (await state(page)) !== 'plan'; k++) { await goNext(page); await page.waitForTimeout(1000); }
+    check(size, 'UX-4 (H16) with a Business version beside the trip, the steps bar and the bar reach the hotel and the plan', atLisbon === 'Lisbon hotel' && (await state(page)) === 'plan', `${atLisbon} · ${await state(page)}`);
+    await shot(page, `ux4-business-version-plan-${w}`);
+    await ctx.close();
+  }
 }
 
 /** UX-2: /api/ask answered by a script (the model's decisions as the server's tools make them); null = the server's own answer. */

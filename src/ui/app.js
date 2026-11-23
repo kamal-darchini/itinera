@@ -61,7 +61,7 @@ import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes, askNotNow } from './chat.js';
 import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
@@ -2479,6 +2479,7 @@ function savePlace({ scroll = false, leaving = false } = {}) {
   if (st.split && st.split.pend) place.pend = st.split.pend; // roadmap #27: a split chosen, not updated yet
   PLACE_MEM.set(S.result, place);
   if (S.runId) writePlace(sessionStore(), S.runId, place);
+  if (S.runId && !st.note) picksSave(S.runId, { ...pickOf(st), cabin: st.cabin || null });
   if (leaving || !S.runId || st.note) return;
   const want = plansHash(S.runId, pickOf(st));
   if (location.hash === want) return;
@@ -2665,7 +2666,7 @@ export const noCabinText = (cabin, looked = 0) => (looked > 0
 /** Show a cabin on leg i: at once when known, else one call for that leg; the leg then picks that cabin's Recommended. */
 async function chooseLegCabin(st, i, cabin) {
   const e = legCabinEntry(st, i, cabin);
-  if (e && e.status === 'loading') return { status: 'loading' };
+  if (cabinBusy(e)) return { status: 'loading' };
   const l = st.m.legs[i];
   const sel = `[data-cabin="${CSS.escape(cabin)}"][data-cableg="${i}"]`;
   st.note = null;
@@ -2714,12 +2715,22 @@ async function loadCabin(runId, cabin, leg, focusSel, o = {}) {
   const map = cabinStore();
   const k = leg ? legStoreKey(leg, cabin) : cabin;
   const was = map[k];
-  if (!o.cachedOnly) { map[k] = { status: 'loading' }; redrawMix(focusSel); }
+  // UX-4 (Kamal, live: "I asked AI to check premium economy fare for me and it didn't check"): the call never waits on a
+  // drawing (a redraw that throws used to leave the entry 'loading' for good, with no call made and no word in the chat).
+  if (!o.cachedOnly) { map[k] = { status: 'loading', at: Date.now() }; try { redrawMix(focusSel); } catch (e) { console.warn(`[cabin] redraw: ${e && e.message}`); } }
+  // The traveler's own yes in the chat is never held back by the chat's free-press gate (ACT_GATE).
+  const call = CABIN_YES.n > 0 && OP_RAW.searchCabin ? OP_RAW.searchCabin : BACKEND.searchCabin;
+  let res;
   // cachedOnly (a cabin version reopened): the server's 3 h copy or nothing, never a call.
-  const res = await BACKEND.searchCabin(runId, cabin, leg ? leg.key : undefined, o.cachedOnly ? { cachedOnly: true } : undefined);
-  if (S.cabins.runId === runId) map[k] = res.ok ? { status: 'ready', flights: res.flights, closest: res.closest, checked_at: res.checked_at || null, looked: res.looked ?? null } : o.cachedOnly ? was : { status: 'error' };
+  try { res = await call.call(BACKEND, runId, cabin, leg ? leg.key : undefined, o.cachedOnly ? { cachedOnly: true } : undefined); } catch { res = { ok: false }; }
+  if (!res || typeof res !== 'object') res = { ok: false };
+  if (S.cabins.runId === runId) map[k] = res.ok ? { status: 'ready', flights: res.flights || [], closest: res.closest, checked_at: res.checked_at || null, looked: res.looked ?? null } : o.cachedOnly ? was : { status: 'error' };
   return res;
 }
+/** UX-4: a cabin still 'loading' after a minute is a call that never came back: it may be asked again. */
+const cabinBusy = (e) => Boolean(e && e.status === 'loading' && Date.now() - (e.at || 0) < 60000);
+/** UX-4: while > 0, the cabin calls are the traveler's confirmed yes (the chat's cabin action). */
+const CABIN_YES = { n: 0 };
 
 /** CABIN-2: the flights of one cabin on leg i (2 cities) or the trip's (1 city, i < 0), when known. */
 function cabinFlightsFor(st, i, cabin) {
@@ -2778,18 +2789,44 @@ export async function setLegCabins(cabin, legs) {
  */
 async function cabinFromChat(a, after) {
   if (!S.result || !a || !CABIN_TEXT[a.cabin]) return { note: '' };
+  // UX-4 (Kamal, live: the yes reached the page and no fare was checked, with no word in the chat): the traveler's yes
+  // lets the calls through the chat's gate, a failure anywhere is said plainly (never "checked"), and nothing waits forever.
+  ACT_GATE.until = 0;
+  CABIN_YES.n += 1;
+  try {
+    return await cabinFromChatRun(a, after);
+  } catch (e) {
+    console.warn(`[cabin] chat action: ${e && e.message}`);
+    return { note: `The ${CABIN_TEXT[a.cabin].toLowerCase()} check didn't run, so nothing was checked. Ask me to try again.` };
+  } finally {
+    CABIN_YES.n = Math.max(0, CABIN_YES.n - 1);
+  }
+}
+/** UX-4: why a cabin can't be priced here, in plain words (a sample trip, or no trip saved to price it on). */
+const cabinOffText = (cabin) => (S.sample ? `These are sample prices, so ${(CABIN_TEXT[cabin] || cabin).toLowerCase()} can't be priced here.` : `The ${(CABIN_TEXT[cabin] || cabin).toLowerCase()} check couldn't start on this trip, so nothing was checked.`);
+/** UX-4: a redraw after the prices landed never takes the result line away from the chat. */
+const cabinSafe = (fn) => { try { fn(); } catch (e) { console.warn(`[cabin] redraw: ${e && e.message}`); } };
+/** UX-4: " for 2" after a party's price (as the cards say it). */
+const cabinForN = () => { const n = partyCount(S.brief); return n > 1 ? ` for ${n}` : ''; };
+
+async function cabinFromChatRun(a, after) {
   const st = mixState();
   const cabin = a.cabin;
   const name = CABIN_TEXT[cabin];
-  const price = (f) => (f && Number.isFinite(f.total) ? ` · ${fmtMoney(f.total)}` : '');
+  // UX-4: the yes is confirmed with its result: "Seattle → Porto: Premium economy $2,161 for 2."
+  const price = (f) => (f && Number.isFinite(f.total) ? ` ${fmtMoney(f.total)}${cabinForN()}` : '');
+  if (!canLoadCabin() && cabin !== baseCabin(S.brief)) {
+    const known = S.result.multi ? st.m.legs.some((_, i) => cabinFlightsFor(st, i, cabin)) : Boolean(cabinFlightsFor(st, -1, cabin));
+    if (!known) return { note: cabinOffText(cabin) };
+  }
   let lines = [];
   // Kamal: "AI chat said cannot compare economy and premium economy". compare: the flights stay as they are, each
   // card and this line show both cabins' prices; version: that cabin beside the trip on the board (same hotels).
   if (a.mode === 'compare' || a.mode === 'version') {
     lines = await cabinCompare(st, cabin, a.legs);
     if (a.mode === 'version') { const v = vsAddCabin(cabin); if (v && v.full) lines.push(VERSION_COPY.full || 'There is no room for another version; drop one first.'); }
-    else redrawMix(null);
-    if (after && a.mode !== 'version') after();
+    else cabinSafe(() => redrawMix(null));
+    if (after && a.mode !== 'version') cabinSafe(after);
     return { note: lines.join(' ') };
   }
   if (!S.result.multi) {
@@ -2797,7 +2834,7 @@ async function cabinFromChat(a, after) {
     const e = cabinEntry(st, cabin);
     // Off the flight step the choice still applies (chooseCabin draws only on it).
     if (st.cabin !== cabin && e && e.status === 'ready' && e.flights.length) { st.cabin = cabin; st.f = cabin === baseCabin(S.brief) ? st.m.pick.flightId : recommendedId(e.flights); }
-    if (st.cabin === cabin) lines = [`${name} shown${price(cabinAll(st).find((x) => x.id === st.f))}.`];
+    if (st.cabin === cabin) lines = [`${name}:${price(cabinAll(st).find((x) => x.id === st.f))} on your flight.`];
     else lines = [e && e.status === 'ready' ? `No ${name.toLowerCase()} fares came back for these dates; your flight stays as it was.` : cabinErrorText(cabin).replace(/ Try again$/, ' Ask me to try again.')];
   } else {
     const idx = Array.isArray(a.legs) ? a.legs.map((k) => st.m.legs.findIndex((l) => l.key === k)).filter((i) => i >= 0) : [];
@@ -2807,11 +2844,12 @@ async function cabinFromChat(a, after) {
       const l = st.m.legs[i];
       const route = `${cityName(l.from)} → ${cityName(l.to)}`;
       if (d.status === 'ready') return `${route}: ${name}${price(legAll(l).find((x) => x.id === st.f[i]))}.`;
+      if (d.status === 'off') return `${route}: ${cabinOffText(cabin)}`;
       if (d.status === 'none') return `${route}: ${noCabinText(cabin, (legCabinEntry(st, i, cabin) || {}).looked)} It stays ${CABIN_TEXT[legCabin(st, i)] || 'as it was'}.`;
       return `${route}: ${cabinErrorText(cabin).replace(/ Try again$/, ' Ask me to try again.')}`;
     });
   }
-  if (after) after();
+  if (after) cabinSafe(after);
   return { note: lines.join(' ') };
 }
 
@@ -2827,7 +2865,7 @@ async function cabinCompare(st, cabin, legKeys) {
   await Promise.all(idx.map(async (i) => {
     if (cabin === baseCabin(S.brief) || cabinFlightsFor(st, i, cabin) || !canLoadCabin()) return;
     const e = i >= 0 ? legCabinEntry(st, i, cabin) : cabinEntry(st, cabin);
-    if (e && e.status === 'loading') return;
+    if (cabinBusy(e)) return;
     await loadCabin(runId, cabin, i >= 0 ? st.m.legs[i] : null, null);
   }));
   if (S.runId !== runId || S.mix !== st) return [];
@@ -2846,11 +2884,11 @@ async function cabinCompare(st, cabin, legKeys) {
     const other = twins.find((t) => t.cabin === cabin);
     if (base && other && base.cabin !== other.cabin) {
       const d = other.flight.total - base.flight.total;
-      return `${route}${twins.map((t) => `${CABIN_TEXT[t.cabin]} ${fmtMoney(t.flight.total)}${t === other ? ` (${d >= 0 ? '+' : '−'}${fmtMoney(Math.abs(d))})` : ''}`).join(' · ')}.`;
+      return `${route}${twins.map((t) => `${CABIN_TEXT[t.cabin]} ${fmtMoney(t.flight.total)}${t === other ? ` (${d >= 0 ? '+' : '−'}${fmtMoney(Math.abs(d))})` : ''}`).join(' · ')}${cabinForN()}.`;
     }
     // Not the same flight in that cabin: its cheapest there.
     const low = list.filter((x) => Number.isFinite(x.total)).sort((x, y) => x.total - y.total)[0];
-    return low ? `${route}${name} from ${fmtMoney(low.total)} (not on this flight).` : `${route}${noCabinText(cabin, looked)}`;
+    return low ? `${route}${name} from ${fmtMoney(low.total)}${cabinForN()} (not on this flight).` : `${route}${noCabinText(cabin, looked)}`;
   });
 }
 
@@ -2893,7 +2931,7 @@ function recommendedId(flights) {
 /** Show a cabin: switch at once when it is known, else load it (one call) and switch when it arrives. */
 async function chooseCabin(st, cabin) {
   const e = cabinEntry(st, cabin);
-  if (e && e.status === 'loading') return;
+  if (cabinBusy(e)) return;
   st.note = null; // roadmap #18: a tap on a cabin answers "tap Business to see its price"
   if (e && e.status === 'ready') {
     if (!e.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(`[data-cabin="${CSS.escape(cabin)}"]`); return; }
@@ -3641,7 +3679,11 @@ function mixHtml() {
     const starCat = starred.length ? [{ key: 'starred', label: 'Your starred hotels', count: starIn.length }] : [];
     const cats = shelves.length || starCat.length ? [...starCat, { key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
     // Shown first, once, when they come with the search; a star given on this step never moves the traveler off the grid.
-    if (!cs.starSeen && (STARS.loaded || starCat.length)) { cs.starSeen = true; if (starCat.length) cs.key = 'starred'; }
+    // UX-4 (M20): a hotel the traveler chose (a reopened trip, their own tap, one a new search kept) opens on its own tab:
+    // the starred tab first only when it holds their pick, or when the pick is still ours.
+    const theirs = Boolean(selIn) && (S.reopened || OP.pickedRefs.has(String(selIn.id)) || OP.keepRefs.has(String(selIn.id)));
+    const pickTab = theirs && !starIn.some((s) => sameHotel(s, selIn)) ? (recPicks.some((p) => sameHotel(p.offer, selIn)) ? 'rec' : (shelves.find((x) => shelfTest(x.key, all, so)(selIn)) || { key: 'rec' }).key) : '';
+    if (!cs.starSeen && (STARS.loaded || starCat.length)) { cs.starSeen = true; if (starCat.length) cs.key = pickTab || 'starred'; }
     if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
     const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
@@ -6047,7 +6089,7 @@ function opDatesPropWidget(box) {
     + `<p class="vcal-key"><span class="vk vk-cur" aria-hidden="true"></span>${esc(leg.current)}<span class="vk vk-prop" aria-hidden="true"></span>${esc(leg.proposed)}<span class="vk vk-fly" aria-hidden="true"></span>the days you fly${isMultiCity(S.brief) ? `<span class="vkc">${esc(`nights: solid ${cityName(S.brief.cities[0].value)}, dashed ${cityName(S.brief.cities[1].value)}`)}</span>` : ''}</p>`
     + `<table class="vcal" role="grid" aria-label="Your trip and the new dates"><thead><tr>${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((x) => `<th scope="col" abbr="${x}">${x}</th>`).join('')}</tr></thead><tbody>${g.weeks.map((w) => `<tr>${w.map(cell).join('')}</tr>`).join('')}</tbody></table>`
     + `<p class="vcal-status" aria-live="polite">${esc(status)}</p>`
-    + `<div class="vcal-acts"><button type="button" class="btn sm" data-vyes="1" data-paid="the search"${OP_VCAL.busy ? ' disabled' : ''}>${esc(yes)} →</button></div></div>`;
+    + `<div class="vcal-acts"><button type="button" class="btn sm" data-vyes="1" data-paid="the search"${OP_VCAL.busy ? ' disabled' : ''}>${esc(yes)} →</button><button type="button" class="btn sm ghost" data-vnot="1">Not now</button></div></div>`;
   const tap = async (date) => {
     if (OP_VCAL.busy) return;
     const had = box.contains(document.activeElement);
@@ -6075,6 +6117,7 @@ function opDatesPropWidget(box) {
     if (t.dataset.vday) { tap(t.dataset.vday); return; }
     if (t.dataset.vpick !== undefined) { OP_VCAL.active = Number(t.dataset.vpick); OP_VCAL.sel = null; OP_VCAL.msg = ''; opDatesPropWidget(box); return; }
     if (t.dataset.vyes) { ACT_GATE.until = 0; askTapYes(yes.replace(/ →$/, '')); }
+    if (t.dataset.vnot) askNotNow(); // UX-4 (M19): the same two answers under every proposal
   };
   box._vkey = (e) => {
     const c = e.target && e.target.closest ? e.target.closest('[data-vday]') : null;
@@ -6944,6 +6987,7 @@ function opStepParts(el) {
 function opDrawSteps(o = {}) {
   const r = S.result;
   if (!r.plans.length) { opPlansSection(opPlansTableHtml(null)); return; }
+  opPicksKeep(); // UX-4: every draw of the steps follows the picks; they go with the run (deduped)
   const before = o.moved ? opStepParts(opSecEl('plans')) : null;
   const held = o.hold ? calmAnchor(opById('opSecs'), OP_ANCHORS, opPinned()) : null;
   const el = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your picks</h2>${opFoldsHtml()}<div id="mixWrap">${mixHtml()}</div>`);
@@ -7879,6 +7923,41 @@ function opRouteNow() {
 }
 
 /** A saved trip or share link: results or the chosen plan from the store, no search, the default arrangement (AC-N16). */
+/**
+ * UX-4 (Kamal, live: "reopening a saved trip from Your trips changed my hotel selections"): the picks go with the run to
+ * the store (owner-only, lib/picks.ts), so Your trips, a link, a reload or another device opens with exactly them.
+ */
+const PICKS = { last: new Map(), ready: new Set() };
+function picksSave(run, pick) {
+  if (!BACKEND || typeof BACKEND.savePicks !== 'function' || S.sample) return;
+  const body = { f: pick.f, s: pick.s, cabin: pick.cabin || null, ...(pick.n ? { n: pick.n } : {}) };
+  const key = JSON.stringify(body);
+  if (PICKS.last.get(run) === key) return;
+  PICKS.last.set(run, key);
+  Promise.resolve().then(() => BACKEND.savePicks(run, body)).catch(() => null); // one write per change of picks (deduped above)
+}
+/** UX-4: the picks on screen, kept with the run (a link's note pending or a sample trip: not kept). */
+function opPicksKeep() {
+  // A trip from the store whose kept picks weren't read (offline, slow): only the traveler's own taps are kept, so ours
+  // never overwrite theirs.
+  if (S.reopened && S.runId && !PICKS.ready.has(S.runId) && !OP.pickedRefs.size) return;
+  try { if (S.runId && S.result && S.mix && S.mix.for === S.result && !S.mix.note) picksSave(S.runId, { ...pickOf(S.mix), cabin: S.mix.cabin || null }); } catch { /* a convenience */ }
+}
+/** A trip opening from the store: its kept picks (at most 1.5 s), put where restorePlace finds them (a link's pick wins). */
+async function picksPreload(run, hash) {
+  if (!run || !BACKEND || typeof BACKEND.loadPicks !== 'function' || parseRoute(hash || '').pick) return;
+  let t = 0;
+  let r = null;
+  try { r = await Promise.race([Promise.resolve().then(() => BACKEND.loadPicks(run)), new Promise((res) => { t = setTimeout(() => res(null), 1500); })]); } catch { r = null; }
+  clearTimeout(t);
+  if (r && r.ok) PICKS.ready.add(run);
+  const p = r && r.ok ? r.picks : null;
+  if (!p || !p.f || !p.s) return;
+  PICKS.last.set(run, JSON.stringify({ f: p.f, s: p.s, cabin: p.cabin || null, ...(p.n ? { n: p.n } : {}) }));
+  const was = readPlace(sessionStore(), run) || {};
+  writePlace(sessionStore(), run, { ...was, f: p.f, s: p.s, cabin: p.cabin || was.cabin });
+}
+
 function opOpenTrip(runId, hash) {
   const token = ++S.tripToken;
   clearTimers();
@@ -7905,7 +7984,7 @@ function opOpenTrip(runId, hash) {
     // Compare plans (#97): a version of a trip shares the trip's one conversation (#95), kept with its first run.
     const thread = res.ok && res.run && typeof res.run.version_of === 'string' ? res.run.version_of : runId;
     // Compare plans (#97): the trip's thread and its versions record, read before the trip is drawn (no shift when they come).
-    if (res.ok) { await Promise.all([thread !== runId ? askPull(thread) : null, vsPreload(thread)]); if (token !== S.tripToken || location.hash !== hash) return; }
+    if (res.ok) { await Promise.all([thread !== runId ? askPull(thread) : null, vsPreload(thread), picksPreload(runId, hash)]); if (token !== S.tripToken || location.hash !== hash) return; }
     if (!res.ok) { const m = tripUnavailable(res.reason); const p = opSecEl('plans'); if (p) p.remove(); if (prog) { prog.hidden = true; prog.innerHTML = ''; } if (sum) sum.hidden = true; opSetState('asking'); opStatus(`<p class="opline" role="alert">${esc(m.title)} ${esc(m.message)}</p>`); return; }
     useStoredRun(res.run);
     OP.arr = null; OP.arrKey = ''; OP.filters = null; OP.chosen = null;
@@ -8186,6 +8265,26 @@ function opTrail() {
   OP.trail = [...OP.trail, p].slice(-8);
 }
 
+/** UX-4: the total the pinned bar shows (the plan's, on Your plan), per person, what it covers, and each part's price. */
+function opTotalView() {
+  try {
+    const p = OP.chosen ? currentPlan(OP.chosen) : null;
+    const picks = p ? { flights: (Array.isArray(p.flights) ? p.flights : [p.flight]).filter(Boolean), stays: (Array.isArray(p.stays) ? p.stays : [p.stay]).filter(Boolean) } : vsPicksNow();
+    if (!picks || !picks.flights.length || !picks.stays.length || [...picks.flights, ...picks.stays].some((x) => !Number.isFinite(x.total))) return null;
+    const total = p && Number.isFinite(p.total) ? p.total : [...picks.flights, ...picks.stays].reduce((t, x) => t + x.total, 0);
+    const party = partyCount(S.brief);
+    const legs = S.result.multi ? mixState().m.legs : null;
+    const nn = nightsNow(S.brief);
+    const nights = nn && nn.one ? [nn.one.nights] : nn && nn.two ? nn.two.cities.map((c) => c.nights) : [];
+    const n = nights.reduce((t, x) => t + (x || 0), 0);
+    const parts = [
+      ...picks.flights.map((f, i) => ({ what: legs && legs[i] ? `Flight ${cityName(legs[i].from)} → ${cityName(legs[i].to)}` : 'Flights', price: f.total })),
+      ...picks.stays.map((s, i) => ({ what: `${s.name}${nights[i] ? ` (${nights[i]} nights)` : ''}`, price: s.total })),
+    ];
+    return { total: Math.round(total), total_per_person: party > 1 ? Math.round(total / party) : null, party, covers: `flights + ${n ? `${n} nights ` : ''}hotel${picks.stays.length > 1 ? 's' : ''}, incl. taxes`, parts };
+  } catch { return null; }
+}
+
 /** Where the page is, for the chat (lib/ask/snapshot.ts cleanView → now.where, now.you_can). */
 function opViewInfo() {
   const st = opState();
@@ -8201,6 +8300,9 @@ function opViewInfo() {
   // Where they have been: a place of another trip goes back through that trip (trip_<id>).
   const other = (x) => x.run && x.run !== S.runId;
   out.trail = OP.trail.map((x) => (other(x) ? { place: `trip_${x.run}`, label: `${x.label} of your ${x.trip}` } : { place: x.place, label: x.label }));
+  // UX-4 (Kamal, live: "what's the total?" wasn't answered): the bar's total for the picks on screen, and its parts.
+  const total = st === 'results' || st === 'plan' ? opTotalView() : null;
+  if (total) out.total = total;
   const versions = st === 'results' || st === 'plan' ? vsView() : null; // compare plans (#97)
   if (versions) out.versions = versions;
   // STAR-1: their starred hotels in this trip's cities, and whether each came back priced (so "is my starred hotel available?").
@@ -8528,6 +8630,8 @@ export function opAskHooks() {
     reopenRun(runId) { if (runId) location.hash = plansHash(runId); },
     /** CABIN-2: another cabin on the flights named (one fare check each not priced yet, after their yes). */
     cabin: (a) => cabinFromChat(a, () => opAfterPick('flight', null)),
+    /** UX-4 (M19): a tapped yes in the chat is the traveler's own: the free-press gate never holds what it starts. */
+    tapYes: () => { ACT_GATE.until = 0; },
     /** Undo after a reload (the tab's change list as data): a move goes back to where it was, from the store if need be. */
     revert(change) {
       const r = change && change.revert;

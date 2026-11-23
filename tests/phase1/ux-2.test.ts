@@ -271,7 +271,7 @@ test('Places · "what about Porto too?" compares (a version, no calendar: the da
   assert.equal(cmp.r.body.proposal.dates, undefined, 'the calendar is for new dates only');
   const pc = { name: 'propose_brief_change', input: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: 'Porto', city_nights: [], cabin: 'unchanged', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [], guessed: false, hotel_nights: -1 } };
   const rep = await ask({ message: 'instead of Lisbon, let\'s do Porto', script: [{ tools: [pc] }, { reply: 'Porto instead of Lisbon: search again?', said: 'trip' }] });
-  assert.ok(rep.r.body.proposal && !rep.r.body.proposal.note, 'a replacement (a new trip), not a version');
+  assert.ok(rep.r.body.proposal && !rep.r.body.proposal.versions && /^Replace Lisbon with Porto, same dates \(/.test(rep.r.body.proposal.note || ''), 'a replacement (a new trip), not a version, said plainly (UX-4 H15)');
   assert.match(rep.r.body.proposal.chips.join(' '), /Porto/);
   const unclear = await ask({ message: 'Porto?', script: [{ reply: 'Compare Porto with your Lisbon trip, or replace it?', said: 'none', choices: ['Compare', 'Replace'] }] });
   assert.deepEqual(unclear.r.body.choices, ['Compare', 'Replace'], 'one short question, two reply buttons');

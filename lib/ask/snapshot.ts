@@ -183,7 +183,20 @@ export function cleanTripCheck(t: any): TripCheck | null {
  * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
  */
 export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
-export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[]; starred?: Starred[] };
+export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[]; starred?: Starred[]; total?: BarTotal };
+/**
+ * UX-4 (Kamal, live: "what's the total?" got a note about the hop and "We left out a figure we couldn't check"): the
+ * total the pinned bar shows for the picks on screen, what it covers and each part's price, so the model answers with
+ * the page's own figures and the facts check counts them as vouched (they are the page's, computed by code).
+ */
+export type BarTotal = { total: number; total_per_person: number | null; party: number; covers: string; parts: { what: string; price: number }[] };
+export function cleanTotal(t: any): BarTotal | null {
+  const money = (n: any) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n < 1_000_000 ? Math.round(n * 100) / 100 : null);
+  if (!t || typeof t !== 'object' || money(t.total) === null) return null;
+  const str = (v: any, max: number) => (typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const parts = Array.isArray(t.parts) ? t.parts.slice(0, 6).map((x: any) => ({ what: str(x && x.what, 60), price: money(x && x.price) })).filter((x: any) => x.what && x.price !== null) : [];
+  return { total: money(t.total) as number, total_per_person: money(t.total_per_person), party: Number.isInteger(t.party) && t.party > 0 && t.party < 10 ? t.party : 1, covers: str(t.covers, 120), parts: parts as { what: string; price: number }[] };
+}
 /** STAR-1: one of the traveler's starred hotels in this trip's cities, and whether it came back priced (the page's figure). */
 export type Starred = { name: string; city: string; in_results: boolean; price?: number };
 export function cleanStarred(v: any): Starred[] {
@@ -229,7 +242,8 @@ export function cleanView(v: any): View | null {
   const versions = cleanVersionsView(v.versions);
   const stays = ['results', 'plan'].includes(v.state) ? cleanStays(v.stays) : [];
   const starred = ['results', 'plan'].includes(v.state) ? cleanStarred(v.starred) : [];
-  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}), ...(starred.length ? { starred } : {}) };
+  const total = ['results', 'plan'].includes(v.state) ? cleanTotal(v.total) : null;
+  return { ...(total ? { total } : {}), state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}), ...(starred.length ? { starred } : {}) };
 }
 
 /** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
@@ -447,7 +461,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
+export function askSnapshot(o: { total?: BarTotal | null; starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -478,6 +492,8 @@ export function askSnapshot(o: { starred?: Starred[] | null; waiting?: { label: 
       waiting_for_yes: o.waiting && o.waiting.length ? o.waiting.map((w) => clean({ label: w.label, sub: w.sub, dates: `${w.start} to ${w.end}` })) : null,
       // STAR-1: their starred hotels in this trip's cities: which came back priced for these dates (the page's figures).
       starred_hotels: o.starred && o.starred.length ? o.starred : null,
+      // UX-4: "what's the total?" = this, the pinned bar's figure for the picks on screen (per person, what it covers, each part).
+      your_total: o.total || null,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
       brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,

@@ -220,7 +220,7 @@ export function neutralTitle(g, kind) {
  * AI-6c: the one calm line a flight grid says when a nonstop was wished (the traveler's toggle, or a group the
  * arrangement asked for) and none of its flights is one: from the flights themselves, said once above the grid,
  * instead of a title that reads as if there were nonstops above it. offers: the grid's flights (priced);
- * o: { wished, missed: drawStep's missed bases, leg: true on a 2-city trip's one-way leg }. → '' or the line.
+ * o: { wished, missed: drawStep's missed bases, leg: true on a 2-city trip's one-way leg, hard: "Nonstop only" }. → '' or the line.
  */
 export function nonstopLine(offers, o = {}) {
   const list = (offers || []).filter((f) => f && Number.isFinite(f.total));
@@ -229,8 +229,11 @@ export function nonstopLine(offers, o = {}) {
   const stopsOf = (d) => (Array.isArray(d.layovers) ? d.layovers.length : Array.isArray(d.segments) ? Math.max(0, d.segments.length - 1) : 0);
   const both = (f) => (Number.isFinite(f.stops_max) ? f.stops_max === 0 : dirs(f).every((d) => stopsOf(d) === 0));
   if (list.some(both)) return '';
-  if (o.leg) return 'No nonstop on this leg';
-  return list.some((f) => dirs(f).some((d) => stopsOf(d) === 0)) ? 'No nonstop both ways' : 'No nonstop on this route';
+  const base = o.leg ? 'No nonstop on this leg' : list.some((f) => dirs(f).some((d) => stopsOf(d) === 0)) ? 'No nonstop both ways' : 'No nonstop on this route';
+  // STOPS-1: they said "Nonstop only" and none exists: say so plainly, and that the cards are the best with a stop (never a dead end).
+  if (!o.hard) return base;
+  const fewest = Math.min(...list.map((f) => (Number.isFinite(f.stops_max) ? f.stops_max : Math.max(...dirs(f).map(stopsOf)))));
+  return `${base}, so here are the best ${fewest === 1 ? '1-stop' : 'connecting'} flights`;
 }
 
 /**

@@ -40,7 +40,7 @@ import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
-import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
+import { buildEvidence, checkParts, hasOfferFigure, tripClaimGap } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
 export const ASK_MAX_TOKENS = 1200;
@@ -264,6 +264,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   let toolCalls = 0;
   let reply: ReturnType<typeof readReply> = null;
   let failure = '';
+  let shapeNudged = false; // SWAP-1: a reply describing another trip than the page's is retried once
   let placeNudged = false; // UX-3 (H12): a reply about a place with no tool behind it is retried once with the tool
 
   const call = async (req: any): Promise<any> => {
@@ -379,6 +380,21 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         const q = await placeQuestion(ctx, { destination_city: place });
         log.tools.push('versions');
         reply = { parts: [{ text: 'error' in q ? q.say : q.question, source: 'trip' }], cites: [], change_said: 'none' };
+      }
+      // SWAP-1: a reply that says the page shows a trip it doesn't (two cities on a one-city trip, another order) gets one
+      // more try with what is actually there; then code says it and offers the fix. Not when this message changed the trip.
+      const shown = onePage && reply && !ctx.proposal && !ctx.actions.some((a: any) => a.type === 'brief') ? tripClaimGap((reply.parts || []).map((p: any) => p.text).join(' '), ctx.brief, deps.data.places) : '';
+      if (shown) {
+        log.unbacked = (log.unbacked || 0) + 1;
+        if (!shapeNudged && round + 1 < ASK_MAX_ROUNDS && now() - started <= totalMs - roundMs) {
+          shapeNudged = true;
+          const note = `Your reply describes a trip the page doesn't have. The trip on the page is: ${shown} (brief.trip). Write your reply afresh: say plainly what the page shows and, if they want something else, offer the fix (propose_brief_change; both cities in a new order = cities). Never mention this note.`;
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: [replyUse ? { type: 'tool_result', tool_use_id: replyUse.id, is_error: true, content: note } : { type: 'text', text: note }] });
+          reply = null;
+          continue;
+        }
+        reply = { parts: [{ text: `The trip on the page is ${shown}. Tell me the cities in the order you want and I'll set it up.`, source: 'trip' }], cites: [], change_said: 'none' };
       }
       break;
     }

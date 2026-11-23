@@ -110,6 +110,7 @@ export function askTools(o: { onePage?: boolean } = {}) {
         children_mode: { type: 'string', enum: ['unchanged', 'set', 'add', 'none'], description: 'set = these are all the children; add = add them to the children already on the trip; none = no children; unchanged.' },
         origin_city: str('The city they now fly from, as they named it. "" = unchanged.'),
         destination_city: str('The one city they now go to, as they named it. "" = unchanged (never restate the trip). On a 2-city trip, its first city changes nothing (to keep only it, add its nights alone: city_nights [7]); the second city or another makes that the one destination.'),
+        ...(one ? { cities: { type: 'array', description: 'Both cities of a 2-city trip in a new order (e.g. ["Porto", "Lisbon"]), never destination_city. [] = unchanged.', items: { type: 'string' } } } : {}), // SWAP-1
         city_nights: { type: 'array', description: 'For a 2-city trip: nights in each city, in trip order (e.g. [4, 3]). [] = unchanged.', items: { type: 'integer' } },
         between_mode: { type: 'string', enum: ['unchanged', 'flight', 'ground', 'self'], description: 'For a 2-city trip: how they get from the first city to the second: flight, ground (train, bus, car) or self (their own way).' },
         cabin: { type: 'string', enum: [...ASK_CABINS], description: 'The cabin they now want.' },

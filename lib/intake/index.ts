@@ -353,6 +353,7 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   applyPrefsReading(b, r, places, opts.config);
   softNonstopStaysSoft(b);
   applyQuestionsReading(b, r, opts.text);
+  b.reader = 'claude'; // STOPS-1: the trip check's stops question is asked on an AI reading (the keyword fallback asks as before, AQ3)
   return finishBrief(b, places);
 }
 

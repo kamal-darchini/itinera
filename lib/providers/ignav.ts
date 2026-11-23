@@ -175,7 +175,8 @@ async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?:
  * percent dearer never came back; asked with max_stops 0 the same route has 13 (UA, AA, BA, IB…). When the traveler wants
  * nonstops (the reading's nonstop wish, firm or soft) and the first answer has none, one more call asks for them only.
  */
-export const wantsNonstop = (brief: Brief) => Boolean((brief as any)?.toggles?.nonstop_only?.on);
+// STOPS-1: also a stops limit of 0 from their words (prefs.max_stops). "Any is fine" (toggle off) -> no extra call.
+export const wantsNonstop = (brief: Brief) => Boolean((brief as any)?.toggles?.nonstop_only?.on || (brief as any)?.prefs?.max_stops?.value === 0);
 const nonstopIt = (it: any) => [it.outbound, it.inbound].filter(Boolean).every((l: any) => Array.isArray(l.segments) && l.segments.length === 1);
 const itKey = (it: any) => [it.outbound, it.inbound].filter(Boolean).map((l: any) => (l.segments || []).map((s: any) => `${s.marketing_carrier_code}${s.flight_number}@${s.departure_time_utc || s.departure_time_local || ''}`).join('>')).join('|');
 async function withNonstops(apiKey: string, brief: Brief, ctx: SourceContext, body: any, leg?: FlightLeg): Promise<any> {

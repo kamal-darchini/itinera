@@ -88,6 +88,8 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   } else delete b.between;
   const out = finishBrief(b, places);
   if (out.unsupported) fail(`not supported: ${out.unsupported}`);
+  // STOPS-1: the stops question belongs to the trip check (a preference, never required for the search).
+  out.questions = out.questions.filter((q: any) => q.ai !== 'stops');
   if (isMultiCity(out) && out.questions.length) fail('answer the questions about the two cities first');
   return out;
 }

@@ -529,7 +529,23 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const k = city(input.origin_city);
       if (k !== b.origin?.value) { chips.push(`From ${cityName(places, b.origin?.value)} → ${cityName(places, k)}`); apply('origin', k); }
     }
-    if (typeof input.destination_city === 'string' && input.destination_city.trim()) {
+    // SWAP-1 (Kamal, live: "Porto first, then Lisbon" on a Lisbon + Porto trip became a Porto-only search): both cities
+    // in trip order are one change that keeps the two cities, each with its own nights, and the same dates.
+    const pairIn = Array.isArray(input.cities) ? input.cities.filter((w: any) => typeof w === 'string' && w.trim()) : [];
+    if (pairIn.length) {
+      if (pairIn.length !== 2) throw new Error('Name both cities in trip order (cities: two names); for one place use destination_city.');
+      const keys = pairIn.map(city);
+      if (keys[0] === keys[1]) throw new Error('The two cities must differ.');
+      const cur = Array.isArray(b.cities) ? b.cities : null;
+      if (!cur || cur.map((x: any) => x.value).join('>') !== keys.join('>')) {
+        const nightsOf = (k: string) => { const x = cur && cur.find((y: any) => y.value === k); return x && Number.isInteger(x.nights) ? x.nights : null; };
+        const was = cur ? cur.map((x: any) => `${cityName(places, x.value)}${Number.isInteger(x.nights) ? ` (${x.nights})` : ''}`).join(' then ') : cityName(places, b.destination?.value);
+        const next = keys.map((k: string) => ({ value: k, nights: nightsOf(k) }));
+        chips.push(`${was} → ${next.map((x: any) => `${cityName(places, x.value)}${Number.isInteger(x.nights) ? ` (${x.nights})` : ''}`).join(' then ')}`);
+        apply('cities', next);
+      }
+    }
+    if (!pairIn.length && typeof input.destination_city === 'string' && input.destination_city.trim()) {
       const k = city(input.destination_city);
       // PL follow-up to AI-6 (b): on a 2-city trip, naming its first city restates the trip, it doesn't drop the
       // second (live: "To Lisbon → Lisbon" made Lisbon + Porto a Lisbon-only trip, twice). Keeping only the first city

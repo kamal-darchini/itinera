@@ -3660,7 +3660,7 @@ function mixHtml() {
     // flights: one calm line from the flights themselves, once above the grid (never a title that implies nonstops above).
     const offerable = all.filter(opOkOffer);
     const tgN = S.brief.toggles && S.brief.toggles.nonstop_only;
-    const noNonstop = ONE ? nonstopLine(offerable.length ? offerable : all, { wished: Boolean(tgN && tgN.on), missed: OP.stepMissed[opScopeOf(name)] || [], leg: Boolean(r.multi) }) : '';
+    const noNonstop = ONE ? nonstopLine(offerable.length ? offerable : all, { wished: Boolean(tgN && tgN.on), hard: Boolean(tgN && tgN.on && tgN.strength !== 'soft' && (tgN.mark !== 'inferred' || tgN.strength === 'hard')), missed: OP.stepMissed[opScopeOf(name)] || [], leg: Boolean(r.multi) }) : '';
     const onPage = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) : picks;
     const trades = flightTrades(onPage); // backlog 5: each card against the cheapest of these
     const one = (p, look = null) => flightCardHtml(flightCard(p.offer, c), name, p.offer.id === sel.id, labels(p.offer), n, p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);

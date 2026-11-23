@@ -39,14 +39,14 @@ test('AC93d / AC94 (Claude): the template carries the meaning; nights per city a
   const a = await claude(TEXT, { cities: cities(4, 3), between_mode: 'flight', between_said: 'fly between' });
   assert.equal(a.source, 'claude');
   assert.deepEqual(a.brief.cities.map((c: any) => [c.value, c.nights, c.mark]), [['lisbon', 4, 'read'], ['porto', 3, 'read']]);
-  assert.deepEqual([a.brief.between[0].mode, a.brief.between[0].mark, a.brief.questions.length], ['flight', 'read', 0]);
+  assert.deepEqual([a.brief.between[0].mode, a.brief.between[0].mark, a.brief.questions.filter((q: any) => q.ai !== 'stops').length], ['flight', 'read', 0]);
   for (const [mode, said] of [['ground', 'take the train between'], ['ground', "we'll drive"], ['self', "we'll make our own way to Porto"]]) {
     const r = await claude(TEXT, { cities: cities(4, 3), between_mode: mode, between_said: said });
     assert.deepEqual([r.brief.between[0].mode, r.brief.between[0].said], [mode, said]);
   }
   // Not said → the question, never a mode; "-1" nights → the nights question.
   const ask = await claude('Seattle to Lisbon then Porto, Mar 3 – 10, 2 adults', { cities: cities(-1, -1), between_mode: 'none', between_said: '' });
-  assert.deepEqual(ask.brief.questions.map((q: any) => q.id), ['city_nights', 'between']);
+  assert.deepEqual(ask.brief.questions.map((q: any) => q.id), ['city_nights', 'between', 'ai:stops']);
   assert.equal(ask.brief.between[0].mode, null);
 });
 

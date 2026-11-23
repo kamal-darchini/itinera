@@ -8,7 +8,7 @@ import { readTrip } from '../../lib/intake/index.ts';
 import { buildRequest } from '../../lib/intake/haiku.ts';
 import { QUESTION_IDS } from '../../lib/intake/schema.ts';
 import { validateBrief } from '../../lib/validate.ts';
-import { parseTrip, setBriefField, answerAiQuestion, tripNeedsCheck } from '../../src/intake/parse.js';
+import { parseTrip, setBriefField, answerAiQuestion, tripNeedsCheck, finishBrief } from '../../src/intake/parse.js';
 import { prefChips, prefMenuItems } from '../../src/curation/prefs.js';
 import { reapplySet, briefForSearch } from '../../src/ui/app.js';
 import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
@@ -26,7 +26,7 @@ function wire(): any {
   };
 }
 
-async function read(text: string, change: (r: any) => void = () => {}, settings = liveSettings()) {
+async function read(text: string, change: (r: any) => void = () => {}, settings = liveSettings(), keepStops = false) {
   const { budget } = budgetFor(settings);
   const f = fakeFetch([{ match: () => true, respond: () => {
     const b = recorded('anthropic-intake.json');
@@ -35,6 +35,8 @@ async function read(text: string, change: (r: any) => void = () => {}, settings 
     return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
   } }]);
   const out = await readTrip(text, TODAY, { settings, budget, fetch: f.fn as any, places: data.places, config: data.config });
+  // STOPS-1: these tests are about the model's questions; the stops question is answered here (tests/phase1/stops-1.test.ts asks it).
+  if (out.source === 'claude' && !keepStops) out.brief = finishBrief({ ...out.brief, ai_answered: [...(out.brief.ai_answered || []), 'stops'] }, data.places);
   return { ...out, calls: f.calls.length };
 }
 const places = data.places;

@@ -78,6 +78,15 @@ export function hotelFacts(s: any, tags: string[] = []) {
  * overnight flight out takes one): `stays` from the page (one per city, in trip order) replace the brief's nights,
  * and the nights asked stay beside them only where they differ (asked_nights), so the chat says the page's number.
  */
+/** SWAP-1: the trip on the page in plain words, from the brief (code-made): "Lisbon (4 nights) then Porto (3 nights)" or "Porto only (7 nights)". */
+export function tripShape(brief: any, places: any): string {
+  if (!brief || typeof brief !== 'object') return '';
+  const name = (k: any) => String(places?.cities?.[k]?.name || k || '');
+  const n = (x: any) => (Number.isInteger(x) ? ` (${x} night${x === 1 ? '' : 's'})` : '');
+  if (Array.isArray(brief.cities) && brief.cities.length > 1) return brief.cities.map((c: any) => `${name(c.value)}${n(c.nights)}`).join(' then ');
+  return brief.destination && brief.destination.value ? `${name(brief.destination.value)} only${n(brief.dates && brief.dates.nights)}` : '';
+}
+
 export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
   if (!b || typeof b !== 'object') return null;
   const city = (f: any) => {
@@ -91,6 +100,8 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
   const shown = stays && stays.length === (multi ? b.cities.length : 1) ? stays : null;
   const hotel = shown ? shown.reduce((t, x) => t + x.nights, 0) : null;
   return clean({
+    // SWAP-1: the trip on the page in plain words (cities in order, with nights), so a reply never claims another one.
+    trip: str(tripShape(b, places), 120) || null,
     from: city(b.origin), to: city(b.destination),
     cities: multi ? b.cities.map((c: any, i: number) => clean({ key: str(c.value, 40), nights: shown ? shown[i].nights : fin(c.nights), hotel_dates: shown ? `${shown[i].check_in} to ${shown[i].check_out}` : null, asked_nights: shown && fin(c.nights) !== null && fin(c.nights) !== shown[i].nights ? fin(c.nights) : null })) : null,
     dates: d.start ? clean({ start: str(d.start, 10), end: str(d.end, 10), nights: hotel ?? fin(d.nights), ...(shown ? { nights_are: 'hotel nights, as the page shows them', land: shown[0].check_in } : {}), mark: mark(d.mark), window: d.window ? clean({ from: str(d.window.from || d.window.start, 10), to: str(d.window.to || d.window.end, 10) }) : null }) : null,

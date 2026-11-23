@@ -872,6 +872,9 @@ export function briefQuestions(brief, places) {
   }
   // Loop 7/8 (R46–R47, R54): the nights split, then how to get between the cities: after where, when and who.
   q.push(...multiCityQuestions(brief, places));
+  // STOPS-1: how many stops is fine, after where, when and who.
+  const stops = stopsQuestion(brief);
+  if (stops) q.push(stops);
   return mergeAiQuestions(q.slice(0, 3), brief);
 }
 
@@ -967,6 +970,26 @@ export function mergeAiQuestions(code, brief) {
     if (options) out.push({ id: `ai:${item.id}`, ai: item.id, text: item.ask || AI_ASK[item.id], kind: 'choice', options });
   }
   return out.slice(0, 3);
+}
+
+// ---- STOPS-1 (Kamal: "nonstop is very important. let's ask the user at the beginning if they have preferences on number of stops") ----
+/**
+ * Settled when their words already said it (#57: the reading's nonstop wish, firm or soft, or a stops limit such as
+ * "one stop is fine"), or they answered (the toggle set by hand, or this question answered). Then it is never asked.
+ */
+export function stopsSettled(brief) {
+  const t = brief.toggles && brief.toggles.nonstop_only;
+  return Boolean((t && (t.on || t.mark === 'set')) || (brief.prefs && brief.prefs.max_stops) || (brief.ai_answered || []).includes('stops'));
+}
+export const STOPS_TEXT = 'Any preference on stops?';
+/** The trip check's stops question: one tap sets the nonstop wish (hard, soft or none); words work through the chat. */
+export function stopsQuestion(brief) {
+  if (brief.reader !== 'claude' || stopsSettled(brief)) return null;
+  return { id: 'ai:stops', ai: 'stops', text: STOPS_TEXT, kind: 'choice', options: [
+    opt('Nonstop only', ['toggle:nonstop_only', { on: true, strength: 'hard' }]),
+    opt('Nonstop if possible', ['toggle:nonstop_only', { on: true, strength: 'soft' }]),
+    opt('Any is fine', ['toggle:nonstop_only', { on: false }]),
+  ] };
 }
 
 /** The traveler picks answer `i` of an AI question: apply it, and don't ask that again. */

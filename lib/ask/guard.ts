@@ -5,6 +5,7 @@
 // This is a check on facts, not a reading of the traveler's words (#57): no meaning is inferred here.
 
 import { hasUnvouchedFact } from '../city-guide.ts';
+import { tripShape } from './snapshot.ts';
 
 export const LEFT_OUT_TEXT = "We left out a figure we couldn't check. Prices and times on this page come from the offers.";
 
@@ -113,4 +114,31 @@ export function checkParts(parts: Part[], ev: Evidence): { parts: Part[]; droppe
   }
   if (dropped) kept.push({ text: LEFT_OUT_TEXT, source: 'missing' });
   return { parts: kept, dropped };
+}
+
+// ---- SWAP-1 (Kamal, live: asked to put Porto first on a Lisbon + Porto trip, the search ran Porto only, and the reply
+// insisted the page showed the plan he asked for) ----
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * A reply that claims a trip shape the page doesn't have: two cities ("both cities") when the trip is one city, or two
+ * cities in an order ("Porto then Lisbon", "Porto → Lisbon", "Porto first") the trip doesn't have. A check of what the
+ * reply asserts against the brief, not a reading of the traveler's words. → '' or the trip actually on the page.
+ */
+export function tripClaimGap(text: string, brief: any, places: any): string {
+  if (!brief || !text) return '';
+  const t = String(text).toLowerCase();
+  const multi = Array.isArray(brief.cities) && brief.cities.length > 1;
+  const trip: string[] = multi ? brief.cities.map((c: any) => c.value) : [brief.destination && brief.destination.value].filter(Boolean);
+  const home = brief.origin && brief.origin.value;
+  const shape = tripShape(brief, places);
+  if (!multi && /\b(both|two|2) cities\b/.test(t)) return shape;
+  const named = Object.entries(places?.cities || {}).map(([k, c]: any) => [k, String(c.name || k).toLowerCase()] as [string, string])
+    .filter(([k, nm]) => k !== home && nm.length > 2 && t.includes(nm));
+  for (const [ka, a] of named) for (const [kb, b] of named) {
+    if (ka === kb) continue;
+    if (!new RegExp(`\\b${escRe(a)}\\s*(?:,?\\s*(?:and )?then|→|->|,? followed by|first,? then)\\s*${escRe(b)}\\b`).test(t)) continue;
+    if (!(multi && trip[0] === ka && trip[1] === kb)) return shape;
+  }
+  for (const [k, nm] of named) if (new RegExp(`\\b${escRe(nm)} first\\b`).test(t) && !(multi && trip[0] === k)) return shape;
+  return '';
 }

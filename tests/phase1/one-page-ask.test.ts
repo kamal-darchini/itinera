@@ -99,7 +99,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // UX-2 adds keep_waiting, "the week after", hotel_nights (#101), versions of another place (cities, origin_city) and lines 9, 13 and 14 (~400 tokens, cached: ≈ $0.00004 a message).
   // CABIN-2 adds cabin_fares (switch, compare, a version; ~220 tokens, cached).
   // UX-3 (H12) adds versions place, the reply's place_asked and line 13's place words (~70 tokens, cached).
-  assert.ok(extra <= 4580, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // SWAP-1 adds propose_brief_change cities (a 2-city trip in a new order; ~60 tokens, cached).
+  assert.ok(extra <= 4650, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

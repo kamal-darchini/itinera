@@ -176,6 +176,8 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   // Compare plans (#97): the versions tool adds (a proposal, then a search), opens, chooses or drops a version.
   if (said === 'version') return types.has('versions') || proposed;
   if (types.has('versions') && ['show', 'go', 'choose', 'search'].includes(said)) return true;
+  // DISCOVER-1: ideas drawn as versions on the board are a view (show), versions, or the start of planning.
+  if (types.has('discover') && ['show', 'version', 'plan'].includes(said)) return true;
   // CABIN-2: another cabin shown on the flights (free, or the fare checks after their yes) is a pick, a view or a check.
   if (types.has('cabin') && ['choose', 'show', 'search', 'trip', 'act'].includes(said)) return true;
   // act is the catch-all: a reply may name what the control did (moved, chose, showed) when act did it.

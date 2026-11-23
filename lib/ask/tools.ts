@@ -19,6 +19,7 @@ import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, type Learned } from '../places-learned.ts';
+import { discover, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
 import type { Settings } from '../settings.ts';
@@ -63,7 +64,9 @@ export type AskAction =
   | { type: 'versions'; what: string; do: 'add' | 'board' | 'close' | 'choose' | 'remove'; version?: string; rows?: string[]; add?: VersionAdd[]; proposal_id?: string }
   // CABIN-2: the flights named shown in another cabin, as the page's cabin control does (a fare check per flight
   // not priced yet, only after their typed yes: run_search; free when every one is priced). legs [] on 1 city.
-  | { type: 'cabin'; what: string; cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version'; proposal_id?: string };
+  | { type: 'cabin'; what: string; cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version'; proposal_id?: string }
+  // DISCOVER-1: places suggested for their words, as versions on the board (free; a pick fills the brief).
+  | { type: 'discover'; what: string; ideas: any };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem; retry?: boolean };
 /** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
@@ -169,6 +172,7 @@ export const TOOL_LABELS: Record<string, string> = {
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
   show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…', act: 'Doing it on the page…',
   arrange: 'Arranging the page…', versions: 'Lining up the versions…', cabin_fares: 'Checking the cabins…',
+  discover: 'Finding places that fit…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -1485,6 +1489,69 @@ function shareTool(c: ToolCtx, input: any): ToolOut {
 }
 
 /** Run one tool call. Unknown tools are refused. Never throws. */
+const DISCOVER_SAY: Record<string, string> = {
+  llm_cap: 'Ideas are paused for today (the AI budget is used up). Say so in one plain sentence; a trip to a place they name still works.',
+  paused: 'Live lookups are off right now, so no ideas can be checked. Say so plainly.',
+  unavailable: 'Ideas are unavailable right now. Say so plainly.',
+  no_home: 'We could not place where they fly from. Ask which city (with its country), in one short question.',
+};
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const plainText = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+
+/**
+ * DISCOVER-1 (docs/specs/discover.md): places for their words. The model read the words (#57); lib/discover.ts
+ * asks Haiku for the places, checks each one and fills every number. The page draws them as versions on the board.
+ */
+async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.discover;
+  const words = plainText(input.words, 600);
+  if (!words) return err('Copy what they want (their words) into words.', label);
+  const home = c.view && c.view.home ? c.view.home : null;
+  const from = plainText(input.from_city, 60) || (home ? home.name : '');
+  if (!from) return err('Ask where they fly from, in one short question; nothing is suggested yet.', label);
+  const fromSaid = input.from_said === true || !home || from.toLowerCase() !== home.name.toLowerCase();
+  const shown = c.view && c.view.ideas ? c.view.ideas.names : [];
+  const more = input.more === true && shown.length > 0;
+  const drop = more && Array.isArray(input.drop) ? input.drop.filter((x: any) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()) : [];
+  const kept = shown.filter((x) => !drop.includes(x.toLowerCase()));
+  const n = more ? Math.min(DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX - kept.length) : DISCOVER_PER_ROUND;
+  if (n <= 0) return err(`The board holds ${DISCOVER_SHOWN_MAX}: ask which of ${shown.join(', ')} to let go, then call discover more with drop.`, label);
+  const start = typeof input.start === 'string' && DAY_RE.test(input.start) ? input.start : '';
+  const end = start && typeof input.end === 'string' && DAY_RE.test(input.end) && input.end > start ? input.end : '';
+  // Code checks the month is possible: live, "in March" (read in November) came as last March; it is the next one.
+  const thisMonth = new Date(c.now ? c.now() : Date.now()).toISOString().slice(0, 7);
+  let month = typeof input.month === 'string' && MONTH_RE.test(input.month) ? input.month : start ? start.slice(0, 7) : '';
+  while (month && month < thisMonth) month = `${Number(month.slice(0, 4)) + 1}${month.slice(4)}`;
+  const nights = Number.isInteger(input.nights) && input.nights > 0 && input.nights <= 60 ? input.nights : end ? Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) : -1;
+  const adults = Number.isInteger(input.adults) && input.adults > 0 && input.adults <= 9 ? input.adults : -1;
+  const children = Array.isArray(input.children_ages) ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : [];
+  const drive = typeof input.drive_limit_h === 'number' && input.drive_limit_h > 0 && input.drive_limit_h <= 12 ? input.drive_limit_h : null;
+  const driveSaid = plainText(input.drive_said, 120);
+  // Kamal (2026-11-23): ask how comfortable they are driving from the airport; the AI turns the answer into the limit.
+  if (!more && drive === null && !driveSaid) return err(`Nothing is suggested yet. Ask first, in one short question: how far they are happy to drive from the airport${nights < 0 && !end ? ', how long' : ''}${!month && !start ? ', when' : ''}${adults < 0 ? ', who is going' : ''}${!fromSaid ? `, and "From ${from}?"` : ''}.`, label);
+  const at = c.now ? c.now() : Date.now();
+  const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10) },
+    { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
+  if ('error' in out) return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label);
+  if (out.haiku) c.log.push({ name: 'discover_read', ok: true, paid: 'anthropic' });
+  if (out.learned) {
+    const was = c.learned || { cities: {}, airports: {} };
+    c.learned = { cities: { ...was.cities, ...out.learned.cities }, airports: { ...was.airports, ...out.learned.airports }, ...(out.learned.entry || was.entry ? { entry: { ...(was.entry || {}), ...(out.learned.entry || {}) } } : {}) };
+  }
+  if (!out.cards.length) return err('None of the places we thought of passed our checks (a real place with an airport within their drive). Say so plainly, and ask whether a longer drive is fine or how else to describe it.', label);
+  c.placeTool = true;
+  const id = more && c.view && c.view.ideas ? c.view.ideas.id : randomUUID();
+  c.actions.push({ type: 'discover', what: more ? 'More ideas' : 'Ideas for your trip', ideas: {
+    id, more, drop: more ? shown.filter((x) => drop.includes(x.toLowerCase())) : [], words, from: { ...out.from, said: fromSaid }, month, start, end, nights, adults, children, drive_limit_h: drive, drive_said: driveSaid, cards: out.cards,
+  } });
+  return { label, content: {
+    ideas: out.cards.map((x) => ({ name: x.name, area: x.area, country: x.country_name, kind: x.kind, why: x.why })),
+    dropped_by_checks: out.dropped, from: out.from.name, home_assumed: !fromSaid,
+    note: `The page shows each place, its why and code's travel and flight numbers. Reply in 1-2 short sentences with only the main trade-off between them (don't describe them one by one), no prices, times or distances.${!fromSaid ? ` End by checking the home: "From ${out.from.name}?"` : ''} Nothing is searched until they pick one and say yes.`,
+  } };
+}
+
 export async function runTool(name: string, input: any, c: ToolCtx): Promise<ToolOut> {
   const inp = input && typeof input === 'object' ? input : {};
   let out: ToolOut;
@@ -1507,6 +1574,7 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'arrange') out = arrangeTool(c, inp);
     else if (name === 'versions') out = await versionsTool(c, inp);
     else if (name === 'cabin_fares') out = await cabinFaresTool(c, inp);
+    else if (name === 'discover') out = await discoverTool(c, inp);
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

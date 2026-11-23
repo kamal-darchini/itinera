@@ -12,6 +12,7 @@
 import { fmtMoney, fmtDateRange, fmtAge, nightsBetween } from '../curation/time.js';
 import { pricesCheckedLine } from './share.js';
 import { pwTripWords } from '../curation/price-watch.js';
+import { cleanIdeas } from './discover.js';
 
 export const TRIPS_KEY = 'itinera-trips';
 export const TRIPS_MAX = 10;
@@ -67,6 +68,10 @@ export function cleanTrip(raw) {
     if (tpText(v.label)) t.versions.label = v.label.slice(0, 40);
     if (tpFinite(v.total) && v.total >= 0) t.versions.total = Math.round(v.total);
   }
+  // DISCOVER-1: where the trip flew from (the next discovery assumes it, and asks), and a discovery kept whole.
+  if (typeof raw.from === 'string' && /^[a-z0-9_]{2,40}$/.test(raw.from)) t.from = raw.from;
+  const ideas = raw.ideas ? cleanIdeas(raw.ideas) : null;
+  if (ideas && ideas.id === t.run_id) t.ideas = ideas;
   return t;
 }
 
@@ -236,6 +241,7 @@ export function resolvePick(result, chosen) {
  */
 export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change, summary }) {
   const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
+  if (brief && brief.origin && typeof brief.origin.value === 'string') e.from = brief.origin.value;
   const sum = cleanSummary((summary || []).map((x) => ({ t: x && x.text, s: x && x.state })));
   if (sum) e.sum = sum;
   if (change && tpFinite(change.delta)) e.change = { delta: change.delta };
@@ -264,6 +270,7 @@ export function tripMeta(t, nowMs) {
   const checked = checkedAgo(t.checked_at, nowMs);
   const moved = t.change ? pwTripWords(t.change.delta) : '';
   // Compare plans (#97): "3 versions · Sep 28 – Oct 5 chosen · $2,286 · Prices checked 2 h ago".
+  if (t.ideas) return [tpPlural(t.ideas.cards.length, 'idea'), t.ideas.cards.map((c) => c.name).join(', ')].join(' · ');
   if (t.versions) return [`${t.versions.n} versions`, t.versions.label ? `${t.versions.label} chosen` : '', tpFinite(t.versions.total) ? fmtMoney(t.versions.total) : '', checked].filter(Boolean).join(' · ');
   return [
     tpFinite(t.cheapest) ? `From ${fmtMoney(t.cheapest)}` : '',

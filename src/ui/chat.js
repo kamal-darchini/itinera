@@ -743,6 +743,8 @@ async function askApply(actions, c) {
       else if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
     else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true);
+    // DISCOVER-1: places for their words, drawn as versions on the board (free; a pick fills the brief).
+    else if (a.type === 'discover' && a.ideas && ASK.hooks.discover) ASK.hooks.discover(a.ideas);
     // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).
     else if (a.type === 'versions' && ASK.hooks.versions) {
       let r = ASK.hooks.versions(a) || {};

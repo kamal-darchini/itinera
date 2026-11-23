@@ -36,7 +36,8 @@ export const CITY_TIMEOUT_MS = 12_000;
 export const MAX_NEW_CITIES = 3;
 export const LEARNED_DOC = 'places_learned';
 
-export type LearnDeps = { settings: Settings; budget: Budget; fetch: FetchLike; store?: Store | null; data: { places: any; airports: any } };
+/** maxNew: DISCOVER-1 lets one discovery learn up to 5 new places (3 + 2 replacements); every other caller keeps MAX_NEW_CITIES. */
+export type LearnDeps = { settings: Settings; budget: Budget; fetch: FetchLike; store?: Store | null; data: { places: any; airports: any }; maxNew?: number };
 export type Learned = { cities: Record<string, any>; airports: Record<string, any>; entry?: Record<string, EntrySource> };
 
 const AREA = {
@@ -313,7 +314,7 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
   for (const name of todo) {
     const known = knownCity(deps.data.places, name);
     if (known) { keys[lower(name)] = known; continue; }
-    if (!s.searchEnabled || !s.keys.anthropic || looked >= MAX_NEW_CITIES) { failed.push(name); continue; }
+    if (!s.searchEnabled || !s.keys.anthropic || looked >= (deps.maxNew ?? MAX_NEW_CITIES)) { failed.push(name); continue; }
     looked++;
     const fk = lower(name);
     let p = inFlight.get(fk);

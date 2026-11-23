@@ -69,6 +69,7 @@ import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangement
 import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 // Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
 import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, cabinWords, VERSIONS_MAX, VERSION_COPY } from './versions.js';
+import { cleanIdeas, mergeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -5416,6 +5417,16 @@ function noteTripChoice() {
 }
 
 function tripRowHtml(t, now, sel) {
+  // DISCOVER-1: a discovery is one row; it opens on the first page with the same cards (0 calls), nothing to compare.
+  if (t.ideas) {
+    const id = `tr_${t.run_id.slice(0, 8)}`;
+    return `<li class="trow tideas">
+    <span class="tpick" aria-hidden="true"></span>
+    <div class="tmain"><a class="ttl" id="${id}" href="#/" data-dopen="${esc(t.run_id)}">${esc(t.title)}</a>
+      <p class="tmeta">${esc(tripMeta(t, now))}</p></div>
+    <button class="ul trm" type="button" data-trm="${esc(t.run_id)}" data-confirm="${esc(`Remove ${t.title} from Your trips`)}" aria-label="${esc(`Remove ${t.title}`)}">Remove</button>
+  </li>`;
+  }
   const on = sel.includes(t.run_id);
   const full = !on && sel.length >= TRIPS_COMPARE;
   const id = `tr_${t.run_id.slice(0, 8)}`;
@@ -5699,11 +5710,13 @@ function opShell() {
       <p class="ophomenote" id="opHomeNote" hidden></p>
       <div class="opheroslot" id="opHeroSlot"></div>
     </section>
+    <section class="opvers opideas" id="sec-ideas" data-sec="ideas" aria-labelledby="dsTitle" hidden></section>
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
     <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
+    <p class="ophint" id="opIdeasHint" hidden><button type="button" class="ul" id="dsHint">${esc(IDEAS_COPY.hint)}</button></p>
     <div class="opsecs" id="opSecs"></div>
     <div class="opbook" id="opBook" hidden></div>
     <div id="opmain" hidden></div>
@@ -5751,6 +5764,7 @@ function opSetState(st) {
     note.innerHTML = OP.homeNote ? `Your ${esc(OP.homeNote)} is saved in <a href="#/trips">Your trips</a>.` : '';
   }
   opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
+  dsDraw(); // DISCOVER-1: the ideas board and the "Not sure where?" line belong to the first page
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
   if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
 }
@@ -7308,7 +7322,9 @@ function opOnHome(e) {
   const a = e && e.target && e.target.closest ? e.target.closest('#opHome, #vbHome, header.site .mark') : null;
   if (!a || e.defaultPrevented || (e.button && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
+  dsClear(); // a fresh start: the ideas stay in Your trips
   opStartOver({ quiet: true });
+  dsDraw();
 }
 /** Where the steps bar pins: right under the summary line when the summary is pinned (wide screens), else at the top. */
 function opPinOffset() {
@@ -8374,7 +8390,7 @@ function opAfterPick(kind, id) {
 /** The saved trips go_to can open (Your trips, this browser), the trip on the page left out. */
 function opSavedTrips() {
   const day = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(t) : ''; };
-  try { return readTrips(myTripsStore()).filter((t) => t.run_id !== S.runId && !(t.versions && t.versions.open === S.runId)).slice(0, 6).map((t) => ({ id: (t.versions && t.versions.open) || t.run_id, title: t.title, ...(day(t.checked_at) ? { when: `searched ${day(t.checked_at)}` } : {}) })); } catch { return []; }
+  try { return readTrips(myTripsStore()).filter((t) => !t.ideas && t.run_id !== S.runId && !(t.versions && t.versions.open === S.runId)).slice(0, 6).map((t) => ({ id: (t.versions && t.versions.open) || t.run_id, title: t.title, ...(day(t.checked_at) ? { when: `searched ${day(t.checked_at)}` } : {}) })); } catch { return []; }
 }
 
 /** Where the traveler is now, in go_to's words (null while reading, asking or searching). */
@@ -8426,6 +8442,10 @@ function opViewInfo() {
   const st = opState();
   const r = parseRoute(location.hash || '#/');
   const out = { state: st, trips: opSavedTrips(), categories: [] };
+  // DISCOVER-1: where their last trip flew from (assumed by the next discovery, and asked), and the ideas shown.
+  const home = dsHome();
+  if (home) out.home = home;
+  if (st === 'empty' && DS.ideas) out.ideas = ideasView(DS.ideas);
   if (st === 'page') out.page = { trips: 'your_trips', how: 'how_we_pick', about: 'about' }[r.name] || r.name;
   if (OP.prev && OP.prev.runId !== S.runId) out.back_to = { run_id: OP.prev.runId, title: OP.prev.title };
   for (const b of document.querySelectorAll('#mixWrap [data-cat]')) {
@@ -8787,6 +8807,7 @@ export function opAskHooks() {
     go: opGo,
     act: opAct,
     plan: opPlanFromChat,
+    discover: dsTake, // DISCOVER-1: ideas for their words, on the board
     share(as) {
       if (as === 'print') { if (OP.chosen) { try { window.print(); } catch { /* the Share menu still prints */ } } return ''; }
       if (as === 'calendar') { if (OP.chosen) takeAway({ dataset: { ics: OP.chosen } }); return ''; }
@@ -8795,6 +8816,101 @@ export function opAskHooks() {
     mountWidget: opMountWidget,
     lastShown: () => OP.lastShown,
   };
+}
+
+// ---- DISCOVER-1: "where should I go?" (docs/specs/discover.md) -------------------------------------
+// The chat's discover tool sends ideas (places checked by code, every number code's). They sit on the first page
+// as versions: tiles, then Side by side. A tile or "Plan this →" is the pick: the page reads the trip with that
+// place, and today's flow goes on (the trip check, then one yes before the paid search). Kept in Your trips.
+const DS = { ideas: null, board: false };
+const DS_TAB_KEY = 'itinera.ideas.on';
+
+/** Where their last trip flew from: the next discovery assumes it, and asks ("From Seattle?"). */
+function dsHome() {
+  try {
+    for (const t of readTrips(myTripsStore())) {
+      if (t.ideas) continue;
+      if (t.from && DATA.places.cities[t.from]) return { city: t.from, name: cityName(t.from) };
+      const m = /^(.+?) → /.exec(t.title || '');
+      const hit = m ? Object.entries(DATA.places.cities).find(([, c]) => c.name === m[1]) : null;
+      if (hit) return { city: hit[0], name: hit[1].name };
+    }
+  } catch { /* no saved trips: the chat asks where from */ }
+  return null;
+}
+function dsTabSet(id) { try { if (id) sessionStorage.setItem(DS_TAB_KEY, id); else sessionStorage.removeItem(DS_TAB_KEY); } catch { /* blocked storage */ } }
+function dsClear() { DS.ideas = null; DS.board = false; dsTabSet(''); }
+function dsKeep() {
+  if (!DS.ideas) return;
+  try { recordTrip(myTripsStore(), ideasEntry(DS.ideas)); } catch { /* a convenience */ }
+  dsTabSet(DS.ideas.id);
+}
+function dsOpenKept(id) {
+  try { const t = readTrips(myTripsStore()).find((x) => x.run_id === id && x.ideas); if (t) { DS.ideas = t.ideas; DS.board = false; dsTabSet(id); return true; } } catch { /* blocked storage */ }
+  return false;
+}
+function dsRestore() {
+  const h = location.hash || '#/';
+  if (h !== '#/' && h !== '') return;
+  let id = '';
+  try { id = sessionStorage.getItem(DS_TAB_KEY) || ''; } catch { id = ''; }
+  if (id) dsOpenKept(id);
+}
+
+function dsDraw() {
+  const box = opById('sec-ideas');
+  if (!box) return;
+  const empty = opState() === 'empty';
+  const hint = opById('opIdeasHint');
+  if (hint) hint.hidden = !empty || Boolean(DS.ideas);
+  if (!empty || !DS.ideas) { box.hidden = true; box.innerHTML = ''; document.body.classList.remove('opideas'); return; }
+  const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
+  box.hidden = false;
+  box.className = DS.board ? 'opvers opideas vsboard' : 'opvers opideas';
+  box.innerHTML = DS.board ? ideasBoardHtml(DS.ideas, esc) : ideasStripHtml(DS.ideas, esc);
+  document.body.classList.add('opideas');
+  if (focus) { const el = opById(focus === 'dsBoard' ? 'dsClose' : focus === 'dsClose' ? 'dsBoard' : focus); if (el) el.focus({ preventScroll: true }); }
+}
+
+/** The tool's ideas: a first round replaces what was shown, "others?" joins it (the dropped ones go). */
+function dsTake(raw) {
+  const next = cleanIdeas(raw);
+  if (!next) return {};
+  const ideas = raw.more ? mergeIdeas(DS.ideas, { ...next, drop: Array.isArray(raw.drop) ? raw.drop : [] }) : next;
+  const was = DS.ideas;
+  if (opState() !== 'empty') opStartOver({ quiet: true }); // a trip on the page stays in Your trips
+  DS.ideas = ideas;
+  if (ideas.cards.length < 2) DS.board = false;
+  dsKeep();
+  dsDraw();
+  announce(`${ideas.cards.length} ideas: ${ideas.cards.map((c) => c.name).join(', ')}.`);
+  return { undo: () => { DS.ideas = was; dsKeep(); if (!was) dsTabSet(''); dsDraw(); } };
+}
+
+/** The pick: the brief is read from their words with the place filled in; the search waits for their yes. */
+function dsPick(id) {
+  const ideas = DS.ideas;
+  const card = ideas && ideas.cards.find((c) => c.id === id);
+  if (!card) return;
+  const text = pickText(ideas, card);
+  dsClear();
+  askSay(`Planning ${card.name}, ${card.country_name || card.country}. I'll check the trip with you; nothing is searched until you say yes.`);
+  opStartTrip(text, false);
+}
+
+function dsOnClick(e) {
+  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, #dsHint, [data-dopen]') : null;
+  if (!el) return;
+  e.preventDefault();
+  // Your trips: the ideas open on a fresh first page (a trip being planned stays in Your trips), 0 calls.
+  if (el.dataset.dopen) { const id = el.dataset.dopen; opStartOver({ quiet: true }); if (dsOpenKept(id)) dsDraw(); return; }
+  if (el.dataset.dpick) { dsPick(el.dataset.dpick); return; }
+  if (el.id === 'dsBoard' || el.id === 'dsClose') { DS.board = el.id === 'dsBoard'; dsDraw(); return; }
+  const box = opById('askIn');
+  if (!box) return;
+  if (el.id === 'dsFrom') { box.value = IDEAS_COPY.changeWords; box.focus(); try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ } return; }
+  box.setAttribute('placeholder', IDEAS_COPY.hintPlaceholder); // "Not sure where? Describe it."
+  box.focus();
 }
 
 function startOnePage() {
@@ -8806,6 +8922,8 @@ function startOnePage() {
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   document.addEventListener('click', opOnHome); // Kamal (Home): the mark and Home, one fresh start in every state
   document.addEventListener('click', opOnStar); // STAR-1: a star on a card, in its details or in Your trips
+  document.addEventListener('click', dsOnClick); // DISCOVER-1: the ideas board, its pick, and its row in Your trips
+  dsRestore(); // a reload on the first page: the ideas on it come back from the tab (0 calls)
   // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).

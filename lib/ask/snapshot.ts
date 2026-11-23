@@ -194,7 +194,8 @@ export function cleanTripCheck(t: any): TripCheck | null {
  * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
  */
 export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
-export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[]; starred?: Starred[]; total?: BarTotal };
+/** DISCOVER-1: home = where their last trip flew from (assumed, to confirm); ideas = the discovery on the page (names, ≤ 4). */
+export type View = { home?: { city: string; name: string }; ideas?: { id: string; names: string[] }; state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[]; starred?: Starred[]; total?: BarTotal };
 /**
  * UX-4 (Kamal, live: "what's the total?" got a note about the hop and "We left out a figure we couldn't check"): the
  * total the pinned bar shows for the picks on screen, what it covers and each part's price, so the model answers with
@@ -254,7 +255,10 @@ export function cleanView(v: any): View | null {
   const stays = ['results', 'plan'].includes(v.state) ? cleanStays(v.stays) : [];
   const starred = ['results', 'plan'].includes(v.state) ? cleanStarred(v.starred) : [];
   const total = ['results', 'plan'].includes(v.state) ? cleanTotal(v.total) : null;
-  return { ...(total ? { total } : {}), state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}), ...(starred.length ? { starred } : {}) };
+  const home = v.home && typeof v.home === 'object' && /^[a-z0-9_]{2,40}$/.test(String(v.home.city || '')) ? { city: v.home.city, name: text(v.home.name, 60) || v.home.city } : null;
+  const ideas = v.ideas && typeof v.ideas === 'object' && /^[0-9a-f-]{36}$/.test(String(v.ideas.id || '')) && Array.isArray(v.ideas.names)
+    ? { id: v.ideas.id, names: v.ideas.names.map((x: any) => text(x, 60)).filter(Boolean).slice(0, 4) } : null;
+  return { ...(home ? { home } : {}), ...(ideas && ideas.names.length ? { ideas } : {}), ...(total ? { total } : {}), state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}), ...(starred.length ? { starred } : {}) };
 }
 
 /** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
@@ -279,6 +283,8 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
   if (state === 'empty' || state === 'reading') {
     where = state === 'reading' ? 'The page is reading their trip' : `The first page: no trip yet${v && v.back_to ? `; they left their ${v.back_to.title}, which is kept` : ''}`;
     if (state === 'empty') can.push('plan_trip: they want a trip planned (the page reads it and asks what is missing)');
+    if (state === 'empty') can.push(`discover: they describe what they want but no place${v && v.home ? `; home_from_last_trip: ${v.home.name} (assumed: confirm it)` : '; home unknown: ask where they fly from'}`);
+    if (state === 'empty' && v && v.ideas) can.push(`ideas on the page: ${v.ideas.names.join(', ')} (a pick = plan_trip; "others?" = discover more)`);
     for (const x of [back, trips, pages]) if (x) can.push(x);
   } else if (state === 'asking') {
     const open = (o.tripCheck?.open || []).map((q) => q.id);

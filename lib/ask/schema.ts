@@ -255,6 +255,26 @@ function onePageTools() {
       },
     },
     {
+      // DISCOVER-1 (docs/specs/discover.md): "where should I go?". The model reads the words; code checks and numbers.
+      name: 'discover',
+      description: 'Suggest 3 places for what they describe when they name none; code checks each and adds every number; shown side by side. No paid search.',
+      input_schema: obj({
+        words: str('What they want, their words.'),
+        from_city: str('Where from (theirs, else home_from_last_trip).'),
+        from_said: { type: 'boolean', description: 'false = home_from_last_trip, assumed.' },
+        month: str('YYYY-MM or "".'),
+        start: str('YYYY-MM-DD or "".'),
+        end: str('YYYY-MM-DD or "".'),
+        nights: int('-1 = not said.'),
+        adults: int('-1 = not said.'),
+        children_ages: { type: 'array', items: { type: 'integer' } },
+        drive_limit_h: { type: 'number', description: 'Longest drive from the airport they are fine with, read from their words; -1 = not said.' },
+        drive_said: str('Their words on driving, or "".'),
+        more: { type: 'boolean', description: '"Others?": up to 2 fresh ones.' },
+        drop: { type: 'array', items: { type: 'string' }, description: 'With more: shown ideas they let go.' },
+      }),
+    },
+    {
       // Compare plans (decision #97): versions of the trip, side by side.
       name: 'versions',
       description: 'The trip\'s versions (versions). add: new ones beside it, other dates or another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). place: another place, compare or replace unclear: looks it up, gives the question to ask (call it first when another place is named). board: side by side; close; choose: carry on with one; remove: drop one (free).',
@@ -337,14 +357,15 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
   ];
   if (o.onePage === true) {
     lines.splice(lines.length - 2, 0,
-      '7. First decide what their message is (heard). A question gets a real, helpful answer in words, with no tool and no planning (where to go, what a place is like, the usual weather in words); with no trip yet, never ask for dates or where they fly from unless they asked to plan; one short offer at the end is fine ("Want me to plan a trip around that?"). A trip they want planned is plan_trip. For anything to do on the page, now.where says where they are and now.you_can what can be done. When a tool does what they ask (plan, move, change, show), call it first; reply comes after its result.',
+      '7. First decide what their message is (heard). A question gets a real, helpful answer in words, with no tool and no planning (what a place is like, the usual weather in words); with no trip yet, never ask for dates or where they fly from unless they asked to plan; one short offer at the end is fine ("Want me to plan a trip around that?"). A trip they want planned is plan_trip. For anything to do on the page, now.where says where they are and now.you_can what can be done. When a tool does what they ask (plan, move, change, show), call it first; reply comes after its result.',
       '8. The page is one document: page_sections lists its sections in order (with hidden and folded flags) and on_demand the ones you can build. When the traveler wants to see something, use show (it only changes the view) and say the change in one sentence. To narrow results, use filter_current_results, then show to open flights-all or hotels-all. "Undo" or "put it back" is undo_last_change; "reset the page" is show with reset.',
       '9. Before the first search (screen trip) the traveler is answering the trip check (trip_check: open questions, the fields already answered, ready_to_search; never ask an answered field again): settle every open item they answer with one propose_brief_change; if they leave it to us ("you pick"), choose the usual option and set guessed true. The first search starts once nothing is left to settle and they asked to plan or search; if they were only exploring, the page offers a Find plans button; their go-ahead is plan_trip with ready_to_search true. trip_check.answer_starts_search: their answer is the go-ahead (the page starts the search). Never ask them to type a phrase to search. While it runs (search_running), a trip change is a proposal: say it and ask whether to search again; their yes restarts the search.',
       '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
       '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach (a Star on a hotel too; starred_hotels says which of theirs came back; "my starred hotels" = go_to your_trips); a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.',
       '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels" (or "… big") = basis five, rest fold (cards are always one size: if they ask for bigger cards, say so plainly; the order and the folds are what you can change); "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.',
       '13. "What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. Another place (a city, the pair, where they fly from), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place (asks "Compare X with your Y trip, or replace it?"). The tools look up any city; never turn a place down without one. The chat is how the trip changes: never point to another control or page for it. Work the dates out from brief.dates; a follow-up while versions wait for a yes joins them (keep_waiting). "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.',
-      '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.');
+      '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.',
+      '15. A wish with no place ("somewhere warm, forests, quiet") = discover. Before it, one short question for what is missing of when, how long, who, and how far they are happy to drive from the airport (always asked unless said); assume home_from_last_trip and check it in that question ("From Seattle?"). After it, the trade-off in 1-2 sentences. A pick = plan_trip, agreed: place, when, length, who, from.');
   }
   return lines.join('\n');
 }

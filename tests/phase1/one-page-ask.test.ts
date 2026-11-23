@@ -80,12 +80,12 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   // Kamal (2026-11-22, "the AI can do literally anything"): act, the catch-all on any control the page drew.
   // Approved item 6 (the AI owns the page): arrange, a card grid or the plan's parts as the traveler asks.
   // Compare plans (#97): versions, the trip's versions side by side.
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'versions']);
-  assert.equal(on.length, 18, 'the one page has 18 tools (CABIN-2: + cabin_fares)');
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'versions']);
+  assert.equal(on.length, 19, 'the one page has 19 tools (CABIN-2: + cabin_fares; DISCOVER-1: + discover)');
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -100,7 +100,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // CABIN-2 adds cabin_fares (switch, compare, a version; ~220 tokens, cached).
   // UX-3 (H12) adds versions place, the reply's place_asked and line 13's place words (~70 tokens, cached).
   // SWAP-1 adds propose_brief_change cities (a 2-city trip in a new order; ~60 tokens, cached).
-  assert.ok(extra <= 4650, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // DISCOVER-1 adds discover and line 15 (~600 tokens, cached: ≈ $0.00006 a message).
+  assert.ok(extra <= 5300, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

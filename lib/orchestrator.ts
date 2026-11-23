@@ -39,6 +39,8 @@ import type { SourceContext, StayWindow } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
+import { candidateStays } from './layout.ts';
+import { judgeStories, mergeStories } from './hotel-stories.ts';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
@@ -160,7 +162,7 @@ export function serializeResult(result: any) {
  * traveler hasn't started reading. Nothing is sent or logged when it isn't asked
  * for (AP1). Never throws: a layout failure leaves the plans as sent.
  */
-async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai'; lazy?: boolean }, d: { settings: Settings; budget: Budget; fetch: FetchLike; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean; config?: any; arrange?: { early: EarlyArrange | null } | null }, runId: string, emit: (e: SearchEvent) => void) {
+async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai'; lazy?: boolean }, d: { settings: Settings; budget: Budget; fetch: FetchLike; store?: Store | null; now: () => number; sample: boolean; onLayout?: () => void; keepPlans?: boolean; config?: any; arrange?: { early: EarlyArrange | null } | null }, runId: string, emit: (e: SearchEvent) => void) {
   const s = d.settings;
   // Compare plans (#97): a version's layout and arrangement wait until it is first opened (layoutLater).
   if (opts.lazy) return null;
@@ -169,7 +171,10 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai';
     // Approved item 6: each city's hotel grid is arranged alongside the layout (neither waits for the other).
     const hotelSteps = d.arrange ? resultScopes(result, brief).filter((x: string) => x.startsWith('hotels-')).map((x: string) => stepFromResult(result, brief, d.config, x)).filter(Boolean) : [];
     const hotels = hotelSteps.length ? startArrange(() => composeArrangement(hotelSteps, brief, null, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now }), runId) : null;
+    // HOTEL-1: Historic & unique is decided once per hotel and kept (lib/hotel-stories.ts), alongside the layout.
+    const judging = judgeStories(candidateStays(result), { settings: s, budget: d.budget, fetch: d.fetch, store: d.store, now: d.now }).catch(() => null);
     const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
+    const judged = await judging;
     // The Flights step's arrangement normally came with the plans; one that landed after them comes now.
     const early = d.arrange && d.arrange.early ? await d.arrange.early.promise : null;
     const lateEarly = Boolean(early && early.arrange && !result.arrange) && withArrange(result, early!.arrange);
@@ -182,10 +187,17 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai';
       applyLayoutChoice(result, d.keepPlans ? { ...l.layout, alternatives: [] } : l.layout, brief);
       d.onLayout?.(); // the picks again: the layout may reorder the plans or stress the walk
     }
-    if (l.layout || arranged) emit({ type: 'layout', run_id: runId, layout: l.layout || {}, result: serializeResult(result) });
+    const stories = judged ? mergeStories(l.layout && l.layout.stories, judged.stories) : null;
+    if (stories) {
+      if (l.layout) l.layout.stories = stories;
+      result.layout = { ...(result.layout || {}), stories };
+    }
+    const told = Boolean(stories && Object.keys(stories).length);
+    if (l.layout || arranged || told) emit({ type: 'layout', run_id: runId, layout: l.layout || (told ? { stories } : {}), result: serializeResult(result) });
     console.log(layoutLogLine(runId, l.log)); // one timing line per layout call: ms, tokens, usd, ok or why not
     const logs = [early && early.log, hot && hot.log].filter(Boolean) as ArrangeLog[];
-    return logs.length ? { ...l.log, arrange: logs } : l.log; // the run's own cost counts every call (the cost guard's meter)
+    const sl = judged && judged.log.asked ? { stories: judged.log, usd: Math.round((l.log.usd + judged.log.usd) * 1e6) / 1e6 } : {};
+    return logs.length ? { ...l.log, ...sl, arrange: logs } : { ...l.log, ...sl }; // the run's own cost counts every call (the cost guard's meter)
   } catch (e: any) {
     console.warn(`[run ${runId}] layout failed: ${e?.message || e}`);
     return { source: 'default' as const, plan: null, ms: 0, usd: 0, reason: 'error' };
@@ -586,7 +598,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const done = finish();
     // Roadmap #3: nearby dates run alongside the AI layout; neither waits for the other.
     const nearbyDone = nearbyAfterResult(result, brief, { sources, ctx, data, now }, runId, emit, log);
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, store: deps.store, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await nearbyDone;
     await done;
     // The share link keeps the result with the layout, when one was applied (and the run log its layout line).
@@ -864,7 +876,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     };
     const done = finish();
     // Polish 3: a 2-city trip gets the same one Haiku call (#59), with the 2-city row ids.
-    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
+    const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: ctx.budget, fetch: deps.fetch, store: deps.store, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await done;
     if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {
@@ -902,7 +914,7 @@ export async function layoutLater(runId: string, deps: SearchDeps): Promise<{ st
   const flightSteps = arrangesPage(deps, {}, sample) ? resultScopes(result, brief).filter((x: string) => x.startsWith('flights')).map((x: string) => stepFromResult(result, brief, config, x)).filter(Boolean) : [];
   const early = flightSteps.length ? startArrange(() => composeArrangement(flightSteps, brief, resultPlanParts(result, brief), { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, now }), runId) : null;
   let event: any = null;
-  const log = await layoutAfterResult(result, brief, {}, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, now, sample, keepPlans: keepsPlans(deps), config, arrange: arrangesPage(deps, {}, sample) ? { early } : null }, runId, (e) => { if (e.type === 'layout') event = e; });
+  const log = await layoutAfterResult(result, brief, {}, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, now, sample, keepPlans: keepsPlans(deps), config, arrange: arrangesPage(deps, {}, sample) ? { early } : null }, runId, (e) => { if (e.type === 'layout') event = e; });
   const next = { ...serializeResult(result), layout_done: true };
   await saveSnapshot(deps.store, runId, next, { checkedAt: Date.parse(snap.checked_at) || now(), sample, relaxations: snap.relaxations, prices: snap.prices || null, picks: snap.picks || null });
   if (log) await deps.store.finishRun(runId, { layout: log as any });

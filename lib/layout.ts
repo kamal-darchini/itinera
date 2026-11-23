@@ -177,7 +177,7 @@ export const ABOUT_CHARS = 240;
  * "Stays with a story": the hotels the categories draw from (every priced, passing stay of the
  * searched windows), best class and rating first, so the model can judge which are notable.
  */
-function candidateStays(result: any): any[] {
+export function candidateStays(result: any): any[] {
   let stays: any[] = [];
   if (result.multi) stays = (result.cities || []).flatMap((c: any) => c.stays || []);
   else if (result.stays_by_window) stays = Object.values(result.stays_by_window).flat() as any[];

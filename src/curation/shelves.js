@@ -190,12 +190,19 @@ function shSub(key, cx, opts) {
 }
 
 /** The order of the cards on one shelf. score: the Recommended score (lower first). */
+// HOTEL-1 (Kamal: "categories inconsistent across searches"): every order ends on the source's hotel id, so the same
+// hotels always come out in the same order, whatever order the source listed them in.
+const shKey = (s) => String(s.hotel_id && s.hotel_id !== 'missing' ? s.hotel_id : s.id);
+const shTie = (a, b) => (shKey(a) < shKey(b) ? -1 : shKey(a) > shKey(b) ? 1 : 0);
 function shSorter(key, score) {
   const tp = (s) => (shFinite(s.total) ? s.total : Infinity);
-  const rec = (a, b) => (score ? score(a) - score(b) : 0) || tp(a) - tp(b);
-  if (key === 'closest') return (a, b) => shMinutes(a) - shMinutes(b) || tp(a) - tp(b);
-  if (key === 'toprated') return (a, b) => shRating(b) - shRating(a) || shReviews(b) - shReviews(a) || tp(a) - tp(b);
-  if (key === 'value') return (a, b) => shRating(b) / b.total - shRating(a) / a.total || tp(a) - tp(b); // rating per dollar
+  const rec = (a, b) => (score ? score(a) - score(b) : 0) || tp(a) - tp(b) || shTie(a, b);
+  if (key === 'closest') return (a, b) => shMinutes(a) - shMinutes(b) || tp(a) - tp(b) || shTie(a, b);
+  if (key === 'toprated') return (a, b) => shRating(b) - shRating(a) || shReviews(b) - shReviews(a) || tp(a) - tp(b) || shTie(a, b);
+  if (key === 'value') return (a, b) => shRating(b) / b.total - shRating(a) / a.total || tp(a) - tp(b) || shTie(a, b); // rating per dollar
+  if (key === 'five' || key === 'four') return (a, b) => shRating(b) - shRating(a) || tp(a) - tp(b) || shTie(a, b);
+  // Historic & unique: a code order, never the Recommended score (which follows earlier picks): best class, then rating.
+  if (key === 'story') return (a, b) => (b.stars || 0) - (a.stars || 0) || (shRating(b) || 0) - (shRating(a) || 0) || tp(a) - tp(b) || shTie(a, b);
   return rec;
 }
 

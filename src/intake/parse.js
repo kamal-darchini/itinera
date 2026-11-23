@@ -9,7 +9,7 @@
 //   'set'       the traveler set it by hand on the brief (AC3)
 
 // AQ5: an area picked on its pref chip is looked up like the reading's.
-import { findArea } from '../curation/prefs.js';
+import { findArea, checkStayArea } from '../curation/prefs.js';
 
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -1050,8 +1050,11 @@ export function setBriefField(brief, field, value, places) {
     else b.prefs[key] = { ...(b.prefs[key] || {}), value, said: '', source: 'set' };
     if (key === 'area') {
       // AQ5: an area picked on its chip is looked up in places.json (name, coordinates) and measured to.
-      const a = value === null || value === undefined ? null : findArea(places, b.destination.value, value);
-      if (a) b.prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said: '', source: 'set' };
+      // HOTEL-1: or a place the AI read from their words, with its own point, radius and core (checked: checkStayArea).
+      const ai = value && typeof value === 'object' ? checkStayArea({ ...value, source: 'set' }, places, b.destination.value) : null;
+      const a = ai || (value === null || value === undefined || typeof value === 'object' ? null : findArea(places, b.destination.value, value));
+      if (ai) b.prefs.area = ai;
+      else if (a) b.prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said: '', source: 'set' };
       else delete b.prefs.area;
       const d = places.cities[b.destination.value];
       b.anchor = a ? { value: a.name, mark: 'set', said: null } : { value: d ? d.anchor || d.name : null, mark: 'default', said: null };

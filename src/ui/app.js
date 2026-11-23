@@ -17,7 +17,7 @@
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
-import { prefChips, prefMenuItems, anchorPoint, reasonText } from '../curation/prefs.js';
+import { prefChips, prefMenuItems, anchorPoint, reasonText, stayAreaText } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
 import {
@@ -3636,7 +3636,9 @@ function mixHtml() {
     const card = hotelCard(h, anchor, place, areaNotes(), storyNotes());
     card.anchor_pt = pt;
     // STAR-1: which city's hotel it is and the source's hotel id, for its star.
-    card.city_key = city || (S.brief && S.brief.destination && S.brief.destination.value) || '';
+    // HOTEL-1 (Kamal: starring Lisbon's Corpo Santo said "Next time you search Porto"): the hotel's own city, from where
+    // it stands (the nearest city centre within 40 km), never only the trip's destination on the page.
+    card.city_key = hotelCityKey(h, city || (S.brief && S.brief.destination && S.brief.destination.value) || '');
     card.hotel_key = starKeyOf(h);
     card.stars_n = Number.isInteger(h.stars) ? h.stars : null;
     card.area_text = starKnown(h.area) ? String(h.area).slice(0, 60) : '';
@@ -3829,6 +3831,7 @@ function mixHtml() {
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
       <p class="small ash mwin">${esc(ONE && w && pool.length ? stayWindowLine(w.check_in, w.check_out, w.check_in > localDate(flight.directions[0].dep)) : hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
+      ${stayAreaLineHtml(S.brief, pool.length)}
       ${hb.html}</section>`;
     } else if (!ONE) {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
@@ -6700,6 +6703,35 @@ function opCityNames() {
 const STARS = { list: [], loaded: false };
 /** The source's own hotel id (LiteAPI's), else the stay's id: what a star is kept by. */
 const starKnown = (v) => v !== undefined && v !== null && v !== 'missing' && v !== '';
+/**
+ * HOTEL-1 (where to stay, as the AI read it): one quiet line on the hotel step that says where these hotels were
+ * searched ("Suburbs of Barcelona · 4–15 km from the centre · as the AI read it"), and honestly when the source had none
+ * there. The chat changes it ("closer to the centre").
+ */
+function stayAreaLineHtml(brief, n) {
+  const a = brief && brief.prefs && brief.prefs.area;
+  if (!a || !a.ai) return '';
+  const c = DATA.places.cities[brief.destination && brief.destination.value] || {};
+  const where = esc(stayAreaText(a, c.anchor || 'the centre'));
+  return `<p class="small ash mstayarea">${n ? `Hotels searched: ${where}` : `No hotels came back for ${where}; ask the chat to widen it or stay nearer the centre`} <span class="ash">· as the AI read “${esc(a.said || a.name)}”</span></p>`;
+}
+
+/** HOTEL-1: a hotel's own city key: the city whose centre it is nearest (≤ 40 km, places.json), else `fallback`. */
+function hotelCityKey(h, fallback = '') {
+  if (!h || !Number.isFinite(h.lat) || !Number.isFinite(h.lng) || !DATA || !DATA.places) return fallback;
+  let best = null;
+  for (const [k, c] of Object.entries(DATA.places.cities || {})) {
+    if (!Number.isFinite(c.anchor_lat) || !Number.isFinite(c.anchor_lng)) continue;
+    const d = kmBetween(h.lat, h.lng, c.anchor_lat, c.anchor_lng);
+    if (d <= 40 && (!best || d < best.d)) best = { k, d };
+  }
+  return best ? best.k : fallback;
+}
+function kmBetween(aLat, aLng, bLat, bLng) {
+  const r = (d) => (d * Math.PI) / 180;
+  const x = Math.sin(r(bLat - aLat) / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(r(bLng - aLng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
+}
 function starKeyOf(s) { return s && starKnown(s.hotel_id) ? String(s.hotel_id) : s ? String(s.id) : ''; }
 function starredFor(city) { return STARS.list.filter((x) => x.city === city); }
 const isStarred = (city, key) => STARS.list.some((x) => x.city === city && x.hotel_id === key);
@@ -7789,6 +7821,19 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   return d;
 }
 
+/**
+ * HOTEL-1 (Kamal: "Recommended · 8" showed 2 cards): every hotel the tab counts is a card on screen or in a fold row
+ * that says how many it holds. While the AI's open groups fill less than one row (3 cards), its folded groups open, so
+ * a tab never looks like it holds 2 when it holds 8 (a fold the traveler asked for stays). Counts are the cards drawn.
+ */
+export function hotelGroupsReachable(d) {
+  if (!d || !Array.isArray(d.groups)) return d;
+  if (d.source === 'chat') return d; // the traveler's own arrangement ("the rest folded") is theirs
+  const open = d.groups.filter((g) => !g.fold).reduce((t, g) => t + g.cards.length, 0);
+  const groups = d.groups.map((g) => ({ ...g, count: g.cards.length, ...(open < 3 && g.fold ? { fold: false } : {}) }));
+  return { ...d, groups };
+}
+
 /** One city's Recommended hotels as drawn (null: the default). all: the window's hotels (one per hotel); so: the categories' opts. */
 function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
   const scope = opScopeOf(name);
@@ -7806,8 +7851,9 @@ function opDrawHotels(name, all, recPicks, hp, sel, so, st) {
   // The traveler's own pick never folds (a pre-selected card may: the fold names its label).
   const mine = sel && [...OP.pickedRefs].some((id) => { const s = stayById(st, id); return s && sameHotel(s, sel); });
   const selId = mine ? ((pool.find((x) => sameHotel(x, sel)) || {}).id || null) : null;
-  const d = drawStep(arr, { kind: 'hotel', scope, cards, picks: recPicks.map((p) => p.offer.id), sel: selId, asked: [...OP.askedRefs], test: hotelTester(all, so), resolve, words: S.brief.text || '' });
-  if (isDefaultDraw(d)) return null;
+  const d0 = drawStep(arr, { kind: 'hotel', scope, cards, picks: recPicks.map((p) => p.offer.id), sel: selId, asked: [...OP.askedRefs], test: hotelTester(all, so), resolve, words: S.brief.text || '' });
+  if (isDefaultDraw(d0)) return null;
+  const d = hotelGroupsReachable(d0);
   OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
   return d;
 }

@@ -19,6 +19,7 @@ import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
 import { learnCities, knownCity } from '../places-learned.ts';
+import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
 import type { Learned } from '../places-learned.ts';
 import type { Store } from '../store/types.ts';
 
@@ -518,8 +519,16 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     if (Object.keys(l.added.cities).length) learned = l.added;
   }
   try {
-    const brief = applyReading(base, reading, deps.places, today, opts);
+    let brief = applyReading(base, reading, deps.places, today, opts);
     brief.reader = 'claude';
+    // HOTEL-1: where they want to stay, when it is not one of the city's areas ("the suburbs", "near the beach"):
+    // Claude places it (one short call), code checks it is in this city; the page shows it and the chat can change it.
+    const words = unmatchedStayWords(brief, reading);
+    if (words && !brief.cities) {
+      const a = await resolveStayArea(words, brief.destination.value, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.places });
+      usd += a.usd;
+      if (a.area) brief = withStayArea(brief, a.area);
+    }
     return { brief, source: 'claude', usd, ms: Date.now() - started, note: null, ...(learned ? { learned } : {}) };
   } catch (e: any) {
     console.warn(`[intake] Claude's reading failed validation: ${e.message}`);

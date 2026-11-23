@@ -53,13 +53,62 @@ export function cityAreas(places, cityKey) {
 }
 
 /**
- * Where distances are measured to (R65, row 3): the area the traveler named,
- * else the city's anchor. Coordinates always come from places.json, never the model.
+ * Where distances are measured to (R65, row 3): the area the traveler named, else the city's anchor. A named
+ * area of the city's list takes its coordinates from places.json; HOTEL-1: a place the AI read from their words
+ * ("near Sagrada Família", "the suburbs") carries its own point, radius and core, checked again here
+ * (checkStayArea: within STAY_AREA_MAX_KM of the city's centre).
  */
 export function anchorPoint(places, brief, cityKey = brief.destination.value) {
   const c = places.cities[cityKey];
-  const a = brief.prefs && brief.prefs.area && cityKey === brief.destination.value ? findArea(places, cityKey, brief.prefs.area.value) : null;
+  const pa = brief.prefs && brief.prefs.area && cityKey === brief.destination.value ? brief.prefs.area : null;
+  const ai = pa && pa.ai ? checkStayArea(pa, places, cityKey) : null;
+  if (ai) return { name: ai.name, lat: ai.lat, lng: ai.lng, radius_km: ai.radius_km, avoid_core_km: ai.avoid_core_km, ai: true };
+  const a = pa ? findArea(places, cityKey, pa.value) : null;
   return a ? { name: a.name, lat: a.lat, lng: a.lng } : c ? { name: c.anchor || c.name, lat: c.anchor_lat, lng: c.anchor_lng } : null;
+}
+
+/** HOTEL-1: how far from the city's centre a stay area may lie, and the radius bounds. */
+export const STAY_AREA_MAX_KM = 30;
+export const STAY_AREA_RADIUS = { min: 0.5, max: 30 };
+const kmApart = (aLat, aLng, bLat, bLng) => {
+  const r = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(r(bLat - aLat) / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(r(bLng - aLng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+/**
+ * HOTEL-1 (Kamal: "'suburbs of Barcelona' ignored"): the AI's reading of where to stay, checked by code.
+ * raw: { name, lat, lng, radius_km, avoid_core_km, said?, source? } → the area pref ({ value: 'ai', …, ai: true }) or
+ * null when the point is not within STAY_AREA_MAX_KM of this city's centre, or a number is out of bounds.
+ */
+export function checkStayArea(raw, places, cityKey) {
+  const c = places && places.cities && places.cities[cityKey];
+  if (!raw || typeof raw !== 'object' || !c || !Number.isFinite(c.anchor_lat)) return null;
+  const name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : '';
+  const { lat, lng } = raw;
+  if (!name || name.length > 60 || /[<>{}]/.test(name) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const off = kmApart(lat, lng, c.anchor_lat, c.anchor_lng);
+  if (off > STAY_AREA_MAX_KM) return null;
+  const radius = Number(raw.radius_km);
+  if (!Number.isFinite(radius) || radius < STAY_AREA_RADIUS.min || radius > STAY_AREA_RADIUS.max) return null;
+  const core = Number.isFinite(raw.avoid_core_km) && raw.avoid_core_km > 0 ? Math.min(raw.avoid_core_km, radius - 0.5) : 0;
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return {
+    value: 'ai', name, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4, radius_km: r1(radius), avoid_core_km: core > 0 ? r1(core) : 0,
+    said: typeof raw.said === 'string' ? raw.said.trim().slice(0, 40) : '', source: ['claude', 'keywords', 'set'].includes(raw.source) ? raw.source : 'claude', ai: true,
+  };
+}
+
+/** HOTEL-1: the stay area in words, as the page shows its interpretation ("Suburbs of Barcelona · 4–15 km from the centre"). */
+export function stayAreaText(a, centre = 'the centre') {
+  if (!a || !a.ai) return a && a.name ? `Near ${a.name}` : '';
+  const r = (x) => (x < 1 ? `${Math.round(x * 1000)} m` : `${x} km`);
+  return a.avoid_core_km > 0 ? `${a.name} · ${a.avoid_core_km}–${a.radius_km} km from ${centre}` : `Near ${a.name} · within ${r(a.radius_km)}`;
+}
+
+/** HOTEL-1: the minutes (by transit) a stay at the edge of the area is from its point: S1 lets every stay in the area pass. */
+export function stayAreaMinutes(a) {
+  if (!a || !a.ai || !Number.isFinite(a.radius_km)) return null;
+  return Math.min(90, Math.round(8 + ((a.radius_km * 1.3) / 18) * 60));
 }
 
 /** Same estimate as lib/geo.ts: straight line × 1.3, walking 4.8 km/h; transit 8 min + 18 km/h. */
@@ -94,6 +143,8 @@ export function checkPrefs(raw, { config, places, cityKey, anchorName, source = 
     if (s.bool) { if (v === true) prefs[key] = { value: true, said, source }; continue; }
     if (s.choice) { if (s.choice.includes(v)) prefs[key] = { value: v, said, source }; continue; }
     if (s.area) {
+      // HOTEL-1: an area the AI read with its own point (stay_area) is checked there (checkStayArea).
+      if (v && typeof v === 'object') { const ai = checkStayArea({ ...v, said, source }, places, cityKey); if (ai) prefs.area = ai; else notes.push(`We measure distances to ${anchorName}: "${String(v.name || said).slice(0, 40)}" is not a place we can search in this city.`); continue; }
       const a = findArea(places, cityKey, v);
       // Coordinates from places.json, so distances never rest on the model (R63).
       if (a) prefs.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said, source };
@@ -122,6 +173,7 @@ export function sanitizePrefs(input, places, cityKey) {
     if (s.bool) { if (p.value === true) out[key] = { value: true, said, source: p.source }; continue; }
     if (s.choice) { if (s.choice.includes(p.value)) out[key] = { value: p.value, said, source: p.source }; continue; }
     if (s.area) {
+      if (p.ai) { const ai = checkStayArea({ ...p, said, source: p.source }, places, cityKey); if (ai) out.area = ai; continue; }
       const a = findArea(places, cityKey, p.value);
       if (a) out.area = { value: a.key, name: a.name, lat: a.lat, lng: a.lng, said, source: p.source };
       continue;
@@ -156,6 +208,9 @@ export function effectiveConfig(config, brief) {
     if (!s.path || !prefs[key]) continue;
     set(s.path, prefs[key].value);
   }
+  // HOTEL-1: an area the AI read with a radius ("the suburbs", ≈ 15 km): every stay inside it may pass the location check.
+  const areaMin = stayAreaMinutes(prefs.area);
+  if (areaMin !== null && areaMin > out.stay_checks.S1_max_minutes_to_anchor) set('stay_checks.S1_max_minutes_to_anchor', areaMin);
   if (prefs.any_hour && prefs.any_hour.value === true) {
     set('flight_checks.F4_earliest_departure', '00:00');
     set('flight_checks.F4_earliest_arrival', '00:00');
@@ -194,7 +249,7 @@ export function prefChips(brief) {
   // R61: the walk limit lives on the Walkable toggle (max_walk_min, said).
   const w = brief.toggles && brief.toggles.walkable;
   if (w && w.on && w.max_walk_min && w.said) add('walk_max_min', `Walk to ${anchor} · up to ${w.max_walk_min} min`, { said: w.said, source: w.mark === 'set' ? 'set' : brief.reader === 'keywords' ? 'keywords' : 'claude' });
-  if (p.area) add('area', `Near ${p.area.name}`, p.area);
+  if (p.area) add('area', p.area.ai ? stayAreaText(p.area) : `Near ${p.area.name}`, p.area);
   if (p.stay_max_min) add('stay_max_min', `Within ${p.stay_max_min.value} min of ${anchor}`, p.stay_max_min);
   if (p.journey_ratio) add('journey_ratio', `Journeys up to ${p.journey_ratio.value}× the fastest`, p.journey_ratio);
   if (p.max_layover_min) add('max_layover_min', `Connections up to ${hours(p.max_layover_min.value)}`, p.max_layover_min);

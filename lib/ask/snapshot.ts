@@ -108,7 +108,7 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     travelers: Number.isInteger(t.adults) ? clean({ adults: t.adults, children_ages: Array.isArray(t.children) ? t.children.filter((a: any) => Number.isInteger(a)) : [], mark: mark(t.mark) }) : null,
     cabin: b.cabin ? clean({ value: str(b.cabin.value, 20), mark: mark(b.cabin.mark) }) : null,
     budget_usd: b.budget && fin(b.budget.amount) ? clean({ value: b.budget.amount, mark: mark(b.budget.mark) }) : null,
-    stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark) }) : null,
+    stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark), ...(b.prefs && b.prefs.area && b.prefs.area.ai ? { radius_km: fin(b.prefs.area.radius_km), avoid_core_km: fin(b.prefs.area.avoid_core_km) || null } : {}) }) : null,
     toggles_on: toggles,
     wishes: Array.isArray(b.wishes) ? b.wishes.slice(0, 8).map((w: any) => str(typeof w === 'string' ? w : w && (w.key || w.label), 30)).filter(Boolean) : [],
     words: str(b.text, SNAP_MAX.words),

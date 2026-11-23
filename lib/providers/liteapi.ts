@@ -22,7 +22,7 @@
 import { fetchJson, HttpError } from '../http.ts';
 // @ts-ignore: plain JS module
 import { anchorPoint } from '../../src/curation/prefs.js';
-import { minutesToAnchor } from '../geo.ts';
+import { minutesToAnchor, haversineKm as kmBetween } from '../geo.ts';
 import { localDateIn } from '../time.ts';
 import { BudgetRefused } from './types.ts';
 import type { StaySource, Brief, StayWindow, SourceContext, RawStay, StayStats } from './types.ts';
@@ -377,11 +377,18 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // The list asks for at least 200 hotels even when fewer are priced (2-city: 100): which hotels LiteAPI
     // sends for a smaller limit is its own order, so the nearest `limit` of a wider list keeps the pool
     // the same from run to run (Kamal: "ensure the hotels are consistent"). Same one call; no rates added.
-    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=4000&limit=${Math.max(limit, LIST_MIN)}`, { headers }, 'hotels');
+    // HOTEL-1: a stay area the AI read ("the suburbs", "near the beach") sets the same call's radius around its point
+    // (LiteAPI's own latitude/longitude/radius); "away from the centre" drops the hotels inside the core here.
+    const radiusM = point && (point as any).ai ? Math.round(Math.min(30, Math.max(0.5, (point as any).radius_km)) * 1000) : 4000;
+    const coreKm = point && (point as any).ai && (point as any).avoid_core_km > 0 ? (point as any).avoid_core_km : 0;
+    if (point && (point as any).ai) stats.radius_m = radiusM;
+    let content = await call(`${BASE}/data/hotels?latitude=${anchor.lat}&longitude=${anchor.lng}&radius=${radiusM}&limit=${Math.max(limit, LIST_MIN)}`, { headers }, 'hotels');
     stats.hotels = (content?.data || []).length;
+    const outsideCore = (h: any) => !coreKm || kmBetween(h.latitude, h.longitude, city.anchor_lat, city.anchor_lng) >= coreKm;
+    const inArea = (body: any) => usable(body).filter(outsideCore);
     // Nearest first, so the first rates batches cover the hotels most likely to pass S1.
     const dist = (h: any) => (h.latitude - anchor.lat) ** 2 + ((h.longitude - anchor.lng) * Math.cos((anchor.lat * Math.PI) / 180)) ** 2;
-    let hotels: any[] = usable(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
+    let hotels: any[] = inArea(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
     // 2. Fallback, one more capped call: the city-wide query that Kamal's direct
     //    test proved works (countryCode + cityName), keeping the hotels nearest
     //    the anchor. Used only when the radius query gave nothing usable.
@@ -389,8 +396,9 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
       stats.query = 'city';
       content = await call(`${BASE}/data/hotels?countryCode=${encodeURIComponent(city.country)}&cityName=${encodeURIComponent(city.name)}&limit=${Math.max(limit, LIST_MIN)}`, { headers }, 'hotels');
       stats.hotels += (content?.data || []).length;
-      hotels = usable(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
+      hotels = inArea(content).sort((a: any, b: any) => dist(a) - dist(b) || String(a.id).localeCompare(String(b.id))).slice(0, limit);
     }
+    if (!hotels.length && point && (point as any).ai) stats.area_empty = true; // said honestly: the source has no hotel there
     stats.with_coords = hotels.length;
     if (!hotels.length) { report(); return []; }
     // Resolve type ids to names only if some hotel needs it (uses the cache when warm).

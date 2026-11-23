@@ -53,8 +53,8 @@ export function askTools(o: { onePage?: boolean } = {}) {
     },
     {
       name: 'get_hotel',
-      description: 'One hotel of these results in full: our facts (area, class, reviews, walk, cancellation, room, amenities) plus check-in and check-out times and bed types from the hotel\'s listing when we can fetch them. Use for questions about the hotel itself.',
-      input_schema: obj({ id: str('A hotel id from the snapshot (facts.hotels, page items) or an earlier tool result.') }),
+      description: 'One hotel of these results in full: our facts (area, class, reviews, walk, cancellation, room, amenities) plus check-in/out times and bed types from its listing when we can fetch them. Use for questions about the hotel itself.',
+      input_schema: obj({ id: str('A hotel id (snapshot, a tool result) or its name: finds any hotel of these results, in view or not.') }),
     },
     {
       name: 'city_guide',

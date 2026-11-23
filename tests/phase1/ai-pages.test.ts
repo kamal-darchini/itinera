@@ -76,7 +76,7 @@ test('P3: the plans are sent before the layout call; the layout follows as its o
   assert.equal(lay.run_id, 'run-1');
   assert.deepEqual(lay.layout.compare_rows, ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
   assert.deepEqual(lay.result.layout, lay.layout);
-  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(calls.filter((c) => isLayoutCall(c.url, c.init)).length, 1); // HOTEL-1: the stories call (lib/hotel-stories.ts) is counted on its own
   assert.equal(typeof run!.result_ms, 'number');
   assert.ok(run!.result_ms! <= run!.ms!, 'the plans went out before the run finished');
   assert.equal(run!.status, 'done');
@@ -94,7 +94,7 @@ test('P3: a failed layout call sends no layout event; the plans stand as sent', 
 // ---- AP2 -------------------------------------------------------------------------
 test('AP2: switch on → one Haiku call; the checked plan is on the result and in the run log (source ai, plan, ms, usd)', async () => {
   const { calls, result, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
-  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(calls.filter((c) => isLayoutCall(c.url, c.init)).length, 1); // HOTEL-1: the stories call (lib/hotel-stories.ts) is counted on its own
   assert.deepEqual(result.layout.compare_rows, ['stay', 'class', 'reviews', 'total', 'flight', 'prices']);
   assert.deepEqual(result.layout.emphasis, ['walk', 'class']);
   assert.deepEqual(result.layout.why_lines, { cheapest: 'The lowest total, $3,008, with a stay near the center', fastest: 'Shorter flights for $3,090' });
@@ -105,7 +105,7 @@ test('AP2: switch on → one Haiku call; the checked plan is on the result and i
 
 test('AP2: the request override `layout: "ai"` asks for it with the switch off (paid calls on)', async () => {
   const { calls, result } = await search(liveSettings(), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) }, { layout: 'ai' });
-  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(calls.filter((c) => isLayoutCall(c.url, c.init)).length, 1); // HOTEL-1: the stories call (lib/hotel-stories.ts) is counted on its own
   assert.equal(result.layout.plans_page[0], 'lead');
 });
 
@@ -217,10 +217,10 @@ test('AP5: the layout schema we send stays small (≤ 8 unions, ≤ 15 propertie
 
 test('AP5: one Haiku call per search, counted by the cost guard (daily spend and the run\'s own cost)', async () => {
   const { calls, budget, run } = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });
-  assert.equal(calls.filter((c) => c.url === ANTHROPIC).length, 1);
+  assert.equal(calls.filter((c) => isLayoutCall(c.url, c.init)).length, 1); // HOTEL-1: the stories call (lib/hotel-stories.ts) is counted on its own
   const u = await budget.usage();
   assert.ok(u.llm_usd_today > 0 && u.llm_usd_today < 0.003, `$${u.llm_usd_today}`);
-  assert.equal((run as any).cost.calls.anthropic, 1);
+  assert.equal((run as any).cost.calls.anthropic, 2); // the layout, and HOTEL-1's one call for the hotels never judged before
   assert.equal(u.searches_today, 1);
   // Over the daily Anthropic cap: no call, default layout.
   const capped = await search(liveSettings({ ITINERA_AI_LAYOUT: 'true', ITINERA_LLM_USD_PER_DAY: '0' }), { match: isLayoutCall, respond: () => haikuReply(STAY_LED) });

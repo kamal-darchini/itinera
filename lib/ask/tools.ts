@@ -19,6 +19,8 @@ import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, type Learned } from '../places-learned.ts';
+import { resolveStayArea } from '../stay-area.ts';
+import { findArea, stayAreaText } from '../../src/curation/prefs.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
@@ -206,11 +208,43 @@ function findStayCtx(c: ToolCtx, id: string) {
   return resultPool(c.result).hotels.get(String(id)) || null;
 }
 
+/**
+ * HOTEL-1 (Kamal: "the chat can't find hotels beyond the visible page"): every hotel of these results by name, the
+ * ones under Show more and See all too. One row per hotel: the offer a plan with the chosen flight can use (its dates),
+ * else the cheapest priced one. Case, accents and punctuation are ignored; every word asked must be in the name.
+ */
+export function findHotelsByName(c: { result: any; picked?: Picked }, words: string, max = 6): any[] {
+  const norm = (t: any) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const want = norm(words).split(' ').filter((w) => w.length > 1 && !['hotel', 'the', 'and'].includes(w));
+  if (!want.length || !c.result) return [];
+  const { hotels, flights } = resultPool(c.result);
+  const f = !c.result.multi ? flights.get(String((c.picked && c.picked.flight_id) || '')) || c.result.plans?.[0]?.flight : null;
+  const here = new Set(f ? staysForFlight(c.result, f).map((s: any) => String(s.id)) : []);
+  const rank = (x: any) => (here.has(String(x.id)) ? 0 : 2) + (choosable(x) ? 0 : 1);
+  const byHotel = new Map<string, any>();
+  for (const s of hotels.values()) {
+    const name = ` ${norm(s.name)} `;
+    if (!want.every((w) => name.includes(` ${w} `) || name.includes(w))) continue;
+    const k = known(s.hotel_id) ? `${s.source}|${s.hotel_id}` : String(s.id);
+    const cur = byHotel.get(k);
+    if (!cur || rank(s) < rank(cur) || (rank(s) === rank(cur) && (Number.isFinite(s.total) ? s.total : Infinity) < (Number.isFinite(cur.total) ? cur.total : Infinity))) byHotel.set(k, s);
+  }
+  const cityOf = (s: any) => (c.result.cities || []).find((x: any) => (Array.isArray(x.stays) ? x.stays : Object.values(x.stays || {}).flat()).some((y: any) => y && y.id === s.id));
+  return [...byHotel.values()].sort((a, b) => norm(a.name).length - norm(b.name).length || String(a.id).localeCompare(String(b.id))).slice(0, max)
+    .map((s) => { const city = c.result.multi ? cityOf(s) : null; return { ...hotelFacts(s), ...(city ? { city: city.city } : {}) }; });
+}
+
 async function getHotel(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.get_hotel;
   if (!c.result) return noResults(label);
-  const s = findStayCtx(c, input.id);
-  if (!s) return err(`No hotel with id "${input.id}" in these results.`, label);
+  let s = findStayCtx(c, input.id);
+  if (!s) {
+    // HOTEL-1: a name (or part of one): every hotel of these results is searched, not only the cards in view.
+    const hits = findHotelsByName(c, String(input.id || ''));
+    if (!hits.length) return err(`No hotel called or with id "${String(input.id).slice(0, 60)}" in these results (${resultPool(c.result).hotels.size} hotels searched).`, label);
+    if (hits.length > 1) return { label, content: { matches: hits, note: 'Several hotels of these results match: use one id (choose_option, get_hotel), or ask which one they mean.' } };
+    s = findStayCtx(c, hits[0].id);
+  }
   const content: any = {
     ...hotelFacts(s),
     type: known(s.type) ? s.type : 'not listed',
@@ -389,7 +423,7 @@ function chooseOption(c: ToolCtx, input: any): ToolOut {
   const label = TOOL_LABELS.choose_option;
   if (!c.result || (c.screen !== 'plans' && c.screen !== 'plan')) return err('Choosing works on the Plans page, once there are results.', label);
   const pool = resultPool(c.result);
-  const id = String(input.id || '');
+  let id = String(input.id || '');
   if (c.onePage && input.kind === 'plan') {
     const p = (c.result.plans || []).find((x: any) => String(x.key) === id);
     if (!p) return err(`No plan "${id}"; the plans are ${(c.result.plans || []).map((x: any) => x.key).join(', ') || 'none'}.`, label);
@@ -398,7 +432,9 @@ function chooseOption(c: ToolCtx, input: any): ToolOut {
     return { label, content: { chosen: { key: p.key, label: p.label, total: p.total }, note: 'Chosen on the page now: the plan builds below the table (free, can be undone). Say so in one sentence.' } };
   }
   const kind = input.kind === 'flight' ? 'flight' : 'hotel';
-  const o = kind === 'flight' ? pool.flights.get(id) : pool.hotels.get(id);
+  let o = kind === 'flight' ? pool.flights.get(id) : pool.hotels.get(id);
+  // HOTEL-1: a hotel named instead of its id, from any part of these results (one match only).
+  if (!o && kind === 'hotel') { const hits = findHotelsByName(c, id); if (hits.length === 1) { o = pool.hotels.get(hits[0].id); id = hits[0].id; } }
   if (!o) return err(`No ${kind} with id "${id}" in these results.`, label);
   if (!choosable(o)) return err(`That ${kind} has no price for these dates, so it can't be chosen.`, label);
   if (kind === 'hotel' && !c.result.multi) {
@@ -622,11 +658,14 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       // (c): "no budget" on a trip whose budget wasn't said yet is an answer too: it is recorded (and the question closes).
       if (was !== now || (now === null && b.budget?.mark !== 'set')) { chips.push(`${was ? `Budget ${fmtMoney(was)}` : 'No budget'} → ${now ? `Budget ${fmtMoney(now)}` : 'No budget'}`); apply('budget', now); }
     }
-    if (typeof input.area === 'string' && input.area.trim()) {
+    // HOTEL-1: or a place Claude read from their words (resolveStayArea: a point, a radius, maybe "away from the centre").
+    const areaIn = input.area && typeof input.area === 'object' ? input.area : typeof input.area === 'string' && input.area.trim() ? input.area.trim() : null;
+    if (areaIn) {
       const before = b.anchor?.value || 'the centre';
-      const next = setBriefField(b, 'pref:area', input.area.trim(), places);
-      if (!next.prefs || !next.prefs.area) throw new Error(`We don't know an area called "${input.area}" in ${cityName(places, b.destination?.value)}. Ask which part of town they mean (a neighbourhood or a landmark), or keep the centre.`);
-      if (next.anchor?.value !== before) { chips.push(`Near ${before} → near ${next.anchor.value}`); b = next; ops.push({ field: 'pref:area', value: input.area.trim() }); }
+      const next = setBriefField(b, 'pref:area', areaIn, places);
+      if (!next.prefs || !next.prefs.area) throw new Error(`We can't search "${typeof areaIn === 'string' ? areaIn : areaIn.said || areaIn.name}" as a part of ${cityName(places, b.destination?.value)}. Say so plainly. Ask which part of town they mean (a neighbourhood or a landmark), or keep the centre.`);
+      const after = next.prefs.area.ai ? stayAreaText(next.prefs.area) : `near ${next.anchor.value}`;
+      if (next.anchor?.value !== before || next.prefs.area.ai) { chips.push(`Near ${before} → ${after}`); b = next; ops.push({ field: 'pref:area', value: next.prefs.area.ai ? next.prefs.area : areaIn }); }
     }
     for (const t of Array.isArray(input.toggles) ? input.toggles : []) {
       if (!t || !(ASK_TOGGLES as readonly string[]).includes(t.name) || !b.toggles?.[t.name]) continue;
@@ -815,6 +854,11 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const keyOf = (w: any) => (typeof w === 'string' && w.trim() ? cityKey(c.data.places, w).key || '' : '');
   const moves = (keyOf(input.destination_city) && keyOf(input.destination_city) !== c.brief.destination?.value) || (keyOf(input.origin_city) && keyOf(input.origin_city) !== c.brief.origin?.value);
   if (c.onePage && c.result && moves && input.dates_asked !== true) input ={ ...input, start: '', end: '', nights: -1, hotel_nights: -1, city_nights: [] };
+  // HOTEL-1: an area not in the city's list ("the suburbs", "near Sagrada Família") is placed by Claude first, checked by code.
+  if (typeof input.area === 'string' && input.area.trim() && c.brief.destination?.value && !findArea(c.data.places, c.brief.destination.value, input.area.trim()) && c.settings && c.budget && c.fetch) {
+    const a = await resolveStayArea(input.area, c.brief.destination.value, { settings: c.settings, budget: c.budget, fetch: c.fetch, places: c.data.places });
+    if (a.area) input = { ...input, area: a.area };
+  }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).

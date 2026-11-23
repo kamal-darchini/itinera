@@ -348,7 +348,7 @@ test('M15/M16: a hotel card shows Details, the star (a corner icon that says wha
     for (const c of cards) {
       const star = c.querySelector('.hstarc[data-star]');
       assert.ok(star, 'the star in the corner');
-      assert.match(star.getAttribute('title'), /^Star it to see it first when you search Lisbon again\.$/);
+      assert.match(star.getAttribute('title'), /^Star to see it first next time you search Lisbon$/);
       assert.equal(c.querySelector('.hlinks [data-star]'), null, 'once per card');
       assert.ok(c.querySelector('[data-photo]'), 'Details');
       assert.ok(c.querySelector('.mrw .mradio'), 'the radio, kept for the keyboard and screen readers (CSS hides it on the one page)');

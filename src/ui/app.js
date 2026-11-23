@@ -3276,6 +3276,41 @@ function clearCompare(st, name) {
 // One hotel is chosen; its radio is checked wherever it shows. The category and rows shown are kept
 // with the place (st.cats, roadmap #18).
 
+/** GRID-1: did the traveler choose this hotel themselves (a tap, Choose or the chat), not only see it pre-selected? */
+function pickedHere(st, sel) {
+  return [...OP.pickedRefs].some((id) => { const s = stayById(st, id); return s && sameHotel(s, sel); });
+}
+
+/**
+ * GRID-1: the AI's groups of Recommended with the traveler's hotel as the first card of the first group (the first group
+ * never folds), taken out of any later group; "Your pick" when the first group wouldn't hold it. Groups left empty go.
+ */
+function leadGroups(d, lead, isSel) {
+  if (!lead || !d.groups.length) return d;
+  const has = (g) => g.cards.some((x) => sameHotel(x.offer, lead));
+  if (has(d.groups[0]) && sameHotel(d.groups[0].cards[0].offer, lead)) return d;
+  const found = d.groups.flatMap((g) => g.cards).find((x) => sameHotel(x.offer, lead));
+  const inFirst = has(d.groups[0]);
+  const card = found ? { ...found } : { id: lead.id, offer: lead, labels: [], size: 'regular', reason: '' };
+  if (!inFirst && isSel) card.labels = ['Your pick', ...(card.labels || []).filter((l) => l !== 'Your pick')];
+  const groups = d.groups.map((g, i) => {
+    const rest = g.cards.filter((x) => !sameHotel(x.offer, lead));
+    const cards = i === 0 ? [card, ...rest] : rest;
+    return { ...g, cards, count: cards.length, labels: [...new Set(cards.flatMap((x) => x.labels || []))], ...(i === 0 ? { fold: false } : {}) };
+  }).filter((g) => g.cards.length);
+  return { ...d, groups };
+}
+
+/** GRID-1: the chat chose a hotel: every tab of every city leads with it at once (no finger on a card to keep still). */
+function releaseHotelHold() {
+  LEAD_HOLD.clear();
+}
+/** GRID-1: per hotel step ('mixh', 'mixh0' …), the order held while the traveler stays on a tab: { key, visit, st, lead }. */
+const LEAD_HOLD = new Map();
+
+/** GRID-1 (Kamal, #104): a starred hotel this search didn't return. Free: no lookup by id. */
+const STAR_GONE_TEXT = 'Not available today';
+
 /** The category state of one city's hotel step ('mixh', 'mixh0' …): { key, shown }. */
 function catState(st, name) {
   if (!st.cats) st.cats = {};
@@ -3639,7 +3674,10 @@ function mixHtml() {
     const starIn = starred.length ? all.filter((s) => starred.some((x) => x.hotel_id === starKeyOf(s))) : [];
     const starOut = starred.filter((x) => !all.some((s) => starKeyOf(s) === x.hotel_id));
     const starCat = starred.length ? [{ key: 'starred', label: 'Your starred hotels', count: starIn.length }] : [];
-    const cats = shelves.length || starCat.length ? [...starCat, { key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    // GRID-1: a category with no hotel isn't drawn ("Historic & unique · 0" was a tab that showed nothing). Starred stays:
+    // its tab says which starred hotels didn't come back.
+    const shelvesOn = shelves.filter((x) => x.count > 0);
+    const cats = shelvesOn.length || starCat.length ? [...starCat, { key: 'rec', label: 'Recommended', count: recCount }, ...shelvesOn.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
     // Shown first, once, when they come with the search; a star given on this step never moves the traveler off the grid.
     if (!cs.starSeen && (STARS.loaded || starCat.length)) { cs.starSeen = true; if (starCat.length) cs.key = 'starred'; }
     if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
@@ -3651,10 +3689,31 @@ function mixHtml() {
     const cmpBtn = (s, where) => (!hotelPrice(s, all, c).unpriced ? cmpBtnHtml(st, name, where, s.id, `${s.name}, ${hotelPrice(s, all, c).price}`) : '');
     // A hotel's own pick label wherever it shows (audit 1); the reason only in Recommended.
     const pickOfH = (s) => { const p = hp.picks.find((x) => sameHotel(x.offer, s)); return p ? { labels: p.labels, reason: '' } : null; };
-    const drawn = cat.key === 'rec' ? drawnRec : null;
+    // GRID-1 (Kamal: "once user clicks on a hotel, every group they click should start with the selected hotel"): once the
+    // traveler has chosen a hotel here (a tap or the chat), every category, AI group and the full list of this city start
+    // with it; one that isn't otherwise in that category says "Your pick". The tab on screen when a card is tapped keeps
+    // its order until the traveler leaves it (a card never jumps under the finger); a choice by chat leads at once.
+    const leadOf = () => {
+      if (!sh.shown) { LEAD_HOLD.delete(name); return null; }
+      let h = LEAD_HOLD.get(name);
+      if (!h || h.key !== cat.key || h.visit !== OP.visit || h.st !== st) { h = { key: cat.key, visit: OP.visit, st, lead: ONE && sel && pickedHere(st, sel) ? sel.id : null }; LEAD_HOLD.set(name, h); }
+      const l = h.lead ? stayById(st, h.lead) : null;
+      return l ? all.find((x) => sameHotel(x, l)) || null : null;
+    };
+    const lead = leadOf();
+    const leadIsSel = Boolean(lead && sel && sameHotel(lead, sel));
+    const leadFirst = (list) => {
+      if (!lead) return list;
+      const i = list.findIndex((p) => sameHotel(p.offer, lead));
+      if (i === 0) return list;
+      if (i > 0) return [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
+      const own = pickOfH(lead) || { labels: [], reason: '' };
+      return [{ offer: lead, ...own, labels: leadIsSel ? ['Your pick', ...own.labels.filter((l) => l !== 'Your pick')] : own.labels }, ...list];
+    };
+    const drawn = cat.key === 'rec' && drawnRec ? leadGroups(drawnRec, lead, leadIsSel) : null;
     const members = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' })))
-      : cat.key === 'rec' ? recPicks : cat.key === 'starred' ? starIn.map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }))
-        : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
+      : leadFirst(cat.key === 'rec' ? recPicks : cat.key === 'starred' ? starIn.map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }))
+        : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) })));
     const shown = cat.key === 'rec' || cat.key === 'starred' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
@@ -3667,6 +3726,7 @@ function mixHtml() {
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
     const listItems = shelfOn ? items.filter(shelfTest(shelfOn, all, so)) : items;
     const view = listView(listItems, ls, 'hotel', { score: hp.score, walkMax: ro.walkMax, ok });
+    if (lead && ok(lead) && listItems.includes(lead)) view.main = [lead, ...view.main.filter((x) => !sameHotel(x, lead))]; // GRID-1: the pick first here too
     const list = seeAllHtml(st, name, 'hotel', items, view, (s, i) => hotelRowHtml(s, `${name}_all`, sameHotel(s, sel), labels(s), ok(s) ? hotelPrice(s, all, c) : { unpriced: all.includes(s) ? 'not_available' : 'not_searched' }, mkCard(s), i, ok(s) ? cmpBtn(s, 'row') : '', pickOfH(s)), ro.walkMax, shelfOn ? shelfLabel(shelfOn, so) : '');
     const pooled = (id) => { const s = all.find((x) => x.id === id) || stayById(st, id); const p = s && hotelPrice(s, all, c); return p && !p.unpriced ? p.offer : null; };
     const two = cmpOf(st, name).map(pooled).filter((s, i, a) => s && a.findIndex((x) => x && x.id === s.id) === i);
@@ -3689,7 +3749,7 @@ function mixHtml() {
       ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' && cat.key !== 'starred' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
     // STAR-1: a starred hotel that didn't come back for these dates: said plainly, never priced (no extra call).
     const outHtml = cat.key === 'starred' && starOut.length
-      ? `<ul class="mstarout" aria-label="Starred, not in these results">${starOut.map((x) => `<li><span class="strong">${esc(x.name)}</span> <span class="ash">· ${esc(UNPRICED_TEXT.not_available)}</span>${starBtnHtml({ city_key: x.city, hotel_key: x.hotel_id, name: x.name })}</li>`).join('')}</ul>` : '';
+      ? `<ul class="mstarout" aria-label="Starred, not in these results">${starOut.map((x) => `<li><span class="strong">${esc(x.name)}</span> <span class="ash">· ${esc(STAR_GONE_TEXT)}</span>${starBtnHtml({ city_key: x.city, hotel_key: x.hotel_id, name: x.name })}</li>`).join('')}</ul>` : '';
     const emptyStar = cat.key === 'starred' && !starIn.length ? `<p class="small ash">None of your starred hotels in ${esc(cityName(sh.city))} came back for these dates.</p>` : '';
     const panel = cats.length
       ? `${categoryChipsHtml(name, cats, cat.key)}<div class="mcatp" id="${esc(name)}_catp" role="tabpanel" aria-labelledby="${esc(`${name}_cat_${cat.key}`)}">${cat.sub ? `<p class="small ash mcatsub">${esc(cat.sub)}</p>` : ''}${emptyStar}${starIn.length || cat.key !== 'starred' ? grid : ''}${outHtml}${tools}</div>`
@@ -6609,8 +6669,16 @@ function starBtnHtml(card, where = '') {
   return `<button class="ul hstar${corner ? ' hstarc' : ''}${on ? ' on' : ''}" type="button" data-star="${esc(`${card.city_key}|${card.hotel_key}`)}" aria-pressed="${on}" aria-label="${esc(`${on ? 'Starred' : 'Star'}: ${card.name}`)}" title="${esc(starTip(card.city_key, on))}">${starInner(on, corner)}</button>`;
 }
 /** UX-3 (M15): what a star does, in its tooltip: "Star it to see it first when you search Lisbon again". */
-const starTip = (city, on) => (on ? `Starred: it comes first when you search ${cityName(city) || 'this city'} again. Tap to unstar.` : `Star it to see it first when you search ${cityName(city) || 'this city'} again.`);
-const starInner = (on, corner) => (corner ? `<span aria-hidden="true">${on ? '★' : '☆'}</span><span class="sr">${on ? 'Starred' : 'Star'}</span>` : `<span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}`);
+// GRID-1 (Kamal: "how can I star a hotel for future searches in that city?"): the tooltip says it in his words.
+const starTip = (city, on) => (on ? `Starred: it comes first next time you search ${cityName(city) || 'this city'}. Tap to unstar.` : `Star to see it first next time you search ${cityName(city) || 'this city'}`);
+/**
+ * GRID-1: on a card's photo the star is a light chip (the same on every photo, light or dark theme): a drawn star, an
+ * outline until it is starred, filled in the theme's colour after; the word ("Star", "Starred") opens beside it on hover
+ * or focus. Its name is the button's label, so the chip itself is hidden from screen readers.
+ */
+const STAR_PATH = 'M12 3.6l2.55 5.2 5.73.83-4.14 4.04.98 5.7L12 16.68l-5.12 2.69.98-5.7-4.14-4.04 5.73-.83z';
+const starIcon = (on) => `<svg class="hsti" viewBox="0 0 24 24" width="32" height="18" focusable="false"><path d="${STAR_PATH}" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+const starInner = (on, corner) => (corner ? `<span class="hstv" aria-hidden="true"><span class="hstl">${on ? 'Starred' : 'Star'}</span>${starIcon(on)}</span>` : `<span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}`);
 /** Star or unstar one hotel of a city. → the undo (the same change the other way). */
 function opToggleStar(city, key, info = {}) {
   const on = isStarred(city, key);
@@ -6859,6 +6927,7 @@ function opGoToStep(step) {
   const r = S.result;
   if (!r || !r.plans.length) return null;
   const was = opStepNow();
+  OP.visit = (OP.visit || 0) + 1; // GRID-1: a step opened again leads its tabs with the hotel chosen meanwhile
   const st = mixState();
   const steps = opSteps();
   let id = String(step || '');
@@ -8494,6 +8563,7 @@ export function opAskHooks() {
       } else st[kind === 'flight' ? 'f' : 's'] = id;
       st.note = null;
       OP.pickedRefs.add(String(id)); // approved item 6: chosen in words, never folded
+      if (kind === 'hotel') releaseHotelHold(); // GRID-1: it leads every tab at once
       opAfterPick(kind, id);
       return () => { st.f = before.f; st.s = before.s; opAfterPick(kind, null); };
     },

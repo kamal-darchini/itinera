@@ -103,7 +103,9 @@ test('#80 the hotel step: one chip row (a tablist, Recommended first, then the c
   const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
   assert.match(h, /<div class="mcats" role="tablist" aria-label="Hotel categories" data-cats="mixh">/);
   const chips = chipsOf(h);
-  assert.ok(chips.length >= 4 && chips.length <= 1 + SHELF_MAX, `${chips.length} chips`);
+  assert.ok(chips.length >= 3 && chips.length <= 1 + SHELF_MAX, `${chips.length} chips`);
+  // GRID-1: a category with no hotel isn't drawn ("Historic & unique · 0").
+  assert.ok(chips.every((c) => c.count > 0), chips.map((c) => `${c.key} ${c.count}`).join(', '));
   assert.equal(chips[0].key, 'rec');
   assert.equal(chips[0].label, 'Recommended');
   // Exactly one chip selected, and it alone is in the tab order (roving tabindex; arrows move between them).
@@ -121,7 +123,7 @@ test('#80 the hotel step: one chip row (a tablist, Recommended first, then the c
     const hp = hotelPicks(all, brief, appOpts(brief));
     return { shelves: hotelShelves(all, brief, { ...appOpts(brief), brief, anchor: 'Chiado', score: hp.score, picks: hp.picks.map((p) => p.offer) }) };
   })();
-  assert.deepEqual(chips.slice(1).map((c) => c.key), shelves.map((x) => x.key));
+  assert.deepEqual(chips.slice(1).map((c) => c.key), shelves.filter((x) => x.count > 0).map((x) => x.key));
   // Gone: the sideways shelves and their previous/next buttons.
   assert.doesNotMatch(h, /class="mshelf"|class="mshtrack"|data-shnav|class="mshbtn"/);
   assert.doesNotMatch(app, /function shelfRowHtml|SHELF_TILES_SEEN|st\.sx/);
@@ -299,12 +301,12 @@ test('Story: the chip, and on each card in that category a small "Story: …" li
 });
 
 
-test('Kamal round 12 (#87): the categories are fixed: Recommended, Best value, Top rated, Historic & unique, in that order', () => {
+test('Kamal round 12 (#87) + GRID-1: the categories are fixed: Recommended, Best value, Top rated, Historic & unique, in that order; one with no hotel is not drawn', () => {
   const { brief, result, data } = richLisbon();
   const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
-  assert.deepEqual(chipsOf(h).map((c) => c.key), ['rec', 'value', 'toprated', 'story']);
-  assert.equal(chipsOf(h).find((c) => c.key === 'story').count, 0, 'Historic & unique shows even with none');
+  // GRID-1 (decision 105): a category with no hotel isn't drawn ("Historic & unique · 0" was a tab that showed nothing).
+  assert.deepEqual(chipsOf(h).map((c) => c.key), ['rec', 'value', 'toprated']);
   const none = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
-  assert.match(none, /None of these hotels stands out as historic or one of a kind \(as the AI reads them\)\./);
+  assert.deepEqual(chipsOf(none).filter((c) => c.selected).map((c) => c.key), ['rec'], 'a kept place on an empty category opens Recommended');
   assert.doesNotMatch(h, /Closest to [A-Z]|5★ luxury ·|Within your budget/);
 });

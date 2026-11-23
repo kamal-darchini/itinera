@@ -89,7 +89,7 @@ const QUESTIONS_SCHEMA = {
   } },
 };
 export const QUESTIONS_RULES = [
-  '- questions: up to 3 things worth asking this traveler before we search: only what matters for this trip and is not clear from the text; [] when nothing is. id = the type; ask = the question in their terms, ≤ 90 chars, no numbers they did not write. children_ages when children are named without ages. We ask for missing places and dates ourselves.',
+  '- questions: up to 3 things worth asking this traveler before we search: only what matters for this trip and is not clear from the text; [] when nothing is. id = the type; ask = one short question in their terms (as few words as possible, #106), ≤ 90 chars, no numbers they did not write. children_ages when children are named without ages. We ask for missing places and dates ourselves.',
 ];
 
 export function readingSchema(places: any) {

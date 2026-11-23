@@ -73,6 +73,10 @@
   --th-coastal:#3F7F9E; --th-alpine:#4E7A5A; --th-desert:#B07A45; --th-city:#6B5B9A;
   /* The same hues for text, buttons and rings: >= 4.5:1 on bg, sheet, mist and tint (docs/design/themes.md). */
   --th-coastal-ink:#2B6480; --th-alpine-ink:#3A6446; --th-desert-ink:#87592B; --th-city-ink:#5E4E8E;
+  /* GRID-1: the star chip on a hotel photo. A photo isn't themed, so the chip is the same light chip in light and dark:
+     near-white, a hairline and a soft shadow, a dark star; starred, the theme's light-mode ink (>= 4.8:1 on the chip). */
+  --chip:#FFFFFF; --chip-ink:#1B1B1A; --chip-edge:#00000073; --chip-shade:#00000047;
+  --chip-on-classic:#A44A27; --chip-on-coastal:#2B6480; --chip-on-alpine:#3A6446; --chip-on-desert:#87592B; --chip-on-city:#5E4E8E;
   /* Round 5 (Kamal): each theme's page (a soft wash of its hue) and its scene at full strength. Pastels of the
      same hue picked by luminance, so ink, ash and the theme's ink stay >= 4.5:1 on both (tested). */
   --th-coastal-bg:#E6F1F6; --th-alpine-bg:#E8F1E9; --th-desert-bg:#F6EEE6; --th-city-bg:#F0EEF7;
@@ -1473,7 +1477,7 @@ button.tbb:hover .tbplane{background:var(--tint)}
 .mcatp .mhotels{grid-template-columns:minmax(0,1fr)}
 @container (min-width:26.25rem){.mcatp .mhotels{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (min-width:40rem){.mcatp .mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@container (min-width:62rem){.mcatp .mhotels{grid-template-columns:repeat(4,minmax(0,1fr))}} /* wide laptops: 4 hotels a row */
+/* GRID-1 (decision 105): never 4 a row (3 on every desktop, below). */
 @media (max-width:640px){
   /* Phones: only the chip row scrolls sideways (the page never does), with a fade at its edge. */
   .mcats{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:calc(-1 * var(--gutter));padding-inline:var(--gutter);-webkit-mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent);mask-image:linear-gradient(to right,black calc(100% - var(--s-6)),transparent)}
@@ -2520,8 +2524,52 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 .op .mgrid .mcard:hover .mcmpc,.op .mgrid .mcard:has(:focus-visible) .mcmpc,.op .mgrid .mcard:hover .mcmpdot,.op .mgrid .mcard:has(:focus-visible) .mcmpdot,
 #mixWrap:has(.mcmpx:checked) .mgrid .mcmpc,#mixWrap:has(.mcmpx:checked) .mgrid .mcmpdot{visibility:visible}
 @media (hover:none){.op .mgrid .mcmpc,.op .mgrid .mcmpdot{visibility:visible}}
-.hstarc{position:absolute;top:var(--s-2);right:var(--s-2);z-index:2;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;border-radius:var(--r-pill);background:none;border:0;color:var(--ink);font-size:var(--fs-lead);line-height:1;cursor:pointer}
-.hstarc > span[aria-hidden]{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--sheet) 86%,transparent);transition:background var(--dur-hover) var(--ease)}
-.hstarc:hover > span[aria-hidden]{background:var(--sheet)}
-.hstarc.on{color:var(--terra)}
-.hstarc:focus-visible{outline:2px solid var(--terra);outline-offset:-4px}
+/* GRID-1 (Kamal: "how can I star a hotel …?"; it read as a dark empty circle): the star is a light chip on the photo, the
+   same on any photo in either theme: near-white, a hairline and a soft shadow (drawn around the clipped shape) to part it
+   from a bright sky, a drawn star (outline; filled in the theme's colour once starred: light-mode inks, ≥ 4.8:1 on the
+   chip). Its word ("Star", "Starred") opens leftwards on hover or focus by a clip (nothing moves: no layout shift).
+   The tap target is the 44 px box; focus is a 2 px ring in the theme's colour inside the chip. */
+.hstarc{--chip-on:var(--chip-on-classic);--terra:var(--chip-on);position:absolute;top:var(--s-1);right:var(--s-1);z-index:2;display:block;width:44px;height:44px;margin:0;padding:0;border-radius:var(--r-pill);background:none;border:0;color:var(--chip-ink);line-height:1;cursor:pointer;filter:drop-shadow(0 0 .5px var(--chip-edge)) drop-shadow(0 1px 2px var(--chip-shade))}
+[data-op-theme="coastal"] .hstarc{--chip-on:var(--chip-on-coastal)}
+[data-op-theme="alpine"] .hstarc{--chip-on:var(--chip-on-alpine)}
+[data-op-theme="desert"] .hstarc{--chip-on:var(--chip-on-desert)}
+[data-op-theme="city"] .hstarc{--chip-on:var(--chip-on-city)}
+.hstarc.on{color:var(--chip-on)}
+.hstv{position:absolute;top:6px;right:6px;display:flex;align-items:center;height:32px;padding:0 0 0 var(--s-3);border-radius:var(--r-pill);background:color-mix(in srgb,var(--chip) 92%,transparent);white-space:nowrap;
+  clip-path:inset(0 0 0 calc(100% - 32px) round 16px);transition:clip-path var(--dur-hover) var(--ease),background var(--dur-hover) var(--ease)}
+.hsti{display:block;flex:none;width:32px;height:18px}
+.hstl{font-size:var(--fs-micro);font-weight:500;color:var(--chip-ink);letter-spacing:.01em;visibility:hidden}
+.hstarc:hover .hstv,.hstarc:focus-visible .hstv{clip-path:inset(0 round 16px);background:var(--chip)}
+.hstarc:hover .hstl,.hstarc:focus-visible .hstl{visibility:visible}
+/* Focus: the one ring (2 px, --terra: here the chip's light-mode ink), drawn inside the chip so the clip keeps it. */
+.hstarc:focus-visible{outline-color:transparent}
+.hstarc:focus-visible .hstv{outline:2px solid var(--terra);outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){.hstv{transition:none}}
+@media print{.hstarc{display:none}}
+
+/* ---- GRID-1 (decision 105, Kamal 2026-11-23): "keep 3 hotels in each row, make them wider to fill out the space" ---- */
+/* Every hotel and flight grid on a desktop (≥ 1024 px) is exactly 3 cards a row, its tracks filling the content column:
+   the same in every category tab, AI group and step. (#99's auto-fill made a 4th track from about 1,170 px of column,
+   so a tab of 3 left an empty track beside a tab of 4.) Below 1024 #99's grid stays: 2 a row on a tablet, 1 on a phone. */
+@media (min-width:64em){
+  .mgrid.mflights,.mgrid.mhotels,.op .mgrid.mflights,.op .mgrid.mhotels,.mcatp .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* A narrow third (the chat docked at 1100–1280, or 1024): under ~230 px a card tightens inside rather than dropping to 2
+   a row: 12 px sides, the price under the name (left), the flight's times a size smaller and its line shorter. */
+.op .mgrid{container:mgrid / inline-size}
+/* The hotel card's Choose sits inside the card like the flight card's (it ran edge to edge, its pill cut by the corners). */
+.op .mgrid .hcard > .opchoose{width:auto;margin:0 var(--s-4) var(--s-4)}
+@container mgrid (max-width:44rem){
+  .op .mgrid .hcard > .opchoose{margin:0 var(--s-3) var(--s-3)}
+  .op .mgrid .mcard:not(.hcard){padding:var(--s-3)}
+  .op .mgrid .hcard .hsel{padding:0 var(--s-3) var(--s-2)}
+  .op .mgrid .hcard .hph{margin:0 calc(-1 * var(--s-3)) var(--s-2)}
+  .op .mgrid .hcard .hlinks{padding:0 var(--s-3) var(--s-3)}
+  .op .mgrid .mtop{flex-direction:column;align-items:flex-start;gap:0}
+  .op .mgrid .mtop .mprice{flex-direction:row;align-items:baseline;gap:0 var(--s-2);max-width:none;text-align:left;flex-wrap:wrap}
+  .op .mgrid .fvt{font-size:var(--fs-ui)}
+  /* The flight's ends side by side, its line (stops and waits) on a row of its own under them: nothing overlaps. */
+  .op .mgrid .fvl{column-gap:var(--s-2)}
+  .op .mgrid .fvarr{order:1}
+  .op .mgrid .fvmid{order:2;flex:1 0 100%;min-width:0;padding-bottom:var(--s-4)}
+}

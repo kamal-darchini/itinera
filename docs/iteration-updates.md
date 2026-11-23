@@ -2,6 +2,15 @@
 
 _Owner: PL. One short entry per iteration, in plain words, newest first. The scored numbers are in `docs/loop-log.md`._
 
+## The board knows your cabin, the chat changes places itself, no step is skipped (2026-11-23, `next` rev 00206 (itinera-00206-fub), no traffic; UX-3, the third UX review's fixes)
+- **Your price everywhere (H11):** with premium economy on the flight out, the tile on screen and the side-by-side board say the bar's own total ($4,659 in the review, not $3,873). A cabin version says what flies in it: "Business on 2 of 3 flights", and which ones ("Economy: Lisbon → Porto"); it never says "Same flights" or "new dates". The board's Cabin row and flight rows name each flight's cabin.
+- **The chat changes places itself (H12):** "could we look at Barcelona?" looks the city up (as the reading does, once) and asks "Compare Barcelona with your Lisbon trip, or replace it?" with two buttons. A reply that turns a place down without checking is caught and tried once more with the tool; then the page asks the question itself. Nothing says "Edit trip" any more: the chat is how the trip changes.
+- **No step skipped on a later trip (H13):** the steps you've opened belong to that trip (and each version), so a second or third trip in the same tab starts on Flights, a cached answer too; the Porto hotel is never jumped over.
+- **Honest "from" (M12):** a cabin's "from" is the cheapest flight on the page, "for 2".
+- **"Maybe business" stays a maybe (M13):** economy is the trip's cabin and business is there to compare, on a tap; the summary says it once: "Economy, a better cabin to compare (you said …)".
+- Also: the plan says what a cabin adds ("+$786 vs. Lowest price: premium economy on the flight out", M14); the star says what it does (M15); a hotel card shows Details, a corner star and Choose (Compare on hover, M16); the calendar's ranges sit in their own rows (M17); no "You weren't charged" (L14); the chat's limit line in Pacific time, no "Edit trip".
+- Spend: $0 (stubs and sample data only).
+
 ## Versions that do what the chat says, nights that match, a calendar for new dates (2026-11-22, `next` rev 00197 (itinera-00197-goc), no traffic; UX-2, the second UX review's fixes, Kamal's calendar, decision #101)
 - **Two versions asked for, two proposed (H6):** "3 days earlier", then "and the week after too" is one proposal naming both ("Add Sep 28 – Oct 5 and Oct 8 – 15 to compare? This runs 2 more searches."); the yes runs exactly those. The model decides whether a follow-up adds or replaces; code merges and checks (≤ 3 a yes, ≤ 4 a trip). A reply that says it started a version nobody started is caught and, if the model insists, replaced by code's own line.
 - **The chat knows which trip it is on (H7):** a fresh start leaves the last trip's chat changes with that trip (going back brings them back), the chat hears the nights at the hotel the page shows ("Lisbon 3, asked 4"), and "the week after" is one message, one proposal.

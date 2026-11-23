@@ -6,7 +6,8 @@
 // Same pattern as the other Claude calls (decision #58) and the learned cities (lib/places-learned.ts):
 //   - template           a JSON schema whose field descriptions carry the meaning; Haiku fills it from each hotel's
 //                        name and its own description ("World Heritage Site", a former palace or convent …)
-//   - batched            the hotels not judged before go in ONE call (at most STORY_BATCH a search); the rest cost nothing
+//   - batched            the hotels not judged before go in at most STORY_CALLS calls side by side (STORY_BATCH each)
+//                        on the first search of a city; later searches cost nothing
 //   - cost guard         reserve the worst case, settle the real usage; the $ caps refuse with 0 calls
 //   - checked in code    ids from the list only, a short phrase with no digits or markup
 //   - kept               one document in run_results (`hotel_stories`), by the source's hotel id; a judged hotel
@@ -25,10 +26,13 @@ import type { Store } from './store/types.ts';
 import { aboutText } from './layout.ts';
 
 export const STORIES_DOC = 'hotel_stories';
-/** New hotels judged per search (one call). */
-export const STORY_BATCH = 40;
+/** New hotels judged per call, and calls side by side per search (a city's pool of ~130 in one search). */
+export const STORY_BATCH = 70;
+export const STORY_CALLS = 2;
+/** The description excerpt each hotel is judged on (its name carries most of it: "… & World Heritage Site"). */
+export const STORY_ABOUT_CHARS = 160;
 export const STORY_MAX_CHARS = 50;
-export const STORIES_MAX_TOKENS = 2400;
+export const STORIES_MAX_TOKENS = 3000;
 export const STORIES_TIMEOUT_MS = 12_000;
 /** Hotels kept in the document (the oldest judgments go first). */
 export const STORIES_KEEP = 3000;
@@ -139,22 +143,44 @@ export async function judgeStories(stays: any[], deps: StoriesDeps): Promise<{ s
   const all = await loadKept(deps.store, started);
   const byKey = new Map<string, any>();
   for (const h of stays || []) { const k = storyKey(h); if (k && h.name && !byKey.has(k)) byKey.set(k, h); }
-  const fresh = [...byKey.entries()].filter(([k]) => !all[k]).slice(0, STORY_BATCH);
-  const done = (reason?: string) => {
+  const fresh = [...byKey.entries()].filter(([k]) => !all[k]).slice(0, STORY_BATCH * STORY_CALLS);
+  const reasons: string[] = [];
+  const done = () => {
     const stories: Record<string, string> = {};
     for (const [k, h] of byKey) if (all[k]) stories[h.name] = all[k].s;
+    const reason = reasons.length ? [...new Set(reasons)].join(',') : undefined;
     return { stories, log: { judged: Object.keys(stories).length, asked: fresh.length, usd: Math.round(usd * 1e6) / 1e6, ms: now() - started, ...(reason ? { reason } : {}) } };
   };
   if (!fresh.length) return done();
-  if (!s.searchEnabled || !s.keys.anthropic) return done('paid_calls_off');
-  const list = fresh.map(([, h], i) => {
+  if (!s.searchEnabled || !s.keys.anthropic) { reasons.push('paid_calls_off'); return done(); }
+  // The new hotels in up to STORY_CALLS batches side by side (a city's whole pool in one search, a few seconds).
+  const batches: [string, any][][] = [];
+  for (let i = 0; i < fresh.length; i += STORY_BATCH) batches.push(fresh.slice(i, i + STORY_BATCH));
+  const at = new Date(now()).toISOString();
+  let got = 0;
+  await Promise.all(batches.map(async (batch) => {
+    const r = await judgeBatch(batch, deps);
+    usd += r.usd;
+    if (r.reason) reasons.push(r.reason);
+    for (const [k, story] of Object.entries(r.judged)) { all[k] = { n: String(byKey.get(k).name).slice(0, 60), s: story, at }; got += 1; }
+  }));
+  if (got) await saveKept(deps.store, all);
+  return done();
+}
+
+/** One call for one batch → { judged: { key: story | '' }, usd, reason? }. Never throws. */
+async function judgeBatch(batch: [string, any][], deps: StoriesDeps): Promise<{ judged: Record<string, string>; usd: number; reason?: string }> {
+  const s = deps.settings;
+  const started = Date.now();
+  const list = batch.map(([, h], i) => {
     const t = typeof h.type === 'string' && h.type.trim() && h.type !== 'missing' ? h.type.trim().slice(0, 30) : null;
-    return { id: `h${i + 1}`, name: String(h.name).slice(0, 90), type: t, about: aboutText(h.description) };
+    const about = aboutText(h.description);
+    return { id: `h${i + 1}`, name: String(h.name).slice(0, 90), type: t, about: about ? about.slice(0, STORY_ABOUT_CHARS) : null };
   });
   const req = buildStoriesRequest(list, s);
   const estIn = Math.ceil(JSON.stringify(req).length / 3);
   const res = await deps.budget.reserveLlm(llmUsd({ input_tokens: estIn, output_tokens: STORIES_MAX_TOKENS }, s));
-  if (!res.ok) return done(res.reason || 'budget');
+  if (!res.ok) return { judged: {}, usd: 0, reason: res.reason || 'budget' };
   let body: any;
   try {
     body = await fetchAnthropic(deps.fetch, {
@@ -165,25 +191,24 @@ export async function judgeStories(stays: any[], deps: StoriesDeps): Promise<{ s
   } catch (e: any) {
     await deps.budget.settleLlm(res.reserved!, 0);
     if (e instanceof HttpError && e.status !== 0) logAnthropicError('stories', e);
-    return done(e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error');
+    return { judged: {}, usd: 0, reason: e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error' };
   }
   const u = body.usage;
-  usd = u ? llmUsdCached(u, s) : llmUsd({ input_tokens: estIn, output_tokens: STORIES_MAX_TOKENS }, s);
+  const usd = u ? llmUsdCached(u, s) : llmUsd({ input_tokens: estIn, output_tokens: STORIES_MAX_TOKENS }, s);
   await deps.budget.settleLlm(res.reserved!, usd);
   const text = (body.content || []).find((b: any) => b.type === 'text');
+  const judged: Record<string, string> = {};
   let reason: string | undefined;
   if (body.stop_reason === 'max_tokens' || !text) reason = 'incomplete_output';
   else {
     let raw: any = null;
     try { raw = JSON.parse(text.text); } catch { reason = 'invalid_json'; }
     const got = checkStories(raw, list.map((h) => h.id));
-    const at = new Date(now()).toISOString();
-    list.forEach((h, i) => { if (h.id in got) all[fresh[i][0]] = { n: h.name.slice(0, 60), s: got[h.id], at }; });
-    if (Object.keys(got).length) await saveKept(deps.store, all);
-    else reason = reason || 'empty';
+    list.forEach((h, i) => { if (h.id in got) judged[batch[i][0]] = got[h.id]; });
+    if (!Object.keys(got).length) reason = reason || 'empty';
   }
-  console.log(llmLogLine('stories', `${fresh.length} new`, now() - started, tokensOf(u), usd, reason || 'ok'));
-  return done(reason);
+  console.log(llmLogLine('stories', `${batch.length} new`, Date.now() - started, tokensOf(u), usd, reason || 'ok'));
+  return { judged, usd, ...(reason ? { reason } : {}) };
 }
 
 /** The stories the page shows: each judged hotel's own judgment wins; the layout's guess only for hotels never judged. */

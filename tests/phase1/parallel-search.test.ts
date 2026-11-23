@@ -141,8 +141,8 @@ test('Same paid calls side by side as one at a time: every request identical (fl
     assert.deepEqual(par.run!.steps.filter((s: any) => s.step === 'stays_city').map((s: any) => s.details), one.run!.steps.filter((s: any) => s.step === 'stays_city').map((s: any) => s.details));
     if (mode === 'flight') {
       // 3 legs; 4 windows × (list + 2 rates) + one hotel-types lookup (shared by the windows searched together); 3 Haiku calls
-      // + HOTEL-1's one call judging the hotels never judged before (historic or not).
-      assert.deepEqual([count(par.spans, 'ignav'), count(par.spans, 'liteapi'), count(par.spans, 'anthropic')], [3, 13, 4]);
+      // + HOTEL-1's 2 calls side by side judging the hotels never judged before (historic or not).
+      assert.deepEqual([count(par.spans, 'ignav'), count(par.spans, 'liteapi'), count(par.spans, 'anthropic')], [3, 13, 5]);
       assert.equal(par.spans.filter((s) => s.url.endsWith('/hotelTypes')).length, 1);
       assert.deepEqual(par.run!.steps.filter((s: any) => s.step === 'stays_city').map((s: any) => s.details.windows), [['2027-03-04>2027-03-07', '2027-03-05>2027-03-07'], ['2027-03-07>2027-03-10', '2027-03-08>2027-03-10']]);
     } else assert.deepEqual([count(par.spans, 'ignav'), count(par.spans, 'liteapi')], [2, 10]);

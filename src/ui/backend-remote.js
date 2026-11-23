@@ -280,6 +280,14 @@ export function remoteBackend({ sample, data, timing = null }) {
     async prefs() {
       try { const res = await fetch('/api/prefs', { cache: 'no-store' }); return res.ok ? await res.json() : null; } catch { return null; }
     },
+    /** STAR-1: the signed-in traveler's starred hotels (GET /api/stars) → [Star] or null. Never throws. */
+    async stars() {
+      try { const res = await fetch('/api/stars', { cache: 'no-store' }); const b = res.ok ? await res.json() : null; return b && Array.isArray(b.stars) ? b.stars : null; } catch { return null; }
+    },
+    /** STAR-1: star or unstar ({ star } | { unstar: { city, hotel_id } }) → the stars now, or null. Never throws. */
+    async saveStar(change) {
+      try { const res = await fetch('/api/stars', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change) }); const b = res.ok ? await res.json() : null; return b && Array.isArray(b.stars) ? b.stars : null; } catch { return null; }
+    },
     /** Keep the traveler's settings (POST /api/prefs). Never throws. */
     async savePrefs(p) {
       try { await fetch('/api/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }); } catch { /* the tab keeps it */ }

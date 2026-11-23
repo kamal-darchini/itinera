@@ -183,7 +183,14 @@ export function cleanTripCheck(t: any): TripCheck | null {
  * and the open hotel step's categories and map. Plain short values only; anything else is dropped.
  */
 export const VIEW_STATES = ['empty', 'reading', 'asking', 'searching', 'results', 'plan', 'page'] as const;
-export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[] };
+export type View = { state: (typeof VIEW_STATES)[number]; page?: string; back_to?: { run_id: string; title: string }; trips: { id: string; title: string; when?: string }[]; categories: { key: string; label: string }[]; hotel_map?: boolean; trail?: { place: string; label: string }[]; versions?: VersionsView; stays?: Stay[]; starred?: Starred[] };
+/** STAR-1: one of the traveler's starred hotels in this trip's cities, and whether it came back priced (the page's figure). */
+export type Starred = { name: string; city: string; in_results: boolean; price?: number };
+export function cleanStarred(v: any): Starred[] {
+  if (!Array.isArray(v)) return [];
+  const t = (x: any, max: number) => (typeof x === 'string' ? x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  return v.slice(0, 10).filter((x: any) => x && t(x.name, 80) && t(x.city, 40)).map((x: any) => ({ name: t(x.name, 80), city: t(x.city, 40), in_results: x.in_results === true, ...(x.in_results === true && typeof x.price === 'number' && Number.isFinite(x.price) && x.price > 0 && x.price < 1e7 ? { price: Math.round(x.price) } : {}) }));
+}
 /** UX-2 (H7): one city's hotel nights as the page shows them (#100), for the picks on screen. */
 export type Stay = { city: string; nights: number; check_in: string; check_out: string };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -221,7 +228,8 @@ export function cleanView(v: any): View | null {
   const page = v.state === 'page' && /^[a-z_]{2,20}$/.test(String(v.page || '')) ? v.page : '';
   const versions = cleanVersionsView(v.versions);
   const stays = ['results', 'plan'].includes(v.state) ? cleanStays(v.stays) : [];
-  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}) };
+  const starred = ['results', 'plan'].includes(v.state) ? cleanStarred(v.starred) : [];
+  return { state: v.state, ...(page ? { page } : {}), ...(back ? { back_to: back } : {}), trips, categories, ...(v.hotel_map === true ? { hotel_map: true } : {}), ...(trail.length ? { trail } : {}), ...(versions ? { versions } : {}), ...(stays.length ? { stays } : {}), ...(starred.length ? { starred } : {}) };
 }
 
 /** The steps of the picks for this brief: flights, hotel_<city> per city, plan. */
@@ -436,7 +444,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
+export function askSnapshot(o: { starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -465,6 +473,8 @@ export function askSnapshot(o: { waiting?: { label: string; sub: string; start: 
       versions_left_today: o.versions ? o.versionsLeft ?? null : null,
       // UX-2 (H6): the versions the last reply proposed, waiting for their yes (one yes runs them all).
       waiting_for_yes: o.waiting && o.waiting.length ? o.waiting.map((w) => clean({ label: w.label, sub: w.sub, dates: `${w.start} to ${w.end}` })) : null,
+      // STAR-1: their starred hotels in this trip's cities: which came back priced for these dates (the page's figures).
+      starred_hotels: o.starred && o.starred.length ? o.starred : null,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
       brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,

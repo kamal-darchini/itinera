@@ -1964,6 +1964,16 @@ body.askdock .page{margin-right:var(--ask-w)}
 .vcd.other:not(.prop) .vcn{text-decoration:underline dotted var(--ash);text-decoration-thickness:2px;text-underline-offset:3px}
 .vcal-status{margin:var(--s-2) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);min-height:calc(var(--s-4) + var(--s-1))}
 .vcal-acts{margin-top:var(--s-2)}
+/* STAR-1: a quiet star on a hotel (its card, its details, Your trips); a starred hotel not in these results */
+.hstar{margin-left:auto;color:var(--ash)}
+.hlinks .hstar{margin-left:var(--s-2)}
+.hstar.on{color:var(--ink)}
+.pdhead .hstar{margin:0 var(--s-3) 0 auto}
+.mstarout{list-style:none;margin:var(--s-3) 0 0;padding:0;font-size:var(--fs-meta);line-height:var(--lh-ui)}
+.mstarout li,.tslist li{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1);padding:var(--s-1) 0}
+.tstars{margin-top:var(--s-7)}
+.tstars .tsc{margin:var(--s-4) 0 var(--s-1);font-size:var(--fs-ui)}
+.tslist{list-style:none;margin:0;padding:0}
 /* UX-2 (Kamal: compare places): reply buttons under a question the chat asks ("Compare" / "Replace") */
 .askchoices{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}
 /* UX-2 (M5): the trip just left, said once on the first page */

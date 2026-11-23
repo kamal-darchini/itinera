@@ -94,6 +94,18 @@ export function localBackend(data, opts = {}) {
       return { result, sample: true, now, runId: keepRun(brief, opts, result, now, opts.version ? { version_of: opts.version.trip } : {}) };
     },
 
+    /** STAR-1: the starred hotels, kept in this browser (the server keeps them per signed-in traveler). */
+    async stars() {
+      try { const v = JSON.parse(localStorage.getItem('itinera-stars') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+    },
+    async saveStar(change) {
+      let list = await this.stars();
+      if (change && change.star && change.star.city && change.star.hotel_id) list = [{ ...change.star, at: Date.now() }, ...list.filter((x) => !(x.city === change.star.city && x.hotel_id === change.star.hotel_id))].slice(0, 100);
+      else if (change && change.unstar) list = list.filter((x) => !(x.city === change.unstar.city && x.hotel_id === change.unstar.hotel_id));
+      else return null;
+      try { localStorage.setItem('itinera-stars', JSON.stringify(list)); } catch { /* this tab only */ }
+      return list;
+    },
     /** Compare plans (#97): the trip's versions, kept in this tab (the prototype has no store). */
     async loadVersions(trip) {
       try { const v = JSON.parse(sessionStorage.getItem(`itinera-versions-${trip}`) || 'null'); return v && Array.isArray(v.versions) ? { ok: true, versions: v.versions, chosen: v.chosen || null, at: v.at || 0 } : { ok: true, versions: [], chosen: null, at: 0 }; } catch { return { ok: true, versions: [], chosen: null, at: 0 }; }

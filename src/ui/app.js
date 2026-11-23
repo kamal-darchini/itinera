@@ -2369,7 +2369,8 @@ function applyView(st, p) {
   // Decision #80: each city's hotel category and how many of its hotels show (Show 6 more rounds up).
   for (const [name, cv] of Object.entries(p.cats || {})) {
     const to = catState(st, name);
-    to.key = cv.key === 'rec' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
+    to.key = cv.key === 'rec' || cv.key === 'starred' || SHELF_KEYS.includes(cv.key) ? cv.key : 'rec';
+    if (cv.starSeen) to.starSeen = true;
     to.shown = Math.max(CATEGORY_STEP, Math.ceil((cv.shown || 0) / CATEGORY_STEP) * CATEGORY_STEP);
   }
   // Roadmap #27: a split chosen on the stepper and not updated yet.
@@ -2767,7 +2768,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       ${inPlansHtml(rec)}
     </label>
     ${mapSnapHtml(card, 'card')}
-    <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash" aria-hidden="true">·</span>${cmp}` : ''}</p>
+    <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash" aria-hidden="true">·</span>${cmp}` : ''}${starBtnHtml(card)}</p>
     ${ONE && !off ? opChooseHtml(name, card.id, card.name, checked) : ''}
   </div>`;
 }
@@ -3282,9 +3283,14 @@ function mixHtml() {
   CMP_MODELS = new Map();
   const sugActive = (sg) => (r.multi ? sg.flightIds.join() === st.f.join() && sg.stayIds.join() === st.s.join() : sg.flightId === st.f && sg.stayId === st.s);
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
-  const cardOf = (h, anchor, place, pt) => {
+  const cardOf = (h, anchor, place, pt, city = '') => {
     const card = hotelCard(h, anchor, place, areaNotes(), storyNotes());
     card.anchor_pt = pt;
+    // STAR-1: which city's hotel it is and the source's hotel id, for its star.
+    card.city_key = city || (S.brief && S.brief.destination && S.brief.destination.value) || '';
+    card.hotel_key = starKeyOf(h);
+    card.stars_n = Number.isInteger(h.stars) ? h.stars : null;
+    card.area_text = starKnown(h.area) ? String(h.area).slice(0, 60) : '';
     PHOTO_ROWS.set(card.id, card);
     return card;
   };
@@ -3351,7 +3357,15 @@ function mixHtml() {
     // Approved item 6: Recommended as the AI (or the traveler, through the chat) arranged it; the default draws as before.
     const drawnRec = ONE && sh.shown ? opDrawHotels(name, all, recPicks, hp, sel, so, st) : null; // only the grid on screen
     const recCount = drawnRec ? drawnRec.groups.reduce((t, g) => t + g.count, 0) : recPicks.length;
-    const cats = shelves.length ? [{ key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    // STAR-1: "Your starred hotels" first, when the traveler starred any in this city: those that came back priced for
+    // these dates, and the others said plainly. The AI's arrangement is Recommended's only, so it never folds or hides it.
+    const starred = sh.city ? starredFor(sh.city) : [];
+    const starIn = starred.length ? all.filter((s) => starred.some((x) => x.hotel_id === starKeyOf(s))) : [];
+    const starOut = starred.filter((x) => !all.some((s) => starKeyOf(s) === x.hotel_id));
+    const starCat = starred.length ? [{ key: 'starred', label: 'Your starred hotels', count: starIn.length }] : [];
+    const cats = shelves.length || starCat.length ? [...starCat, { key: 'rec', label: 'Recommended', count: recCount }, ...shelves.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    // Shown first, once, when they come with the search; a star given on this step never moves the traveler off the grid.
+    if (!cs.starSeen && (STARS.loaded || starCat.length)) { cs.starSeen = true; if (starCat.length) cs.key = 'starred'; }
     if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
     const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
@@ -3363,8 +3377,9 @@ function mixHtml() {
     const pickOfH = (s) => { const p = hp.picks.find((x) => sameHotel(x.offer, s)); return p ? { labels: p.labels, reason: '' } : null; };
     const drawn = cat.key === 'rec' ? drawnRec : null;
     const members = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' })))
-      : cat.key === 'rec' ? recPicks : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
-    const shown = cat.key === 'rec' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
+      : cat.key === 'rec' ? recPicks : cat.key === 'starred' ? starIn.map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }))
+        : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }));
+    const shown = cat.key === 'rec' || cat.key === 'starred' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
@@ -3394,10 +3409,14 @@ function mixHtml() {
       ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
       : drawn ? opGroupsHtml(opScopeOf(name), drawn, 'hotel', gridLab, (x, g) => oneH({ offer: x.offer, labels: x.labels, reason: '' }, x, g.basis === 'story'))
         : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
-    const tools = cats.length && (more > 0 || cat.key !== 'rec')
-      ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
+    const tools = cats.length && (more > 0 || (cat.key !== 'rec' && cat.key !== 'starred'))
+      ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' && cat.key !== 'starred' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
+    // STAR-1: a starred hotel that didn't come back for these dates: said plainly, never priced (no extra call).
+    const outHtml = cat.key === 'starred' && starOut.length
+      ? `<ul class="mstarout" aria-label="Starred, not in these results">${starOut.map((x) => `<li><span class="strong">${esc(x.name)}</span> <span class="ash">· ${esc(UNPRICED_TEXT.not_available)}</span>${starBtnHtml({ city_key: x.city, hotel_key: x.hotel_id, name: x.name })}</li>`).join('')}</ul>` : '';
+    const emptyStar = cat.key === 'starred' && !starIn.length ? `<p class="small ash">None of your starred hotels in ${esc(cityName(sh.city))} came back for these dates.</p>` : '';
     const panel = cats.length
-      ? `${categoryChipsHtml(name, cats, cat.key)}<div class="mcatp" id="${esc(name)}_catp" role="tabpanel" aria-labelledby="${esc(`${name}_cat_${cat.key}`)}">${cat.sub ? `<p class="small ash mcatsub">${esc(cat.sub)}</p>` : ''}${grid}${tools}</div>`
+      ? `${categoryChipsHtml(name, cats, cat.key)}<div class="mcatp" id="${esc(name)}_catp" role="tabpanel" aria-labelledby="${esc(`${name}_cat_${cat.key}`)}">${cat.sub ? `<p class="small ash mcatsub">${esc(cat.sub)}</p>` : ''}${emptyStar}${starIn.length || cat.key !== 'starred' ? grid : ''}${outHtml}${tools}</div>`
       : grid;
     return { html: `${none}${panel}${list}`, cards: recPicks, shelves, checked: sectionChecked(all, c) };
   };
@@ -3426,7 +3445,7 @@ function mixHtml() {
     }
     const selStay = stayById(st, st.s);
     const anchorPt = anchorPoint(DATA.places, S.brief);
-    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0', shown: st.step === 'hotel' });
+    const hb = hotelBlock(pool, m.hotels, selStay, 'mixh', 'mhH', (s) => inPlansLabels(m.suggestions, 's', s.id), (s) => cardOf(s, m.anchor, m.place, anchorPt, S.brief.destination.value), { anchor: (anchorPt && anchorPt.name) || m.anchor, spent: flight.total, part: '0', shown: st.step === 'hotel', city: S.brief.destination.value });
     const hp = selStay ? hotelPrice(selStay, pool, c) : { unpriced: 'not_available' };
     body += stepDivider(2, 'Hotels');
     if (st.step === 'hotel') {
@@ -3472,8 +3491,8 @@ function mixHtml() {
       const anchor = pc.anchor || pc.name || cityName(city.city); // the city's anchor, as cityBrief reads it
       const pt = pc.anchor_lat !== undefined ? { name: anchor, lat: pc.anchor_lat, lng: pc.anchor_lng } : null;
       const sel = stayById(st, st.s[i]);
-      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt),
-        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i), shown: st.step === 'hotel' && (!ONE || (st.city || 0) === i) });
+      const hb = hotelBlock(winAll, city.hotels, sel, `mixh${i}`, `mhH${i}`, (s) => inPlansLabels(m.suggestions, 's', s.id, i), (s) => cardOf(s, anchor, cityName(city.city), pt, city.city),
+        { anchor, multi: true, spent: flightsTotal + chosen.reduce((t, x, j) => t + (j === i ? 0 : x), 0), part: String(i), shown: st.step === 'hotel' && (!ONE || (st.city || 0) === i), city: city.city });
       const pr = sel ? hotelPrice(sel, pool, c) : { unpriced: 'not_available' };
       hotelRows.push({ city, sel, pr });
       if (i === 0) body += stepDivider(2, 'Hotels');
@@ -3871,7 +3890,7 @@ function redrawMix(focusSel) {
  */
 function mixFocusSelector(el) {
   if (el.matches('input[name]')) return `input[name="${CSS.escape(el.name)}"][value="${CSS.escape(el.value)}"]`;
-  const a = ['data-gfold', 'data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
+  const a = ['data-gfold', 'data-cabin', 'data-all', 'data-sort', 'data-filt', 'data-step', 'data-sug', 'data-photo', 'data-more', 'data-cmp', 'data-cmpuse', 'data-cmpclear', 'data-cmpopen', 'data-shelfall', 'data-cat', 'data-catmore', 'data-star', 'data-shelfoff', 'data-hview', 'data-hmpin', 'data-split', 'data-splitgo', 'data-splitundo', 'data-splitback', 'id'].find((x) => el.hasAttribute(x));
   return a ? `[${a}="${CSS.escape(el.getAttribute(a))}"]` : null;
 }
 function readingAnchor() {
@@ -4336,7 +4355,7 @@ function openPhotos(id, opener) {
   dlg.className = 'pdlg';
   dlg.setAttribute('aria-labelledby', 'pdTitle');
   dlg.innerHTML = `<div class="pdin">
-    <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3><button class="ul pdclose" type="button" data-close>Close</button></div>
+    <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3>${starBtnHtml(row)}<button class="ul pdclose" type="button" data-close>Close</button></div>
     <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
     ${withInfo ? '<section class="pdinfo" id="pdInfo" aria-live="polite" aria-label="Check-in, check-out and beds"></section>' : ''}
     ${row.lat !== undefined ? mapSnapHtml(row, 'dialog') : ''}
@@ -4996,7 +5015,7 @@ function tripsStatusText(list, sel) {
  * Roadmap #10: the Your trips page (exported for tests). o = { list, sel, now, inTab, confirmClear }.
  * No trips → the calm empty state with Plan a trip.
  */
-export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false, confirmClear = false }) {
+export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false, confirmClear = false, stars = [] }) {
   const where = inTab ? 'in this tab' : 'in this browser';
   if (!list.length) {
     return `<div class="static trips">
@@ -5005,6 +5024,7 @@ export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false,
         <p>Trips you plan ${where} will appear here, so you can reopen or compare them.</p>
         <p class="acts"><a class="btn" href="#/">Plan a trip →</a></p>
       </section>
+      ${starredListHtml(stars)}
     </div>`;
   }
   return `<div class="static trips">
@@ -5014,14 +5034,28 @@ export function tripsPageHtml({ list, sel = [], now = Date.now(), inTab = false,
     <div class="tfoot"><p class="small ash tstat" id="tstat" tabindex="-1">${esc(tripsStatusText(list, sel))}</p>
       <button class="ul tclr" type="button" data-tclear="1" data-confirm="Clear all your trips from this list">${confirmClear ? `Clear all ${list.length}? Tap again` : 'Clear all'}</button></div>
     <div id="tcmp"></div>
+    ${starredListHtml(stars)}
   </div>`;
+}
+
+/**
+ * STAR-1: Your trips' "Starred hotels", by city, each with Unstar. A later search of that city shows them first
+ * ("Your starred hotels"). Kept with the signed-in traveler (/api/stars).
+ */
+export function starredListHtml(stars = []) {
+  if (!stars.length) return '';
+  const cities = [...new Set(stars.map((x) => x.city))];
+  return `<section class="tstars" aria-labelledby="tsH"><h3 id="tsH">Starred hotels</h3>
+    <p class="small ash">A search of the city shows these first, priced for its dates.</p>
+    ${cities.map((c) => `<h4 class="tsc">${esc(cityName(c) || c)}</h4><ul class="tslist">${stars.filter((x) => x.city === c).map((x) => `<li><span class="strong">${esc(x.name)}</span>${x.stars ? ` <span class="ash">· ${'★'.repeat(x.stars)}</span>` : ''}${x.area ? ` <span class="ash">· ${esc(x.area)}</span>` : ''}${starBtnHtml({ city_key: x.city, hotel_key: x.hotel_id, name: x.name })}</li>`).join('')}</ul>`).join('')}
+  </section>`;
 }
 
 function renderTrips(focusSel) {
   clearTimers();
   const list = readTrips(myTripsStore());
   TRIPS_UI.sel = TRIPS_UI.sel.filter((id) => list.some((t) => t.run_id === id));
-  app().innerHTML = tripsPageHtml({ list, sel: TRIPS_UI.sel, now: Date.now(), inTab: Boolean(BACKEND && BACKEND.runsInTab), confirmClear: TRIPS_UI.confirmClear });
+  app().innerHTML = tripsPageHtml({ list, sel: TRIPS_UI.sel, now: Date.now(), inTab: Boolean(BACKEND && BACKEND.runsInTab), confirmClear: TRIPS_UI.confirmClear, stars: STARS.list });
   if (list.length) {
     wireTrips();
     if (TRIPS_UI.sel.length === TRIPS_COMPARE) drawTripCompare();
@@ -6255,6 +6289,90 @@ function opCityNames() {
 // progress bar on top names the steps, the current one marked, the finished ones with their pick.
 // The chat can move between steps too (go_to_step): picks are kept, and a later one that no longer
 // fits (a hotel for other dates than the new flight) shows as "Choose a hotel" again.
+
+// ---- STAR-1: starred hotels (Kamal: "star a hotel in a city and later searches show a category for starred hotels") --
+// Kept per signed-in traveler (/api/stars; the local prototype: this browser). A star is free and instant (the page
+// changes at once, the store a moment later) and undone by the same tap or the chat's undo.
+const STARS = { list: [], loaded: false };
+/** The source's own hotel id (LiteAPI's), else the stay's id: what a star is kept by. */
+const starKnown = (v) => v !== undefined && v !== null && v !== 'missing' && v !== '';
+function starKeyOf(s) { return s && starKnown(s.hotel_id) ? String(s.hotel_id) : s ? String(s.id) : ''; }
+function starredFor(city) { return STARS.list.filter((x) => x.city === city); }
+const isStarred = (city, key) => STARS.list.some((x) => x.city === city && x.hotel_id === key);
+/** The quiet star toggle: on a hotel card, in its details and in Your trips (a stable ref for the chat's act). */
+function starBtnHtml(card) {
+  if (!card || !card.city_key || !card.hotel_key) return '';
+  const on = isStarred(card.city_key, card.hotel_key);
+  return `<button class="ul hstar${on ? ' on' : ''}" type="button" data-star="${esc(`${card.city_key}|${card.hotel_key}`)}" aria-pressed="${on}" aria-label="${esc(`${on ? 'Starred' : 'Star'}: ${card.name}`)}"><span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}</button>`;
+}
+/** Star or unstar one hotel of a city. → the undo (the same change the other way). */
+function opToggleStar(city, key, info = {}) {
+  const on = isStarred(city, key);
+  STARS.loaded = true; // the list on the page is now theirs (a star given here never switches the category)
+  const was = STARS.list.slice();
+  if (on) STARS.list = STARS.list.filter((x) => !(x.city === city && x.hotel_id === key));
+  else STARS.list = [{ city, hotel_id: key, name: info.name || key, ...(Number.isInteger(info.stars) ? { stars: info.stars } : {}), ...(info.area ? { area: info.area } : {}), at: Date.now() }, ...STARS.list];
+  opStarsChanged();
+  const change = on ? { unstar: { city, hotel_id: key } } : { star: STARS.list[0] };
+  if (BACKEND && typeof BACKEND.saveStar === 'function') Promise.resolve().then(() => BACKEND.saveStar(change)).then((list) => { if (Array.isArray(list)) { STARS.list = list; opStarsChanged(true); } }).catch(() => {});
+  announce(`${info.name || 'The hotel'} ${on ? 'unstarred' : 'starred'}.`);
+  return () => { const back = was.find((x) => x.city === city && x.hotel_id === key); if (Boolean(back) !== isStarred(city, key)) opToggleStar(city, key, back || info); };
+}
+/** Every star on the page follows (cards, details, Your trips); the hotel step's category comes or goes. */
+function opStarsChanged(quiet = false) {
+  for (const b of document.querySelectorAll('[data-star]')) {
+    const [city, key] = String(b.dataset.star).split('|');
+    const on = isStarred(city, key);
+    if ((b.getAttribute('aria-pressed') === 'true') === on) continue;
+    b.setAttribute('aria-pressed', String(on));
+    b.classList.toggle('on', on);
+    const name = String(b.getAttribute('aria-label') || '').replace(/^(Starred|Star): /, '');
+    b.setAttribute('aria-label', `${on ? 'Starred' : 'Star'}: ${name}`);
+    b.innerHTML = `<span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}`;
+  }
+  if (!quiet && S.result && opState() === 'results' && opStepNow().startsWith('hotel:')) redrawMix(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.star ? `[data-star="${CSS.escape(document.activeElement.dataset.star)}"]` : null);
+  if (parseRoute(location.hash || '#/').name === 'trips') renderTrips();
+}
+function opOnStar(e) {
+  const b = e && e.target && e.target.closest ? e.target.closest('[data-star]') : null;
+  if (!b) return;
+  e.preventDefault();
+  const [city, key] = String(b.dataset.star).split('|');
+  const row = [...PHOTO_ROWS.values()].find((x) => x.city_key === city && x.hotel_key === key);
+  const kept = STARS.list.find((x) => x.city === city && x.hotel_id === key);
+  opToggleStar(city, key, row ? { name: row.name, stars: row.stars_n, area: row.area_text || row.district } : kept || {});
+}
+/** The stars as they were (an undo): each one given since is taken back, each one taken back is given again. */
+function opStarsBack(was) {
+  const same = (a, b) => a.city === b.city && a.hotel_id === b.hotel_id;
+  for (const x of STARS.list.filter((n) => !was.some((w) => same(w, n)))) opToggleStar(x.city, x.hotel_id, x);
+  for (const w of was.filter((o) => !STARS.list.some((n) => same(n, o)))) opToggleStar(w.city, w.hotel_id, w);
+}
+/** The traveler's stars, read once (signed in: the store; the prototype: this browser). */
+function opLoadStars() {
+  if (!BACKEND || typeof BACKEND.stars !== 'function') return;
+  Promise.resolve().then(() => BACKEND.stars()).then((list) => {
+    if (!Array.isArray(list)) return;
+    STARS.list = list;
+    STARS.loaded = true;
+    if (list.length && S.result && opState() === 'results' && opStepNow().startsWith('hotel:')) opDrawSteps({ hold: true });
+    if (list.length && parseRoute(location.hash || '#/').name === 'trips') renderTrips();
+  }).catch(() => {});
+}
+/** STAR-1, for the chat: the traveler's starred hotels in this trip's cities, and whether each came back (its price). */
+function opStarredView() {
+  const cities = S.brief ? (isMultiCity(S.brief) ? S.brief.cities.map((c) => c.value) : [S.brief.destination && S.brief.destination.value]) : [];
+  const st = S.result && S.mix && S.mix.for === S.result ? S.mix : null;
+  return STARS.list.filter((x) => cities.includes(x.city)).slice(0, 10).map((x) => {
+    let price = null;
+    try {
+      const pool = st ? [...(S.result.multi ? st.m.cities.flatMap((c) => c.stays) : [...st.m.hotels, ...(S.result.stays || []), ...Object.values(S.result.stays_by_window || {}).flat()])] : [];
+      const s = pool.find((o) => starKeyOf(o) === x.hotel_id && Number.isFinite(o.total));
+      price = s ? Math.round(s.total) : null;
+    } catch { price = null; }
+    return { name: x.name, city: cityName(x.city), in_results: price !== null, ...(price !== null ? { price } : {}) };
+  });
+}
 
 /** The steps of this trip: flights, one hotel step per city, your plan. */
 function opSteps() {
@@ -7762,6 +7880,9 @@ function opViewInfo() {
   out.trail = OP.trail.map((x) => (other(x) ? { place: `trip_${x.run}`, label: `${x.label} of your ${x.trip}` } : { place: x.place, label: x.label }));
   const versions = st === 'results' || st === 'plan' ? vsView() : null; // compare plans (#97)
   if (versions) out.versions = versions;
+  // STAR-1: their starred hotels in this trip's cities, and whether each came back priced (so "is my starred hotel available?").
+  const starred = st === 'results' || st === 'plan' ? opStarredView() : [];
+  if (starred.length) out.starred = starred;
   // UX-2 (H7, #100/#101): the nights at each hotel as the page shows them, so the chat says the page's numbers.
   const nn = st === 'results' || st === 'plan' ? nightsNow(S.brief) : null;
   if (nn && nn.one) out.stays = [{ city: cityName(S.brief.destination.value), nights: nn.one.nights, check_in: nn.one.check_in, check_out: nn.one.check_out }];
@@ -7902,7 +8023,7 @@ function opActMemo() {
   const st = S.result && S.mix && S.mix.for === S.result ? S.mix : null;
   const mix = st ? Object.fromEntries(Object.entries(st).filter(([k]) => k !== 'for' && k !== 'm').map(([k, v]) => [k, opClone(v)])) : undefined;
   const keys = ['brief', 'result', 'runId', 'checkedAt', 'sample', 'now', 'mix', 'swaps', 'searchState', 'searchFail', 'searchMessage', 'relaxed', 'priceChange', 'reopened', 'bookOpen'];
-  return { hash: location.hash || '#/', s: Object.fromEntries(keys.map((k) => [k, S[k]])), op: { chosen: OP.chosen, arr: opClone(OP.arr), filters: opClone(OP.filters), theme: OP.theme }, mixFor: st ? st.for : null, mix, sel: [...TRIPS_UI.sel], token: S.searchToken };
+  return { hash: location.hash || '#/', s: Object.fromEntries(keys.map((k) => [k, S[k]])), op: { chosen: OP.chosen, arr: opClone(OP.arr), filters: opClone(OP.filters), theme: OP.theme }, mixFor: st ? st.for : null, mix, sel: [...TRIPS_UI.sel], token: S.searchToken, stars: STARS.list.map((x) => ({ ...x })) };
 }
 
 /** Put the page back as the memo has it, and draw it. */
@@ -7913,6 +8034,7 @@ function opActRestore(m) {
   if (m.mix && S.mix && S.mix.for === m.mixFor) Object.assign(S.mix, Object.fromEntries(Object.entries(m.mix).map(([k, v]) => [k, opClone(v)])));
   TRIPS_UI.sel = m.sel;
   if (OP.theme !== m.op.theme) opSetTheme(m.op.theme);
+  if (m.stars) opStarsBack(m.stars); // STAR-1: the chat's undo of a star unstars it (and the store follows)
   if ((location.hash || '#/') !== m.hash) location.hash = m.hash;
   opRoute();
 }
@@ -8117,6 +8239,7 @@ function startOnePage() {
   wireShare(); // the Plan page's Share menu (copy link, calendar, print) works on the one page's plan too
   document.addEventListener('click', opOnChoose); // Kamal, round 3: the "Choose …" buttons on the cards
   document.addEventListener('click', opOnHome); // Kamal (Home): the mark and Home, one fresh start in every state
+  document.addEventListener('click', opOnStar); // STAR-1: a star on a card, in its details or in Your trips
   // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
@@ -8139,6 +8262,7 @@ function startOnePage() {
     if (q) askSay(q.text, { widget: 'question', ctx: opQuestionText(q) }); else opAfterBrief();
   }
   opLoadTheme();
+  opLoadStars(); // STAR-1
 }
 
 /** Tests only: start the one page in the `document` the test installed (state merged into S). */
@@ -8151,6 +8275,7 @@ export function onePageTestStart(env, hash, state = {}) {
   Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set(), promise: false, seen: new Set(), seenFor: null, homeNote: '' });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   vsReset(null); Object.assign(VS, { running: 0, asked: new Set(), flips: 0 }); // compare plans: a fresh page has no versions
+  Object.assign(STARS, { list: [], loaded: false }); // STAR-1: a fresh page reads the traveler's stars again
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
   startOnePage();

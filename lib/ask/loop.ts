@@ -162,6 +162,8 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   // Compare plans (#97): the versions tool adds (a proposal, then a search), opens, chooses or drops a version.
   if (said === 'version') return types.has('versions') || proposed;
   if (types.has('versions') && ['show', 'go', 'choose', 'search'].includes(said)) return true;
+  // CABIN-2: another cabin shown on the flights (free, or the fare checks after their yes) is a pick, a view or a check.
+  if (types.has('cabin') && ['choose', 'show', 'search', 'trip', 'act'].includes(said)) return true;
   // act is the catch-all: a reply may name what the control did (moved, chose, showed) when act did it.
   const acted = actions.some((a) => a.type === 'act' && !a.paid);
   if (said === 'search') return types.has('search') || actions.some((a) => a.type === 'act' && a.paid === true);
@@ -390,7 +392,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
 
 /** What the page gets of a proposal: its id, the code-made chips and line, and (UX-2) the dates for its calendar. */
 export function proposalOut(p: Proposal) {
-  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}) };
+  return { id: p.id, chips: p.chips, ...(p.note ? { note: p.note } : {}), ...(p.dates ? { dates: p.dates } : {}), ...(p.kind ? { kind: p.kind } : {}) };
 }
 
 /**

@@ -74,5 +74,7 @@ test('#73: the page: a radiogroup of 44 px buttons above the flight cards, loadi
   assert.match(remote, /fetch\('\/api\/cabin'/);
   // The only caller of searchCabin is chooseCabin (a tap, Space/Enter, or Try again).
   assert.equal(app.match(/BACKEND\.searchCabin\(/g).length, 1);
-  assert.match(app, /if \(S\.result\.multi\) return false;/, '2-city trips: economy only, no control');
+  // CABIN-2: 2-city trips have the control on each flight (its own radiogroup); the one loader is shared.
+  assert.match(app, /aria-label="Cabin for this flight"/);
+  assert.match(app, /\$\{legCabinsHtml\(st, i\)\}/);
 });

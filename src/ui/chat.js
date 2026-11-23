@@ -735,6 +735,12 @@ async function askApply(actions, c) {
       if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
     else if (a.type === 'search' && a.ops) { keep('brief', true, { from_run: c.runId || '' }); askKeepChanges(list); ASK.hooks.searchWith(a.ops, a.what, a.recheck === true); }
+    // CABIN-2: another cabin on the flights named, as the page's cabin control does (fare checks only after their yes).
+    else if (a.type === 'cabin' && a.cabin && ASK.hooks.cabin) {
+      let r = null;
+      try { r = await ASK.hooks.cabin(a); } catch { r = null; }
+      if (r && r.note) notes.push(r.note);
+    }
     else if (a.type === 'undo') {
       const last = list.pop();
       if (!last) continue;
@@ -858,7 +864,9 @@ async function askSend(resend, extra = null) {
   const prior = ASK.turns.slice(0, -1);
   // Compare plans (#97): an answer to a versions proposal: the page draws its tiles at the typed answer (input, so
   // nothing shifts later); a yes makes them searches, any other reply takes them away.
-  const asked = ASK.one && ASK.hooks.reserve && !retry && prior.length && prior[prior.length - 1].role === 'itinera' ? prior[prior.length - 1].proposal : null;
+  // (CABIN-2: a cabin proposal has its own count line, but no tiles.)
+  const lastProposal = ASK.one && ASK.hooks.reserve && !retry && prior.length && prior[prior.length - 1].role === 'itinera' ? prior[prior.length - 1].proposal : null;
+  const asked = lastProposal && lastProposal.kind !== 'cabin' ? lastProposal : null;
   if (asked && asked.note) ASK.hooks.reserve(asked);
   const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;

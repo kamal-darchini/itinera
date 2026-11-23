@@ -232,6 +232,9 @@ export function boardModel(cols, o = {}) {
   if (cols.some((c) => c.brief && on.brief && (vrTripOf(c.brief).dest !== vrTripOf(on.brief).dest || vrTripOf(c.brief).from !== vrTripOf(on.brief).from))) {
     rows.place = cols.map((c) => { const t = vrTripOf(c.brief); const name = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + '); return { main: name || 'Not set', sub: t.from ? `from ${vrCityName(o.places, t.from)}` : '', key: `${t.dest}|${t.from}` }; });
   }
+  // CABIN-2: a cabin version beside the trip: the cabin of each column, as a row (not in the "same in all" line).
+  const cabins = cols.some((c) => c.cabin);
+  if (cabins) rows.cabin = cols.map((c) => { const w = c.cabin ? vrCabinWord({ cabin: { value: c.cabin } }) : vrCabinWord(c.brief); return { main: w, sub: '', key: w }; });
   const multi = cols.some((c) => c.plan && c.plan.flights.length > 1);
   rows.flight_out = cols.map((c) => cell(c, (x) => ({ ...vrDirectionCell(x.plan.flights[0], 0), n: vrJourneyOf(x.plan.flights[0]), stops: vrStopsTotal(x.plan.flights[0]) })));
   rows.flight_back = cols.map((c) => cell(c, (x) => { const last = x.plan.flights[x.plan.flights.length - 1]; return { ...vrDirectionCell(last, multi ? 0 : 1), n: vrJourneyOf(last), stops: vrStopsTotal(last) }; }));
@@ -266,17 +269,17 @@ export function boardModel(cols, o = {}) {
 
   // The order: the AI's for this traveler (vrKnown keys only), then the rest in the default order.
   const keys = Object.keys(rows);
-  const order = [...new Set([...(Array.isArray(o.order) ? o.order : []).filter((k) => keys.includes(k)), ...['total', 'place', 'dates', ...VERSION_ROWS].filter((k) => keys.includes(k))])];
+  const order = [...new Set([...(Array.isArray(o.order) ? o.order : []).filter((k) => keys.includes(k)), ...['total', 'place', 'cabin', 'dates', ...VERSION_ROWS].filter((k) => keys.includes(k))])];
   const shown = [];
   const sameIn = [];
   for (const k of order) {
     const cells = rows[k];
     const allSame = live.length === cols.length && cols.length > 1 && cells.every((x) => !x.none && x.key === cells[0].key);
     if (allSame && k !== 'total') sameIn.push(`${VERSION_ROW_NAMES[k] || k}: ${cells[0].main}`);
-    else shown.push({ key: k, name: k === 'total' ? `Total for ${vrPartyWords(on && on.brief)}` : k === 'place' ? 'Place' : VERSION_ROW_NAMES[k], cells });
+    else shown.push({ key: k, name: k === 'total' ? `Total for ${vrPartyWords(on && on.brief)}` : k === 'place' ? 'Place' : k === 'cabin' ? 'Cabin' : VERSION_ROW_NAMES[k], cells });
   }
   const b = on && on.brief;
-  const common = b ? [vrPartyWords(b), vrCabinWord(b), 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
+  const common = b ? [vrPartyWords(b), cabins ? '' : vrCabinWord(b), 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
   return { cols: cols.map((c) => ({ id: c.id, label: c.label, sub: c.on ? VERSION_COPY.onScreen : c.sub, basis: c.on ? 'Your picks' : c.plan ? c.plan.basis : '', on: Boolean(c.on), state: c.state })), rows: shown, same: [...common, ...sameIn] };
 }
 /**
@@ -328,6 +331,7 @@ export function versionsDigest(list, onId, o = {}) {
     const t = vrTripOf(v.brief);
     const p = v.plan;
     const out = { id: v.id, label: v.label, sub: v.sub, state: v.state, on_screen: v.id === onId };
+    if (v.cabin) out.cabin = v.cabin; // CABIN-2: the trip in another cabin (same dates and hotels)
     // UX-2 (H7, H8): the nights the chat says are the hotel nights the board and the summary show (#100).
     const hn = vrHotelNights({ plan: p, brief: v.brief }, o.places);
     if (t.start) Object.assign(out, { dates: `${t.start} to ${t.end}` }, hn ? { nights: hn.nights } : {});

@@ -197,7 +197,8 @@ test('Calendar · a date proposal carries its dates (versions and a trip change)
   const t = await ask({ message: 'change it to Oct 6', script: [{ tools: [pc({ start: '2027-10-06' })] }, { reply: 'Oct 6 – 13: search again?', said: 'trip' }] });
   assert.deepEqual(t.r.body.proposal.dates, { current: { start: '2027-10-04', end: '2027-10-11' }, proposed: [{ start: '2027-10-06', end: '2027-10-13', label: 'Oct 6 – 13' }], kind: 'trip' });
   const cabin = await ask({ message: 'business class instead', script: [{ tools: [pc({ cabin: 'business' })] }, { reply: 'Business: search again?', said: 'trip' }] });
-  assert.ok(cabin.r.body.proposal && !cabin.r.body.proposal.dates, 'no new dates, no calendar');
+  // CABIN-2: a cabin on searched results is a fare check per flight (cabin_fares), never a search with a calendar.
+  assert.ok(!(cabin.r.body.proposal && cabin.r.body.proposal.dates), 'no new dates, no calendar');
 });
 
 test('Calendar · adjust then yes: the moved range amends the proposal (no model call, nothing searched); the old one can\'t run; one tapped yes runs the new one', async () => {

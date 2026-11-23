@@ -2289,6 +2289,8 @@ html:not([data-op-theme]) .smk .sm-classic,html[data-op-theme="classic"] .smk .s
 
 /* (2) The cabin on each flight: one quiet label, never a control. */
 .mcab{color:var(--ash)}
+/* CABIN-2: once another cabin is priced, the same flight's price in each ("Economy $982 · Premium economy $1,640"). */
+.mcabs{display:block;color:var(--ash);font-size:var(--fs-micro);line-height:var(--lh-ui);font-variant-numeric:tabular-nums}
 .tlcap .tlcab{color:var(--ash);font-weight:400}
 
 /* (3) Your plan: the prices larger, in one clear order: the total (34 px), each part (24 px), other plans' parts

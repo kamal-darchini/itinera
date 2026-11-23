@@ -32,7 +32,7 @@ export const VERSION_ID_RE = /^v[0-9a-z]{1,10}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STATES = new Set(['searching', 'landed', 'empty', 'failed']);
 
-export type VersionRow = { id: string; run: string | null; label: string; sub: string; state: string; start?: string; end?: string; dest?: string; total?: number; per?: number; air?: string; hotel?: string };
+export type VersionRow = { id: string; run: string | null; label: string; sub: string; state: string; start?: string; end?: string; dest?: string; total?: number; per?: number; air?: string; hotel?: string; cabin?: string };
 export type VersionsRecord = { trip: string; owner: string; at: number; chosen: string | null; versions: VersionRow[] };
 
 const recKey = (trip: string, user: string) => `versions_${trip}_${user}`;
@@ -57,6 +57,8 @@ export function cleanVersion(v: any): VersionRow | null {
   if (air) row.air = air;
   const hotel = clip(v.hotel, 60);
   if (hotel) row.hotel = hotel;
+  // CABIN-2: a version that is its trip in another cabin (the same run, that cabin's flights).
+  if (['economy', 'premium_economy', 'business', 'first'].includes(v.cabin) && run) row.cabin = v.cabin;
   return row;
 }
 

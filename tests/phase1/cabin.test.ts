@@ -94,7 +94,7 @@ test('#73: refused with the kill switch off, before any read or call', async () 
   assert.equal(f.calls.length, 0);
 });
 
-test('#73: bad input, unknown runs and 2-city trips are refused without a call', async () => {
+test('#73: bad input and unknown runs are refused without a call; CABIN-2: a 2-city trip must name its leg', async () => {
   const settings = liveSettings();
   const { budget } = budgetFor(settings);
   const store = new MemoryStore();
@@ -106,7 +106,8 @@ test('#73: bad input, unknown runs and 2-city trips are refused without a call',
   const multi = { ...(await lisbonBrief()), cities: [{ value: 'lisbon' }, { value: 'porto' }], between: [{ mode: 'flight' }] };
   await store.createRun({ id: 'two', created_at: new Date(NOW).toISOString(), status: 'done', sample: false, steps: [], usd: 0, brief: multi });
   const r = await cabinFlights({ run_id: 'two', cabin: 'business' }, deps);
-  assert.equal(r.status, 409);
+  assert.deepEqual([r.status, r.body.reason], [400, 'bad_leg']);
+  assert.equal((await cabinFlights({ run_id: 'two', cabin: 'business', leg: 'sideways' }, deps)).status, 400);
   assert.equal(f.calls.length, 0);
 });
 

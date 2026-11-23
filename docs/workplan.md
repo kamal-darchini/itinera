@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-23: rev 00212 is on the MAIN URL**: STOPS-1 (stops question; extra nonstop call when nonstop wanted, #107) + SWAP-1 (city-order swap keeps both cities; trip-claim guard). Rollback: `--to-revisions itinera-00210-jij=100`. Next: HOTEL-1 (docs/hotel1-inputs.md).
+
 - **2026-11-23: rev 00210 is on the MAIN URL**: UX-4 (review 4 fixes, picks restored on reopen, "what's the total?" answered, cabin check by chat made robust) on top of GRID-1. Rollback: `--to-revisions itinera-00208-xod=100`. FLIGHT-1 (extra nonstop call when nonstops wanted) committed, not deployed; Kamal to decide if the extra call runs whenever the first answer has no nonstop. Next: Kamal retest; HOTEL-1.
 
 - **2026-11-23: FLIGHT-1 (committed, not deployed).** Kamal's NYC→BCN Jan 15–18: the stored run kept all 33 Ignav itineraries, every one one-stop (30 ITA via Rome, 3 Air Europa) from $1,470; none of our checks dropped a nonstop. One confirm call with `max_stops: 0` returned 13 nonstops (UA 120 EWR, AA 66 JFK, BA, IB, VS/AF/KL codeshares) from $1,530 for 2: Ignav's max_stops-1 answer is a capped set of the cheapest fares. Fix: when the traveler wants nonstops (the reading's nonstop wish, firm or soft) and the first answer has none, one more Ignav call asks for them (+1 call only then). **Kamal's call:** his trip had no nonstop wish, so this alone wouldn't have found them; doing the nonstop call on every search whose first answer has none costs +1 Ignav call (≈ $0.002 past the free 1,000) per such search. Spend: 1 Ignav call.

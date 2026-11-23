@@ -48,7 +48,8 @@ export const ASK_COPY = {
   error: "I can't reach the AI right now. Your trip is safe; try again in a minute.",
   offline: "We couldn't reach Itinera. Check your connection, then try again.",
   again: 'Try again',
-  limit: ['No more questions today.', "Today's limit for Ask is reached; it resets at midnight UTC.", 'Your trip is still here, and Edit trip still works.'],
+  // UX-3 (H12, L15): the one page has no "Edit trip" (the chat is how the trip changes), and the reset in a traveler's words.
+  limit: ['No more messages today.', "Today's chat limit is reached; it resets at 4 pm Pacific (5 pm in summer).", 'Your trip is still here: pick flights and hotels on the page as before.'],
   paused: ['Ask is paused.', 'Your trip is still here.'],
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
 };

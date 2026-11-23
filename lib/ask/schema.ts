@@ -25,7 +25,7 @@ export const ASK_CHANGE_SAID = ['none', 'filter', 'choose', 'undo', 'trip', 'sea
 /** ITINERA_ONE_PAGE: a reply may also say it arranged the page (show), shared the trip, moved the page (go) or started planning (plan). */
 export const ASK_CHANGE_SAID_ONE_PAGE = [...ASK_CHANGE_SAID, 'show', 'share', 'go', 'plan', 'act', 'version'] as const;
 /** Compare plans (#97): what the versions tool does. */
-export const ASK_VERSION_DO = ['add', 'board', 'close', 'choose', 'remove'] as const;
+export const ASK_VERSION_DO = ['add', 'place', 'board', 'close', 'choose', 'remove'] as const;
 /** One page: what the traveler's latest message is, as the model reads it (the page never re-reads a question as a trip answer). */
 export const ASK_HEARD = ['question', 'trip', 'change', 'other'] as const;
 /** One page: the places go_to always knows (steps, options and saved trips are named per trip: hotel_<city>, hotel:<id>, trip_<run id>). */
@@ -254,7 +254,7 @@ function onePageTools() {
     {
       // Compare plans (decision #97): versions of the trip, side by side.
       name: 'versions',
-      description: 'The trip\'s versions (versions). add: new ones beside it, other dates or (1 city) another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). board: side by side; close; choose: carry on with one; remove: drop one (free).',
+      description: 'The trip\'s versions (versions). add: new ones beside it, other dates or another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). place: another place, compare or replace unclear: looks it up, gives the question to ask. board: side by side; close; choose: carry on with one; remove: drop one (free).',
       input_schema: {
         type: 'object', additionalProperties: false, required: ['do'],
         properties: {
@@ -291,6 +291,8 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       heard: { type: 'string', enum: [...ASK_HEARD], description: 'Their latest message: question (answer it, change nothing); trip (they describe their trip or answer a trip question); change (change, move or do something on the page); other.' },
       // UX-2 (Kamal: compare places): a short choice the page shows as reply buttons ("Compare" / "Replace").
       choices: { type: 'array', items: { type: 'string' }, description: 'When you ask them to choose: 2-3 short replies they can tap (e.g. ["Compare", "Replace"]); [] otherwise.' },
+      // UX-3 (H12): a place they asked for must have a tool's answer behind the reply (checked in code: lib/ask/loop.ts).
+      place_asked: str('A place their latest message asks to go to, compare or swap into this trip (a city, a pair, a home city), as they wrote it; "" when none (a question about a place is "").'),
       // UX-2 (H6): the versions the parts say are proposed or started in this reply, checked against what the tools did.
       versions_said: { type: 'array', description: 'Every version of the trip your parts say you proposed or started searching in this reply, by its dates (and place if it changes); [] when they name none.', items: obj({ start: str('YYYY-MM-DD'), end: str('YYYY-MM-DD') }) },
     } : {}),
@@ -338,7 +340,7 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '10. Moving around is go_to (start over or the first page = start; back to my results = results; hotels on a map = hotel_<city> view map). Another flight or hotel, on any leg or in any city, is choose_option; a plan by words ("the middle one") is choose_option kind plan. Check the prices again = propose_brief_change recheck true.',
       '11. Anything else on the page is act on a control from controls: nothing they can see is out of reach (a Star on a hotel too; starred_hotels says which of theirs came back; "my starred hotels" = go_to your_trips); a control on another page (Remove and Clear all on your_trips) is go_to that page with then. "Go back two steps" = go_to back view 2. "Start the search over" (the same trip searched again: recheck, after their yes) is not "start over" (go_to start); if unclear, ask.',
       '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels" (or "… big") = basis five, rest fold (cards are always one size: if they ask for bigger cards, say so plainly; the order and the folds are what you can change); "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.',
-      '13. "What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. Another place (a city, the pair, where they fly from): "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear: ask "Compare X with your Y trip, or replace it?" with choices ["Compare", "Replace"], changing nothing. Work the dates out from brief.dates; a follow-up while versions wait for a yes joins them (keep_waiting). "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.',
+      '13. "What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. Another place (a city, the pair, where they fly from), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place (asks "Compare X with your Y trip, or replace it?"). The tools look up any city; never turn a place down without one. The chat is how the trip changes: never point to another control or page for it. Work the dates out from brief.dates; a follow-up while versions wait for a yes joins them (keep_waiting). "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.',
       '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.');
   }
   return lines.join('\n');

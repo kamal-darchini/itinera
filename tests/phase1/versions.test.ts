@@ -191,7 +191,9 @@ test('AC-V15: the prompt names the versions cases, and "change it to" stays a re
   const p = askSystemPrompt({ onePage: true });
   assert.match(p, /"What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add/);
   // UX-2 (Kamal: compare places): another place is compared or replaced as their words say, asked when unclear.
-  assert.match(p, /Another place \(a city, the pair, where they fly from\): "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear: ask "Compare X with your Y trip, or replace it\?" with choices \["Compare", "Replace"\], changing nothing/);
+  // UX-3 (H12): the unclear case goes through a tool (versions place), which looks the place up and gives the question.
+  assert.match(p, /Another place \(a city, the pair, where they fly from\), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place \(asks "Compare X with your Y trip, or replace it\?"\)\. The tools look up any city; never turn a place down without one\./);
+  assert.doesNotMatch(p, /Edit trip/);
   assert.match(p, /"change it to…", "make it…" = propose_brief_change \(replaces it\); unclear: add/);
   assert.ok(askTools({ onePage: true }).some((t: any) => t.name === 'versions'));
   assert.ok(!askTools().some((t: any) => t.name === 'versions'), 'flag off: no versions tool');

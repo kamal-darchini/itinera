@@ -23,7 +23,7 @@ export const VERSION_COPY = {
   noPlans: 'No plans fit',
   noPlansSub: 'The chat offers what would',
   failed: "Couldn't search",
-  failedSub: "You weren't charged · Try again",
+  failedSub: 'Try again', // UX-3 (L14): "charged" read as if searches cost them; the tile was cut off at 1280
   onScreen: 'On screen',
   first: 'First search',
   sameIn: 'Same in all',
@@ -105,11 +105,23 @@ const vrParty = (b) => ((b && b.travelers && b.travelers.adults) || 1) + (((b &&
  * picks = { flights: [the flights on screen], stays: [the hotels on screen] } (1 city: one of each).
  * → { flights, stays, total, per, kept: { flight, hotel }, basis } | null when the version has no plan.
  */
-export function versionPlan(result, brief, picks) {
+export function versionPlan(result, brief, picks, o = {}) {
   const plans = (result && result.plans) || [];
   if (!plans.length) return null;
   const base = plans[0];
   const want = picks || { flights: [], stays: [] };
+  // UX-3 (H11): the version on screen is the page's own picks, as the bar prices them (a cabin chosen per flight
+  // included: the board and the tile said "$3,873 · Economy" beside a bar at $4,659 with premium economy out).
+  if (o.exact) {
+    const n = result.multi ? (result.legs || []).length || base.flights.length : 1;
+    const m = result.multi ? (result.cities || []).length || base.stays.length : 1;
+    const fs = (want.flights || []).filter(vrPriced);
+    const ss = (want.stays || []).filter(vrPriced);
+    if (fs.length === n && ss.length === m) {
+      const total = fs.reduce((t, f) => t + f.total, 0) + ss.reduce((t, s) => t + s.total, 0);
+      return { flights: fs, stays: ss, total, per: Math.round(total / vrParty(brief)), kept: { flight: true, hotel: true }, basis: 'Your picks' };
+    }
+  }
   if (!result.multi) {
     const fk = versionFlightKey((want.flights || [])[0]);
     const hk = versionHotelKey((want.stays || [])[0]);
@@ -119,7 +131,7 @@ export function versionPlan(result, brief, picks) {
     const h = hk ? pool.find((x) => vrPriced(x) && versionHotelKey(x) === hk) : null;
     const stay = h || (flight === base.flight ? base.stay : pool.filter(vrPriced).sort((x, y) => x.total - y.total)[0] || base.stay);
     const total = flight.total + stay.total;
-    return { flights: [flight], stays: [stay], total, per: Math.round(total / vrParty(brief)), kept: { flight: Boolean(f), hotel: Boolean(h) }, basis: vrBasisText(Boolean(f), Boolean(h)) };
+    return { flights: [flight], stays: [stay], total, per: Math.round(total / vrParty(brief)), kept: { flight: Boolean(f), hotel: Boolean(h) }, basis: vrBasisText(Boolean(f), Boolean(h), { moved: vrMoved(o.onBrief, brief), stays: 1 }) };
   }
   // 2 cities: each leg's flight by its numbers, each city's hotel by its key within that city's stays.
   const legs = result.legs || [];
@@ -136,13 +148,53 @@ export function versionPlan(result, brief, picks) {
   });
   const keptH = stays.length > 0 && stays.every((s, i) => wantS[i] && versionHotelKey(s) === versionHotelKey(wantS[i]));
   const total = flights.reduce((t, f) => t + f.total, 0) + stays.reduce((t, s) => t + s.total, 0);
-  return { flights, stays, total, per: Math.round(total / vrParty(brief)), kept: { flight: allF, hotel: keptH }, basis: vrBasisText(allF, keptH) };
+  return { flights, stays, total, per: Math.round(total / vrParty(brief)), kept: { flight: allF, hotel: keptH }, basis: vrBasisText(allF, keptH, { moved: vrMoved(o.onBrief, brief), stays: stays.length }) };
 }
-function vrBasisText(f, h) {
-  if (f && h) return 'Same picks, new dates'; // UX-2 (L10)
-  if (h) return 'Your hotel · new flights';
-  if (f) return 'Your flights · new hotel';
+/** UX-3 (H11): do a version's dates differ from the trip on screen's (unknown: assume they do, as a dates version). */
+const vrMoved = (a, b) => { if (!a || !a.dates || !b || !b.dates) return true; return a.dates.start !== b.dates.start || a.dates.end !== b.dates.end; };
+function vrBasisText(f, h, o = {}) {
+  const hotel = (o.stays || 1) > 1 ? 'hotels' : 'hotel';
+  // UX-3 (H11): "new dates" only when the dates moved (a Business version on the same dates said "Same picks, new dates").
+  if (f && h) return o.moved === false ? `Same flights and ${hotel}` : 'Same picks, new dates'; // UX-2 (L10)
+  if (h) return `Your ${hotel} · new flights`;
+  if (f) return `Your flights · new ${hotel}`;
   return 'Recommended';
+}
+
+// ---- UX-3 (H11): the cabin each flight flies in, in the board's and the tile's words ----------------------
+const VR_CABIN = { economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' };
+const VR_CABIN_RANK = { economy: 0, premium_economy: 1, business: 2, first: 3 };
+const vrBaseCabin = (b) => (b && b.cabin && b.cabin.value) || 'economy';
+/** The cabin each flight of a plan flies in (a flight that doesn't say is in the trip's own cabin). */
+export function planCabins(plan, brief) {
+  return ((plan && plan.flights) || []).map((f) => (f && typeof f.cabin === 'string' && VR_CABIN[f.cabin] ? f.cabin : vrBaseCabin(brief)));
+}
+/** Each flight of a plan by its route ("Seattle → Lisbon"); 1 city: [''] (one round trip). */
+function vrLegNames(brief, places, n) {
+  const cities = Array.isArray(brief && brief.cities) && brief.cities.length > 1 ? brief.cities.map((c) => vrCityName(places, c.value)) : null;
+  if (!cities || n < 2) return Array(n).fill('');
+  const home = vrCityName(places, brief.origin && brief.origin.value) || 'home';
+  const stops = n === cities.length + 1 ? [home, ...cities, home] : null;
+  if (stops) return stops.slice(0, -1).map((a, i) => `${a} → ${stops[i + 1]}`);
+  // A train between (2 flights): out to the first city, home from the last.
+  return [`${home} → ${cities[0]}`, ...Array(Math.max(0, n - 2)).fill(''), `${cities[cities.length - 1]} → ${home}`];
+}
+/**
+ * A plan's cabins in words (code-made). One cabin: { word: 'Economy', mixed: false }. Mixed: the best cabin and how many
+ * flights fly it, and which flights are in which cabin: { word: 'Business on 2 of 3 flights', detail: 'Business: Seattle →
+ * Lisbon, Porto → Seattle · Economy: Lisbon → Porto', on: 'On 2 of 3 flights' }. null without flights.
+ */
+export function cabinWords(plan, brief, places) {
+  const cabins = planCabins(plan, brief);
+  const n = cabins.length;
+  if (!n) return null;
+  const kinds = [...new Set(cabins)].sort((a, b) => VR_CABIN_RANK[b] - VR_CABIN_RANK[a]);
+  if (kinds.length === 1) return { key: kinds[0], word: VR_CABIN[kinds[0]], detail: '', on: n > 1 ? 'On every flight' : '', mixed: false, cabins };
+  const top = kinds[0];
+  const k = cabins.filter((c) => c === top).length;
+  const names = vrLegNames(brief, places, n);
+  const detail = names.every(Boolean) ? kinds.map((c) => `${VR_CABIN[c]}: ${names.filter((_, i) => cabins[i] === c).join(', ')}`).join(' · ') : '';
+  return { key: cabins.join('|'), word: `${VR_CABIN[top]} on ${k} of ${n} flights`, detail, on: `On ${k} of ${n} flights`, mixed: true, cabins };
 }
 
 /** What a switch kept, in one status line ("Kept your hotel and flights: Casa Graça, the same United flights"). */
@@ -169,20 +221,49 @@ const vrWalkOf = (s) => (s && vrFin(s.walk_min) ? s.walk_min : s && vrFin(s.minu
 const vrSameFlights = (a, b) => a.length === b.length && a.every((f, i) => versionFlightKey(f) && versionFlightKey(f) === versionFlightKey(b[i]));
 const vrSameHotels = (a, b) => a.length === b.length && a.every((s, i) => versionHotelKey(s) === versionHotelKey(b[i]));
 
-/** The tile's one line of what differs from the version on screen (code-built). */
-export function diffLine(plan, onPlan) {
+/**
+ * The tile's one line of what differs from the version on screen (code-built). UX-3 (H11): from what really differs:
+ * the cabin of each flight (a flight's numbers are the same in every cabin), the dates, the hotels.
+ * o: { brief, onBrief, places, cabin } (cabin: a cabin version, the trip on screen in that cabin).
+ */
+export function diffLine(plan, onPlan, o = {}) {
   if (!plan) return '';
   if (!onPlan) return '';
+  const cw = cabinWords(plan, o.brief, o.places);
+  const ow = cabinWords(onPlan, o.onBrief || o.brief, o.places);
+  const hotel = plan.stays.length > 1 ? 'hotels' : 'hotel';
+  // A cabin version: which flights fly in it (the label names the cabin), never "same flights".
+  if (o.cabin && cw) return vrCabinLine(cw, o.brief, o.places);
   const sf = vrSameFlights(plan.flights, onPlan.flights);
   const sh = vrSameHotels(plan.stays, onPlan.stays);
-  if (sf && sh) return 'Same flights and hotel';
+  if (cw && ow && cw.key !== ow.key) return `${cw.mixed ? cw.word : `All ${cw.word.toLowerCase()}`} · ${sh ? 'same' : 'new'} ${hotel}`;
+  if (sf && sh) return `Same flights and ${hotel}`; // the tile's label says the dates
   const d = plan.flights[0] && plan.flights[0].directions && plan.flights[0].directions[0];
   const via = vrViaOf(d);
   const air = vrAirlineOf(plan.flights);
   const fl = vrStopsOf(d) === 0 ? `${air} nonstop` : via ? `${air} via ${via}` : air;
-  if (sf) return 'Same flights · new hotel';
+  if (sf) return `Same flights · new ${hotel}`;
   if (sh) return fl;
-  return `${air} · new hotel`;
+  return `${air} · new ${hotel}`;
+}
+/** A cabin version's one line: 1 city "Both ways"; every flight "Every flight"; mixed, the flights in another cabin ("Lisbon → Porto in economy"). */
+function vrCabinLine(cw, brief, places) {
+  if (!cw.mixed) return cw.cabins.length > 1 ? 'Every flight' : 'Both ways';
+  const names = vrLegNames(brief, places, cw.cabins.length);
+  const top = cw.cabins.reduce((a, c) => (VR_CABIN_RANK[c] > VR_CABIN_RANK[a] ? c : a), cw.cabins[0]);
+  const rest = [...new Set(cw.cabins.filter((c) => c !== top))];
+  const others = names.filter((_, i) => cw.cabins[i] !== top);
+  return rest.length === 1 && others.every(Boolean) ? `${others.join(', ')} in ${VR_CABIN[rest[0]].toLowerCase()}` : cw.on;
+}
+/** UX-3 (H11): the board's third line in a column head: what the column is against the picks on screen. */
+function vrColBasis(c, onCol, places) {
+  if (c.on) return 'Your picks';
+  if (!c.plan) return '';
+  const cw = cabinWords(c.plan, c.brief, places);
+  if (c.cabin && cw) return cw.mixed ? cw.word : `${cw.word}${cw.cabins.length > 1 ? ' on every flight' : ' both ways'}`;
+  const ow = onCol && onCol.plan ? cabinWords(onCol.plan, onCol.brief, places) : null;
+  const cab = cw && ow && cw.key !== ow.key ? ` · ${cw.mixed ? cw.word.toLowerCase() : `all ${cw.word.toLowerCase()}`}` : '';
+  return `${c.plan.basis}${cab}`;
 }
 
 /** One direction of a flight in the board's words: main "Air Canada · 1 stop", sub "via Vancouver · 14 h 05 m · leaves 10:15 am". */
@@ -232,12 +313,19 @@ export function boardModel(cols, o = {}) {
   if (cols.some((c) => c.brief && on.brief && (vrTripOf(c.brief).dest !== vrTripOf(on.brief).dest || vrTripOf(c.brief).from !== vrTripOf(on.brief).from))) {
     rows.place = cols.map((c) => { const t = vrTripOf(c.brief); const name = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + '); return { main: name || 'Not set', sub: t.from ? `from ${vrCityName(o.places, t.from)}` : '', key: `${t.dest}|${t.from}` }; });
   }
-  // CABIN-2: a cabin version beside the trip: the cabin of each column, as a row (not in the "same in all" line).
-  const cabins = cols.some((c) => c.cabin);
-  if (cabins) rows.cabin = cols.map((c) => { const w = c.cabin ? vrCabinWord({ cabin: { value: c.cabin } }) : vrCabinWord(c.brief); return { main: w, sub: '', key: w }; });
+  // CABIN-2, UX-3 (H11): the cabin of each column from its own flights ("Business on 2 of 3 flights", and which flights
+  // are in which cabin), the picks on screen included. The same in every column folds into "Same in all".
+  // A version with no plan yet (searching, none fit) still has its cabin: the one it searches in.
+  rows.cabin = cols.map((c) => { const w = c.plan ? cabinWords(c.plan, c.brief, o.places) : null; if (w) return { main: w.word, sub: w.detail, key: w.key }; const k = c.cabin || vrBaseCabin(c.brief); return { main: VR_CABIN[k] || vrCabinWord(c.brief), sub: '', key: k }; });
   const multi = cols.some((c) => c.plan && c.plan.flights.length > 1);
-  rows.flight_out = cols.map((c) => cell(c, (x) => ({ ...vrDirectionCell(x.plan.flights[0], 0), n: vrJourneyOf(x.plan.flights[0]), stops: vrStopsTotal(x.plan.flights[0]) })));
-  rows.flight_back = cols.map((c) => cell(c, (x) => { const last = x.plan.flights[x.plan.flights.length - 1]; return { ...vrDirectionCell(last, multi ? 0 : 1), n: vrJourneyOf(last), stops: vrStopsTotal(last) }; }));
+  const cabOf = (x, i) => planCabins(x.plan, x.brief)[i];
+  rows.flight_out = cols.map((c) => cell(c, (x) => ({ ...vrDirectionCell(x.plan.flights[0], 0), n: vrJourneyOf(x.plan.flights[0]), stops: vrStopsTotal(x.plan.flights[0]), cab: cabOf(x, 0) })));
+  rows.flight_back = cols.map((c) => cell(c, (x) => { const k = x.plan.flights.length - 1; const last = x.plan.flights[k]; return { ...vrDirectionCell(last, multi ? 0 : 1), n: vrJourneyOf(last), stops: vrStopsTotal(last), cab: cabOf(x, k) }; }));
+  // A flight row whose columns fly in different cabins names each one's cabin (the same flight numbers, another price).
+  for (const k of ['flight_out', 'flight_back']) {
+    const cabs = new Set(rows[k].filter((x) => !x.none).map((x) => x.cab));
+    if (cabs.size > 1) for (const x of rows[k]) if (!x.none) { x.main = `${x.main} · ${VR_CABIN[x.cab] || x.cab}`; x.key = `${x.key}|${x.cab}`; }
+  }
   rows.hotel = cols.map((c) => cell(c, (x) => {
     const s = x.plan.stays;
     const r = vrRatingOf(s[0]);
@@ -272,15 +360,19 @@ export function boardModel(cols, o = {}) {
   const order = [...new Set([...(Array.isArray(o.order) ? o.order : []).filter((k) => keys.includes(k)), ...['total', 'place', 'cabin', 'dates', ...VERSION_ROWS].filter((k) => keys.includes(k))])];
   const shown = [];
   const sameIn = [];
+  let cabinSame = '';
   for (const k of order) {
     const cells = rows[k];
-    const allSame = live.length === cols.length && cols.length > 1 && cells.every((x) => !x.none && x.key === cells[0].key);
-    if (allSame && k !== 'total') sameIn.push(`${VERSION_ROW_NAMES[k] || k}: ${cells[0].main}`);
+    const allSame = (k === 'cabin' || live.length === cols.length) && cols.length > 1 && cells.every((x) => !x.none && x.key === cells[0].key);
+    if (allSame && k === 'cabin') cabinSame = cells[0].sub ? `${cells[0].main} (${cells[0].sub})` : cells[0].main; // said beside the party, as before
+    else if (allSame && k !== 'total') sameIn.push(`${VERSION_ROW_NAMES[k] || { place: 'Place' }[k] || k}: ${cells[0].main}`);
     else shown.push({ key: k, name: k === 'total' ? `Total for ${vrPartyWords(on && on.brief)}` : k === 'place' ? 'Place' : k === 'cabin' ? 'Cabin' : VERSION_ROW_NAMES[k], cells });
   }
   const b = on && on.brief;
-  const common = b ? [vrPartyWords(b), cabins ? '' : vrCabinWord(b), 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
-  return { cols: cols.map((c) => ({ id: c.id, label: c.label, sub: c.on ? VERSION_COPY.onScreen : c.sub, basis: c.on ? 'Your picks' : c.plan ? c.plan.basis : '', on: Boolean(c.on), state: c.state })), rows: shown, same: [...common, ...sameIn] };
+  // UX-3 (H11): the cabin is a row like the others (from each column's flights), so "Same in all" never says a cabin
+  // the picks don't fly; with no plan on screen yet it is the trip's own.
+  const common = b ? [vrPartyWords(b), cabinSame, 'bags estimated', `from ${vrCityName(o.places, b.origin && b.origin.value) || 'home'}`].filter(Boolean) : [];
+  return { cols: cols.map((c) => ({ id: c.id, label: c.label, sub: c.on ? VERSION_COPY.onScreen : c.sub, basis: vrColBasis(c, on, o.places), on: Boolean(c.on), state: c.state })), rows: shown, same: [...common, ...sameIn] };
 }
 /**
  * UX-2 (H8): a version's nights at the hotel for its plan (#100: from the day you land), in the summary's words:
@@ -320,7 +412,8 @@ export function tileModel(v, onPlan, o = {}) {
   if (v.state === 'failed') return { label: v.label, sub: v.sub, main: VERSION_COPY.failed, line: VERSION_COPY.failedSub, quiet: true };
   const p = v.plan;
   if (!p) return { label: v.label, sub: v.sub, main: vrFin(v.total) ? fmtMoney(v.total) : '', line: v.on ? VERSION_COPY.onScreen : '' };
-  return { label: v.label, sub: v.sub, main: fmtMoney(p.total), d: v.on || !onPlan ? '' : deltaText(p.total - onPlan.total), up: Boolean(onPlan && !v.on && p.total > onPlan.total), line: v.on ? VERSION_COPY.onScreen : diffLine(p, onPlan) };
+  const cw = cabinWords(p, v.brief, o.places);
+  return { label: v.label, sub: v.sub, main: fmtMoney(p.total), d: v.on || !onPlan ? '' : deltaText(p.total - onPlan.total), up: Boolean(onPlan && !v.on && p.total > onPlan.total), line: v.on ? VERSION_COPY.onScreen : diffLine(p, onPlan, { brief: v.brief, onBrief: o.onBrief, places: o.places, cabin: v.cabin }), cabins: cw && cw.mixed ? `${cw.word}${cw.detail ? `: ${cw.detail}` : ''}` : cw ? cw.word : '' };
 }
 
 /** The versions as the chat's snapshot sees them (figures copied from code, never written by the model). */
@@ -337,12 +430,15 @@ export function versionsDigest(list, onId, o = {}) {
     if (t.start) Object.assign(out, { dates: `${t.start} to ${t.end}` }, hn ? { nights: hn.nights } : {});
     if (t.dest) out.place = t.dest.split('+').map((k) => vrCityName(o.places, k)).join(' + ');
     if (p) {
-      Object.assign(out, { total: Math.round(p.total), total_per_person: p.per, basis: p.basis });
+      Object.assign(out, { total: Math.round(p.total), total_per_person: p.per, basis: vrColBasis({ ...v, on: v.id === onId, plan: p }, on && { ...on, plan: onPlan }, o.places) });
       if (onPlan && v.id !== onId) out.delta_vs_on_screen = Math.round(p.total - onPlan.total);
       const d0 = p.flights[0] && p.flights[0].directions && p.flights[0].directions[0];
       out.flights = `${vrAirlineOf(p.flights)}, ${vrStopsWord(vrStopsOf(d0))}${vrViaOf(d0) && vrStopsOf(d0) ? ` via ${vrViaOf(d0)}` : ''}`;
       out.hotel = p.stays.map((s) => s.name).join(' + ');
-      if (onPlan && v.id !== onId) out.differs = diffLine(p, onPlan);
+      // UX-3 (H11): the cabin each flight flies in, as the board says it.
+      const cw = cabinWords(p, v.brief, o.places);
+      if (cw) out.cabins = cw.mixed && cw.detail ? cw.detail : cw.word;
+      if (onPlan && v.id !== onId) out.differs = diffLine(p, onPlan, { brief: v.brief, onBrief: on && on.brief, places: o.places, cabin: v.cabin });
     }
     return out;
   });

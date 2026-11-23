@@ -1941,25 +1941,30 @@ body.askdock .page{margin-right:var(--ask-w)}
 .vcal-pk[aria-checked="true"]{background:var(--ink);color:var(--sheet);border-color:var(--ink)}
 .vcal-key{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-2);margin:0 0 var(--s-2);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
 .vk{display:inline-block;width:16px;height:4px;border-radius:var(--r-pill);vertical-align:middle}
-.vk-cur{background:var(--ash)}
+.vk-cur{height:10px;background:color-mix(in srgb,var(--ash) 20%,transparent)}
 .vk-prop{background:var(--ink)}
 .vk-fly{width:8px;height:8px;background:var(--ink)}
 .vkc{flex-basis:100%}
 .vcal{border-collapse:collapse;width:100%;table-layout:fixed}
 .vcal th{font-size:var(--fs-micro);font-weight:500;color:var(--ash);padding:0 0 var(--s-1);text-align:center}
 .vcal td{padding:0;text-align:center}
-/* Two tracks, like the plan's trip bar: the trip on screen a grey line on top, the new dates' hotel nights an ink line
-   below; the days the new dates fly are filled ink circles, the trip's own flight days a grey ring. */
+/* UX-3 (M17): each range sits inside its own row: the trip on screen a soft band behind the day numbers (rounded at its
+   first and last day), the new dates' hotel nights an ink line just under the numbers; the days the new dates fly are
+   filled ink circles, the trip's own flight days an ink ring. (Lines between the rows read as the week above.) */
 .vcd{position:relative;width:100%;height:44px;border-radius:var(--r-s);background:transparent;color:var(--ink);font-size:var(--fs-meta);font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
 .vcd .vcn{display:grid;place-items:center;width:26px;height:26px;border-radius:var(--r-pill)}
 .vcd .vcm{font-size:var(--fs-micro);color:var(--ash);margin:0 0 var(--s-1)}
 .vcd:disabled{color:var(--ash);cursor:default}
 .vcd:hover:not(:disabled){box-shadow:var(--ring)}
-.vcd.cur::before,.vcd.night::after{content:"";position:absolute;left:0;right:0;height:3px;pointer-events:none}
-.vcd.cur::before{top:0;background:var(--ash)}
-.vcd.night::after{bottom:0;background:var(--ink)}
+.vcd .vcn,.vcd .vcm{position:relative;z-index:1}
+.vcd.cur::before,.vcd.night::after{content:"";position:absolute;left:0;right:0;pointer-events:none}
+.vcd.cur::before{top:var(--s-2);bottom:var(--s-2);background:color-mix(in srgb,var(--ash) 20%,transparent)}
+.vcd.cur.cur0::before{left:var(--s-1);border-radius:var(--r-pill) 0 0 var(--r-pill)}
+.vcd.cur.cur1::before{right:var(--s-1);border-radius:0 var(--r-pill) var(--r-pill) 0}
+.vcd.cur.cur0.cur1::before{border-radius:var(--r-pill)}
+.vcd.night::after{bottom:var(--s-1);height:3px;background:var(--ink)}
 .vcd.night.n1::after{background:repeating-linear-gradient(90deg,var(--ink) 0 6px,transparent 6px 9px)}
-.vcd.curfly .vcn{outline:1.5px solid var(--ash);outline-offset:-1.5px}
+.vcd.curfly .vcn{outline:1.5px solid var(--ink);outline-offset:-1.5px}
 .vcd.fly .vcn{background:var(--ink);color:var(--sheet);outline:none}
 .vcd.other:not(.prop) .vcn{text-decoration:underline dotted var(--ash);text-decoration-thickness:2px;text-underline-offset:3px}
 .vcal-status{margin:var(--s-2) 0 0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);min-height:calc(var(--s-4) + var(--s-1))}
@@ -2505,3 +2510,18 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
   body.opphone .opbook .book.open{position:fixed;left:0;right:0;bottom:calc(var(--pbar-h) + var(--op-dock,0px));z-index:6;max-height:calc(100vh - var(--pbar-h) - var(--op-dock,0px) - var(--s-8));overflow:auto}
   body.opphone.opbooked .page{padding-bottom:calc(var(--pbar-h) + var(--op-dock,0px))}
 }
+
+/* UX-3 (M16): one way to choose a card on the one page (its Choose button, or a tap on the card): the radio stays for
+   the keyboard and screen readers but isn't drawn; Compare shows on hover or focus, and stays once a card of the step
+   is ticked; the hotel's Star is a small icon in the photo's corner. At rest a card shows Details, the star and Choose. */
+.op .mgrid .fcard > .fsel .mradio,.op .mgrid .hcard .mrw,.op .mgrid .hcard .mrw .mradio{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);background:none}
+.op .mgrid .mcard .mhead{padding-right:0}
+.op .mgrid .mcmpc,.op .mgrid .mcmpdot{visibility:hidden}
+.op .mgrid .mcard:hover .mcmpc,.op .mgrid .mcard:has(:focus-visible) .mcmpc,.op .mgrid .mcard:hover .mcmpdot,.op .mgrid .mcard:has(:focus-visible) .mcmpdot,
+#mixWrap:has(.mcmpx:checked) .mgrid .mcmpc,#mixWrap:has(.mcmpx:checked) .mgrid .mcmpdot{visibility:visible}
+@media (hover:none){.op .mgrid .mcmpc,.op .mgrid .mcmpdot{visibility:visible}}
+.hstarc{position:absolute;top:var(--s-2);right:var(--s-2);z-index:2;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin:0;border-radius:var(--r-pill);background:none;border:0;color:var(--ink);font-size:var(--fs-lead);line-height:1;cursor:pointer}
+.hstarc > span[aria-hidden]{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--sheet) 86%,transparent);transition:background var(--dur-hover) var(--ease)}
+.hstarc:hover > span[aria-hidden]{background:var(--sheet)}
+.hstarc.on{color:var(--terra)}
+.hstarc:focus-visible{outline:2px solid var(--terra);outline-offset:-4px}

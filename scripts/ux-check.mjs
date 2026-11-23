@@ -16,6 +16,14 @@
 //   M4  the plan's total says what it covers;
 //   H8  a version beside the trip, side by side: the board says the summary's hotel nights.
 //   Calendar (Kamal): a date proposal shows the dates on a calendar in the chat; a tap moves them; nothing searched before the yes.
+// UX-3 (review 3), sample data made live-looking in the browser (the search's answer marked not-sample, /api/cabin stubbed:
+// the same flights at ×1.8 premium economy and ×3.4 business, none in business between the cities; 0 paid calls):
+//   H11 premium economy on the flight out, then Business beside it: the tile and the board say the bar's total, the Cabin
+//       row says which flights fly which cabin, the Business column never says "Same picks" or "new dates";
+//   M12 the Economy pill's "from" is the cheapest card's price, "for 2";
+//   H13 one tab, three trips (2 cities, 1 city, the 2 cities again: the server's cached answer): the Lisbon hotel step's
+//       bar says "Continue to the Porto hotel →" on the third trip too;
+//   M16 at rest a hotel card shows Details, the corner star and Choose (Compare on hover).
 //
 //   node scripts/ux-check.mjs [--base http://localhost:3311] [--sizes 1280x800,1440x900,1024x768] [--shots DIR --tag after]
 //
@@ -355,6 +363,120 @@ for (const [w, h] of SIZES) {
     await ctx.close();
   }
 }
+/**
+ * UX-3: the sample search's answer, marked not-sample so the cabins can be priced (the page then asks /api/cabin, stubbed
+ * here: the leg's own flights that pass, ×1.8 premium economy / ×3.4 business, none in business between the cities).
+ */
+async function liveLooking(page) {
+  const legs = {};
+  await page.route('**/api/search', async (r) => {
+    const res = await r.fetch();
+    const text = await res.text();
+    const out = text.split('\n').map((line) => {
+      if (!line.trim()) return line;
+      try { const ev = JSON.parse(line); if (ev.type === 'result' || ev.type === 'layout') { if (ev.type === 'result') ev.sample = false; for (const l of (ev.result && ev.result.legs) || []) legs[l.key] = l; return JSON.stringify(ev); } } catch { /* as it came */ }
+      return line;
+    }).join('\n');
+    return r.fulfill({ status: res.status(), headers: res.headers(), body: out });
+  });
+  const calls = [];
+  await page.route('**/api/cabin', async (r) => {
+    const b = JSON.parse(r.request().postData() || '{}');
+    calls.push(`${b.cabin}:${b.leg}`);
+    const l = legs[b.leg];
+    if (b.cached_only) return r.fulfill({ status: 404, json: { reason: 'not_cached' } });
+    if (!l || (b.cabin === 'business' && b.leg === 'between')) return r.fulfill({ json: { flights: [], closest: false, looked: 0, checked_at: new Date().toISOString() } });
+    const k = b.cabin === 'business' ? 3.4 : 1.8;
+    const flights = l.flights.filter((f) => !(f.failures || []).length).slice(0, 4).map((f) => ({ ...f, id: `${b.cabin}:${f.id}`, cabin: b.cabin, total: Math.round(f.total * k) }));
+    return r.fulfill({ json: { flights, closest: false, checked_at: new Date().toISOString() } });
+  });
+  return calls;
+}
+const fmt$ = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+for (const [w, h] of SIZES.filter(([x]) => x === 1280)) {
+  const size = `${w}×${h}`;
+  { // H11 + M12 + M16: cabins on the board and the tiles; "from" on the pills; a quiet hotel card
+    const { ctx, page } = await newPage(w, h);
+    await liveLooking(page);
+    await stubAsk(page, (body) => (/business/.test(body.message || '') ? { parts: [{ text: 'Business is beside your trip now.', source: 'trip' }], actions: [{ type: 'cabin', what: 'Business beside your trip', cabin: 'business', legs: [], mode: 'version' }] } : null));
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    await send(page, TWO); await answer(page, '4 in Lisbon, 3 in Porto');
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1500);
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+    const pill = await page.evaluate(() => {
+      const p = document.querySelector('#mixWrap [data-cableg="0"][data-cabin="economy"] .cabp');
+      const sec = p && p.closest('section');
+      const prices = sec ? [...sec.querySelectorAll('.mcard .mprice .strong')].map((x) => Number(x.textContent.replace(/[^0-9]/g, ''))) : [];
+      const party = Number(((sec && sec.querySelector('.mcard .mprice small')) || { textContent: '' }).textContent.replace(/[^0-9]/g, '')) || 1;
+      return { pill: p ? p.textContent : '', low: prices.length ? Math.min(...prices) : null, party };
+    });
+    check(size, 'M12 the Economy pill\'s "from" is the cheapest card shown, "for N" as the cards say', pill.low !== null && pill.pill === `from ${fmt$(pill.low)}${pill.party > 1 ? ` for ${pill.party}` : ''}`, `${pill.pill} · cards from ${pill.low} for ${pill.party}`);
+    await shot(page, `m12-cabin-control-${w}`);
+    await page.locator('#mixWrap [data-cableg="0"][data-cabin="premium_economy"]').click();
+    await page.waitForFunction(() => document.querySelector('#mixWrap [data-cableg="0"][aria-checked="true"]')?.dataset.cabin === 'premium_economy', null, { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const barTotal = await page.evaluate(() => Number((document.querySelector('.ibtot') || { dataset: {} }).dataset.total));
+    await send(page, 'what would the whole trip cost in business class?');
+    await page.waitForFunction(() => document.querySelectorAll('#sec-versions .vhead').length === 2, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    const b = await page.evaluate(() => {
+      const box = document.getElementById('sec-versions');
+      const heads = [...box.querySelectorAll('.vhead')];
+      const on = heads.findIndex((x) => x.classList.contains('on'));
+      const row = (name) => { const l = [...box.querySelectorAll('.vrl')].find((r) => r.textContent === name); const out = []; for (let el = l && l.nextElementSibling; el && el.classList.contains('vc'); el = el.nextElementSibling) out.push(el.innerText.replace(/\s+/g, ' ').trim()); return out; };
+      return { on, heads: heads.map((x) => x.innerText.replace(/\s+/g, ' ')), totals: [...box.querySelectorAll('.vc.vct .vm')].map((x) => x.textContent), cabin: row('Cabin'), text: box.innerText };
+    });
+    check(size, 'H11 the board\'s column on screen is the bar\'s total (premium economy out)', b.on >= 0 && b.totals[b.on] === fmt$(barTotal), `bar ${fmt$(barTotal)} · board ${b.totals.join(' / ')}`);
+    check(size, 'H11 the Cabin row says which flights fly which cabin; Business never "Same picks" or "new dates"', b.cabin.length === 2 && /Premium economy on 1 of 3 flights/.test(b.cabin[b.on]) && /Business on 2 of 3 flights/.test(b.cabin[1 - b.on]) && /Economy: Lisbon → Porto/.test(b.cabin[1 - b.on]) && !/Same picks|new dates|Same flights/.test(b.heads.join(' ')), `${b.cabin.join(' | ')} · heads ${b.heads.join(' | ')}`);
+    await shot(page, `h11-board-${w}`);
+    await page.locator('#vsClose').click(); await page.waitForTimeout(800);
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+    const t = await page.evaluate(() => [...document.querySelectorAll('#sec-versions .vtile')].map((x) => ({ on: x.classList.contains('on'), tot: (x.querySelector('.vtot') || {}).textContent || '', line: (x.querySelector('.vline') || {}).textContent || '' })));
+    const onT = t.find((x) => x.on) || {};
+    const bizT = t.find((x) => !x.on) || {};
+    check(size, 'H11 the tile on screen says the bar\'s total; the Business tile names the flight that stays economy', (onT.tot || '').startsWith(fmt$(barTotal)) && bizT.line === 'Lisbon → Porto in economy', `on ${onT.tot} · business "${bizT.line}"`);
+    await shot(page, `h11-tiles-${w}`);
+    // M16: a hotel card at rest.
+    await page.locator('.opprog [data-opstep="hotel:lisbon"]').click(); await page.waitForTimeout(1200);
+    await page.mouse.move(5, 5);
+    const card = await page.evaluate(() => {
+      const c = document.querySelector('#mixWrap .mgrid .hcard');
+      if (!c) return null;
+      const seen = (el) => { if (!el) return false; const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.visibility !== 'hidden' && r.width > 2 && r.height > 2; };
+      const ctl = [...c.querySelectorAll('button, input, a.msnap')].filter((el) => seen(el) && !el.closest('.msnap'));
+      return { n: ctl.length, names: ctl.map((el) => el.getAttribute('aria-label') || el.textContent.trim()).map((x) => x.slice(0, 24)) };
+    });
+    check(size, 'M16 a hotel card at rest: at most 3 controls besides its map (Details, the star, Choose)', card && card.n <= 3, card ? card.names.join(' | ') : 'no card');
+    await shot(page, `m16-hotel-card-${w}`);
+    await ctx.close();
+  }
+  { // H13: one tab, three trips; the third (the same 2-city trip, the server's cached answer) never skips the Porto hotel
+    const { ctx, page } = await newPage(w, h);
+    await page.goto(`${BASE}/`, { waitUntil: 'networkidle' }); await page.waitForTimeout(800);
+    const skip = page.locator('[data-opthskip]'); if (await skip.count()) await skip.first().click();
+    const home = async () => { await page.locator('#opHome').first().click(); await page.waitForTimeout(800); };
+    await send(page, TWO); await answer(page, '4 in Lisbon, 3 in Porto');
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1200);
+    await goNext(page); await page.waitForTimeout(1000); await goNext(page); await page.waitForTimeout(1000);
+    await home();
+    await send(page, ONE); await answer(page);
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1200);
+    await goNext(page); await page.waitForTimeout(1000);
+    await home();
+    await send(page, TWO); await answer(page, '4 in Lisbon, 3 in Porto');
+    await waitState(page, ['results'], 25000); await page.waitForTimeout(1200);
+    await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
+    await goNext(page); await page.waitForTimeout(1500);
+    const v = await look(page);
+    const step = await page.evaluate(() => (document.querySelector('.opprog .oppi.now .oppn') || { textContent: '' }).textContent);
+    check(size, 'H13 the third trip in one tab: the Lisbon hotel step\'s bar says "Continue to the Porto hotel →"', step === 'Lisbon hotel' && v.btn && /^Continue to the Porto hotel/.test(v.btn.text), `${step} · ${v.btn && v.btn.text}`);
+    await shot(page, `h13-two-city-bar-${w}`);
+    await ctx.close();
+  }
+}
+
 /** UX-2: /api/ask answered by a script (the model's decisions as the server's tools make them); null = the server's own answer. */
 async function stubAsk(page, script) {
   const asks = [];

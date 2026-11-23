@@ -174,5 +174,5 @@ test('Before you go: the entry line points to the page only, never a rule in our
   assert.match(app, /if \(!BACKEND \|\| !BACKEND\.entrySource \|\| S\.sample\) return;/);
   const remote = fs.readFileSync(new URL('../../src/ui/backend-remote.js', import.meta.url), 'utf8');
   assert.match(remote, /fetch\(`\/api\/entry\/\$\{encodeURIComponent\(cc\)\}`/);
-  assert.match(remote, /body\.learned\.entry/);
+  assert.match(remote, /learned\.entry/); // UX-3: the reading and the chat both pass their learned cities through takeLearned
 });

@@ -506,9 +506,9 @@ test('A version whose provider failed: "Couldn\'t search · You weren\'t charged
     assert.equal(VS.list[1].state, 'failed', 'Ignav failed: not "No plans fit"');
     const tile = $('#sec-versions [data-vtile="v1"]');
     assert.match(tile.textContent, /Couldn't search/);
-    assert.match(tile.textContent, /You weren't charged · Try again/);
+    assert.match(tile.textContent, /Couldn't search ?Try again/); // UX-3 (L14): no "charged"
     assert.equal(tile.getAttribute('data-paid'), 'a new search');
-    assert.ok(turns().some((t) => /couldn't be searched just now: Ignav didn't respond\. You weren't charged\. Tap its tile or ask me to try it again\./.test(t)));
+    assert.ok(turns().some((t) => /couldn't be searched just now: Ignav didn't respond\. Tap its tile or ask me to try it again\./.test(t)));
     click(tile, 'Try again');
     await until(() => n === 2 && VS.list[1].state !== 'searching', 'searched once more');
     assert.equal(VS.list[1].state, 'empty', 'a real empty result after every check: "No plans fit"');
@@ -522,7 +522,7 @@ test('The main trip: a provider that failed says "We couldn\'t finish this searc
   try {
     const sec = document.getElementById('sec-plans');
     assert.match(sec.textContent, /We couldn't finish this search/);
-    assert.match(sec.textContent, /Ignav didn't respond, so there was nothing to plan with\. You weren't charged\./);
+    assert.match(sec.textContent, /Ignav didn't respond, so there was nothing to plan with\./);
     assert.doesNotMatch(sec.textContent, /fits every check|No plans fit/);
     const retry = sec.querySelector('[data-opretry]');
     assert.equal(retry.getAttribute('data-paid'), 'the search');

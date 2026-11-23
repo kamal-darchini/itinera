@@ -17,7 +17,7 @@
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
-import { prefChips, prefMenuItems, anchorPoint } from '../curation/prefs.js';
+import { prefChips, prefMenuItems, anchorPoint, reasonText } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
 import {
@@ -68,7 +68,7 @@ import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangement
 // Calm motion, no jumps (approved backlog 3): every change of the one page moves the same short, soft way.
 import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 // Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
-import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, VERSIONS_MAX, VERSION_COPY } from './versions.js';
+import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, cabinWords, VERSIONS_MAX, VERSION_COPY } from './versions.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -282,14 +282,20 @@ function briefChips(b) {
   else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
   // AI pages phase 2 (AQ5, Loop 10 R66): the traveler's own limits, with their words. The walk and
   // hotel-class ones are already on the anchor and class chips; a checked bag "yes" is the bags chip.
+  let upgrade = null;
   for (const c of prefChips(b)) {
     if (c.key === 'walk_max_min' || c.key === 'hotel_class') continue;
     if (c.key === 'checked_bag' && b.prefs.checked_bag.value === 'yes' && tg.checked_bags.on) continue;
+    // UX-3 (M13): a better cabin wished for ("maybe business if it's not crazy") is said with the cabin, in one chip.
+    if (ONE && c.key === 'upgrade_interest') { upgrade = c; continue; }
     chips.push({ id: c.id, text: c.text, mark: c.mark, pref: true });
   }
   // Cabin (decision #71): always its own chip, so Premium economy, Business and First are one tap away.
   const cabinLabel = CABIN_LABELS[b.cabin.value] || 'Economy';
-  chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
+  // UX-3 (M13): one thing said: the cabin the trip is planned in, and the better one shown for comparison (priced on a
+  // tap or a yes in the chat, #73), never "Also show a better cabin" beside a trip that is already in it.
+  if (upgrade) chips.push({ id: 'cabin', text: `${cabinLabel}, a better cabin to compare ${reasonText(b.prefs.upgrade_interest)}`, mark: upgrade.mark === 'set' ? 'set' : b.cabin.mark === 'default' ? 'inferred' : b.cabin.mark });
+  else chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
   const bagsWords = /checked/i.test(b.bags.value) ? '1 carry-on + 1 checked bag each' : '1 carry-on each';
   const defaultsText = [bagsWords, 'private bathroom'].join(' · ');
   chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
@@ -1618,12 +1624,29 @@ function stripCells(plan, b, c) {
 function multiStripCells(plan, b, stays) {
   const nights = plan.stays.reduce((s, x) => s + x.nights, 0);
   const airlines = [...new Set(plan.flights.map((f) => f.airline))].join(', ');
+  // UX-3 (M14): the cabin of each flight, said where the flights are ("Premium economy on 1 of 3 flights").
+  const cw = cabinWords(plan, b, DATA.places);
   return [
     { dt: 'When', dd: fmtDateRange(b.dates.start, b.dates.end), small: `${nights} nights` },
     { dt: 'Who', dd: travelersText(b) || '' },
     { dt: 'Stays', dd: plan.stays.map((s, i) => `${stays[i].city} ${s.nights} night${s.nights === 1 ? '' : 's'}`).join(' · '), small: plan.stays.map((s) => s.name).join(' · ') },
-    { dt: 'Flights', dd: `${plan.flights.length} one-way flights`, small: airlines },
+    { dt: 'Flights', dd: `${plan.flights.length} one-way flights`, small: [cw && (cw.mixed || cw.key !== 'economy') ? cw.word : '', airlines].filter(Boolean).join(' · ') },
   ];
+}
+
+/**
+ * UX-3 (M14): what a plan's cabins add, in words, for the line under the total: "premium economy on the flight out".
+ * '' when every flight is in the trip's own cabin.
+ */
+function planCabinPhrase(plan) {
+  const flights = (plan && (Array.isArray(plan.flights) ? plan.flights : [plan.flight])) || [];
+  const base = baseCabin(S.brief);
+  const n = flights.length;
+  const leg = (i) => (n === 1 ? '' : i === 0 ? 'the flight out' : i === n - 1 ? 'the flight home' : 'the flight between the cities');
+  const by = new Map();
+  flights.forEach((f, i) => { const c = f && f.cabin && f.cabin !== base ? f.cabin : ''; if (c) by.set(c, [...(by.get(c) || []), i]); });
+  if (!by.size) return '';
+  return [...by].map(([c, idx]) => `${(CABIN_TEXT[c] || c).toLowerCase()}${n > 1 ? ` on ${idx.length === n ? 'every flight' : idx.map(leg).join(' and ').replace(/ and the flight /g, ' and ')}` : ''}`).join(', ');
 }
 
 function tripStripHtml(cells) {
@@ -2618,7 +2641,7 @@ function legCabinsHtml(st, i) {
   const cur = legCabin(st, i);
   const btns = cabinOptions(S.brief).map((c) => {
     const e = legCabinEntry(st, i, c);
-    const lab = cabinButton(c, e);
+    const lab = cabinButton(c, e, { party: partyCount(S.brief) });
     const on = c === cur;
     const none = e && e.status === 'ready' && !e.flights.length;
     const off = !on && !none && !(e && e.status === 'ready') && !canLoadCabin();
@@ -2676,7 +2699,7 @@ async function chooseLegCabin(st, i, cabin) {
   if (!res.flights.length) { st.lmsg[i] = { kind: 'none', cabin }; redrawMix(focus); announce(noCabinText(cabin, res.looked)); return { status: 'none' }; }
   show(res);
   redrawMix(focus);
-  announce(`${CABIN_TEXT[cabin]} prices loaded for the flight ${legWords(l)}. ${cabinButton(cabin, cabinStore()[legStoreKey(l, cabin)]).sub}.`);
+  announce(`${CABIN_TEXT[cabin]} prices loaded for the flight ${legWords(l)}. ${cabinButton(cabin, cabinStore()[legStoreKey(l, cabin)], { party: partyCount(S.brief) }).sub}.`);
   return { status: 'ready' };
 }
 
@@ -2847,7 +2870,7 @@ function cabinsHtml(st) {
   const opts = cabinOptions(S.brief);
   const btns = opts.map((c) => {
     const e = cabinEntry(st, c);
-    const lab = cabinButton(c, e);
+    const lab = cabinButton(c, e, { party: partyCount(S.brief) });
     const on = c === st.cabin;
     const none = e && e.status === 'ready' && !e.flights.length;
     const off = !on && !none && !(e && e.status === 'ready') && !canLoadCabin();
@@ -2902,7 +2925,7 @@ async function chooseCabin(st, cabin) {
   st.f = recommendedId(res.flights);
   redrawMix(sel);
   appear();
-  announce(`${CABIN_TEXT[cabin]} prices loaded. ${cabinButton(cabin, map[cabin]).sub}.`);
+  announce(`${CABIN_TEXT[cabin]} prices loaded. ${cabinButton(cabin, map[cabin], { party: partyCount(S.brief) }).sub}.`);
 }
 
 function wireCabins(box, st) {
@@ -3020,7 +3043,8 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       ${inPlansHtml(rec)}
     </label>
     ${mapSnapHtml(card, 'card')}
-    <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash" aria-hidden="true">·</span>${cmp}` : ''}${starBtnHtml(card)}</p>
+    <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash mcmpdot" aria-hidden="true">·</span>${cmp}` : ''}${ONE ? '' : starBtnHtml(card)}</p>
+    ${ONE ? starBtnHtml(card, 'corner') : ''}
     ${ONE && !off ? opChooseHtml(name, card.id, card.name, checked) : ''}
   </div>`;
 }
@@ -3890,21 +3914,22 @@ function opApplyCarry() {
     const f = list.find((x) => flightChoosable(x) && flightSameKey(x) === want.key);
     if (f) { set(f.id); kept.push(want.name); OP.keepRefs.add(String(f.id)); } else lost.push({ name: want.name, why: 'isn\'t offered for the new dates' });
   };
-  const pickHotel = (want, pool, w, set) => {
+  const hotelSteps = opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => x.id);
+  const pickHotel = (want, pool, w, set, step) => {
     if (!want) return;
     const s = pool.find((x) => hotelSameKey(x) === want.key && !hotelPrice(x, pool, c).unpriced);
     const when = w ? fmtDateRange(w.check_in, w.check_out) : 'the new dates';
-    if (s) { set(s.id); kept.push(want.name); OP.keepRefs.add(String(s.id)); } else lost.push({ name: want.name, why: `has no room priced for ${when}` });
+    if (s) { set(s.id); kept.push(want.name); OP.keepRefs.add(String(s.id)); if (OP.seenSeed && OP.seenSeed.run === S.runId && step) OP.seenSeed.steps.push(step); } else lost.push({ name: want.name, why: `has no room priced for ${when}` });
   };
   if (!r.multi) {
     pickFlight(k.flights[0], cabinAll(st), (id) => { st.f = id; });
     const f = cabinAll(st).find((x) => x.id === st.f) || r.plans[0].flight;
-    pickHotel(k.hotels[0], st.m.staysFor(f) || [], f.stay_window, (id) => { st.s = id; });
+    pickHotel(k.hotels[0], st.m.staysFor(f) || [], f.stay_window, (id) => { st.s = id; }, hotelSteps[0]);
   } else {
     const dates = multiCityDates(S.brief);
     st.m.legs.forEach((l, i) => pickFlight(k.flights[i], legAll(l), (id) => { st.f[i] = id; }));
     const flights = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]);
-    st.m.cities.forEach((city, i) => { const w = dates ? cityWindowFor(i, flights, dates, st.m.between) : null; pickHotel(k.hotels[i], w ? cityPool(city, w) : [], w, (id) => { st.s[i] = id; }); });
+    st.m.cities.forEach((city, i) => { const w = dates ? cityWindowFor(i, flights, dates, st.m.between) : null; pickHotel(k.hotels[i], w ? cityPool(city, w) : [], w, (id) => { st.s[i] = id; }, hotelSteps[i]); });
   }
   return carryWords(kept, lost);
 }
@@ -4476,11 +4501,21 @@ function reviewMix() {
   const base = plans[0];
   const total = flights.reduce((t, f) => t + f.total, 0) + stays.reduce((t, s) => t + s.total, 0);
   const delta = total - base.total;
+  // UX-3 (M14): the extra a cabin costs, against the same flight in the trip's own cabin ("+$786 vs. Lowest price:
+  // premium economy on the flight out"), never "your own pairing" for what is a cabin.
+  const cabinIn = baseCabin(b);
+  const extra = flights.reduce((t, f, i) => {
+    if (!f.cabin || f.cabin === cabinIn) return t;
+    const twin = legBase(st.m.legs[i]).find((x) => versionFlightKey(x) && versionFlightKey(x) === versionFlightKey(f) && Number.isFinite(x.total));
+    return t + (twin ? f.total - twin.total : 0);
+  }, 0);
+  const cabWords = planCabinPhrase({ flights });
+  const why = cabWords && Math.round(extra) !== 0 ? (Math.round(extra) === Math.round(delta) ? cabWords : `${cabWords} (${extra > 0 ? '+' : '−'}${fmtMoney(Math.abs(extra))}) and your own picks`) : 'your own pairing';
   const legName = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${cityName(l.to)}`);
   const caveats = flights.flatMap((f, i) => (f.failures || []).map((id) => `${legName(st.m.legs[i])}: ${missCaveat(id, f, b, S.config).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`));
   S.swaps[base.key] = {
     ...base, label: 'Your plan', custom: true, flights, stays, total, per_person: Math.round(total / partyCount(b)), delta, caveats, misses: [], closest: false, gain: null,
-    tradeoff: { line: delta === 0 ? `Your own pairing; the same total as ${base.label}` : `${delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. ${base.label}: your own pairing`, delta, same: null },
+    tradeoff: { line: delta === 0 ? `Your own pairing; the same total as ${base.label}` : `${delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(delta))} vs. ${base.label}: ${why}`, delta, same: null },
   };
   go(base.key);
   return true;
@@ -4990,7 +5025,7 @@ function renderMultiPlan(key) {
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget))}</span>` : ''}</small></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget, planCabinPhrase(plan)))}</span>` : ''}</small></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -5192,7 +5227,7 @@ function renderPlan(key) {
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget))}</span>` : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(totalCovers(plan, b.budget, planCabinPhrase(plan)))}</span>` : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -5497,7 +5532,8 @@ const OP = {
   ready: false, // the traveler asked to plan or search (Kamal, 2026-11-22): only then does the first search start
   offered: '', // the brief the "ready to search" offer was said for (said once)
   promise: false, // UX-2 (H9): the question asked now said "… and we'll start the search": answering it is the go-ahead
-  seen: new Set(), // UX-2 (H10): the steps the traveler has opened on this trip (the bar's next step is one not seen yet)
+  seenBy: new Map(), // UX-2 (H10), UX-3 (H13): per run (a trip, each version), the steps the traveler has opened (the bar's next step is one not seen yet)
+  seenSeed: null, // UX-3 (H13): { run, steps } the next run's seen steps start from (a new search: Flights + the hotels it kept)
   homeNote: '', // UX-2 (M5): the trip just left, said once on the first page ("Your Lisbon trip is saved in Your trips")
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
   themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
@@ -6000,7 +6036,8 @@ function opDatesPropWidget(box) {
   const leg = proposalLegend(d.current, range);
   const many = d.kind === 'versions' && proposed.length > 1;
   const cell = (c) => {
-    const cls = ['vcd', c.cur ? 'cur' : '', c.curFly ? 'curfly' : '', c.prop ? 'prop' : '', c.propFly ? 'fly' : '', c.night >= 0 ? `night n${c.night}` : '', c.other ? 'other' : ''].filter(Boolean).join(' ');
+    // UX-3 (M17): each range is a band inside its own row (the trip's rounds at its first and last day).
+    const cls = ['vcd', c.cur ? 'cur' : '', c.cur && c.date === d.current.start ? 'cur0' : '', c.cur && c.date === d.current.end ? 'cur1' : '', c.curFly ? 'curfly' : '', c.prop ? 'prop' : '', c.propFly ? 'fly' : '', c.night >= 0 ? `night n${c.night}` : '', c.other ? 'other' : ''].filter(Boolean).join(' ');
     return `<td role="gridcell"><button type="button" class="${cls}" data-vday="${c.date}" tabindex="${c.date === OP_VCAL.focus ? 0 : -1}" aria-label="${esc(c.aria)}"${c.past ? ' disabled aria-disabled="true"' : ''}><span class="vcn">${c.day}</span>${c.mon ? `<small class="vcm">${esc(c.mon)}</small>` : ''}</button></td>`;
   };
   const status = OP_VCAL.busy ? 'Setting the new dates…' : OP_VCAL.msg || (sel && sel.start && !sel.end ? calendarStatus(sel) : 'Tap a day to move the new dates; the length stays. Then tap another day to change the return.');
@@ -6317,6 +6354,7 @@ function opSearchEnded() {
     // (held, it scrolled the first view 317 px down and hid the step's title).
     OP.landing = { anchor: window.scrollY > 0 ? calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) : null };
     if (S.runId) opReplace(plansHash(S.runId));
+    opSeedSeen(S.runId); // UX-3 (H13): a search starts on Flights (a cached answer too); the carry adds the hotels it kept
     const kept = opApplyCarry(); // UX-1 (M1): the traveler's own picks, where they came back
     opRoute();
     OP.landing = null;
@@ -6338,7 +6376,7 @@ function opSearchEnded() {
 function opTradeoffLine() {
   const r = S.result;
   const failed = r && !r.plans.length ? searchFailedOf(r) : '';
-  if (failed) return `This search couldn't finish: ${failed}. You weren't charged. Tap Try again, or say "try again".`;
+  if (failed) return `This search couldn't finish: ${failed}. Tap Try again, or say "try again".`;
   if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
   const L = r.layout || null;
   const p0 = r.plans[0];
@@ -6453,7 +6491,7 @@ function opPlansTableHtml(chosen) {
   const failed = !r.plans.length ? searchFailedOf(r) : '';
   if (failed) {
     return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>
-      <p class="ash opsub">${esc(`${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with. You weren't charged.`)}</p>
+      <p class="ash opsub">${esc(`${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
       <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button></p>`;
   }
   if (!r.plans.length) {
@@ -6563,11 +6601,16 @@ function starKeyOf(s) { return s && starKnown(s.hotel_id) ? String(s.hotel_id) :
 function starredFor(city) { return STARS.list.filter((x) => x.city === city); }
 const isStarred = (city, key) => STARS.list.some((x) => x.city === city && x.hotel_id === key);
 /** The quiet star toggle: on a hotel card, in its details and in Your trips (a stable ref for the chat's act). */
-function starBtnHtml(card) {
+function starBtnHtml(card, where = '') {
   if (!card || !card.city_key || !card.hotel_key) return '';
   const on = isStarred(card.city_key, card.hotel_key);
-  return `<button class="ul hstar${on ? ' on' : ''}" type="button" data-star="${esc(`${card.city_key}|${card.hotel_key}`)}" aria-pressed="${on}" aria-label="${esc(`${on ? 'Starred' : 'Star'}: ${card.name}`)}"><span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}</button>`;
+  const corner = where === 'corner';
+  // UX-3 (M15): the tooltip says what a star does; (M16) on a card of the one page it is a small icon in the corner.
+  return `<button class="ul hstar${corner ? ' hstarc' : ''}${on ? ' on' : ''}" type="button" data-star="${esc(`${card.city_key}|${card.hotel_key}`)}" aria-pressed="${on}" aria-label="${esc(`${on ? 'Starred' : 'Star'}: ${card.name}`)}" title="${esc(starTip(card.city_key, on))}">${starInner(on, corner)}</button>`;
 }
+/** UX-3 (M15): what a star does, in its tooltip: "Star it to see it first when you search Lisbon again". */
+const starTip = (city, on) => (on ? `Starred: it comes first when you search ${cityName(city) || 'this city'} again. Tap to unstar.` : `Star it to see it first when you search ${cityName(city) || 'this city'} again.`);
+const starInner = (on, corner) => (corner ? `<span aria-hidden="true">${on ? '★' : '☆'}</span><span class="sr">${on ? 'Starred' : 'Star'}</span>` : `<span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}`);
 /** Star or unstar one hotel of a city. → the undo (the same change the other way). */
 function opToggleStar(city, key, info = {}) {
   const on = isStarred(city, key);
@@ -6591,7 +6634,8 @@ function opStarsChanged(quiet = false) {
     b.classList.toggle('on', on);
     const name = String(b.getAttribute('aria-label') || '').replace(/^(Starred|Star): /, '');
     b.setAttribute('aria-label', `${on ? 'Starred' : 'Star'}: ${name}`);
-    b.innerHTML = `<span aria-hidden="true">${on ? '★' : '☆'}</span> ${on ? 'Starred' : 'Star'}`;
+    b.setAttribute('title', starTip(city, on));
+    b.innerHTML = starInner(on, b.classList.contains('hstarc'));
   }
   if (!quiet && S.result && opState() === 'results' && opStepNow().startsWith('hotel:')) redrawMix(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.star ? `[data-star="${CSS.escape(document.activeElement.dataset.star)}"]` : null);
   if (parseRoute(location.hash || '#/').name === 'trips') renderTrips();
@@ -6603,7 +6647,10 @@ function opOnStar(e) {
   const [city, key] = String(b.dataset.star).split('|');
   const row = [...PHOTO_ROWS.values()].find((x) => x.city_key === city && x.hotel_key === key);
   const kept = STARS.list.find((x) => x.city === city && x.hotel_id === key);
+  const was = isStarred(city, key);
   opToggleStar(city, key, row ? { name: row.name, stars: row.stars_n, area: row.area_text || row.district } : kept || {});
+  // UX-3 (M15): the first star of the visit says once what it does (in the chat: nothing on the page moves).
+  if (ONE && !was && !STARS.told) { STARS.told = true; askSay(`Starred. Next time you search ${cityName(city) || 'this city'}, it comes first; your starred hotels are in Your trips.`); }
 }
 /** The stars as they were (an undo): each one given since is taken back, each one taken back is given again. */
 function opStarsBack(was) {
@@ -6697,14 +6744,27 @@ function opNextStep(st) {
  * across a new search that kept their picks (M1); a saved trip reopened was walked through before (all of them).
  */
 function opSeenSteps() {
-  const key = S.versionOf || S.runId || '';
-  if (OP.seenFor !== key) {
-    const keep = Boolean(OP.seenFor) && OP.keepRefs && OP.keepRefs.size > 0;
-    if (!keep) OP.seen = new Set(['flights']);
-    if (!keep && S.reopened && S.result) for (const x of opSteps()) OP.seen.add(x.id);
-    OP.seenFor = key;
+  // UX-3 (H13): kept per run, never carried from one trip to the next (live: the Porto hotel step was skipped on a
+  // later trip in the same tab, because the steps seen on earlier trips came along). A search seeds its run (Flights,
+  // plus the hotel steps whose hotel a new search of the same trip kept, M1); a version switched to, the steps whose
+  // picks the switch kept; anything else opened from the store (a reload, a link, Your trips) was walked before.
+  const key = S.runId || '';
+  let set = OP.seenBy.get(key);
+  if (!set) {
+    set = new Set(['flights']);
+    const seed = OP.seenSeed && OP.seenSeed.run === key ? OP.seenSeed.steps : null;
+    if (seed) for (const x of seed) set.add(x);
+    else if (S.reopened && S.result) for (const x of opSteps()) set.add(x.id);
+    if (key) OP.seenBy.set(key, set);
   }
-  return OP.seen;
+  if (OP.seenSeed && OP.seenSeed.run === key) OP.seenSeed = null;
+  return set;
+}
+/** UX-3 (H13): the run that lands next starts with Flights and these steps seen (it replaces what that run had). */
+function opSeedSeen(run, steps = []) {
+  if (!run) return;
+  OP.seenBy.delete(run);
+  OP.seenSeed = { run, steps: [...steps] };
 }
 
 /**
@@ -7988,7 +8048,7 @@ function opStartOverNow(o) {
   clearTimers();
   if (OP.slowTimer) { clearTimeout(OP.slowTimer); OP.slowTimer = null; }
   Object.assign(S, { brief: null, result: null, runId: null, text: '', readText: null, intakeNote: '', searchState: 'idle', searchFail: null, searchMessage: '', relaxed: [], undo: [], swaps: {}, mix: null, nearby: null, priceChange: null, reopened: false, bookOpen: false, checkedAt: null });
-  Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '', promise: false, seen: new Set(), seenFor: null });
+  Object.assign(OP, { reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], ready: false, offered: '', promise: false, seenSeed: null, keepRefs: new Set() });
   VS.kept = null; // UX-2 (L11)
   // UX-2 (M5): the first page says once, calmly, where the trip just left is kept.
   OP.homeNote = left ? (running ? '' : left.title) : '';
@@ -8537,7 +8597,7 @@ export function onePageTestStart(env, hash, state = {}) {
   ONE = true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
-  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set(), promise: false, seen: new Set(), seenFor: null, homeNote: '' });
+  Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set(), promise: false, seenBy: new Map(), seenSeed: null, homeNote: '' });
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   vsReset(null); Object.assign(VS, { running: 0, asked: new Set(), flips: 0 }); // compare plans: a fresh page has no versions
   Object.assign(STARS, { list: [], loaded: false }); // STAR-1: a fresh page reads the traveler's stars again
@@ -8655,12 +8715,14 @@ function vsModels() {
   return VS.list.map((v) => {
     const d = vsRun0(v);
     // CABIN-2: a cabin version is its trip with that cabin's flights (its hotels kept), while its trip is on screen.
+    // UX-3 (H11): built from the picks on screen flight by flight; a flight with none in that cabin keeps its own.
     if (v.cabin) {
-      const cr = v.run === S.runId && v.state === 'landed' ? cabinResultOf(v.cabin) : null;
-      return { ...v, on: false, plan: cr ? versionPlan(cr, S.brief, picks) : null, brief: S.brief || v.brief, checkedAt: cr ? cr.cabinCheckedAt || S.checkedAt : null };
+      const cp = v.run === S.runId && v.state === 'landed' ? cabinPlanOf(v.cabin, picks) : null;
+      return { ...v, on: false, plan: cp, brief: S.brief || v.brief, checkedAt: cp ? cp.checkedAt || S.checkedAt : null };
     }
     const on = v.run === S.runId;
-    const plan = d && d.result && v.state === 'landed' ? versionPlan(on ? S.result : d.result, on ? S.brief : d.brief, picks) : null;
+    // UX-3 (H11): the version on screen is exactly the page's picks (its cabins and the bar's total).
+    const plan = d && d.result && v.state === 'landed' ? versionPlan(on ? S.result : d.result, on ? S.brief : d.brief, picks, { exact: on, onBrief: S.brief }) : null;
     return { ...v, on, plan, brief: (on ? S.brief : d && d.brief) || v.brief || vsBriefOf(v), checkedAt: on ? S.checkedAt : d && d.checkedAt };
   });
 }
@@ -8703,7 +8765,7 @@ function vsDraw() {
 }
 
 function vsTileAria(t) {
-  return [t.label, t.sub, t.main, t.d ? `${t.d.replace('−', 'minus ').replace('+', 'plus ')}` : '', t.line].filter(Boolean).join(', ');
+  return [t.label, t.sub, t.main, t.d ? `${t.d.replace('−', 'minus ').replace('+', 'plus ')}` : '', t.line, t.cabins && t.cabins !== t.line ? t.cabins : ''].filter(Boolean).join(', ');
 }
 
 /** UX-2 (L9): versions in date order (then by place), however they were added; the one on screen is marked, not moved. */
@@ -8716,10 +8778,10 @@ function vsStripHtml(models) {
   models = vsInOrder(models);
   const onPlan = (models.find((m) => m.on) || {}).plan || null;
   const tiles = models.map((m) => {
-    const t = tileModel({ ...m, total: m.total }, onPlan);
+    const t = tileModel({ ...m, total: m.total }, onPlan, { onBrief: S.brief, places: DATA.places });
     const off = m.state !== 'landed' && m.state !== 'failed';
     const retry = m.state === 'failed' && Boolean(m.brief);
-    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off || (m.state === 'failed' && !retry) ? ' aria-disabled="true"' : ''}${retry ? ' data-paid="a new search"' : ''} aria-label="${esc(vsTileAria(t))}">`
+    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off || (m.state === 'failed' && !retry) ? ' aria-disabled="true"' : ''}${retry ? ' data-paid="a new search"' : ''}${t.cabins ? ` title="${esc(t.cabins)}"` : ''} aria-label="${esc(vsTileAria(t))}">`
       + `<span class="vlab">${esc(t.label)}</span><span class="vsub">${esc(t.sub || '')}</span>`
       + `<span class="vtot num${t.busy || t.quiet ? ' vtq' : ''}">${esc(t.main || '')}${t.d ? `<span class="vd${t.up ? ' up' : ''}">${esc(t.d)}</span>` : ''}</span>`
       + (t.busy ? '<span class="vprog" aria-hidden="true"></span>' : `<span class="vline">${esc(t.line || '')}</span>`)
@@ -8842,8 +8904,12 @@ async function vsChoose(id, o = {}) {
     VS.runs.set(v.run, d);
   }
   if (v.run === S.runId) { vsCloseBoard(); return { undo: () => {} }; }
-  const plan = versionPlan(d.result, d.brief, picks);
+  const plan = versionPlan(d.result, d.brief, picks, { onBrief: S.brief });
+  const seenWas = new Set(opSeenSteps());
   vsUse(v, d);
+  // UX-3 (H13): a version opened for the first time: Flights, and the hotel steps seen on the version before whose
+  // hotel the switch kept; a hotel picked for them there is a step still to see.
+  if (!OP.seenBy.has(v.run)) opSeedSeen(v.run, plan && plan.kept.hotel ? opSteps().filter((x) => x.id.startsWith('hotel:') && seenWas.has(x.id)).map((x) => x.id) : []);
   VS.kept = { run: v.run, text: keptLine(plan), hold: true };
   const pick = plan ? (S.result.multi ? { f: plan.flights.map((f) => f.id), s: plan.stays.map((s) => s.id) } : { f: plan.flights[0].id, s: plan.stays[0].id }) : null;
   const replace = fromBoard || o.replace === true;
@@ -8970,37 +9036,33 @@ function vsAdd(adds) {
 // flight not priced yet, after the chat's yes). Its run is the trip's; the row keeps `cabin`. The board's columns
 // both come from the picks on screen by their flight numbers: the trip's in its cabin, this one in the other.
 
-/** The trip on screen with its flights in `cabin` (a flight that has none there keeps its own). null: none priced. */
-function cabinResultOf(cabin) {
+/**
+ * UX-3 (H11): a cabin version's plan: the picks on screen with each flight in `cabin` (the same flight numbers, else
+ * that cabin's cheapest on the leg); a flight with none in that cabin keeps its own (and its own cabin). The hotels
+ * are the picks'. null when no flight is priced in that cabin yet.
+ */
+function cabinPlanOf(cabin, picks) {
   const r = S.result;
   const st = S.mix && S.mix.for === r ? S.mix : null;
-  if (!r || !st || !(r.plans || []).length) return null;
-  if (cabin === baseCabin(S.brief)) return r;
-  const twin = (list, f) => list.find((x) => versionFlightKey(x) === versionFlightKey(f) && Number.isFinite(x.total));
+  if (!r || !st || !(r.plans || []).length || !picks || !picks.flights.length || !picks.stays.length) return null;
+  const twin = (list, f) => list.find((x) => versionFlightKey(x) && versionFlightKey(x) === versionFlightKey(f) && Number.isFinite(x.total));
   const low = (list) => list.filter((x) => Number.isFinite(x.total)).sort((x, y) => x.total - y.total)[0];
   const times = [];
-  if (!r.multi) {
-    const e = cabinStore()[cabin];
-    if (!e || e.status !== 'ready' || !e.flights.length) return null;
-    if (e.checked_at) times.push(e.checked_at);
-    const p0 = r.plans[0];
-    const f = twin(e.flights, p0.flight) || low(e.flights);
-    return { ...r, flights: e.flights, upgrade_flights: [], plans: [{ ...p0, flight: f, total: f.total + p0.stay.total }], cabinCheckedAt: times[0] || null };
-  }
   let any = false;
-  const legs = r.legs.map((l, i) => {
+  const flights = picks.flights.map((f, k) => {
+    const i = r.multi ? k : -1;
     const list = cabinFlightsFor(st, i, cabin);
-    if (!list || !list.length) return l;
+    const t = list && list.length ? twin(list, f) || low(list) : null;
+    if (!t) return f;
     any = true;
-    const e = legCabinEntry(st, i, cabin);
+    const e = i >= 0 ? legCabinEntry(st, i, cabin) : cabinEntry(st, cabin);
     if (e && e.checked_at) times.push(e.checked_at);
-    return { ...l, flights: list };
+    return t;
   });
   if (!any) return null;
-  const p0 = r.plans[0];
-  const flights = p0.flights.map((f, i) => (legs[i] === r.legs[i] ? f : twin(legs[i].flights, f) || low(legs[i].flights) || f));
-  const total = flights.reduce((t, f) => t + f.total, 0) + p0.stays.reduce((t, s) => t + s.total, 0);
-  return { ...r, legs, plans: [{ ...p0, flights, total }], cabinCheckedAt: times.sort()[0] || null };
+  const stays = picks.stays;
+  const total = flights.reduce((t, f) => t + f.total, 0) + stays.reduce((t, s) => t + s.total, 0);
+  return { flights, stays, total, per: Math.round(total / partyCount(S.brief)), kept: { flight: true, hotel: true }, basis: '', checkedAt: times.sort()[0] || null };
 }
 
 /** The chat's cabin version: added beside the trip (once per cabin), the board opened. → the version, { full }, or null. */
@@ -9071,7 +9133,7 @@ function vsSearch(v) {
   Promise.resolve().then(() => search.call(BACKEND, v.brief, { config: DATA.config, relaxations: [], version: { trip, id: v.id }, onRun: (id) => { if (VS.trip === trip && vsById(v.id)) { v.run = id; vsSave(); } } }, onProgress))
     .then((res) => {
       if (VS.trip !== trip || !vsById(v.id)) return;
-      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'} You weren't charged.`); return; }
+      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'}`); return; }
       v.run = res.runId || v.run;
       if (!v.run) { v.state = 'failed'; return; }
       const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
@@ -9079,11 +9141,11 @@ function vsSearch(v) {
       // UX-2 follow-up: no plan because a provider failed (Ignav or LiteAPI) is a search that couldn't run, never "No plans fit".
       const failed = searchFailedOf(res.result);
       v.state = res.result && (res.result.plans || []).length ? 'landed' : failed ? 'failed' : 'empty';
-      if (failed) { askSay(`${v.label} couldn't be searched just now: ${failed}. You weren't charged. Tap its tile or ask me to try it again.`); return; }
+      if (failed) { askSay(`${v.label} couldn't be searched just now: ${failed}. Tap its tile or ask me to try it again.`); return; }
       vsFigures(v);
       vsSayLanded(v);
     })
-    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. You weren't charged. Tap its tile or ask me to try it again.`); } })
+    .catch(() => { if (VS.trip === trip && vsById(v.id)) { v.state = 'failed'; v.run = null; askSay(`${v.label} couldn't be searched just now. Tap its tile or ask me to try it again.`); } })
     .finally(() => { VS.running = Math.max(0, VS.running - 1); if (VS.trip === trip) { vsSave(); vsDraw(); vsNoteTrip(); vsPump(); } });
 }
 
@@ -9119,8 +9181,8 @@ function vsTileStage(v) {
 /** A version's figures for the record (Your trips and a reopened strip draw them before the runs load). */
 function vsFigures(v) {
   const d = vsRun0(v);
-  const cr = v.cabin && v.run === S.runId ? cabinResultOf(v.cabin) : null;
-  const p = v.cabin ? (cr ? versionPlan(cr, S.brief, vsPicksNow()) : null) : d && d.result && v.state === 'landed' ? versionPlan(d.result, d.brief, vsPicksNow()) : null;
+  const on = v.run === S.runId && !v.cabin;
+  const p = v.cabin ? (v.run === S.runId ? cabinPlanOf(v.cabin, vsPicksNow()) : null) : d && d.result && v.state === 'landed' ? versionPlan(on ? S.result : d.result, on ? S.brief : d.brief, vsPicksNow(), { exact: on, onBrief: S.brief }) : null;
   if (!p) return;
   v.total = Math.round(p.total);
   v.per = p.per;

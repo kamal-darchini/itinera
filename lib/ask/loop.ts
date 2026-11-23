@@ -39,7 +39,7 @@ import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
+import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure } from './guard.ts';
 
 export const ASK_MAX_ROUNDS = 4;
@@ -107,7 +107,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[] };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[]; place_asked?: string };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -125,7 +125,18 @@ export function readReply(text: string): AskReply | null {
   const vs = Array.isArray(raw.versions_said) ? raw.versions_said.filter((v: any) => v && day(v.start) && day(v.end)).slice(0, 6).map((v: any) => ({ start: v.start, end: v.end })) : [];
   // UX-2 (Kamal: compare places): reply buttons for a choice the reply asks (plain words, ≤ 3, ≤ 24 characters each).
   const choices = Array.isArray(raw.choices) ? [...new Set(raw.choices.filter((x: any) => typeof x === 'string').map((x: string) => x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x: string) => x && x.length <= 24))].slice(0, 3) as string[] : [];
-  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}) };
+  // UX-3 (H12): the place their message asks for (the model's reading), checked against the tools that ran (placeBacked).
+  const place = typeof raw.place_asked === 'string' ? raw.place_asked.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}), ...(place ? { place_asked: place } : {}) };
+}
+
+/**
+ * UX-3 (H12, the honest-reply guard for places): a reply about a place they asked for (place_asked, the model's own
+ * reading) needs a tool's answer behind it in this message: a place looked up (versions place or add, propose_brief_change
+ * with a city, plan_trip). Live: "Paris" was turned down as "not on our map" with no tool, repeating an earlier answer.
+ */
+export function placeBacked(place: string | undefined, ctx: { placeTool?: boolean }): boolean {
+  return !place || ctx.placeTool === true;
 }
 
 /**
@@ -250,6 +261,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   let toolCalls = 0;
   let reply: ReturnType<typeof readReply> = null;
   let failure = '';
+  let placeNudged = false; // UX-3 (H12): a reply about a place with no tool behind it is retried once with the tool
 
   const call = async (req: any): Promise<any> => {
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -310,7 +322,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         // A reply sent with tools that only moved or changed the page, all of which worked: kept when it is backed.
         if (replyUse && pageOnly) {
           const r = readReply(JSON.stringify(replyUse.input ?? null));
-          if (r && changeBacked(r.change_said, ctx.actions, Boolean(ctx.proposal))) { reply = r; log.same_round = true; break; }
+          if (r && changeBacked(r.change_said, ctx.actions, Boolean(ctx.proposal)) && (!onePage || !result || placeBacked(r.place_asked, ctx))) { reply = r; log.same_round = true; break; }
         }
         // Otherwise the reply comes after the results (a reply written before them is left out of the history).
         messages.push({ role: 'assistant', content: content.filter((b: any) => b !== replyUse) });
@@ -347,6 +359,23 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
           continue;
         }
         reply = { parts: [{ text: versionsHonest(ctx.actions, ctx.proposal), source: 'trip' }], cites: [], change_said: ctx.actions.length || ctx.proposal ? 'version' : 'none' };
+      }
+      // UX-3 (H12): a place they asked for, answered with no tool looking it up: once more with the tool, then code asks
+      // the designed question itself (#102: "Compare X with your Y trip, or replace it?"), from the same lookup.
+      if (onePage && result && reply && !placeBacked(reply.place_asked, ctx)) {
+        log.unbacked = (log.unbacked || 0) + 1;
+        const place = String(reply.place_asked);
+        if (!placeNudged && round + 1 < ASK_MAX_ROUNDS && toolCalls < MAX_TOOL_CALLS && now() - started <= totalMs - roundMs) {
+          placeNudged = true;
+          const note = `Their message asks about ${place} for this trip (place_asked), but no tool looked it up in this message, so your reply has nothing behind it. Call versions now: do place (their words say neither compare nor replace), or add with it (compare), or propose_brief_change (replace); any city can be looked up. Then write your reply afresh from the tool's answer (never mention this note).`;
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: [replyUse ? { type: 'tool_result', tool_use_id: replyUse.id, is_error: true, content: note } : { type: 'text', text: note }] });
+          reply = null;
+          continue;
+        }
+        const q = await placeQuestion(ctx, { destination_city: place });
+        log.tools.push('versions');
+        reply = { parts: [{ text: 'error' in q ? q.say : q.question, source: 'trip' }], cites: [], change_said: 'none' };
       }
       break;
     }
@@ -385,7 +414,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, ...(onePage && reply.choices && !ctx.proposal && !ctx.actions.length ? { choices: reply.choices } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal) : null, ...(onePage && !ctx.proposal && !ctx.actions.length && (ctx.placeAsk || reply.choices) ? { choices: ctx.placeAsk ? ctx.placeAsk.choices : reply.choices } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}), ...(ctx.learned ? { learned: ctx.learned } : {}) },
     log,
   };
 }

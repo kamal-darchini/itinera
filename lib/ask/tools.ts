@@ -18,6 +18,7 @@ import { SHELF_KEYS } from '../../src/curation/shelves.js';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
+import { learnCities, type Learned } from '../places-learned.ts';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
@@ -88,7 +89,7 @@ export function versionFromItem(c: ToolCtx, it: any): (VersionAdd & { brief: any
   if (item.cities.length === 2) {
     const keys = item.cities.map((w) => cityKey(c.data.places, w));
     const bad = keys.findIndex((k) => !k.key);
-    if (bad >= 0) return keys[bad].options ? `"${item.cities[bad]}" could be ${keys[bad].options.join(' or ')}: ask which.` : `We can't plan "${item.cities[bad]}" yet.`;
+    if (bad >= 0) return keys[bad].options ? `"${item.cities[bad]}" could be ${keys[bad].options.join(' or ')}: ask which.` : placeUnknown(item.cities[bad]);
     const pair = keys.map((k) => k.key as string);
     if (pair.join('+') !== c.brief.cities.map((x: any) => x.value).join('+')) {
       const op = { field: 'cities', value: pair.map((k) => ({ value: k })) };
@@ -145,6 +146,12 @@ export type ToolCtx = {
   message?: string;
   lastConfirmId?: string;
   confirm?: { id: string; what: string } | null;
+  /** UX-3 (H12): a tool looked a place up in this message (the honest-reply guard checks a reply about a place has one). */
+  placeTool?: boolean;
+  /** UX-3 (H12): the code-made Compare / Replace question for a place (#102), shown with its two reply buttons. */
+  placeAsk?: { question: string; choices: string[] } | null;
+  /** UX-3 (H12): cities looked up in this message (the page adds them to its lists, as after a reading). */
+  learned?: Learned | null;
 };
 
 export type ToolOut = { content: any; is_error?: boolean; label: string };
@@ -429,6 +436,54 @@ export function cityKey(places: any, words: string): { key?: string; options?: s
   return found.length ? { options: found.map((k) => cities[k].name) } : {};
 }
 
+/** UX-3 (H12): a place that was looked up and couldn't be placed: said plainly, never "write it in Edit trip" (the one page has none). */
+export const placeUnknown = (words: string) => `We looked "${words}" up and couldn't place it as a city with an airport. Say so plainly and ask which city they mean (with its country).`;
+
+/**
+ * UX-3 (H12): places the chat names that we don't have yet are looked up once, as the reading does (#88: one Haiku call
+ * per new city, ever, within the $ caps; a city learned joins the page's lists through the reply's `learned`).
+ */
+export async function learnPlaces(c: ToolCtx, words: string[]): Promise<void> {
+  const todo = [...new Set(words.map((w) => String(w || '').trim()).filter(Boolean))].filter((w) => { const k = cityKey(c.data.places, w); return !k.key && !k.options; });
+  if (!todo.length || !c.settings || !c.budget || !c.fetch) return;
+  try {
+    const l = await learnCities(todo, { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data });
+    if (Object.keys(l.added.cities).length) {
+      const was = c.learned || { cities: {}, airports: {} };
+      c.learned = { cities: { ...was.cities, ...l.added.cities }, airports: { ...was.airports, ...l.added.airports }, ...(l.added.entry || was.entry ? { entry: { ...(was.entry || {}), ...(l.added.entry || {}) } } : {}) };
+    }
+  } catch { /* it stays unknown: the tool says so */ }
+}
+
+/**
+ * UX-3 (H12, decision #102): another place whose words say neither compare nor replace. Looked up (learnPlaces), then
+ * the one question the page shows with two reply buttons; nothing changes. → { question, choices } or { error, say }
+ * (error for the model, say for the traveler when code has to answer itself).
+ */
+export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: string; choices: string[] } | { error: string; say: string }> {
+  const dest = typeof it?.destination_city === 'string' ? it.destination_city.trim() : '';
+  const pair = Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 2) : [];
+  const from = typeof it?.origin_city === 'string' ? it.origin_city.trim() : '';
+  const words = [dest, ...pair, from].filter(Boolean);
+  if (!words.length) return { error: 'Name the place (destination_city, cities or origin_city).', say: 'Which place would you like to look at?' };
+  c.placeTool = true;
+  await learnPlaces(c, words);
+  const names: string[] = [];
+  for (const w of words) {
+    const k = cityKey(c.data.places, w);
+    if (k.options) return { error: `"${w}" could be ${k.options.join(' or ')}. Ask which one.`, say: `"${w}" could be ${k.options.join(' or ')}. Which one do you mean?` };
+    if (!k.key) return { error: placeUnknown(w), say: `I couldn't place "${w}" as a city with an airport. Which city do you mean, and in which country?` };
+    names.push(cityName(c.data.places, k.key));
+  }
+  const b = c.brief || {};
+  const two = Array.isArray(b.cities) && b.cities.length > 1;
+  const trip = two ? b.cities.map((x: any) => cityName(c.data.places, x.value)).join(' and ') : cityName(c.data.places, b.destination?.value);
+  const q = from && !dest && !pair.length
+    ? `Compare flying from ${names[0]} with your trip from ${cityName(c.data.places, b.origin?.value)}, or replace it?`
+    : `Compare ${names.slice(0, pair.length || 1).join(' and ')} with your ${trip} trip, or replace it?`;
+  c.placeAsk = { question: q, choices: ['Compare', 'Replace'] };
+  return { question: q, choices: ['Compare', 'Replace'] };
+}
 
 const travelersText = (t: any) => {
   const kids = (t.children || []).filter((a: any) => a !== null);
@@ -459,7 +514,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
   const city = (words: string) => {
     const r = cityKey(places, words);
     if (r.key) return r.key;
-    throw new Error(r.options ? `"${words}" could be ${r.options.join(' or ')}. Ask which one, or use the full name.` : `We don't have "${words}" on our map; the traveler can write it in Edit trip, which can look it up.`);
+    throw new Error(r.options ? `"${words}" could be ${r.options.join(' or ')}. Ask which one, or use the full name.` : placeUnknown(words));
   };
   try {
     if (typeof input.origin_city === 'string' && input.origin_city.trim()) {
@@ -546,7 +601,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     if (typeof input.area === 'string' && input.area.trim()) {
       const before = b.anchor?.value || 'the centre';
       const next = setBriefField(b, 'pref:area', input.area.trim(), places);
-      if (!next.prefs || !next.prefs.area) throw new Error(`We don't know an area called "${input.area}" in ${cityName(places, b.destination?.value)}; the area chips in Edit trip list the ones we know.`);
+      if (!next.prefs || !next.prefs.area) throw new Error(`We don't know an area called "${input.area}" in ${cityName(places, b.destination?.value)}. Ask which part of town they mean (a neighbourhood or a landmark), or keep the centre.`);
       if (next.anchor?.value !== before) { chips.push(`Near ${before} → near ${next.anchor.value}`); b = next; ops.push({ field: 'pref:area', value: input.area.trim() }); }
     }
     for (const t of Array.isArray(input.toggles) ? input.toggles : []) {
@@ -577,7 +632,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       if (was !== value) { chips.push(`${PREF_NAMES[p.key]}: ${was ?? 'our usual'} → ${value ?? 'our usual'}`); apply(`pref:${p.key}`, value); }
     }
   } catch (e: any) {
-    return { error: e?.message && !/undefined|null|Cannot/.test(e.message) ? e.message : 'That change could not be previewed; the traveler can make it in Edit trip.' };
+    return { error: e?.message && !/undefined|null|Cannot/.test(e.message) ? e.message : 'That change could not be previewed. Ask them to say it another way; the chat is how the trip changes.' };
   }
   return { ops, chips, brief: b };
 }
@@ -727,6 +782,9 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.propose_brief_change;
   if (!c.brief || !c.brief.destination) return err(c.onePage ? 'There is no trip yet to change. If they want one planned, call plan_trip; otherwise answer in words.' : 'There is no trip yet to change. Ask the traveler to write their trip on Home first.', label);
   input = hotelNightsInput(c, input);
+  // UX-3 (H12): a place we don't have yet is looked up first (as the reading does), never sent to "Edit trip".
+  const places = [input.destination_city, input.origin_city].filter((x: any) => typeof x === 'string' && x.trim());
+  if (places.length) { c.placeTool = true; await learnPlaces(c, places); }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).
@@ -756,7 +814,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   try {
     await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
   } catch {
-    return err('The change could not be kept just now; the traveler can make it in Edit trip.', label);
+    return err('The change could not be kept just now. Say so, and ask them to try again in a moment.', label);
   }
   c.proposal = p;
   return {
@@ -867,8 +925,18 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const list: any[] = vs.list || [];
   const named = (x: any) => `${x.label}${x.sub ? ` (${String(x.sub).toLowerCase()})` : ''}`;
   const what = String(input.do || '');
+  if (what === 'place') {
+    // UX-3 (H12, #102): another place, neither compare nor replace in their words: looked up, then one question with
+    // two reply buttons (Compare / Replace). Nothing changes and nothing is searched.
+    const q = await placeQuestion(c, (Array.isArray(input.add) ? input.add : [])[0] || {});
+    if ('error' in q) return err(q.error, label);
+    return { label, content: { question: q.question, choices: q.choices, note: `Nothing changes yet. Your reply asks exactly this question, nothing else: "${q.question}" (the page shows the two choices as buttons; choices = ${JSON.stringify(q.choices)}). On "Compare": versions add with this place on the trip's dates; on "Replace": propose_brief_change.` } };
+  }
   if (what === 'add') {
     const asked = (Array.isArray(input.add) ? input.add : []).slice(0, VERSION_BATCH_MAX + 1);
+    // UX-3 (H12): another place in a version is looked up first (a city we don't have yet), as the reading does.
+    const placesNamed = asked.flatMap((x: any) => [x?.destination_city, ...(Array.isArray(x?.cities) ? x.cities : []), x?.origin_city]).filter((x: any) => typeof x === 'string' && x.trim());
+    if (placesNamed.length) { c.placeTool = true; await learnPlaces(c, placesNamed); }
     // UX-2 (H6): versions still waiting for a yes stay in the proposal ("…the week after too": one proposal names
     // both), unless the traveler's words replace them (the model says so: keep_waiting false). Code merges them.
     const waiting = input.keep_waiting === false ? [] : (c.waitingVersions || []);
@@ -946,7 +1014,7 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     c.actions.push({ type: 'versions', do: 'remove', version: v.id, what: `Dropped ${v.label}` });
     return { label, content: { applied: true, dropped: named(v), note: `Dropped from the versions (free; "undo" brings it back)${v.on_screen ? '; the page moves to the first version left' : ''}. Say so in one sentence.` } };
   }
-  return err('Say add, board, close, choose or remove.', label);
+  return err('Say add, place, board, close, choose or remove.', label);
 }
 
 /**
@@ -1176,6 +1244,7 @@ function planTrip(c: ToolCtx, input: any): ToolOut {
   const state = c.view ? c.view.state : c.result ? 'results' : c.brief ? 'asking' : 'empty';
   const agreed = typeof input.agreed === 'string' ? input.agreed.replace(/[<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   const ready = input.ready_to_search === true;
+  c.placeTool = true; // UX-3 (H12): a new trip is a tool's answer behind a reply about a place
   if (state === 'reading') return err('The page is reading their trip right now; answer, or wait for its question.', label);
   if (state === 'asking') {
     if (!ready) return err('Their trip is already being checked: change it with propose_brief_change; call plan_trip with ready_to_search true when they want the plans found.', label);

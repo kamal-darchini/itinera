@@ -109,6 +109,18 @@ async function resumeRun(runId, t) {
   }
 }
 
+/**
+ * Any city (Kamal, 2026-11-21): a city Claude just looked up (by the reading, or the chat: UX-3 H12) joins this page's
+ * lists, so its chips, areas and plans read like a hand-entered one. Ours always win.
+ */
+export function takeLearned(data, learned) {
+  if (!learned || !data || !data.places) return;
+  for (const [k, c] of Object.entries(learned.cities || {})) if (!data.places.cities[k]) data.places.cities[k] = c;
+  for (const [code, a] of Object.entries(learned.airports || {})) if (data.airports && !data.airports[code]) data.airports[code] = a;
+  // North-star #9: the official entry page for a new country, looked up with the city.
+  for (const [cc, e] of Object.entries(learned.entry || {})) { const kept = (data.places.entry_sources ||= {}); if (!kept[cc]) kept[cc] = e; }
+}
+
 /** timing (tests only): overrides STREAM_TIMING. */
 export function remoteBackend({ sample, data, timing = null }) {
   const t = { ...STREAM_TIMING, ...(timing || {}) };
@@ -118,14 +130,7 @@ export function remoteBackend({ sample, data, timing = null }) {
     async read(text, today) {
       const res = await postJson('/api/trips', { text, today });
       const body = await res.json(); // { brief, source, note, learned? }
-      // Any city (Kamal, 2026-11-21): a city Claude just looked up joins this page's lists,
-      // so its chips, areas and plans read like a hand-entered one. Ours always win.
-      if (body && body.learned && data && data.places) {
-        for (const [k, c] of Object.entries(body.learned.cities || {})) if (!data.places.cities[k]) data.places.cities[k] = c;
-        for (const [code, a] of Object.entries(body.learned.airports || {})) if (data.airports && !data.airports[code]) data.airports[code] = a;
-        // North-star #9: the official entry page for a new country, looked up with the city.
-        for (const [cc, e] of Object.entries(body.learned.entry || {})) { const kept = (data.places.entry_sources ||= {}); if (!kept[cc]) kept[cc] = e; }
-      }
+      takeLearned(data, body && body.learned);
       return body;
     },
 
@@ -403,6 +408,7 @@ export function remoteBackend({ sample, data, timing = null }) {
       try {
         const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(ctrl ? { signal: ctrl.signal } : {}) });
         const out = await res.json().catch(() => ({}));
+        if (res.ok) takeLearned(data, out && out.learned); // UX-3 (H12): a city the chat looked up joins the page's lists
         return res.ok ? { ok: true, body: out } : { ok: false, status: res.status, body: out };
       } catch (e) {
         if (ctrl && ctrl.signal.aborted) return { ok: false, status: 0, body: { reason: 'timeout' } };

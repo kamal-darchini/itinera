@@ -603,12 +603,13 @@ export function partyTotalLine(n, perPerson) {
  * 6 nights in 2 hotels"), and how it sits against their budget when they gave one ("$994 under your $4,000").
  * The nights are the plan's own hotel nights (#100). Transfers, food and activities are never in it (the breakdown says so).
  */
-export function totalCovers(plan, budget) {
+export function totalCovers(plan, budget, cabins = '') {
   if (!plan) return '';
   const stays = (Array.isArray(plan.stays) ? plan.stays : [plan.stay]).filter(Boolean);
   const nights = stays.reduce((t, x) => t + (Number.isInteger(x.nights) ? x.nights : 0), 0);
   const hotel = stays.length > 1 ? `${nights} nights in ${stays.length} hotels` : `${nights} night${nights === 1 ? '' : 's'} hotel`;
-  const what = `Flights${nights ? ` + ${hotel}` : ''}, incl. taxes`;
+  // UX-3 (M14): a cabin other than the trip's own is said with the flights ("Flights (premium economy on the flight out)").
+  const what = `Flights${cabins ? ` (${cabins})` : ''}${nights ? ` + ${hotel}` : ''}, incl. taxes`;
   const b = budget && Number.isFinite(budget.amount) && budget.amount > 0 ? budget.amount : null;
   if (b === null || !Number.isFinite(plan.total)) return what;
   const d = Math.round(b - plan.total);

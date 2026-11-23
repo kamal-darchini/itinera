@@ -354,14 +354,19 @@ export function cabinFlightList(flights, brief, max = MIX_FLIGHTS) {
  * One cabin button's words. entry: undefined (not loaded) | { status: 'loading' | 'error' }
  * | { status: 'ready', flights }. → { name, sub, text }, e.g. "Premium economy · from $2,940".
  */
-export function cabinButton(cabin, entry) {
+export function cabinButton(cabin, entry, o = {}) {
   const name = CABIN_TEXT[cabin] || cabin;
   let sub = 'See price';
   if (entry && entry.status === 'loading') sub = 'Loading…';
   else if (entry && entry.status === 'ready') {
-    const totals = (entry.flights || []).map((f) => f.total).filter(Number.isFinite);
+    // UX-3 (M12): "from" is the cheapest flight the cards show: one that passes the trip's checks (live: "from $948"
+    // came from a fare that failed them, while the cards started at $982); when none passes, the closest ones shown.
+    const all = (entry.flights || []).filter((f) => f && Number.isFinite(f.total));
+    const shown = all.some(mixPasses) ? all.filter(mixPasses) : all;
+    const totals = shown.map((f) => f.total);
+    const party = Number.isInteger(o.party) && o.party > 1 ? ` for ${o.party}` : '';
     // CABIN-2: fares came back but none fits the trip's checks ("None fit"), or none came back at all.
-    sub = totals.length ? `from ${fmtMoney(Math.min(...totals))}` : entry.looked > 0 ? 'None fit' : 'None found';
+    sub = totals.length ? `from ${fmtMoney(Math.min(...totals))}${party}` : entry.looked > 0 ? 'None fit' : 'None found';
   }
   return { name, sub, text: `${name} · ${sub}` };
 }

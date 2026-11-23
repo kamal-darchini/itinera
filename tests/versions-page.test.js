@@ -142,7 +142,7 @@ test('the tile states: no plans fit (the chat offers what would) and failed (not
     await until(() => landed(x), 'both ended');
     const [a, b] = [tile('v1'), tile('v2')];
     assert.match(a.textContent, new RegExp(VERSION_COPY.failed));
-    assert.match(a.textContent, /You weren't charged/);
+    assert.doesNotMatch(a.textContent, /charged/); // UX-3 (L14)
     assert.match(b.textContent, new RegExp(VERSION_COPY.failed));
     assert.equal(a.getAttribute('aria-disabled'), null, 'UX-2 follow-up: a failed tile is the traveler\'s Try again');
     assert.equal(a.getAttribute('data-paid'), 'a new search', 'a search: the chat may press it only after a yes');

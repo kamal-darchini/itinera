@@ -91,7 +91,10 @@ test('STAR-1: a Star on every hotel card and in its details; a tap stars it (kep
     toHotels();
     const cards = panelCards();
     assert.ok(cards.length >= 2, 'the hotel cards');
-    assert.ok(cards.every((c) => c.querySelector('.hlinks [data-star^="lisbon|"]')), 'every card has its Star');
+    // UX-3 (M16): on the one page the Star is a small icon in the card's corner; (M15) its tooltip says what it does.
+    assert.ok(cards.every((c) => c.querySelector('.hstarc[data-star^="lisbon|"]')), 'every card has its Star');
+    assert.ok(cards.every((c) => !c.querySelector('.hlinks [data-star]')), 'not in the links row too');
+    assert.match(cards[0].querySelector('[data-star]').getAttribute('title'), /^Star it to see it first when you search Lisbon again\.$/);
     const b = star('lisbon', 'lis-casa-graca') || cards[0].querySelector('[data-star]');
     const id = b.dataset.star.split('|')[1];
     assert.equal(b.getAttribute('aria-pressed'), 'false');
@@ -101,6 +104,8 @@ test('STAR-1: a Star on every hotel card and in its details; a tap stars it (kep
     const on = star('lisbon', id);
     assert.equal(on.getAttribute('aria-pressed'), 'true', 'starred at once');
     assert.match(on.textContent, /Starred/);
+    assert.match(on.getAttribute('title'), /^Starred: it comes first when you search Lisbon again/);
+    assert.match(document.getElementById('askLog').textContent, /Starred\. Next time you search Lisbon, it comes first; your starred hotels are in Your trips\./, 'the first star says once what it does');
     await until(() => /starred\./.test(document.getElementById('announce').textContent), 'said to a screen reader');
     await until(() => kept().length === 1, 'kept in this browser');
     assert.deepEqual([kept()[0].city, kept()[0].hotel_id], ['lisbon', id]);

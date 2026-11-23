@@ -885,7 +885,9 @@ test('Round 3 (4): beside the docked chat the page uses the width, one left edge
   assert.match(r3, /body\.opdock \.op\{max-width:none\}/);
   assert.match(r3, /body\.opdock \.opsite\{max-width:none;padding:var\(--s-6\) var\(--gutter\)\}/, 'the logo on the same gutter as the column');
   assert.match(css, /\.op\{max-width:760px;margin:0 auto;padding:var\(--s-6\) var\(--gutter\)/, 'the same gutter on the column');
-  assert.match(css, /@container \(min-width:62rem\)\{\.mcatp \.mhotels\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)\}\}/, 'hotels 3–4 a row once wide');
+  // GRID-1 (#105): never 4 a row; exactly 3 on every desktop (≥ 1024 px), in every tab, group and step.
+  assert.doesNotMatch(css, /repeat\(4,minmax\(0,1fr\)\)\}\}/, 'never 4 hotels a row');
+  assert.match(css, /@media \(min-width:64em\)\{\n  \.mgrid\.mflights,\.mgrid\.mhotels,\.op \.mgrid\.mflights,\.op \.mgrid\.mhotels,\.mcatp \.mgrid\.mhotels,\.op \.mcatp \.mgrid\.mhotels\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/, '3 a row from 1024 px');
 });
 
 // ---- Kamal, round 4: themes through the journey (docs/design/themes.md) ---------------------------

@@ -94,7 +94,7 @@ test('STAR-1: a Star on every hotel card and in its details; a tap stars it (kep
     // UX-3 (M16): on the one page the Star is a small icon in the card's corner; (M15) its tooltip says what it does.
     assert.ok(cards.every((c) => c.querySelector('.hstarc[data-star^="lisbon|"]')), 'every card has its Star');
     assert.ok(cards.every((c) => !c.querySelector('.hlinks [data-star]')), 'not in the links row too');
-    assert.match(cards[0].querySelector('[data-star]').getAttribute('title'), /^Star it to see it first when you search Lisbon again\.$/);
+    assert.match(cards[0].querySelector('[data-star]').getAttribute('title'), /^Star to see it first next time you search Lisbon$/);
     const b = star('lisbon', 'lis-casa-graca') || cards[0].querySelector('[data-star]');
     const id = b.dataset.star.split('|')[1];
     assert.equal(b.getAttribute('aria-pressed'), 'false');
@@ -104,7 +104,7 @@ test('STAR-1: a Star on every hotel card and in its details; a tap stars it (kep
     const on = star('lisbon', id);
     assert.equal(on.getAttribute('aria-pressed'), 'true', 'starred at once');
     assert.match(on.textContent, /Starred/);
-    assert.match(on.getAttribute('title'), /^Starred: it comes first when you search Lisbon again/);
+    assert.match(on.getAttribute('title'), /^Starred: it comes first next time you search Lisbon/);
     assert.match(document.getElementById('askLog').textContent, /Starred\. Next time you search Lisbon, it comes first; your starred hotels are in Your trips\./, 'the first star says once what it does');
     await until(() => /starred\./.test(document.getElementById('announce').textContent), 'said to a screen reader');
     await until(() => kept().length === 1, 'kept in this browser');
@@ -170,7 +170,7 @@ test('STAR-1: a later search of that city opens its hotel step on "Your starred 
     assert.equal(card.querySelector('[data-star]').getAttribute('aria-pressed'), 'true');
     const out = document.querySelector('#mixh_catp .mstarout');
     assert.ok(out, 'the starred hotel that didn\'t come back is listed');
-    assert.match(out.textContent, /Be Poet Baixa Hotel · Not available for these dates\./);
+    assert.match(out.textContent, /Be Poet Baixa Hotel · Not available today/);
     assert.ok(!/\$/.test(out.textContent), 'never a price it doesn\'t have');
     assert.ok(!/Marais/.test(document.getElementById('mixWrap').textContent), 'another city\'s star stays with that city');
     assert.equal(x.searches.length, 0, 'no extra call for it');

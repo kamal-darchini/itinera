@@ -14,6 +14,8 @@ Screenshots: `docs/design/shots/ux-review/2026-11-23-r4/`.
 
 **Review 3's fixes, re-checked with the real model:** H11 holds: the Business board's on-screen column is the bar's $4,659, the version says "Business on 2 of 3 flights" and the Cabin row names each flight [22](shots/ux-review/2026-11-23-r4/22-business-board-1280.jpg). H12 holds for the question: "what about Paris?" got "Compare Paris with your Lisbon trip, or replace it?" with two buttons, and no "Edit trip" anywhere [08](shots/ux-review/2026-11-23-r4/08-paris-question-1280.jpg). What happens after the question is new trouble (H14, H15, M18). H13 holds: the 2-city trip after the Lisbon trip in the same tab says "Continue to the Porto hotel →" [17](shots/ux-review/2026-11-23-r4/17-second-trip-porto-next-1280.jpg). M12, M14, M15, M16, M17 and L15's limit line hold. **M13 regressed** with the real model (H17). L13 is still open and now covers places and cabin versions too (M19).
 
+**Status (UX-4, `next`):** fixed H14, H15, H17, M18, M19 (L13), M20; H16 covered by tests and a ux-check walk (its live cause wasn't reproduced on stubs). L16–L18 open.
+
 ### Top 5 to fix next
 1. **H16 (high):** with a Business version beside my trip, I can't get to my plan. "See your plan →" only scrolls the flights, and the steps bar's Lisbon hotel and Your plan do nothing.
 2. **H14 (high):** tapping "Compare" under "Compare Paris with your Lisbon trip, or replace it?" opened the board of my two date versions. Paris was dropped without a word.

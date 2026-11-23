@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-23: rev 00218 is on the MAIN URL**: DISCOVER-1 (#109, "where should I go?" advisor, 3 ideas + others, drive limit asked, cached fares, pick → normal flow). Rollback: `--to-revisions itinera-00216-dol=100`. Not checked visually in a browser yet; Kamal to try.
+
 - **2026-11-23: rev 00216 is on the MAIN URL**: SMALL-1 (× close on versions, chosen flight first, flights at the top of Your plan, favicon). Rollback: `--to-revisions itinera-00214-bet=100`. Next: Discover phase 1 (docs/specs/discover.md).
 
 - **2026-11-23: rev 00214 is on the MAIN URL**: HOTEL-1 (#108: tab counts, star city, stable categories, Historic & unique stored per hotel, chat finds any hotel, where-to-stay area). Rollback: `--to-revisions itinera-00212-jay=100`. Next: the small build (docs/next-small-build.md), then Discover (docs/specs/discover.md, approved).

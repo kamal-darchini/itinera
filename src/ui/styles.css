@@ -2453,6 +2453,19 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .vbest::before{content:"";width:5px;height:5px;border-radius:var(--r-pill);background:var(--ash);flex:none}
 .vsame{margin:var(--s-3) 0 0;padding-top:var(--s-3);border-top:1px solid var(--mist);font-size:var(--fs-micro);color:var(--ash)}
 body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
+/* SMALL-1: a quiet × on each tile and board column (its own button: Tab, Enter, Space), and the Undo line it leaves. */
+.vtw,.vhw{position:relative;min-width:0;display:flex}
+.vtw{flex:1 1 0;max-width:11.5rem}
+.vtw > .vtile{flex:1 1 auto;max-width:none;padding-right:calc(var(--s-3) + var(--s-5))}
+.vhw > .vhead{flex:1 1 auto;padding-right:calc(var(--s-6) + var(--s-6))}
+.vhw .vradio{right:calc(var(--s-3) + var(--s-6))}
+.vx{position:absolute;z-index:1;top:var(--s-2);right:var(--s-2);display:flex;align-items:center;justify-content:center;width:1.5rem;height:1.5rem;padding:0;border:0;border-radius:var(--r-pill);background:none;color:var(--ash);cursor:pointer;transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)}
+.vhw > .vx{top:calc(var(--s-3) - 3px)}
+.vx:hover{background:var(--mist);color:var(--ink)}
+.vx:focus-visible{outline:2px solid var(--terra);outline-offset:1px;color:var(--ink)}
+.vclosed{margin:var(--s-2) 0 0;color:var(--ash)}
+.vclosed .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer}
+.vclosed .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 
 /* ---- Arranged audit (docs/design/arranged-audit.md): the AI's arrangement, calm at every size ---- */
 /* A-3: folded rows that follow each other read as one short list (8 px apart, not 24 or 48). */

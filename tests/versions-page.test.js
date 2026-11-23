@@ -98,7 +98,7 @@ test('AC-V2 · the yes adds the tile at once (searching), the trip on screen sta
     assert.equal(x.S.runId, RUN, 'the trip on screen is unchanged');
     // The controls diet: exactly the tile radio group and Side by side are new.
     const added = pageControls(document).list.filter((c) => !before.includes(c.ref));
-    assert.deepEqual([...new Set(added.map((c) => (c.kind === 'radio' ? 'tiles' : c.label)))], ['tiles', 'Side by side']);
+    assert.deepEqual([...new Set(added.map((c) => (c.kind === 'radio' ? 'tiles' : /^Close this version: /.test(c.label) ? 'close' : c.label)))].sort(), ['Side by side', 'close', 'tiles'], 'SMALL-1: and a × on each tile');
     x.gates[0].go();
     await until(() => landed(x), 'the version lands');
     const t = tile('v1');
@@ -506,4 +506,53 @@ test('AC-V2 · the tiles are drawn at the typed answer to a versions proposal (i
       }
     } finally { x.dom.restore(); }
   }
+});
+
+test('SMALL-1 · a × on each tile and board column closes that version (free, undoable, its own button); the last version has none', async () => {
+  const x = start();
+  try {
+    await add(x, [datesOp('2027-10-01', '2027-10-08'), placeOp('porto')]);
+    await until(() => landed(x), 'landed');
+    const calls = x.searches.length;
+    const xs = () => [...document.querySelectorAll('#sec-versions [data-vclose]')];
+    // The strip: one × per tile, a plain button (Tab reaches it), named for its version.
+    assert.equal(xs().length, 3);
+    for (const b of xs()) {
+      assert.equal(b.localName, 'button');
+      assert.notEqual(b.getAttribute('tabindex'), '-1');
+      assert.match(b.getAttribute('aria-label'), /^Close this version: /);
+      assert.ok(!b.hasAttribute('data-vtile'), 'not a radio: the arrows still move between tiles only');
+    }
+    assert.match(document.querySelector('#sec-versions [data-vclose="v1"]').getAttribute('aria-label'), /Oct 1 – 8/);
+    document.querySelector('#sec-versions [data-vclose="v1"]').click();
+    assert.deepEqual(x.VS.list.map((v) => v.id), ['v0', 'v2']);
+    assert.equal(tiles().length, 2);
+    const undo = document.getElementById('vsUndo');
+    assert.ok(undo, 'Undo next to "Closed …"');
+    assert.match(document.querySelector('#sec-versions .vclosed').textContent, /^Closed Oct 1 – 8/);
+    assert.equal(document.activeElement, undo, 'focus lands on Undo');
+    undo.click();
+    assert.deepEqual(x.VS.list.map((v) => v.id), ['v0', 'v1', 'v2'], 'back in its place');
+    assert.equal(document.getElementById('vsUndo'), null);
+    assert.equal(document.activeElement, tile('v1'));
+    // The board: a × on each column; closing down to one folds the board, and the last has no ×.
+    document.getElementById('vsBoard').click();
+    assert.equal(document.querySelectorAll('#sec-versions .vhw [data-vclose]').length, 3);
+    document.querySelector('#sec-versions .vhw [data-vclose="v2"]').click();
+    assert.ok(x.VS.board, 'two left: the board stays');
+    assert.equal(document.querySelectorAll('#sec-versions .vhead').length, 2);
+    document.querySelector('#sec-versions .vhw [data-vclose="v1"]').click();
+    assert.ok(!x.VS.board, 'one left: the board folds');
+    assert.doesNotMatch(location.hash, /compare/);
+    assert.equal(tiles().length, 0);
+    assert.equal(xs().length, 0, 'the last version can\'t be closed');
+    assert.equal(strip().hidden, false, 'the Undo line stays');
+    document.getElementById('vsUndo').click();
+    assert.deepEqual(x.VS.list.map((v) => v.id), ['v0', 'v1']);
+    assert.equal(tiles().length, 2);
+    // The version on screen can be closed too: the page moves to another one (0 calls).
+    document.querySelector('#sec-versions [data-vclose="v0"]').click();
+    await until(() => x.S.runId === x.VS.list.find((v) => v.id === 'v1').run, 'the page on v1');
+    assert.equal(x.searches.length, calls, 'closing is free');
+  } finally { x.dom.restore(); }
 });

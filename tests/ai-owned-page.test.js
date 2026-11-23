@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { onePageTestStart } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
-import { normStep, drawStep, arrFlightFacts, flightTest, hotelTester, normPlan, planOrder, planMove, movedParts, stepSchema, planSchema, arrangeWords, ARR_LIMITS } from '../src/curation/arrange.js';
+import { normStep, drawStep, arrFlightFacts, flightTest, hotelTester, normPlan, planOrder, planMove, flightsFirst, movedParts, stepSchema, planSchema, arrangeWords, ARR_LIMITS } from '../src/curation/arrange.js';
 import { stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 
 
@@ -167,8 +167,8 @@ test('Hotels: a basis is the categories\' own test (top rated, free cancellation
 test('Your plan: an order and folds of its own parts (never the head, at most 3 folded, never hidden); a move marks only what moved', () => {
   const present = ['plans', 'journey', 'guides', 'flight', 'stay-lisbon', 'stay-porto', 'costs', 'before-you-go'];
   assert.deepEqual(planOrder(normPlan({ order: ['stay', 'flight'], folded: ['guides', 'before-you-go', 'costs', 'journey'] }), present), {
-    order: ['plans', 'stay-lisbon', 'stay-porto', 'flight', 'journey', 'guides', 'costs', 'before-you-go'], collapsed: ['guides', 'before-you-go', 'costs'],
-  });
+    order: ['plans', 'flight', 'stay-lisbon', 'stay-porto', 'journey', 'guides', 'costs', 'before-you-go'], collapsed: ['guides', 'before-you-go', 'costs'],
+  }, 'SMALL-1: the flights stay at the top; the AI orders the other parts');
   assert.deepEqual(planOrder(normPlan({ order: ['plans', 'nowhere', 'costs'], folded: [] }), present).order[0], 'plans', 'the head stays first');
   assert.equal(normPlan({ order: ['<script>'], folded: [] }), null);
   const moved = planMove(present, 'stay-porto', 'flight');
@@ -487,7 +487,7 @@ test('Your plan opens in the AI\'s order and folds: a folded part is one row tha
   try {
     await until(() => document.getElementById('sec-stay'), 'the plan');
     const order = secOrder();
-    assert.deepEqual(order.slice(0, 3), ['plans', 'stay', 'flight']);
+    assert.deepEqual(order.slice(0, 3), ['plans', 'flight', 'stay'], 'SMALL-1: the AI put the stay first; the flights stay at the top');
     const byg = document.getElementById('sec-before-you-go');
     assert.ok(byg && byg.classList.contains('opcollapsed'));
     const row = byg.querySelector('.opsecfold');
@@ -553,4 +553,65 @@ test('The server builds the same grids: scopes, cards by the page\'s own picks, 
   assert.deepEqual(resultScopes(two.result, two.brief), ['flights-1', 'flights-2', 'flights-3', 'hotels-lisbon', 'hotels-porto']);
   assert.deepEqual(resultPlanParts(two.result, two.brief), ['journey', 'guides', 'flight', 'stay-lisbon', 'stay-porto', 'costs', 'before-you-go']);
   assert.equal(stepFromResult(two.result, two.brief, config, 'hotels-rome'), null);
+});
+
+// ---- SMALL-1 (Kamal, live 2026-11-23) ------------------------------------------------------------
+
+test('SMALL-1 Your plan: the flights stay at the top; the AI orders only the other parts (code enforces)', async () => {
+  assert.deepEqual(flightsFirst(['plans', 'stay', 'journey', 'flight', 'costs']), ['plans', 'flight', 'stay', 'journey', 'costs']);
+  assert.deepEqual(flightsFirst(['plans', 'flight-2', 'costs', 'flight-1', 'flights-all']), ['plans', 'flight-2', 'flight-1', 'costs', 'flights-all'], 'each leg; "All flights" is another part');
+  const present = ['plans', 'journey', 'guides', 'flight', 'stay-lisbon', 'stay-porto', 'costs', 'before-you-go'];
+  assert.deepEqual(planOrder(normPlan({ order: ['stay', 'journey', 'guides', 'costs', 'before-you-go', 'flight'], folded: [] }), present).order,
+    ['plans', 'flight', 'stay-lisbon', 'stay-porto', 'journey', 'guides', 'costs', 'before-you-go'], 'the AI listed the flights last: they stay at the top');
+  assert.equal(planOrder(null, present).order[1], 'flight');
+  // On the page: the AI's order put the flights at the bottom; Your plan opens with them under the head.
+  const made = runSample(LISBON_TEXT, LISBON_DATES);
+  made.result.arrange = { steps: {}, plan: { order: ['stay', 'costs', 'before-you-go', 'journey', 'guides', 'flight'], folded: [] } };
+  const x = start(`#/trip/${RUN}/plan/cheapest`, { state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    await until(() => document.getElementById('sec-flight'), 'the plan');
+    assert.deepEqual(secOrder().slice(0, 3), ['plans', 'flight', 'stay']);
+  } finally { x.dom.restore(); }
+});
+
+test('SMALL-1 the chosen flight leads its leg: a tapped card stays put; the step opened again starts with it (first group, "Your pick"), once', async () => {
+  const made = lisbon(() => ({ steps: { flights: { groups: [{ title: 'Nonstop, as you asked', basis: 'nonstop', cards: [], fold: false, size: 'regular' }], featured: [], rest: 'show' } } }));
+  const x = onTrip(made);
+  try {
+    const g0 = groups();
+    assert.ok(g0.length >= 2, 'two groups');
+    const pick = g0[1].cards[g0[1].cards.length - 1];
+    assert.notEqual(g0[0].cards[0], pick);
+    const card = document.querySelector(`#mixWrap .mcard[data-ref="${pick}"]`);
+    const r = card.querySelector('.mradio');
+    r.checked = true;
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick(5);
+    assert.deepEqual(groups().map((g) => g.cards), g0.map((g) => g.cards), 'the step on screen keeps its order (no card jumps under the finger)');
+    click(document.getElementById('mixReview'));
+    await tick(5);
+    click(document.querySelector('.opprog [data-opstep="flights"]'));
+    await tick(5);
+    const g1 = groups();
+    assert.equal(g1[0].cards[0], pick, 'back on Flights, the pick is the first card of the first group');
+    assert.equal(g1.flatMap((g) => g.cards).filter((c) => c === pick).length, 1, 'once');
+    const lead = document.querySelector(`#mixWrap .mgroup .mcard[data-ref="${pick}"]`);
+    assert.ok(lead.classList.contains('sel'));
+    assert.match(lead.textContent, /Your pick/, 'not a nonstop: it says "Your pick"');
+  } finally { x.dom.restore(); }
+});
+
+test('SMALL-1 on 2 cities the chat chooses a flight on a leg: that leg\'s grid leads with it at once', async () => {
+  const made = twoCity(null);
+  let want = null;
+  const x = start(`#/trip/${RUN}`, { script: () => ({ text: 'Chose it.', actions: [{ type: 'choose', kind: 'flight', id: want }] }), state: { brief: made.brief, result: made.result, runId: RUN, now: NOW, text: TRIP, sample: true, checkedAt: new Date(NOW).toISOString() } });
+  try {
+    const leg = () => [...document.querySelectorAll('#mixWrap .mcard')].filter((c) => !c.closest('[hidden]') && c.querySelector('.mradio[name="mixf1"]')).map((c) => c.querySelector('.mradio').value);
+    const ids = leg();
+    assert.ok(ids.length >= 2, `leg 2: ${ids.length} cards`);
+    want = ids[ids.length - 1];
+    send('the last flight to Porto');
+    await until(() => leg()[0] === want, 'the chat\'s flight first on leg 2');
+    assert.equal(leg().filter((id) => id === want).length, 1);
+  } finally { x.dom.restore(); }
 });

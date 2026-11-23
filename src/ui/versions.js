@@ -19,6 +19,9 @@ export const VERSION_ROW_NAMES = { total: 'Total', dates: 'Dates', flight_out: '
 export const VERSION_COPY = {
   board: 'Side by side',
   close: 'Close',
+  closeOne: 'Close this version', // SMALL-1: the × on a tile or a board column (free, undoable)
+  closed: (label) => `Closed ${label}`,
+  undo: 'Undo',
   searching: 'Searching…',
   noPlans: 'No plans fit',
   noPlansSub: 'The chat offers what would',

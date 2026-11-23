@@ -368,6 +368,16 @@ export function normPlan(raw) {
 const expand = (id, present) => (present.includes(id) ? [id] : id === 'stay' ? present.filter((x) => x.startsWith('stay-')) : []);
 
 /**
+ * SMALL-1 (Kamal: "on Your plan the flights appeared at the bottom of the page; flights stay at the top"): the flight
+ * parts ('flight', 'flight-<n>') right after the head, every other part in the order given. Code's rule: the AI's
+ * arrangement orders only the other parts. (A move the traveler asks the chat for is theirs: planMove.)
+ */
+export function flightsFirst(order) {
+  const isF = (x) => /^flight(-|$)/.test(String(x));
+  return [...order.filter((x) => x === 'plans'), ...order.filter(isF), ...order.filter((x) => x !== 'plans' && !isF(x))];
+}
+
+/**
  * The plan's order and folds from an arrangement, over the parts drawn now. present: the movable section ids in
  * the page's default order ('plans' first: the head, which never moves or folds). Parts the arrangement leaves
  * out keep their default place after the ones it lists. → { order, collapsed }.
@@ -375,9 +385,9 @@ const expand = (id, present) => (present.includes(id) ? [id] : id === 'stay' ? p
 export function planOrder(plan, present) {
   const head = present.filter((x) => x === 'plans');
   const rest = present.filter((x) => x !== 'plans');
-  if (!plan) return { order: [...head, ...rest], collapsed: [] };
+  if (!plan) return { order: flightsFirst([...head, ...rest]), collapsed: [] };
   const listed = [...new Set((plan.order || []).flatMap((id) => expand(id, rest)))];
-  const order = [...head, ...listed, ...rest.filter((x) => !listed.includes(x))];
+  const order = flightsFirst([...head, ...listed, ...rest.filter((x) => !listed.includes(x))]);
   const collapsed = [...new Set((plan.folded || []).flatMap((id) => expand(id, rest)))].slice(0, ARR_PLAN_FOLD_MAX);
   return { order, collapsed };
 }

@@ -58,7 +58,7 @@ import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
 import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights, stayWindowLine, shortWords, leaveEarlierBrief, landDate } from '../curation/nights.js';
-import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
+import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, flightsFirst, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
 import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes, askNotNow } from './chat.js';
@@ -3323,21 +3323,34 @@ function pickedHere(st, sel) {
  * GRID-1: the AI's groups of Recommended with the traveler's hotel as the first card of the first group (the first group
  * never folds), taken out of any later group; "Your pick" when the first group wouldn't hold it. Groups left empty go.
  */
-function leadGroups(d, lead, isSel) {
+function leadGroups(d, lead, isSel, same = sameHotel) {
   if (!lead || !d.groups.length) return d;
-  const has = (g) => g.cards.some((x) => sameHotel(x.offer, lead));
-  if (has(d.groups[0]) && sameHotel(d.groups[0].cards[0].offer, lead)) return d;
-  const found = d.groups.flatMap((g) => g.cards).find((x) => sameHotel(x.offer, lead));
+  const has = (g) => g.cards.some((x) => same(x.offer, lead));
+  if (has(d.groups[0]) && same(d.groups[0].cards[0].offer, lead)) return d;
+  const found = d.groups.flatMap((g) => g.cards).find((x) => same(x.offer, lead));
   const inFirst = has(d.groups[0]);
   const card = found ? { ...found } : { id: lead.id, offer: lead, labels: [], size: 'regular', reason: '' };
   if (!inFirst && isSel) card.labels = ['Your pick', ...(card.labels || []).filter((l) => l !== 'Your pick')];
   const groups = d.groups.map((g, i) => {
-    const rest = g.cards.filter((x) => !sameHotel(x.offer, lead));
+    const rest = g.cards.filter((x) => !same(x.offer, lead));
     const cards = i === 0 ? [card, ...rest] : rest;
     return { ...g, cards, count: cards.length, labels: [...new Set(cards.flatMap((x) => x.labels || []))], ...(i === 0 ? { fold: false } : {}) };
   }).filter((g) => g.cards.length);
   return { ...d, groups };
 }
+
+/**
+ * SMALL-1 (Kamal: "the selected flight or hotel is always the first card in every group", flights too, each leg): the
+ * GRID-1 rule for a flight step. Once the traveler has chosen a flight on a leg (a tap or the chat), the leg's grid, its
+ * first AI group and its full list start with it; the step on screen keeps its order after a tap (a card never jumps
+ * under the finger) and leads with it when the step is opened again; a choice by chat leads at once.
+ */
+function flightLeadOf(name, st, sel, all) {
+  let h = LEAD_HOLD.get(name);
+  if (!h || h.key !== 'flight' || h.visit !== OP.visit || h.st !== st) { h = { key: 'flight', visit: OP.visit, st, lead: ONE && sel && OP.pickedRefs.has(String(sel.id)) ? sel.id : null }; LEAD_HOLD.set(name, h); }
+  return h.lead ? all.find((f) => String(f.id) === String(h.lead)) || null : null;
+}
+const sameFlight = (a, b) => Boolean(a && b) && String(a.id) === String(b.id);
 
 /** GRID-1: the chat chose a hotel: every tab of every city leads with it at once (no finger on a card to keep still). */
 function releaseHotelHold() {
@@ -3657,7 +3670,11 @@ function mixHtml() {
     const what = (f) => { const fc = flightCard(f, c); return `${fc.airline}, ${fc.stops.toLowerCase()}, ${fc.price}`; };
     const cmpBtn = (f, where) => (flightChoosable(f) ? cmpBtnHtml(st, name, where, f.id, what(f)) : '');
     // Approved item 6: the grid as the AI (or the traveler, through the chat) arranged it; the default draws as before.
-    const drawn = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    // SMALL-1: the traveler's flight first on this leg (its grid, its first group, its full list), as GRID-1 does hotels.
+    const lead = flightLeadOf(name, st, sel, all);
+    if (lead) { const i = picks.findIndex((p) => sameFlight(p.offer, lead)); if (i > 0) picks.unshift(...picks.splice(i, 1)); }
+    const drawn0 = ONE ? opDrawFlights(name, all, picks, fp, sel, c) : null;
+    const drawn = drawn0 && lead ? leadGroups(drawn0, lead, sameFlight(lead, sel), sameFlight) : drawn0;
     // AI-6c: a nonstop wished (the traveler's own toggle, or a group the arrangement asked for) and none among these
     // flights: one calm line from the flights themselves, once above the grid (never a title that implies nonstops above).
     const offerable = all.filter(opOkOffer);
@@ -3670,6 +3687,7 @@ function mixHtml() {
     const grid = drawn ? opGroupsHtml(opScopeOf(name), drawn, 'flight', hid, (x) => one({ offer: x.offer, labels: x.labels, reason: '' }, x)) : `<div class="mgrid mflights" role="radiogroup" aria-labelledby="${hid}">${cards}</div>`;
     const ls = listState(st, name);
     const view = listView(all, ls, 'flight', { score: fp.score, ok: (f) => Number.isFinite(f.total) && !(f.failures || []).length });
+    if (lead && view.main.includes(lead)) view.main = [lead, ...view.main.filter((x) => !sameFlight(x, lead))]; // SMALL-1: the pick first here too
     const list = seeAllHtml(st, name, 'flight', all, view, (f, i) => flightRowHtml(f, `${name}_all`, f.id === sel.id, labels(f), c, i, cmpBtn(f, 'row'), pickOfF(f)));
     const two = cmpOf(st, name).map((id) => all.find((f) => f.id === id && flightChoosable(f))).filter(Boolean);
     if (two.length === COMPARE_MAX) CMP_MODELS.set(name, { model: compareFlights(two[0], two[1], c), selId: sel.id });
@@ -6999,6 +7017,7 @@ function opWireProgress(el) {
  */
 function opGoToStep(step) {
   if (VS.kept && !VS.kept.hold) VS.kept = null; // compare plans: what a switch kept is said once, until the traveler moves on
+  VS.closed = null; // SMALL-1: a closed version's Undo stays until the traveler moves on
   const r = S.result;
   if (!r || !r.plans.length) return null;
   const was = opStepNow();
@@ -7582,7 +7601,9 @@ function opLoadArrangement() {
     const avail = opAvailable();
     const open = (saved.open || []).filter((id) => avail.includes(id) || id === 'compare');
     const fits = (id) => OP.present.includes(id) || open.includes(id);
-    OP.arr = { order: saved.order.filter(fits), hidden: (saved.hidden || []).filter(fits), open, collapsed: (saved.collapsed || []).filter(fits), compare: saved.compare || [], moved: saved.moved || [] };
+    // SMALL-1: a kept order the traveler never moved is the AI's (or the default): its flights go back to the top.
+    const kept = saved.order.filter(fits);
+    OP.arr = { order: OP.chosen && !(saved.moved || []).length ? flightsFirst(kept) : kept, hidden: (saved.hidden || []).filter(fits), open, collapsed: (saved.collapsed || []).filter(fits), compare: saved.compare || [], moved: saved.moved || [] };
   } else OP.arr = fresh;
 }
 
@@ -7970,7 +7991,7 @@ function opUnfoldPart(id) {
 
 /** The plan's default: the AI's order and folds for this trip (#57), over the page's usual order; else the usual. */
 function opDefaultArr() {
-  const d = defaultArrangement(OP.present);
+  const d = defaultArrangement(OP.present); // SMALL-1: the flights right under the head (OP_BUILT_IN)
   const plan = OP.chosen && S.result && S.result.arrange ? normPlan(S.result.arrange.plan) : null;
   if (!plan) return d;
   const p = planOrder(plan, d.order);
@@ -8711,7 +8732,7 @@ export function opAskHooks() {
       } else st[kind === 'flight' ? 'f' : 's'] = id;
       st.note = null;
       OP.pickedRefs.add(String(id)); // approved item 6: chosen in words, never folded
-      if (kind === 'hotel') releaseHotelHold(); // GRID-1: it leads every tab at once
+      releaseHotelHold(); // GRID-1, SMALL-1: a hotel or flight chosen in words leads every tab and group at once
       opAfterPick(kind, id);
       return () => { st.f = before.f; st.s = before.s; opAfterPick(kind, null); };
     },
@@ -8843,7 +8864,7 @@ const vsOnScreen = () => VS.list.find((v) => v.run && v.run === S.runId && !v.ca
 
 function vsReset(trip) {
   if (VS.saveTimer) clearTimeout(VS.saveTimer);
-  Object.assign(VS, { trip, list: [], runs: new Map(), on: null, board: false, rows: null, queue: [], kept: null, n: 0, p: 0, saved: false, boardFrom: '', boardPushed: false, loaded: '', saveTimer: 0 });
+  Object.assign(VS, { trip, list: [], runs: new Map(), on: null, board: false, rows: null, queue: [], kept: null, n: 0, p: 0, saved: false, boardFrom: '', boardPushed: false, loaded: '', saveTimer: 0, closed: null });
 }
 
 /** The trip on screen, kept in memory (its picks and place too), so switching back is instant and free. */
@@ -8974,12 +8995,12 @@ function vsDraw() {
   if (book && board) book.hidden = true;
   const secs = opById('opSecs');
   if (secs) secs.hidden = board;
-  if (!show) { box.hidden = true; box.innerHTML = ''; box.className = 'opvers'; return; }
+  const closed = VS.closed && S.result && ['results', 'plan'].includes(opState()) ? vsClosedHtml() : '';
+  if (!show && !closed) { box.hidden = true; box.innerHTML = ''; box.className = 'opvers'; return; }
   const focus = document.activeElement && box.contains(document.activeElement) ? (document.activeElement.dataset && document.activeElement.dataset.vtile) || document.activeElement.id : '';
-  const models = vsModels();
   box.hidden = false;
   box.className = board ? 'opvers vsboard' : 'opvers';
-  box.innerHTML = board ? vsBoardHtml(models) : vsStripHtml(models);
+  box.innerHTML = (show ? (board ? vsBoardHtml(vsModels()) : vsStripHtml(vsModels())) : '') + closed;
   vsWire(box);
   if (focus) { const el = box.querySelector(`[data-vtile="${focus}"]`) || opById(focus); if (el) el.focus({ preventScroll: true }); }
 }
@@ -9001,11 +9022,11 @@ function vsStripHtml(models) {
     const t = tileModel({ ...m, total: m.total }, onPlan, { onBrief: S.brief, places: DATA.places });
     const off = m.state !== 'landed' && m.state !== 'failed';
     const retry = m.state === 'failed' && Boolean(m.brief);
-    return `<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off || (m.state === 'failed' && !retry) ? ' aria-disabled="true"' : ''}${retry ? ' data-paid="a new search"' : ''}${t.cabins ? ` title="${esc(t.cabins)}"` : ''} aria-label="${esc(vsTileAria(t))}">`
+    return `<div class="vtw">${vsCloseBtn(m, t.label)}<button type="button" role="radio" class="vtile${m.on ? ' on' : ''}${t.busy ? ' busy' : ''}${t.quiet ? ' quiet' : ''}" data-vtile="${esc(m.id)}" aria-checked="${m.on}" tabindex="${m.on ? 0 : -1}"${off || (m.state === 'failed' && !retry) ? ' aria-disabled="true"' : ''}${retry ? ' data-paid="a new search"' : ''}${t.cabins ? ` title="${esc(t.cabins)}"` : ''} aria-label="${esc(vsTileAria(t))}">`
       + `<span class="vlab">${esc(t.label)}</span><span class="vsub">${esc(t.sub || '')}</span>`
       + `<span class="vtot num${t.busy || t.quiet ? ' vtq' : ''}">${esc(t.main || '')}${t.d ? `<span class="vd${t.up ? ' up' : ''}">${esc(t.d)}</span>` : ''}</span>`
       + (t.busy ? '<span class="vprog" aria-hidden="true"></span>' : `<span class="vline">${esc(t.line || '')}</span>`)
-      + '</button>';
+      + '</button></div>';
   }).join('');
   return `<div class="vstrip"><div class="vtiles" role="radiogroup" aria-label="Versions of this trip">${tiles}</div><button type="button" class="vbtn" id="vsBoard" aria-expanded="false">${esc(VERSION_COPY.board)}</button></div>`;
 }
@@ -9016,7 +9037,7 @@ function vsBoardHtml(models) {
   const n = m.cols.length;
   const heads = m.cols.map((c) => {
     const off = c.state !== 'landed';
-    return `<button type="button" role="radio" class="vhead${c.on ? ' on' : ''}" data-vtile="${esc(c.id)}" aria-checked="${c.on}" tabindex="${c.on ? 0 : -1}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc([c.label, c.sub, c.basis].filter(Boolean).join(', '))}"><span class="vradio" aria-hidden="true"></span><span class="vlab">${esc(c.label)}</span><span class="vsub">${esc(c.sub || '')}</span><span class="vbasis">${esc(c.basis || '')}</span></button>`;
+    return `<div class="vhw">${vsCloseBtn(c, c.label)}<button type="button" role="radio" class="vhead${c.on ? ' on' : ''}" data-vtile="${esc(c.id)}" aria-checked="${c.on}" tabindex="${c.on ? 0 : -1}"${off ? ' aria-disabled="true"' : ''} aria-label="${esc([c.label, c.sub, c.basis].filter(Boolean).join(', '))}"><span class="vradio" aria-hidden="true"></span><span class="vlab">${esc(c.label)}</span><span class="vsub">${esc(c.sub || '')}</span><span class="vbasis">${esc(c.basis || '')}</span></button></div>`;
   }).join('');
   const rows = m.rows.map((r) => `<p class="vrl" id="vr-${esc(r.key)}">${esc(r.name)}</p>${r.cells.map((c, i) => `<div class="vc${c.same ? ' same' : ''}${c.none ? ' none' : ''}${r.key === 'total' ? ' vct' : ''}"><span class="sr">${esc(m.cols[i].label)}: </span><span class="vm num">${esc(c.main)}</span>${c.d ? `<span class="vd${c.up ? ' up' : ''} num">${esc(c.d)}</span>` : ''}${c.sub ? `<small class="num">${esc(c.sub)}</small>` : ''}${(c.best || []).length ? `<span class="vbest">${esc(c.best.join(' · '))}</span>` : ''}</div>`).join('')}`).join('');
   return `<div class="vbhead"><a class="ophome" id="vbHome" href="#/" data-ref="go:start" title="Back to the first page: a new trip">${OP_HOME_ICON}<span>Home</span></a><span class="vbvr" aria-hidden="true"></span><h2 class="vbttl" id="vbTitle" tabindex="-1">${esc(VERSION_COPY.board)} <span class="ash">· ${n} versions of this trip</span></h2><button type="button" class="vbtn" id="vsClose">${esc(VERSION_COPY.close)}</button></div>`
@@ -9024,9 +9045,52 @@ function vsBoardHtml(models) {
     + (m.same.length ? `<p class="vsame">${esc(VERSION_COPY.sameIn)}: ${esc(m.same.join(' · '))}</p>` : '');
 }
 
+/**
+ * SMALL-1 (Kamal: "a close (×) on each compared version to drop it, free, undoable"): one quiet × on each tile and
+ * board column, a button of its own (Tab reaches it, Enter or Space presses it). The last version has none.
+ */
+function vsCloseBtn(m, label) {
+  if (VS.list.length < 2) return '';
+  const what = `${VERSION_COPY.closeOne}: ${label}${m.sub ? `, ${m.sub}` : ''}`;
+  return `<button type="button" class="vx" data-vclose="${esc(m.id)}" aria-label="${esc(what)}" title="${esc(VERSION_COPY.closeOne)}"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`;
+}
+/** The line a × leaves: what was closed, and Undo (the same version back in its place, 0 calls). */
+function vsClosedHtml() {
+  return `<p class="vclosed small" role="status"><span>${esc(VERSION_COPY.closed(VS.closed.label))}.</span> <button type="button" class="ul" id="vsUndo">${esc(VERSION_COPY.undo)}</button></p>`;
+}
+/** The × pressed: the version goes (vsDrop, free); the board folds when one is left; focus lands on Undo. */
+function vsCloseOne(id) {
+  const v = vsById(id);
+  if (!v || VS.list.length < 2) return null;
+  const wasBoard = VS.board;
+  const r = vsDrop([id]);
+  if (!r) return null;
+  if (wasBoard && !VS.board && /\/compare/.test(location.hash || '')) { VS.boardPushed = false; opReplace(OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId)); }
+  VS.closed = { id, label: [v.label, v.sub].filter(Boolean).join(', '), undo: r.undo };
+  vsDraw();
+  announce(`${VERSION_COPY.closed(VS.closed.label)}. ${VERSION_COPY.undo} is next to it.`);
+  const u = opById('vsUndo');
+  if (u) u.focus({ preventScroll: true });
+  return r;
+}
+/** Undo: the closed version is back in its place (its tile focused); nothing is searched. */
+function vsUndoClose() {
+  const c = VS.closed;
+  if (!c) return;
+  VS.closed = null;
+  c.undo();
+  announce(`${c.label} is back.`);
+  const t = document.querySelector(`#sec-versions [data-vtile="${CSS.escape(c.id)}"]`);
+  if (t) { for (const x of document.querySelectorAll('#sec-versions [data-vtile]')) x.tabIndex = x === t ? 0 : -1; t.focus({ preventScroll: true }); }
+}
+
 function vsWire(box) {
+  box.querySelectorAll('[data-vclose]').forEach((b) => b.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); vsCloseOne(b.dataset.vclose); }));
+  const undo = opById('vsUndo');
+  if (undo) undo.addEventListener('click', () => vsUndoClose());
   box.querySelectorAll('[data-vtile]').forEach((b) => b.addEventListener('click', () => {
     if (b.getAttribute('aria-disabled') === 'true') return;
+    VS.closed = null; // a version chosen: the close is behind them
     const id = b.dataset.vtile;
     const fv = vsById(id);
     if (fv && fv.state === 'failed') { vsRetry(fv); return; } // UX-2 follow-up: "Try again" on the failed tile, the traveler's own tap
@@ -9222,6 +9286,7 @@ function vsUnreserve() {
 
 function vsAdd(adds) {
   if (!S.result || !S.runId || !Array.isArray(adds) || !adds.length) return null;
+  VS.closed = null;
   vsSync();
   if (!VS.trip) return null;
   VS.list = VS.list.filter((v) => v.state !== 'proposed'); // the tiles drawn at the yes become the searches

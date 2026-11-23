@@ -38,8 +38,11 @@ export const OP_COPY = {
 // ---- Sections (§4, §6) --------------------------------------------------------------------------
 
 export const OP_FIXED = ['summary', 'status'];
-/** The built-in sections, in their default order. `flight` / `stay` have one member per leg / city on a 2-city trip. */
-export const OP_BUILT_IN = ['plans', 'journey', 'guides', 'flight', 'stay', 'costs', 'before-you-go'];
+/**
+ * The built-in sections, in their default order. `flight` / `stay` have one member per leg / city on a 2-city trip.
+ * SMALL-1 (Kamal): the flights stay at the top of Your plan, right under the head (the AI orders only the rest: planOrder).
+ */
+export const OP_BUILT_IN = ['plans', 'flight', 'journey', 'guides', 'stay', 'costs', 'before-you-go'];
 /** Built on first expand, from what the search already found (no call), and gone again on collapse. */
 export const OP_ON_DEMAND = ['flights-all', 'hotels-all', 'compare', 'nearby-dates', 'checks', 'guide'];
 export const OP_DO = ['focus', 'scroll_to', 'expand', 'collapse', 'hide', 'unhide', 'reorder', 'compare', 'reset'];

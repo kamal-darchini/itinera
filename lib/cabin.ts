@@ -32,6 +32,7 @@ import { briefKey, lookup, remember } from './result-cache.ts';
 import { sourcesTag, type SearchDeps } from './orchestrator.ts';
 import { BudgetRefused } from './providers/types.ts';
 import { recordFailure } from './provider-health.ts';
+import { sampleCabin } from './samples.ts';
 import { guestTake, GUEST_TEXT } from './guest.ts';
 
 export const CABINS = ['economy', 'premium_economy', 'business', 'first'];
@@ -52,6 +53,7 @@ const cabinCacheKey = (brief: any, configVersion: any, relaxations: string[], ca
  * chat switches at once instead of asking). A read of the cache only; false on any doubt (the chat then asks).
  */
 export async function cabinPriced(deps: { store: SearchDeps['store']; settings: SearchDeps['settings']; sources: any; data: any; now?: () => number }, runId: string, cabin: string, legKey?: string): Promise<boolean> {
+  if (sampleCabin(runId, cabin, legKey)) return true;
   try {
     const run = await deps.store.getRun(runId);
     if (!run || !run.brief) return false;
@@ -77,6 +79,10 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   if (!CABINS.includes(cabin)) return refuse(400, 'bad_cabin', 'Choose Economy, Premium economy or Business.');
   const name = NAMES[cabin];
   const failText = `Couldn't load ${name} prices. Try again`;
+
+  // DEMO-2: a sample trip's recorded cabin fares (no call, with their check date).
+  const recorded = sampleCabin(runId, cabin, body?.leg);
+  if (recorded) return { status: 200, body: { ...recorded, cached: { checked_at: recorded.checked_at } } };
 
   // Kill switch first: no paid call, and no answer that could look live.
   if (!deps.settings.searchEnabled || deps.sources.sample) return refuse(503, 'kill_switch', `Live prices are off, so ${name} can't be priced now.`);

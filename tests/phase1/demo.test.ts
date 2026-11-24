@@ -101,36 +101,34 @@ test('guest caps: the discover tool refuses a guest at 10 a day with no model ca
   assert.deepEqual(calls, []);
 });
 
-test('sample trips: stored once like normal runs, owned by the demo user; open with 0 calls, their check date, 4 versions, a filled plan', async () => {
+test('sample trips: stored once like normal runs, owned by the demo user; open with 0 calls, their check date, 3 versions, a filled plan', async () => {
   const store = new MemoryStore();
   await ensureSamples(store);
-  assert.equal(SAMPLE_IDS.size, 4);
+  assert.equal(SAMPLE_IDS.size, 2);
   for (const id of SAMPLE_IDS) assert.equal((await store.getRun(id) as any).owner, 'itinera-demo');
   const t = await readTrip(store, SAMPLE_TRIP);
   assert.equal(t.status, 200);
   assert.equal(t.body.result.multi, true);
   assert.equal(t.body.result.cities.map((c: any) => c.city).join('+'), 'lisbon+porto');
-  assert.match(t.body.checked_at, /^2026-11-2\dT/);
-  assert.doesNotMatch(JSON.stringify(t.body), /wife/i, 'no personal words from the recorded run');
+  assert.match(t.body.checked_at, /^2026-\d\d-\d\dT/);
   const home = sampleHome();
   assert.equal(home.trip.id, SAMPLE_TRIP);
   assert.match(home.trip.checked, /^Prices checked Nov \d+$/);
   // Versions and picks: the demo's, for anyone with none of their own.
   const v = await readVersions(store, 'visitor', SAMPLE_TRIP);
   assert.equal(v.status, 200);
-  assert.deepEqual(v.body.versions.map((x: any) => x.label), ['Feb 20 – 27', 'Feb 13 – 20', 'Feb 27 – Mar 6', 'Premium economy']);
+  assert.deepEqual(v.body.versions.map((x: any) => x.label), ['Apr 20 – 26', 'Apr 27 – May 3', 'Premium economy']);
   assert.ok(v.body.versions.every((x: any) => x.state === 'landed' && SAMPLE_IDS.has(x.run)));
-  const cabin = await readTrip(store, v.body.versions[3].run);
-  assert.equal(cabin.body.brief.cabin.value, 'premium_economy');
-  for (const x of v.body.versions.slice(1)) assert.equal((await readTrip(store, x.run)).body.version_of, SAMPLE_TRIP);
+  assert.deepEqual([v.body.versions[2].run, v.body.versions[2].cabin], [SAMPLE_TRIP, 'premium_economy']);
+  for (const x of v.body.versions.slice(1, 2)) assert.equal((await readTrip(store, x.run)).body.version_of, SAMPLE_TRIP);
   const p = await readPicks(store, 'visitor', SAMPLE_TRIP);
-  assert.equal(p.body.picks.f.length, 2);
+  assert.equal(p.body.picks.f.length, 3);
   assert.equal(p.body.picks.s.length, 2);
   // A guest's own picks then win (theirs only).
   assert.equal((await readPicks(store, 'someone', '11111111-2222-4333-8444-555555555555')).body.picks, null);
   // Seeding twice leaves the stored runs as they are.
   await ensureSamples(store);
-  assert.equal(store.runs.size, 4);
+  assert.equal(store.runs.size, 2);
 });
 
 test('sample trips: a guest starts with the sample starred hotels (theirs once changed); Kamal does not', async () => {
@@ -150,10 +148,10 @@ test('sample trips: a guest starts with the sample starred hotels (theirs once c
   }
 });
 
-test('sample board: the recorded discovery opens on the page as ideas from Seattle, said', () => {
+test('sample board: the recorded discovery opens on the page as ideas from San Francisco, said', () => {
   const ideas = cleanIdeas(sampleHome().ideas);
   assert.ok(ideas && ideas.cards.length >= 2);
-  assert.deepEqual(ideas.from, { key: 'seattle', name: 'Seattle', said: true });
+  assert.deepEqual(ideas.from, { key: 'san_francisco', name: 'San Francisco', said: true });
   assert.equal(ideas.month, '2027-02');
 });
 

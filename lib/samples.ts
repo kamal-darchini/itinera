@@ -1,8 +1,9 @@
 // DEMO-1 (#111): instant sample trips for a guest, opened from Home with no search.
 //
-// fixtures/demo/samples.json (built by scripts/build-samples.mjs from recorded real runs: prices as the providers
-// answered them, each with its check date) holds a 2-city Lisbon + Porto trip with 2 date versions and a premium
-// economy version, its picks (a filled plan) and starred hotels, and one Discover board. They are stored like normal
+// fixtures/demo/samples.json (DEMO-2, decision #112: a made-up trip captured by scripts/capture-samples.mjs with the
+// in-memory store and built by scripts/build-samples.mjs: prices as the providers answered them, each with its check
+// date) holds a 2-city Lisbon + Porto trip with a date version and a premium economy version (one flight checked), its
+// picks (a filled plan) and starred hotels, the places it looked up, and one Discover board. They are stored like normal
 // runs (runs/<id> and run_results/<id>), owned by the demo user, the first time an instance starts: a sample opens
 // through the same GET /api/runs/:id/trip as any trip, 0 provider calls. Its versions and picks are the demo user's
 // records, shown to anyone who has none of their own for that trip (a guest's own changes are then kept as theirs);
@@ -13,6 +14,7 @@ import type { Store, RunRecord, ResultSnapshot } from './store/types.ts';
 import type { VersionsRecord } from './versions.ts';
 import type { Star } from './stars.ts';
 import type { Picks } from './picks.ts';
+import { mergeLearned } from './places-learned.ts';
 
 export const SAMPLE_OWNER = 'itinera-demo';
 const S = samples as any;
@@ -20,6 +22,11 @@ const S = samples as any;
 export const SAMPLE_TRIP: string = S.trip;
 export const SAMPLE_IDS: Set<string> = new Set((S.runs as any[]).map((r) => r.id));
 export const isSample = (id: unknown) => typeof id === 'string' && SAMPLE_IDS.has(id);
+
+/** A sample's recorded cabin fares (the key: run, cabin, leg), with their check date: 0 calls. null otherwise. */
+export function sampleCabin(run: string, cabin: string, leg: unknown): any | null {
+  return (S.cabins && S.cabins[`${run}:${cabin}:${leg || ''}`]) || null;
+}
 
 /** "Nov 22" from an ISO time (UTC), for "prices checked Nov 22". */
 export function checkedDay(iso: string): string {
@@ -40,6 +47,11 @@ export function samplePicks(run: string): Picks | null {
 }
 export function sampleStars(): Star[] {
   return (S.stars as Star[]).map((s) => ({ ...s }));
+}
+
+/** The places the samples use, known on every instance (in memory only). */
+export function sampleLearned(data: { places: any; airports: any }): void {
+  if (S.learned) mergeLearned(data, S.learned);
 }
 
 let seeded: Promise<void> | null = null;

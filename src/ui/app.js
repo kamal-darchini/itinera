@@ -2728,7 +2728,12 @@ async function loadCabin(runId, cabin, leg, focusSel, o = {}) {
   // cachedOnly (a cabin version reopened): the server's 3 h copy or nothing, never a call.
   try { res = await call.call(BACKEND, runId, cabin, leg ? leg.key : undefined, o.cachedOnly ? { cachedOnly: true } : undefined); } catch { res = { ok: false }; }
   if (!res || typeof res !== 'object') res = { ok: false };
-  if (S.cabins.runId === runId) map[k] = res.ok ? { status: 'ready', flights: res.flights || [], closest: res.closest, checked_at: res.checked_at || null, looked: res.looked ?? null } : o.cachedOnly ? was : { status: 'error' };
+  if (S.cabins.runId === runId) {
+    if (res.ok) map[k] = { status: 'ready', flights: res.flights || [], closest: res.closest, checked_at: res.checked_at || null, looked: res.looked ?? null };
+    else if (!o.cachedOnly) map[k] = { status: 'error' };
+    // DEMO-2: a kept copy that is gone leaves no entry (an undefined one broke every reader of the cabins).
+    else if (was === undefined) delete map[k];
+  }
   return res;
 }
 /** UX-4: a cabin still 'loading' after a minute is a call that never came back: it may be asked again. */

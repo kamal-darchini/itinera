@@ -14,6 +14,12 @@
 
 import type { Store, RunRecord, RunStep, CounterResult, IntakeRecord, ResultSnapshot, BriefCacheEntry, ChatRecord } from './types.ts';
 
+/**
+ * DEMO-2 (decision #112): the first sample trips (DEMO-1) are retired: their documents may still be stored, and the app
+ * never reads or serves them.
+ */
+export const RETIRED_RUN = /^5a3b1e00-0000-4000-8000-00000000000[1-4]$/;
+
 /** A chat record's document id: the run and its owner (both checked: a uuid and a sign-in username). */
 const CHAT_ID_RE = /^[0-9a-f-]{36}_[a-z0-9._-]{1,40}$/;
 
@@ -72,6 +78,7 @@ export class FirestoreStore implements Store {
   }
 
   async getRun(runId: string): Promise<RunRecord | null> {
+    if (RETIRED_RUN.test(runId)) return null;
     const snap = await this.db.doc(`runs/${runId}`).get();
     if (!snap.exists) return null;
     const steps = await this.db.collection(`runs/${runId}/steps`).orderBy('at').get();
@@ -100,6 +107,7 @@ export class FirestoreStore implements Store {
   }
 
   async getResult(runId: string): Promise<ResultSnapshot | null> {
+    if (RETIRED_RUN.test(runId)) return null;
     const snap = await this.db.doc(`run_results/${runId}`).get();
     return snap.exists ? (snap.data() as ResultSnapshot) : null;
   }

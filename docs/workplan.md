@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-23: rev 00222 is on the MAIN URL**: GUARD-1, the guardrail diet (#110: 5 safety guards + trip questions before search, flights top, pick first, wording rules; steering removed). Rollback: `--to-revisions itinera-00220-zey=100`. Waiting on Kamal: the demo-ready plan (for sharing with OpenAI).
+
 - **2026-11-23: rev 00220 is on the MAIN URL**: Discover fixes (home confirm only updates ideas, one place per pick, true unsupported reasons, no false "Searching now"). Rollback: `--to-revisions itinera-00218-poq=100`. Kamal has a next task.
 
 - **2026-11-23: rev 00218 is on the MAIN URL**: DISCOVER-1 (#109, "where should I go?" advisor, 3 ideas + others, drive limit asked, cached fares, pick → normal flow). Rollback: `--to-revisions itinera-00216-dol=100`. Not checked visually in a browser yet; Kamal to try.

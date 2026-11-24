@@ -267,11 +267,9 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
 
   if (r.budget_usd !== null && !isInt(r.budget_usd, 100, 1_000_000)) throw new Error('bad budget');
   if (r.cabin !== null && r.cabin !== undefined && !CABINS.includes(r.cabin)) throw new Error('bad cabin');
-  // UX-4 (H17, M13 regressed live): when the reading says the better cabin is a wish to compare (the upgrade pref, the
-  // model's own interpretation of "maybe business class if it's not crazy"), the trip is searched in economy and the
-  // better cabin is priced on a tap or a yes. A firm ask ("we fly business") comes with no upgrade pref and stays.
-  const softTop = Boolean(r.prefs && r.prefs.upgrade_interest === true) && (r.cabin === 'business' || r.cabin === 'first');
-  b.cabin = r.cabin && !softTop ? { value: r.cabin, mark: 'read' } : { value: 'economy', mark: 'default' };
+  // GUARD-1 (#57, Kamal: "don't try to control AI a lot"): the cabin is the model's reading ("maybe business" is the
+  // upgrade pref and no cabin, by its template); code no longer overrides it.
+  b.cabin = r.cabin ? { value: r.cabin, mark: 'read' } : { value: 'economy', mark: 'default' };
   b.budget = r.budget_usd ? { amount: r.budget_usd, mark: 'read' } : { amount: null, mark: 'default' };
 
   // Anchor: we only measure distances to each city's anchor (its main area).

@@ -110,6 +110,9 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     budget_usd: b.budget && fin(b.budget.amount) ? clean({ value: b.budget.amount, mark: mark(b.budget.mark) }) : null,
     stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark), ...(b.prefs && b.prefs.area && b.prefs.area.ai ? { radius_km: fin(b.prefs.area.radius_km), avoid_core_km: fin(b.prefs.area.avoid_core_km) || null } : {}) }) : null,
     toggles_on: toggles,
+    // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
+    other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
+    cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,
     wishes: Array.isArray(b.wishes) ? b.wishes.slice(0, 8).map((w: any) => str(typeof w === 'string' ? w : w && (w.key || w.label), 30)).filter(Boolean) : [],
     words: str(b.text, SNAP_MAX.words),
   });
@@ -284,7 +287,7 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     where = state === 'reading' ? 'The page is reading their trip' : `The first page: no trip yet${v && v.back_to ? `; they left their ${v.back_to.title}, which is kept` : ''}`;
     if (state === 'empty') can.push('plan_trip: they want a trip planned (the page reads it and asks what is missing)');
     if (state === 'empty') can.push(`discover: they describe what they want but no place${v && v.home ? `; home_from_last_trip: ${v.home.name} (assumed: confirm it)` : '; home unknown: ask where they fly from'}`);
-    if (state === 'empty' && v && v.ideas) can.push(`ideas on the page: ${v.ideas.names.join(', ')} (only a pick of one of them = plan_trip; "yes, from X" or another home = discover from_only, never a plan; "others?" = discover more)`);
+    if (state === 'empty' && v && v.ideas) can.push(`ideas on the page: ${v.ideas.names.join(', ')} (a pick = plan_trip with places [it]; another home for the same ideas = discover from_only; "others?" = discover more)`);
     for (const x of [back, trips, pages]) if (x) can.push(x);
   } else if (state === 'asking') {
     const open = (o.tripCheck?.open || []).map((q) => q.id);

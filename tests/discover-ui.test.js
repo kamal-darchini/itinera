@@ -202,3 +202,55 @@ test('a changed home keeps the ideas with code\'s new lines; what we can\'t plan
   assert.deepEqual(one.extra_destinations, []);
   assert.equal(one.unsupported, null);
 });
+
+// ---- GUARD-1 (Kamal: "don't try to control AI a lot"): the live Funchal conversation, chat only (no tiles) ----
+test('GUARD-1: ideas named in the chat → "let\'s do funchal" → "do a new trip for funchal" → "Feb 14 - 21": one place, the dates set, only what is open asked, a search only after the go-ahead', async () => {
+  places.cities.funchal = { name: 'Funchal', airport: 'FNC', country: 'PT', aliases: ['funchal'], anchor: 'Zona Velha', anchor_lat: 32.6497, anchor_lng: -16.9086, areas: {} };
+  airports.FNC = { city: 'Funchal', country: 'PT', tz: 'Atlantic/Madeira', lat: 32.6979, lng: -16.7745 };
+  try {
+    const plan = (o) => ({ text: 'Planning Funchal.', actions: [{ type: 'plan', what: 'Planning Funchal', agreed: 'a week in February, 2 adults (me and my wife), from Seattle', ready: false, places: ['funchal'], ...o }] });
+    const { reads, searches, asks } = start([
+      { text: 'Funchal, Puerto de la Cruz or Playa del Carmen: Madeira is greenest, Tenerife has the most sun, Playa the warmest sea.' },
+      plan({}),
+      plan({ fresh: true }),
+      { text: 'Feb 14 to 21 is set.', actions: [{ type: 'brief', what: 'Feb 14 – 21', ops: [{ field: 'dates', value: { start: '2027-02-14', end: '2027-02-21' } }] }] },
+      { text: 'Searching.', actions: [{ type: 'plan', what: 'Finding the plans', agreed: '', ready: true }] },
+    ]);
+    send('one week in Feb somewhere warm and green, me and my wife, from Seattle');
+    await until(() => asks.length === 1 && idle(), 'the ideas in words');
+    assert.equal(state(), 'empty');
+    assert.ok(ideasBox().hidden, 'no tiles: the ideas are words in the chat');
+    send("let's do funchal");
+    await until(() => reads.length === 1 && state() === 'asking', 'the reading of Funchal');
+    const log = () => document.getElementById('askLog').textContent;
+    assert.doesNotMatch(log(), /up to 2 cities/);
+    await tick(30);
+    send('do a new trip for funchal');
+    await until(() => reads.length === 2 && state() === 'asking', 'a new Funchal trip');
+    assert.doesNotMatch(log(), /already being set up|up to 2 cities/);
+    await tick(30);
+    send('Feb 14 - 21');
+    await until(() => asks.length === 4 && idle(), 'the dates');
+    await tick(30);
+    send('ok, go ahead');
+    await until(() => asks.length === 5, 'the go-ahead sent');
+    const b = asks[4].brief;
+    assert.equal(b.destination.value, 'funchal');
+    assert.deepEqual(b.extra_destinations, []);
+    assert.ok(!b.unsupported);
+    assert.equal(b.dates.start, '2027-02-14');
+    assert.equal(b.dates.end, '2027-02-21');
+    assert.equal(b.travelers.adults, 2);
+    assert.equal(asks[3].brief.destination.value, 'funchal', 'the dates went to the Funchal trip');
+    const open = (asks[4].tripCheck || { open: [] }).open.map((q) => q.id);
+    for (const id of ['dates', 'destination', 'origin', 'travelers']) assert.ok(!open.includes(id), `${id} is not asked again (${open})`);
+    assert.equal(searches.length, 0, 'nothing searched before the go-ahead');
+    await tick(50); // the local backend has no sample flights for SEA → FNC, so it says so instead of searching (the end-to-end test above runs the one search)
+    await tick(50);
+    assert.ok(searches.length <= 1);
+    if (searches.length) assert.equal(searches[0].destination.value, 'funchal');
+  } finally {
+    delete places.cities.funchal;
+    delete airports.FNC;
+  }
+});

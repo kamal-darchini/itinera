@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { flightFacts, hotelFacts, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck, type Control } from './snapshot.ts';
-import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS, ASK_SHARE_AS, ASK_SEATS } from './schema.ts';
+import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS, ASK_SHARE_AS, ASK_SEATS, TRIP_LIMITS } from './schema.ts';
 import type { Arrangement } from './snapshot.ts';
 import { showApply, arrangementDigest, OP_FIXED, OP_THEMES, sectionName } from '../../src/ui/onepage.js';
 import { normStep, drawStep, isDefaultDraw, isScope, scopeKind, isPlanPart, arrangeWords } from '../../src/curation/arrange.js';
@@ -31,7 +31,7 @@ import { filterFlights, filterHotels, sortHotels, sortFlights } from '../../src/
 import { compareFlights } from '../../src/curation/compare.js';
 import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
-import { setBriefField, CABINS, CABIN_LABELS, unsupportedText } from '../../src/intake/parse.js';
+import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
@@ -53,7 +53,7 @@ export type AskAction =
   | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
   | { type: 'share'; what: string; as: string }
   | { type: 'go'; what: string; place: string; view: string; then?: string; back?: number }
-  | { type: 'plan'; what: string; agreed: string; ready: boolean; idea?: string }
+  | { type: 'plan'; what: string; agreed: string; ready: boolean; idea?: string; places?: string[]; fresh?: boolean }
   // Anything else on the page, by the ref of a control the page drew (src/ui/act.js): paid only after a typed
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
   | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string }
@@ -1373,39 +1373,59 @@ async function goTo(c: ToolCtx, input: any): Promise<ToolOut> {
   return go(`Opened the ${cityOf(c, city)} hotels${how}`, 'The page shows that hotel step now; the other picks are kept where they still fit. Say so in one sentence.');
 }
 
+/** GUARD-1: the hard limits of a trip we can plan, said as facts for the model to explain in its own words (#57). */
+const LIMIT_WHY: Record<string, string> = { travelers: 'more than 6 travelers', nights: 'a length outside 1–21 nights (or under 1 night in a city)', one_way: 'a one-way trip', destinations: 'more than one place read and none picked', cities: 'more than 2 cities' };
+export const limitFact = (reason: string) => `${TRIP_LIMITS} This trip has ${LIMIT_WHY[reason] || 'a shape we can\'t plan yet'}.`;
+
 /**
  * The one page's plan_trip (Kamal, 2026-11-22: "only when traveler is ready to search, the chat does
  * the search"): the model decided the traveler wants a trip planned. The page reads the traveler's own
- * words from this conversation (the intake, not the model), plus what they agreed to; it searches only
- * once nothing is left to settle and ready is true. Free here; the page's reading is the usual one.
+ * words from this conversation, plus what they agreed to and the places the model understood; it searches
+ * only once nothing is left to settle and ready is true. Free here; the page's reading is the usual one.
+ * GUARD-1 (Kamal: "don't try to control AI a lot"): the model's flow decision stands; code keeps only the hard
+ * limits (<= 2 places, a search after the trip questions and their go-ahead) and checks the places are real.
  */
-function planTrip(c: ToolCtx, input: any): ToolOut {
+async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.plan_trip;
   const state = c.view ? c.view.state : c.result ? 'results' : c.brief ? 'asking' : 'empty';
   const agreed = typeof input.agreed === 'string' ? input.agreed.replace(/[<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   const ready = input.ready_to_search === true;
+  const fresh = input.new_trip === true;
+  const names = [...new Set((Array.isArray(input.places) ? input.places : []).map((x: any) => plainText(x, 60)).filter(Boolean))] as string[];
   c.placeTool = true; // UX-3 (H12): a new trip is a tool's answer behind a reply about a place
   if (state === 'reading') return err('The page is reading their trip right now; answer, or wait for its question.', label);
-  // Live fix (rev 00218): with ideas on the first page, planning starts only with a pick of one of them (named, or the
-  // page's Plan this). "yes, from seattle" is not one: it read as a trip with no place and lost the ideas.
+  if (names.length > 2) return err(`${TRIP_LIMITS} They named ${names.length} places: explain that in your words and ask which one or two.`, label);
+  // The places the model understood are looked up (a real place, its airport) and handed to the page as keys.
+  const keyOf = (n: string) => cityKey(c.data.places, n).key || cityKey(c.data.places, n.split(',')[0]).key || '';
+  const unknown = names.filter((n) => !keyOf(n));
+  if (unknown.length) await learnPlaces(c, unknown);
+  const keys = names.map(keyOf).filter(Boolean);
+  if (names.length && keys.length < names.length) {
+    const miss = names.filter((n) => !keyOf(n));
+    return err(`We could not place ${miss.join(', ')} on our map (a real town with an airport in reach). Say so and ask which town they mean.`, label);
+  }
   const ideas = state === 'empty' && c.view && c.view.ideas ? c.view.ideas : null;
   if (ideas) {
     const fold = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-    const said = fold(`${c.message || ''} ${agreed}`);
-    const picked = ideas.names.find((n) => said.includes(fold(n)));
-    if (!picked) return err(`Ideas are on the page (${ideas.names.join(', ')}) and they have not picked one. Confirming or changing where they fly from is discover from_only (it only updates the ideas); planning starts when they pick one. Answer in a few words, plan nothing.`, label);
-    c.actions.push({ type: 'plan', what: `Planning ${picked}`, agreed, ready, idea: picked });
-    return { label, content: { planning: true, idea: picked, ready_to_search: ready, note: 'The page reads that idea as their trip and asks what is missing itself. Say so in one short sentence.' } };
+    const said = names.length ? names.map(fold) : [fold(`${c.message || ''} ${agreed}`)];
+    const byKey = keys.length === 1 && Array.isArray(ideas.keys) ? ideas.names[ideas.keys.indexOf(keys[0])] || '' : '';
+    const idea = byKey || (names.length <= 1 ? ideas.names.find((n) => said.some((w) => w.includes(fold(n)))) || '' : '');
+    if (idea) {
+      c.actions.push({ type: 'plan', what: `Planning ${idea}`, agreed, ready, idea });
+      return { label, content: { planning: true, idea, ready_to_search: ready, note: 'The page reads that idea as their trip and asks what is missing itself. Say so in one short sentence.' } };
+    }
   }
-  if (state === 'asking') {
-    if (!ready) return err('Their trip is already being checked: change it with propose_brief_change; call plan_trip with ready_to_search true when they want the plans found.', label);
-    // Live fix (rev 00218: "Searching now…" and nothing ran): a trip we can't plan yet is said with its real reason.
-    if (c.brief && c.brief.unsupported) return err(`The search can't start: ${unsupportedText(c.brief, c.data.places).text} Nothing is searching. Say that plainly (never that it is searching) and ask only that.`, label);
+  if (state === 'asking' && !fresh && !keys.length) {
+    if (!ready) return err('A trip is being checked on the page. To change it use propose_brief_change; to plan a different trip call plan_trip with new_trip true (and its places); ready_to_search true is their go-ahead to search.', label);
+    // A hard limit: a trip we can't plan is never searched. The model explains it from the facts.
+    if (c.brief && c.brief.unsupported) return err(`The search can't start. ${limitFact(c.brief.unsupported)} Nothing is searching: explain it in your words and ask how they want it.`, label);
     c.actions.push({ type: 'plan', what: 'Finding the plans', agreed: '', ready: true });
     return { label, content: { ready_to_search: true, note: 'The page searches as soon as nothing is left to settle (it asks first if something is). Say so in one sentence.' } };
   }
-  c.actions.push({ type: 'plan', what: c.result || state === 'searching' ? 'Planning a new trip (the last one stays in Your trips)' : 'Planning your trip', agreed, ready });
-  return { label, content: { planning: true, ready_to_search: ready, note: 'The page reads their trip now and asks what is still missing itself. Say in one short sentence that you are on it; ask nothing yourself.' } };
+  const where = keys.map((k) => cityName(c.data.places, k)).join(' and ');
+  const fresher = Boolean(c.result) || state === 'searching' || state === 'asking';
+  c.actions.push({ type: 'plan', what: fresher ? `Planning a new trip${where ? ` to ${where}` : ''} (the last one stays in Your trips)` : `Planning ${where || 'your trip'}`, agreed, ready, ...(keys.length ? { places: keys } : {}), ...(state === 'asking' ? { fresh: true } : {}) });
+  return { label, content: { planning: true, ready_to_search: ready, ...(keys.length ? { places: keys.map((k) => cityName(c.data.places, k)) } : {}), note: 'The page reads their trip now and asks what is still missing itself. Say in one short sentence that you are on it; ask nothing yourself.' } };
 }
 
 const confId = (id: string) => `askconf_${id}`;
@@ -1552,8 +1572,6 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     c.actions.push({ type: 'discover', what: `From ${home.name}`, ideas: { id: ideasNow.id, from_only: true, from: { ...home, said: true }, cards: r ? r.cards : [] } });
     return { label, content: { from: home.name, updated: r ? 'travel lines for the same ideas' : 'nothing (the same home)', note: `Noted, from ${home.name}. Say so in a few words; nothing is planned or searched until they pick one of ${ideasNow.names.join(', ')}.` } };
   }
-  // Kamal (2026-11-23): ask how comfortable they are driving from the airport; the AI turns the answer into the limit.
-  if (!more && drive === null && !driveSaid) return err(`Nothing is suggested yet. Ask first, in one short question: how far they are happy to drive from the airport${nights < 0 && !end ? ', how long' : ''}${!month && !start ? ', when' : ''}${adults < 0 ? ', who is going' : ''}${!fromSaid ? `, and "From ${from}?"` : ''}.`, label);
   const at = c.now ? c.now() : Date.now();
   const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10) },
     { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
@@ -1593,7 +1611,7 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'show') out = showTool(c, inp);
     else if (name === 'share_link') out = shareTool(c, inp);
     else if (name === 'go_to') out = await goTo(c, inp);
-    else if (name === 'plan_trip') out = planTrip(c, inp);
+    else if (name === 'plan_trip') out = await planTrip(c, inp);
     else if (name === 'act') out = await actTool(c, inp);
     else if (name === 'arrange') out = arrangeTool(c, inp);
     else if (name === 'versions') out = await versionsTool(c, inp);

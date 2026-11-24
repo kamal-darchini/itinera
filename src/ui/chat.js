@@ -742,7 +742,7 @@ async function askApply(actions, c) {
       if (a.paid) keep('brief', true, { from_run: c.runId || '' });
       else if (r.undo) keep('view', r.undo, r.revert ? { revert: r.revert } : {});
     }
-    else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true, typeof a.idea === 'string' ? a.idea : '');
+    else if (a.type === 'plan' && ASK.hooks.plan) ASK.hooks.plan(a.agreed || '', a.ready === true, typeof a.idea === 'string' ? a.idea : '', { places: Array.isArray(a.places) ? a.places.filter((x) => typeof x === 'string') : [], fresh: a.fresh === true });
     // DISCOVER-1: places for their words, drawn as versions on the board (free; a pick fills the brief).
     else if (a.type === 'discover' && a.ideas && ASK.hooks.discover) ASK.hooks.discover(a.ideas);
     // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).

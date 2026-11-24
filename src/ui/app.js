@@ -3337,7 +3337,7 @@ function leadGroups(d, lead, isSel, same = sameHotel) {
   const groups = d.groups.map((g, i) => {
     const rest = g.cards.filter((x) => !same(x.offer, lead));
     const cards = i === 0 ? [card, ...rest] : rest;
-    return { ...g, cards, count: cards.length, labels: [...new Set(cards.flatMap((x) => x.labels || []))], ...(i === 0 ? { fold: false } : {}) };
+    return { ...g, cards, count: cards.length, labels: [...new Set(cards.flatMap((x) => x.labels || []))] };
   }).filter((g) => g.cards.length);
   return { ...d, groups };
 }
@@ -6059,7 +6059,7 @@ function opQuestionText(q) {
 // ---- Before the results: empty → reading → asking → searching ----------------------------------
 
 /** The first Send: the page reads the words (the Claude intake, keywords as its fallback). */
-async function opStartTrip(text, ready = true) {
+async function opStartTrip(text, ready = true, places = []) {
   S.text = text;
   OP.reading = true;
   OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = ''; OP.answered = [];
@@ -6080,6 +6080,11 @@ async function opStartTrip(text, ready = true) {
     S.intakeNote = '';
     S.readText = null;
   }
+  // GUARD-1: one place the chat understood is the trip's place (the reading may have taken others from the words).
+  const one = places.length === 1 && DATA.places.cities[places[0]] ? places[0] : '';
+  if (one && S.brief && (S.brief.destination?.value !== one || (S.brief.extra_destinations || []).length || (S.brief.cities || []).length > 1)) {
+    try { S.brief = setBriefField(S.brief, 'destination', one, DATA.places); } catch { /* the reading stands */ }
+  }
   OP.reading = false;
   askWaiting('');
   S.config = DATA.config;
@@ -6093,9 +6098,9 @@ function opAfterBrief() {
   const b = S.brief;
   opSaveDraft();
   if (!b) { opDraw(); return; }
-  // Live fix (rev 00218): said once while it holds (it repeated after every turn), for its own reason.
-  if (b.unsupported) { opDraw(); const u = unsupportedText(b, DATA.places); const k = `${b.unsupported}|${u.choices.join(',')}`; if (OP.unsupSaid !== k) { OP.unsupSaid = k; askSay(u.text, { choices: u.choices }); } return; }
-  OP.unsupSaid = '';
+  // GUARD-1: a trip outside the hard limits is never searched; the page shows why and the chat's model explains it
+  // (it sees brief.cant_plan_yet): no line of code's in the chat.
+  if (b.unsupported) { opDraw(); return; }
   const qs = opOpenQuestions(b);
   if (qs.length) {
     const q = qs[0];
@@ -8536,13 +8541,15 @@ function opGo(place, view, o = {}) {
  * their own words of this conversation (the intake), plus what they agreed to in it; it searches once
  * nothing is left to settle and they asked to (ready). On a trip being checked, ready is their go-ahead.
  */
-function opPlanFromChat(agreed, ready, idea = '') {
+function opPlanFromChat(agreed, ready, idea = '', o = {}) {
   ACT_GATE.until = 0; // their go-ahead to plan (and search) is not a press of the chat's
   // Live fix (rev 00218): an idea named in the chat is a pick: that one place is read (the others stay ideas).
   const card = idea && DS.ideas ? DS.ideas.cards.find((c) => c.name.toLowerCase() === String(idea).toLowerCase()) : null;
   if (card && opState() === 'empty') { dsPick(card.id, { quiet: true }); return; }
   const st = opState();
-  if (st === 'asking') {
+  // GUARD-1: the places the model understood (keys code checked) are the trip's; new_trip starts a trip being checked over.
+  const places = (o.places || []).filter((k) => DATA.places.cities[k]).slice(0, 2);
+  if (st === 'asking' && !o.fresh && !places.length) {
     if (!ready) return;
     OP.ready = true;
     opSaveDraft();
@@ -8561,7 +8568,8 @@ function opPlanFromChat(agreed, ready, idea = '') {
   const words = askTravelerWords();
   const latest = (words[words.length - 1] || '').slice(0, 700);
   const text = agreed ? `${latest}\n(Earlier in this chat: ${agreed})` : latest;
-  opStartTrip(text.slice(0, 1000).trim(), ready);
+  if (st === 'asking') opStartOver({ quiet: true }); // a different trip: the one being checked is left
+  opStartTrip(text.slice(0, 1000).trim(), ready, places);
 }
 
 // ---- The chat's ways into the one page ---------------------------------------------------------
@@ -8905,7 +8913,7 @@ function dsPick(id, o = {}) {
   dsClear();
   if (opState() !== 'empty') opStartOver({ quiet: true }); // the trip check's where-to: the idea is the trip now
   if (!o.quiet) askSay(`Planning ${card.name}, ${card.country_name || card.country}. I'll check the trip with you; nothing is searched until you say yes.`);
-  opStartTrip(text, false);
+  opStartTrip(text, false, DATA.places.cities[card.key] ? [card.key] : []);
 }
 
 function dsOnClick(e) {

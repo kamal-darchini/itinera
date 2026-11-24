@@ -206,10 +206,12 @@ function onePageTools() {
     },
     {
       name: 'plan_trip',
-      description: 'Plan a trip from this conversation, only when they want one planned (they describe a trip, or say "plan it", "let\'s do it"); a question is not a plan. The page reads their own words and asks what is missing itself (dates, where from): don\'t ask. On a trip being checked: ready_to_search true is their go-ahead to search. With a trip on the page it starts a new one (the old one is kept).',
+      description: 'Plan a trip from this conversation, only when they want one planned (they describe a trip, pick a place, or say "plan it", "let\'s do it"); a question is not a plan. The page reads their own words and asks what is missing itself (dates, where from): don\'t ask. On a trip being checked: ready_to_search true is their go-ahead to search. With a trip on the page it starts a new one (the old one is kept).',
       input_schema: obj({
         agreed: str('What earlier turns add to their latest message: what they said or accepted before (places you suggested and they took, month, length, who, from where), in their words; never a question they asked or a place they did not pick. "" when the latest message says it all.'),
         ready_to_search: { type: 'boolean', description: 'true when they ask for it ("plan a week in…", "find flights", "let\'s do it", a whole trip); false only while they are still deciding ("maybe", "thinking about").' },
+        places: { type: 'array', items: { type: 'string' }, description: 'Where it goes, as you understood: 1 town or 2 in order ("Funchal, Portugal"); [] = not chosen.' },
+        new_trip: { type: 'boolean', description: 'A trip is being checked; they want a different one.' },
       }),
     },
     {
@@ -268,7 +270,7 @@ function onePageTools() {
         nights: int('-1 = not said.'),
         adults: int('-1 = not said.'),
         children_ages: { type: 'array', items: { type: 'integer' } },
-        drive_limit_h: { type: 'number', description: 'Longest drive from the airport they are fine with, read from their words; -1 = not said.' },
+        drive_limit_h: { type: 'number', description: 'Longest drive from the airport they are fine with, read from their words; -1 = not said (about 2 h).' },
         drive_said: str('Their words on driving, or "".'),
         more: { type: 'boolean', description: '"Others?": up to 2 fresh ones.' },
         drop: { type: 'array', items: { type: 'string' }, description: 'With more: shown ideas they let go.' },
@@ -342,6 +344,7 @@ export function askReplyTool(o: { onePage?: boolean } = {}) {
 }
 
 /** (c) One prompt of principles, frozen (no date or id in it, so it caches). onePage adds the page's own lines. */
+export const TRIP_LIMITS = 'Itinera plans round trips to 1 or 2 cities, 1–21 nights, for 1–6 travelers.';
 export function askSystemPrompt(o: { onePage?: boolean } = {}) {
   const lines = [
     'You are Ask Itinera, the assistant inside a travel planner. Each message comes with a snapshot: the screen, the trip brief with the traveler\'s own words, every plan, the page as drawn (sections in order, the flights and hotels by id, what is in view), and our facts for every listed id.',
@@ -366,7 +369,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels" (or "… big") = basis five, rest fold (cards are always one size: if they ask for bigger cards, say so plainly; the order and the folds are what you can change); "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.',
       '13. "What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. Another place (a city, the pair, where they fly from), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place (asks "Compare X with your Y trip, or replace it?"). The tools look up any city; never turn a place down without one. The chat is how the trip changes: never point to another control or page for it. Work the dates out from brief.dates; a follow-up while versions wait for a yes joins them (keep_waiting). "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.',
       '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.',
-      '15. A wish with no place ("somewhere warm, forests, quiet") = discover. Before it, one short question for what is missing of when, how long, who, and how far they are happy to drive from the airport (always asked unless said); assume home_from_last_trip and check it in that question ("From Seattle?"). After it, the trade-off in 1-2 sentences. A pick = plan_trip, agreed: place, when, length, who, from.');
+      '15. A wish with no place ("somewhere warm, quiet") = discover; ask first only what you judge missing; home_from_last_trip is assumed, checked ("From Seattle?"). Then the trade-off in 1-2 sentences. A pick = plan_trip, places [it], agreed: when, length, who, from.',
+      `16. ${TRIP_LIMITS} Facts: a trip outside them (brief.cant_plan_yet) is explained in your words, never searched.`);
   }
   return lines.join('\n');
 }

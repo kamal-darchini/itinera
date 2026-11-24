@@ -101,7 +101,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // UX-3 (H12) adds versions place, the reply's place_asked and line 13's place words (~70 tokens, cached).
   // SWAP-1 adds propose_brief_change cities (a 2-city trip in a new order; ~60 tokens, cached).
   // DISCOVER-1 adds discover and line 15 (~600 tokens, cached: ≈ $0.00006 a message).
-  assert.ok(extra <= 5300, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // GUARD-1 adds plan_trip places and new_trip and line 16, the hard limits as facts (~100 tokens, cached).
+  assert.ok(extra <= 5420, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

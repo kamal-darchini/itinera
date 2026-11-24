@@ -125,7 +125,9 @@ test('M19 · every proposal says what its tapped yes does', () => {
   assert.equal(proposalYes({ ...base, ops: [{ field: 'dates', value: {} }], dates: { current: {}, proposed: [] } }), 'Yes, search these dates');
 });
 
-test('H17 · the real model\'s reading of "maybe business class if it\'s not crazy" (cabin business + the upgrade pref): searched in economy', async () => {
+// GUARD-1 (Kamal: "don't try to control AI a lot", #57): code no longer turns the model's cabin into economy; its template
+// says a maybe is the upgrade pref and no cabin, and what it reads stands.
+test('H17 / GUARD-1 · the cabin is the model\'s reading: a maybe read as no cabin is economy + the upgrade pref; a cabin read stays', async () => {
   const settings = liveSettings();
   const { budget } = budgetFor(settings);
   const reading = (cabin: string, upgrade: boolean) => fakeFetch([{ match: () => true, respond: () => {
@@ -136,9 +138,11 @@ test('H17 · the real model\'s reading of "maybe business class if it\'s not cra
     r.prefs = upgrade ? [{ name: 'upgrade', value: 'true', said: "business class if it's not crazy" }] : [];
     return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
   } }]);
-  const maybe = await readTrip("From Seattle, a week in Lisbon in late February, maybe business class if it's not crazy", TODAY, { settings, budget, fetch: reading('business', true).fn as any, places: data.places, config: data.config });
+  const maybe = await readTrip("From Seattle, a week in Lisbon in late February, maybe business class if it's not crazy", TODAY, { settings, budget, fetch: reading(null as any, true).fn as any, places: data.places, config: data.config });
   assert.equal(maybe.brief.cabin.value, 'economy', 'the soft wish is compared, not searched');
   assert.equal(maybe.brief.prefs.upgrade_interest.value, true);
+  const judged = await readTrip("From Seattle, a week in Lisbon in late February, maybe business class if it's not crazy", TODAY, { settings, budget, fetch: reading('business', true).fn as any, places: data.places, config: data.config });
+  assert.equal(judged.brief.cabin.value, 'business', 'the model judged it a cabin: code does not override it');
   const firm = await readTrip('From Seattle, a week in Lisbon in late February, we fly business', TODAY, { settings, budget, fetch: reading('business', false).fn as any, places: data.places, config: data.config });
   assert.equal(firm.brief.cabin.value, 'business', 'a firm ask stays');
 });

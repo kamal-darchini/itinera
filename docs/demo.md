@@ -48,7 +48,7 @@ The sample trips stay after the guest is removed. They're only shown to guests.
 
 ## Rebuild the sample trips (only if wanted)
 
-`scripts/build-samples.mjs <firestore-copy.json> [ideas.json]` rebuilds `fixtures/demo/samples.json` from a read-only copy of recorded runs. The current file was built from runs `b730b67a` (Feb 20–27), `4b48b238` (Feb 13–20), `ba041f22` (Feb 27–Mar 6) and `d4deb906` (premium economy), plus one Discover answer captured locally on 2026-11-23 (1 Haiku call, about $0.003). The script refuses personal words. An instance stores the samples once, when it starts; a run already stored is never overwritten.
+`scripts/build-samples.mjs <firestore-copy.json> [ideas.json]` rebuilds `fixtures/demo/samples.json` from a read-only copy of recorded runs. The current file was built from runs `b730b67a` (Feb 20–27), `4b48b238` (Feb 13–20), `ba041f22` (Feb 27–Mar 6) and `d4deb906` (premium economy), plus one Discover answer captured locally on 2026-11-23 (two captures were run, about $0.003 together; the first had no fare source because of a script mistake). The four runs were read from production Firestore, read-only; they are Kamal's own searches. The script refuses personal words. An instance stores the samples once, when it starts; a run already stored is never overwritten.
 
 ## Provider terms: showing results to outside users (research only)
 

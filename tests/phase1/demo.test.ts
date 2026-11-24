@@ -181,6 +181,12 @@ test('home: kept per user with the theme (a theme pick never forgets it); the ch
   assert.match(now(null), /home unknown: ask where they fly from/);
 });
 
+test('home: a login with no stored home forgets the one another login left in this browser', () => {
+  const app = fs.readFileSync('src/ui/app.js', 'utf8');
+  assert.match(app, /else if \(saved\) opForgetHome\(\);/);
+  assert.match(app, /function opForgetHome\(\) \{ OP\.home = null; try \{ localStorage\.removeItem\(OP_HOME_KEY\)/);
+});
+
 test('home: the model\'s home_city ("I moved to Boston") is kept for that user and the page told; "" keeps nothing', async () => {
   const store = new MemoryStore();
   const settings = liveSettings({});

@@ -6053,6 +6053,7 @@ async function opLoadTheme() {
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
   if (saved && saved.home) opSetHome(saved.home, false); // DEMO-1: the stored home, whatever the theme does
+  else if (saved) opForgetHome(); // this login has none: never another login's on the same browser
   if (OP.themePicked) return; // round 6: a look picked while the store answered wins (nothing stale applied or saved)
   if (saved && saved.theme) {
     opApplyTheme(saved.theme);
@@ -8873,6 +8874,7 @@ function opSetHome(h, keep) {
   if (keep && BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ home: OP.home })).catch(() => {});
   if (DS.ideas && DS.ideas.from && DS.ideas.from.key === OP.home.city && !DS.ideas.from.said) { DS.ideas = { ...DS.ideas, from: { ...DS.ideas.from, said: true } }; dsKeep(); dsDraw(); }
 }
+function opForgetHome() { OP.home = null; try { localStorage.removeItem(OP_HOME_KEY); } catch { /* nothing kept */ } }
 function opHomeKept() {
   if (OP.home) return OP.home;
   try { const h = JSON.parse(localStorage.getItem(OP_HOME_KEY) || 'null'); if (h && /^[a-z0-9_]{2,40}$/.test(String(h.city || ''))) OP.home = { city: h.city, name: String(h.name || h.city).slice(0, 60) }; } catch { /* none kept */ }

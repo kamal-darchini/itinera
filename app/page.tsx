@@ -7,6 +7,10 @@ import { readSettings } from '../lib/settings.ts';
 import { chooseSources } from '../lib/providers/index.ts';
 import { DATA, serverDeps } from '../lib/server.ts';
 import ClientApp from './client-app';
+import { headers } from 'next/headers';
+import { chatUser } from '../lib/chat-thread.ts';
+import { isGuest } from '../lib/guest.ts';
+import { sampleHome } from '../lib/samples.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,14 +18,16 @@ export default async function Page() {
   await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
   const onePage = process.env.ITINERA_ONE_PAGE === 'true';
-  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports };
+  // DEMO-1 (#111): a guest gets the sample trips on Home and a page without the test-time lines.
+  const guest = isGuest(chatUser((await headers()).get('cookie')));
+  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}) };
   return (
     <div className="page">
       {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). Backlog 3:
           and the page's height (the footer waits below the fold), so nothing moves as the trip lands; on a first visit
           (no look kept yet) the same for the look picker drawn with the first page. */}
-      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)){document.body.classList.add('opopen');if(innerWidth>=1100)document.body.classList.add('opdock')}else{try{if(!localStorage.getItem('itinera.theme'))document.body.classList.add('opfirst')}catch(e){}}" }} /> : null}
-      {sources.sample ? (
+      {onePage ? <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)){document.body.classList.add('opopen');if(innerWidth>=1100)document.body.classList.add('opdock')}else{try{if(!localStorage.getItem('itinera.theme'))document.body.classList.add('opfirst')}catch(e){}}".replace(guest ? /else\{.*$/ : /^$/, '') }} /> : null}
+      {guest && !sources.sample ? null : sources.sample ? (
         <p className="samplebar"><b>Sample data</b> · live search is off · prices are not real · links go to placeholder sample sites</p>
       ) : (
         <p className="samplebar"><span className="sbl">Prices come from the provider on each row, with their age · confirm the final price with the provider</span><span className="sbs">Prices from each provider · confirm before paying</span></p>

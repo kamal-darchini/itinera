@@ -65,8 +65,23 @@ export function parseLogins(text: string | undefined | null): Map<string, Passwo
     const i = line.indexOf(':');
     if (i <= 0) continue;
     const user = normalizeUser(line.slice(0, i));
-    const h = parseHash(line.slice(i + 1));
+    // DEMO-1 (#111): words after the hash are flags (`guest`, lib/guest.ts); the hash is the first word.
+    const h = parseHash(line.slice(i + 1).trim().split(/\s+/)[0] || '');
     if (USERNAME_RE.test(user) && h) out.set(user, h);
+  }
+  return out;
+}
+
+/** DEMO-1 (#111): the guest usernames in the sign-in lines (a line whose hash is followed by the word `guest`). */
+export function guestsOf(text: string | undefined | null): Set<string> {
+  const out = new Set<string>();
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const i = line.indexOf(':');
+    if (i <= 0) continue;
+    const user = normalizeUser(line.slice(0, i));
+    if (USERNAME_RE.test(user) && line.slice(i + 1).trim().split(/\s+/).slice(1).includes('guest')) out.add(user);
   }
   return out;
 }
@@ -130,7 +145,7 @@ export function readCookie(header: string | null | undefined, name = SESSION_COO
   return null;
 }
 
-export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string };
+export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string; guests: Set<string> };
 
 let cached: { src: string; cfg: AuthConfig } | null = null;
 /** What the env says: off (local only), closed (not set up) or on. Parsed once per env value. */
@@ -140,7 +155,7 @@ export function authConfig(env: Env = process.env): AuthConfig {
   if (cached && cached.src === src) return cached.cfg;
   const logins = parseLogins(env.ITINERA_LOGINS);
   const key = (env.ITINERA_SESSION_KEY || '').trim();
-  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key } : { mode: 'closed' };
+  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key, guests: guestsOf(env.ITINERA_LOGINS) } : { mode: 'closed' };
   cached = { src, cfg };
   return cfg;
 }

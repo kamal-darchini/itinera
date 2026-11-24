@@ -6,6 +6,7 @@
 
 import { serverDeps, todayFrom } from '../../../lib/server.ts';
 import { askItinera } from '../../../lib/ask/loop.ts';
+import { chatUser } from '../../../lib/chat-thread.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
   try { body = await req.json(); } catch { return Response.json({ reason: 'bad_request' }, { status: 400 }); }
   try {
     const deps = await serverDeps();
-    const r = await askItinera({ ...body, today: todayFrom(body?.today) }, deps);
+    const r = await askItinera({ ...body, today: todayFrom(body?.today) }, { ...deps, user: chatUser(req.headers.get('cookie')) }); // DEMO-1: a guest's own caps
     return Response.json(r.body, { status: r.status, headers: { 'cache-control': 'no-store' } });
   } catch (e: any) {
     console.error('ask failed', e?.message);

@@ -54,6 +54,7 @@ import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from 
 import { recheckMissing, recheckMayAdd, withRecheckLinks } from './flight-recheck.ts';
 import { limiter } from './concurrency.ts';
 import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './versions.ts';
+import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -228,7 +229,7 @@ async function nearbyAfterResult(result: any, brief: any, d: { sources: Sources;
 // onRun (north-star #6): told the run id once the run is in the store, so the page can resume by id.
 // version / lazy (compare plans, #97): a version of the trip `version.trip`, checked against the version limits
 // (lib/versions.ts), its AI layout and arrangement left for when it is first opened (layoutLater).
-type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any; onRun?: (runId: string) => void; version?: VersionAsk | null; lazy?: boolean };
+type SearchOpts = { relaxations?: string[]; intakeId?: string; layout?: 'ai'; fresh?: boolean; compareTo?: string | null; pick?: any; onRun?: (runId: string) => void; version?: VersionAsk | null; lazy?: boolean; user?: string | null };
 
 /** The sources in the cache key: a sample result never answers a live search, nor one source another's. */
 export function sourcesTag(s: Sources): string {
@@ -326,14 +327,22 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       return;
     }
   }
+  // DEMO-1 (#111): a guest's own caps (5 searches, 2 of them versions, a day); a saved answer above is free.
+  const guestSearch = await guestTake(store, opts.user, 'searches', now());
+  if (!guestSearch.ok) { emit({ type: 'blocked', reason: 'guest_cap', message: GUEST_TEXT.searches }); return; }
+  const guestVersion = opts.version ? await guestTake(store, opts.user, 'versions', now()) : { ok: true, key: null };
+  if (!guestVersion.ok) { await guestGive(store, guestSearch.key); emit({ type: 'blocked', reason: 'guest_cap', message: GUEST_TEXT.versions }); return; }
+  const giveGuest = async () => { await guestGive(store, guestSearch.key); await guestGive(store, guestVersion.key); };
   // Compare plans (#97): a version that really searches counts against ITINERA_VERSIONS_PER_DAY (a saved answer doesn't).
   const versionDay = opts.version ? await countVersion(store, settings, now()) : null;
   if (versionDay && !versionDay.ok) {
+    await giveGuest();
     emit({ type: 'blocked', reason: 'version_day_cap', message: VERSION_TEXT.day_cap });
     return;
   }
   const gate = await budget.startSearch();
   if (!gate.ok) {
+    await giveGuest();
     if (versionDay) await store.increment(versionDay.key, -1).catch(() => 0); // nothing searched: the version isn't counted
     emit({ type: 'blocked', reason: gate.reason!, message: BLOCKED_TEXT[gate.reason!] || 'Searches are paused.' });
     return;

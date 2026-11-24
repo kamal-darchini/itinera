@@ -907,7 +907,7 @@ export function flightSummaryLines(flight, airports) {
 }
 
 /** Shown instead of a link on a stay kept in test mode (ITINERA_ALLOW_UNLINKED_STAYS). */
-export const NO_LINK_TEST_TEXT = 'No booking link (test mode)';
+export const NO_LINK_TEST_TEXT = 'No booking link: book with the hotel directly'; // DEMO-1: no test-time words on the live site
 
 export const R13_LABEL = 'Flight + stay, combined by Itinera — booked separately with each provider';
 export const BOOK_NOTE = 'Booked separately with each provider. Confirm the final price on their site; Itinera never takes payment.';
@@ -1078,7 +1078,7 @@ export function howWePicked(result, brief) {
       : t.startsWith('unstated:') ? `No stay confirms ${wishConfirm(t.slice(9))}, so we included stays that don't say.` // R53 (E4)
       : t.startsWith('must_haves:') ? `${capFirst(wishName(t.slice(11)))} if possible was relaxed: no stay has it.`
       : `${TOGGLE_NAMES[t] || t} if possible was relaxed.`}`).join('')
-      + (result.unlinked_test_mode ? ' Test mode: stays without a booking link are kept (the "no link" check is off for stays).' : ''),
+      + (result.unlinked_test_mode ? ' Stays without a booking link are kept: book those with the hotel directly.' : ''),
   };
 }
 

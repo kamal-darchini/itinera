@@ -9,6 +9,7 @@
 
 import { packJson, snapshotResult } from './trip.ts';
 import type { Store } from './store/types.ts';
+import { samplePicks } from './samples.ts';
 
 const RUN_RE = /^[0-9a-f-]{36}$/;
 const ID_RE = /^[A-Za-z0-9_:.\-|+]{1,160}$/;
@@ -39,7 +40,8 @@ export async function readPicks(store: Store, user: string | null, run: string):
   try {
     const snap = await store.getResult(recKey(run, user));
     const rec = snap ? snapshotResult(snap) : null;
-    if (!rec) return { status: 200, body: { run, picks: null, at: 0 } };
+    // DEMO-1 (#111): a sample trip opens with its filled plan for anyone who hasn't picked on it.
+    if (!rec) return { status: 200, body: { run, picks: samplePicks(run), at: 0 } };
     if (rec.owner !== user || rec.run !== run) return { status: 403, body: { reason: 'not_yours' } };
     return { status: 200, body: { run, picks: cleanPicks(rec.picks), at: Number(rec.at) || 0 } };
   } catch (e: any) {

@@ -1875,6 +1875,7 @@ function rateState() {
 function rateCardSlot() {
   const plans = (S.result && S.result.plans) || [];
   const st = rateState();
+  if (guestDemo()) return ''; // DEMO-1: rating is a test-time tool, not for a guest
   if (!rateVisible(st, { runId: S.runId, ratingOpen: S.ratingOpen, canRate: Boolean(BACKEND && BACKEND.rate), plans })) return '';
   return rateCardHtml(st, plans.map((p) => ({ key: p.key, label: p.label })));
 }
@@ -2535,7 +2536,7 @@ function mapSnapHtml(card, size) {
     <span class="msin" style="width:${w}px;height:${h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
     ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
     <span class="mpin" style="left:${mm.pin.x}px;top:${mm.pin.y}px"></span></span>
-    <small class="mattr">© OpenStreetMap</small>
+    <small class="mattr">© OpenStreetMap contributors</small>
   </a>`;
 }
 
@@ -3444,7 +3445,7 @@ function hotelMapBoxHtml(name, entries, size) {
     <span class="hmin" style="width:${mm.w}px;height:${mm.h}px">${mm.tiles.map((t) => `<img class="mtile" src="${esc(t.url)}" alt="" width="256" height="256" loading="lazy" decoding="async" referrerpolicy="strict-origin-when-cross-origin" style="left:${t.left}px;top:${t.top}px">`).join('')}
       ${mm.anchor ? `<span class="manc" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px"></span><span class="manl" style="left:${mm.anchor.x}px;top:${mm.anchor.y}px">${esc(mm.anchor.name)}</span>` : ''}
       ${items}</span>
-    <small class="mattr">© OpenStreetMap</small>
+    <small class="mattr">© OpenStreetMap contributors</small>
   </div>`;
 }
 
@@ -5626,14 +5627,20 @@ function renderHow() {
   </div>`;
 }
 
+/** DEMO-1 (#111): "How it's built", one screen: the agent loop, the guardrails, the data, the cost, who built it. */
+export const ABOUT_BLOCKS = [
+  ['The agent loop', 'Each message goes to a language model with a set of tools: read the trip, search, compare versions, find places, and press any control on the page, the same ones you can. Anything that costs money, like a search or a fare check, waits for your yes. It runs on Claude today; the loop itself is model-agnostic.'],
+  ['Guardrails', 'Every number on screen comes from data, never from the model. Code checks that each action the model claims really happened, and that what it says about your trip matches the page. Places it suggests must be real, with an airport in reach. Daily caps bound searches, messages and spend.'],
+  ['Real data', 'Flights from Ignav (live fares) and Travelpayouts (cached fares). Hotels from LiteAPI (live rates). Maps from OpenStreetMap. Each price shows its source and when it was checked; you book each part with its provider.'],
+  ['Cost per trip', 'A planned trip costs a few cents: about a tenth of a cent per chat message, a fraction of a cent to read the trip and lay out the page, and about half a cent of flight calls for a two-city search. Hotel rates have no per-call fee.'],
+  ['Who built it', 'Built by Kamal with a team of AI agents: a project lead, engineers, a product manager and a designer, each an agent, with Kamal deciding what ships.'],
+];
 function renderAbout() {
-  app().innerHTML = `<div class="static">
-    <h2 tabindex="-1">About</h2>
-    <p>Itinera is a travel concierge that brings back up to three plans worth booking, lowest price first, and shows exactly why each one made the cut.</p>
-    <p>${BACKEND.sample
-      ? 'This version runs on hand-made sample data for three routes, to prove the flow and the curation rules. Nothing is booked or paid here, and links go to placeholder sample sites.'
-      : 'Flights and stays come from the providers named on each row; each price shows its source and age. Nothing is booked or paid here: each part is booked with its provider.'}</p>
-    <p>Prices and availability aren't guaranteed. Confirm the final price with each provider.</p>
+  app().innerHTML = `<div class="static about">
+    <h2 tabindex="-1">How Itinera is built</h2>
+    <p class="lede">An AI agent plans the trip with you. Code keeps it honest.</p>
+    <div class="aboutgrid">${ABOUT_BLOCKS.map(([h, t]) => `<section><h4>${esc(h)}</h4><p>${esc(t)}</p></section>`).join('')}</div>
+    <p class="small">${BACKEND.sample ? 'This copy runs on sample data: nothing is live, booked or paid. ' : 'Nothing is booked or paid here. '}Prices and availability aren't guaranteed; confirm the final price with each provider.</p>
   </div>`;
 }
 
@@ -5672,6 +5679,7 @@ const OP = {
   seenSeed: null, // UX-3 (H13): { run, steps } the next run's seen steps start from (a new search: Flights + the hotels it kept)
   homeNote: '', // UX-2 (M5): the trip just left, said once on the first page ("Your Lisbon trip is saved in Your trips")
   prev: null, // the trip "start over" left (decision #93): "go back to my results" and Back bring it back as it was
+  home: null, // DEMO-1: their home city once confirmed or said ({ city, name }, kept per user in prefs): never asked again
   themePicked: false, // round 6: a look picked in this tab since it opened (the store's answer then never overrides it)
   gen: 0, // Home: bumped by every fresh start, so a reading still on its way can't bring the trip back
   left: null, // Home during a search: { token } of the search left running (it joins Your trips when done)
@@ -5701,6 +5709,15 @@ const opById = (id) => document.getElementById(id);
 const opSecEl = (id) => opById(`sec-${id}`);
 const OP_ARR_KEY = (k) => `itinera.op.arr.${k || 'home'}`;
 
+/** DEMO-1 (#111): a guest's sample trips (stored real runs, 0 calls to open): Home's quiet "Or try a sample" line. */
+const guestDemo = () => (DATA && DATA.demo && DATA.demo.guest === true ? DATA.demo : null);
+function opSampleHtml() {
+  const d = guestDemo();
+  if (!d || !d.trip) return '';
+  const ideas = d.ideas ? ` <span aria-hidden="true">·</span> <button type="button" class="ul" id="dsSample">${esc(OP_COPY.sampleIdeas)}</button>` : '';
+  return `<p class="opsample" id="opSample">${esc(OP_COPY.sampleLead)} <a class="ul" href="#/trip/${esc(d.trip.id)}">${esc(OP_COPY.sampleTrip)}</a>${ideas} <span class="opsamplec">${esc(d.trip.checked)}</span></p>`;
+}
+
 /** The one page's shell inside #app, drawn once and kept across every state (AC-N2). */
 function opShell() {
   const root = document.getElementById('app');
@@ -5708,7 +5725,7 @@ function opShell() {
   root.innerHTML = `<div class="op" id="op" data-state="empty">
     <section class="ophero" id="opHero" data-sec="hero">
       <h1 tabindex="-1">${esc(OP_COPY.headline)} <span>${esc(OP_COPY.headlineSub)}</span></h1>
-      <p class="lede">${esc(OP_COPY.lede)}</p>
+      <p class="lede">${esc(OP_COPY.lede)}</p>${opSampleHtml()}
       <p class="ophomenote" id="opHomeNote" hidden></p>
       <div class="opheroslot" id="opHeroSlot"></div>
     </section>
@@ -6030,11 +6047,12 @@ async function opLoadTheme() {
   if (id) opApplyTheme(id);
   // Polish #10: on a first visit the picker is drawn with the page (not after the store answers), so nothing
   // below it jumps; if the store already knows this traveler's theme, it applies and the picker goes.
-  const asked = !id && !S.result;
+  const asked = !id && !S.result && !guestDemo(); // DEMO-1: a guest's first screen is the trip box, not a look picker
   if (asked) { opApplyTheme('classic'); askSay(OP_WELCOME, { widget: 'theme' }); }
   OP.themePicked = false;
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
+  if (saved && saved.home) opSetHome(saved.home, false); // DEMO-1: the stored home, whatever the theme does
   if (OP.themePicked) return; // round 6: a look picked while the store answered wins (nothing stale applied or saved)
   if (saved && saved.theme) {
     opApplyTheme(saved.theme);
@@ -6084,6 +6102,11 @@ async function opStartTrip(text, ready = true, places = []) {
   const one = places.length === 1 && DATA.places.cities[places[0]] ? places[0] : '';
   if (one && S.brief && (S.brief.destination?.value !== one || (S.brief.extra_destinations || []).length || (S.brief.cities || []).length > 1)) {
     try { S.brief = setBriefField(S.brief, 'destination', one, DATA.places); } catch { /* the reading stands */ }
+  }
+  // DEMO-1: no origin in their words (and none we couldn't place): their stored home is where they fly from.
+  const home = opHomeKept();
+  if (home && S.brief && S.brief.origin && !S.brief.origin.value && !(S.brief.unknown_places || []).some((u) => u.role === 'origin') && DATA.places.cities[home.city]) {
+    try { S.brief = setBriefField(S.brief, 'origin', home.city, DATA.places); } catch { /* the question asks */ }
   }
   OP.reading = false;
   askWaiting('');
@@ -8823,6 +8846,7 @@ export function opAskHooks() {
     act: opAct,
     plan: opPlanFromChat,
     discover: dsTake, // DISCOVER-1: ideas for their words, on the board
+    home: (a) => opSetHome(a, false), // DEMO-1: the home they confirmed or said (the server kept it)
     share(as) {
       if (as === 'print') { if (OP.chosen) { try { window.print(); } catch { /* the Share menu still prints */ } } return ''; }
       if (as === 'calendar') { if (OP.chosen) takeAway({ dataset: { ics: OP.chosen } }); return ''; }
@@ -8840,8 +8864,25 @@ export function opAskHooks() {
 const DS = { ideas: null, board: false };
 const DS_TAB_KEY = 'itinera.ideas.on';
 
-/** Where their last trip flew from: the next discovery assumes it, and asks ("From Seattle?"). */
+/** DEMO-1: their home, from the store or the chat (home_city); kept in this browser too. keep: also saved (the server already did for the chat). */
+const OP_HOME_KEY = 'itinera.home';
+function opSetHome(h, keep) {
+  if (!h || typeof h !== 'object' || !/^[a-z0-9_]{2,40}$/.test(String(h.city || ''))) return;
+  OP.home = { city: h.city, name: typeof h.name === 'string' && h.name ? h.name.slice(0, 60) : cityName(h.city) };
+  try { localStorage.setItem(OP_HOME_KEY, JSON.stringify(OP.home)); } catch { /* the tab keeps it */ }
+  if (keep && BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ home: OP.home })).catch(() => {});
+  if (DS.ideas && DS.ideas.from && DS.ideas.from.key === OP.home.city && !DS.ideas.from.said) { DS.ideas = { ...DS.ideas, from: { ...DS.ideas.from, said: true } }; dsKeep(); dsDraw(); }
+}
+function opHomeKept() {
+  if (OP.home) return OP.home;
+  try { const h = JSON.parse(localStorage.getItem(OP_HOME_KEY) || 'null'); if (h && /^[a-z0-9_]{2,40}$/.test(String(h.city || ''))) OP.home = { city: h.city, name: String(h.name || h.city).slice(0, 60) }; } catch { /* none kept */ }
+  return OP.home;
+}
+
+/** Where they fly from: their stored home (never asked), else their last trip's (the next discovery assumes it, and asks "From Seattle?"). */
 function dsHome() {
+  const kept = opHomeKept();
+  if (kept) return { city: kept.city, name: kept.name, saved: true };
   try {
     for (const t of readTrips(myTripsStore())) {
       if (t.ideas) continue;
@@ -8917,9 +8958,11 @@ function dsPick(id, o = {}) {
 }
 
 function dsOnClick(e) {
-  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, #dsHint, [data-dopen]') : null;
+  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, #dsHint, [data-dopen], #dsSample') : null;
   if (!el) return;
   e.preventDefault();
+  // DEMO-1: the sample board (a recorded discovery), side by side, 0 calls.
+  if (el.id === 'dsSample') { const d = guestDemo(); const ideas = d && d.ideas ? cleanIdeas(d.ideas) : null; if (!ideas) return; opStartOver({ quiet: true }); DS.ideas = ideas; DS.board = ideas.cards.length > 1; dsKeep(); dsDraw(); announce(`Sample ideas: ${ideas.cards.map((c) => c.name).join(', ')}.`); return; }
   // Your trips: the ideas open on a fresh first page (a trip being planned stays in Your trips), 0 calls.
   if (el.dataset.dopen) { const id = el.dataset.dopen; opStartOver({ quiet: true }); if (dsOpenKept(id)) dsDraw(); return; }
   if (el.dataset.dpick) { dsPick(el.dataset.dpick); return; }

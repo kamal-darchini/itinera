@@ -11,6 +11,8 @@
 
 import type { Store } from './store/types.ts';
 import { packJson, snapshotResult } from './trip.ts';
+import { isGuest } from './guest.ts';
+import { sampleStars } from './samples.ts';
 
 export type Star = { city: string; hotel_id: string; name: string; stars?: number; area?: string; at: number };
 export const STARS_MAX = 100;
@@ -36,6 +38,8 @@ export function cleanStar(s: any, now = Date.now()): Star | null {
 export async function readStars(store: Store, user: string): Promise<Star[]> {
   try {
     const snap = await store.getResult(key(user));
+    // DEMO-1 (#111): a guest with no stars of their own starts from the sample trip's (kept as theirs once they change one).
+    if (!snap && isGuest(user)) return sampleStars();
     const raw = snap ? snapshotResult(snap) : null;
     return Array.isArray(raw && raw.stars) ? raw.stars.map((x: any) => cleanStar(x)).filter(Boolean) as Star[] : [];
   } catch { return []; }

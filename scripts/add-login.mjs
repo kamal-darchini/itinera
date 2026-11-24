@@ -11,6 +11,11 @@
 // With a file of existing lines, it prints those lines (minus any old line for the same
 // name, so this also changes a password) and then the new one. The password itself is
 // never printed, written or logged; only its scrypt hash is.
+//
+// DEMO-1 (#111): --guest makes a guest login (its line ends in " guest"): small daily caps of its own
+// (lib/guest.ts) and the sample trips on Home. Without it, a normal login as before.
+//
+//   node scripts/add-login.mjs --guest <(gcloud secrets versions access latest --secret itinera-logins --project itinera-514907) | …
 
 import fs from 'node:fs';
 import { hashPassword, normalizeUser, USERNAME_RE } from '../lib/auth.ts';
@@ -60,7 +65,9 @@ function ask(prompt, hidden) {
 }
 
 async function main() {
-  const file = process.argv[2];
+  const args = process.argv.slice(2);
+  const guest = args.includes('--guest');
+  const file = args.find((a) => a !== '--guest');
   const existing = file ? fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
 
   const user = normalizeUser(await ask('Username (lowercase letters, digits, . _ -): ', false));
@@ -71,9 +78,9 @@ async function main() {
   if (pw !== again) throw new Error("The two passwords didn't match. Nothing was printed.");
 
   const kept = existing.filter((l) => normalizeUser(l.slice(0, l.indexOf(':'))) !== user);
-  const lines = [...kept, `${user}:${await hashPassword(pw)}`];
+  const lines = [...kept, `${user}:${await hashPassword(pw)}${guest ? ' guest' : ''}`];
   process.stdout.write(lines.join('\n') + '\n');
-  say(`Done: ${lines.length} sign-in line${lines.length === 1 ? '' : 's'} (${user} ${kept.length < existing.length ? 'replaced' : 'added'}).\n`);
+  say(`Done: ${lines.length} sign-in line${lines.length === 1 ? '' : 's'} (${user}${guest ? ', a guest' : ''} ${kept.length < existing.length ? 'replaced' : 'added'}).\n`);
 }
 
 main().catch((e) => { say(`${e.message}\n`); process.exit(1); });

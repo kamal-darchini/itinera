@@ -11,6 +11,7 @@ import { Budget } from './cost.ts';
 import { chooseSources } from './providers/index.ts';
 import type { FetchLike } from './http.ts';
 import { loadLearned } from './places-learned.ts';
+import { ensureSamples } from './samples.ts';
 
 export const DATA = { config, places, airports, offers } as any;
 
@@ -19,6 +20,7 @@ export async function serverDeps() {
   const store = await getStore(settings);
   const budget = new Budget(settings, store);
   await loadLearned(store, DATA); // any city (Kamal, 2026-11-21): the cities Claude looked up before
+  await ensureSamples(store); // DEMO-1 (#111): the sample trips, stored once per instance
   return { settings, store, budget, sources: chooseSources(settings), fetch: globalThis.fetch as unknown as FetchLike, data: DATA };
 }
 

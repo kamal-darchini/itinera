@@ -46,7 +46,7 @@ test('#73 map: Web Mercator matches a known tile (Lisbon, zoom 15)', () => {
 test('#73 map: shown on the hotel card and in the pop-up, links to Google Maps, credits OpenStreetMap, calm greys in both themes', () => {
   assert.match(app, /\$\{mapSnapHtml\(card, 'card'(, deferMap)?\)\}/); // #75: shelf cards defer their tiles
   assert.match(app, /mapSnapHtml\(row, 'dialog'\)/);
-  assert.match(app, /<small class="mattr">© OpenStreetMap<\/small>/);
+  assert.match(app, /<small class="mattr">© OpenStreetMap contributors<\/small>/);
   assert.match(app, /class="msnap msnap-\$\{size\}" href="\$\{esc\(card\.maps\)\}" target="_blank" rel="noopener" aria-label=/);
   assert.match(css, /\.mtile\{[^}]*filter:grayscale\(1\)/);
   assert.match(css, /:root\[data-theme="dark"\] \.mtile\{filter:invert\(1\)/);

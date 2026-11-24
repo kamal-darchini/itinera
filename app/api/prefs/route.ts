@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   const prefs = cleanPrefs(body);
   if (!prefs) return Response.json({ reason: 'bad_request' }, { status: 400 });
   const { store } = await serverDeps();
-  try { await writePrefs(store, user, prefs); } catch { return Response.json({ reason: 'store' }, { status: 503 }); }
-  return Response.json(prefs);
+  let all;
+  try { all = await writePrefs(store, user, prefs); } catch { return Response.json({ reason: 'store' }, { status: 503 }); }
+  return Response.json(all);
 }

@@ -212,6 +212,7 @@ function onePageTools() {
         ready_to_search: { type: 'boolean', description: 'true when they ask for it ("plan a week in…", "find flights", "let\'s do it", a whole trip); false only while they are still deciding ("maybe", "thinking about").' },
         places: { type: 'array', items: { type: 'string' }, description: 'Where it goes, as you understood: 1 town or 2 in order ("Funchal, Portugal"); [] = not chosen.' },
         new_trip: { type: 'boolean', description: 'A trip is being checked; they want a different one.' },
+        home_city: str('Their home, only when they confirm or state it ("yes, from Seattle", "I moved to Denver"); "" otherwise (a one-trip origin isn\'t).'),
       }),
     },
     {
@@ -264,6 +265,7 @@ function onePageTools() {
         words: str('What they want, their words.'),
         from_city: str('Where from (theirs, else home_from_last_trip).'),
         from_said: { type: 'boolean', description: 'false = home_from_last_trip, assumed.' },
+        home_city: str('Their home, only when they confirm or state it ("yes, from Seattle", "I moved to Denver"); "" otherwise (a one-trip origin isn\'t).'),
         month: str('YYYY-MM or "".'),
         start: str('YYYY-MM-DD or "".'),
         end: str('YYYY-MM-DD or "".'),
@@ -369,7 +371,7 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '12. Where cards sit is arrange (card_grids): "put the nonstops first" = a nonstop group, cards []; "only the 5★ hotels" (or "… big") = basis five, rest fold (cards are always one size: if they ask for bigger cards, say so plainly; the order and the folds are what you can change); "group the hotels by neighbourhood" = up to 3 groups (basis any), each titled with the neighbourhood their addresses are in; on Your plan "move the Porto hotel above the flights" = scope plan, move stay-porto, before flight. Fewer options by a fact is filter_current_results.',
       '13. "What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add (beside this trip); "change it to…", "make it…" = propose_brief_change (replaces it); unclear: add. Another place (a city, the pair, where they fly from), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place (asks "Compare X with your Y trip, or replace it?"). The tools look up any city; never turn a place down without one. The chat is how the trip changes: never point to another control or page for it. Work the dates out from brief.dates; a follow-up while versions wait for a yes joins them (keep_waiting). "Side by side", "which is cheaper?" = versions board, then the trade-off in 1-2 sentences from versions; "go with the earlier dates", "back to my trip" = choose; "drop the week after" = remove; "close" = close.',
       '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.',
-      '15. A wish with no place ("somewhere warm, quiet") = discover; ask first only what you judge missing; home_from_last_trip is assumed, checked ("From Seattle?"). Then the trade-off in 1-2 sentences. A pick = plan_trip, places [it], agreed: when, length, who, from.',
+      '15. A wish with no place ("somewhere warm, quiet") = discover; ask first only what you judge missing; a stored home is used as is (never asked); else home_from_last_trip is assumed, checked ("From Seattle?"). Then the trade-off in 1-2 sentences. A pick = plan_trip, places [it], agreed: when, length, who, from.',
       `16. ${TRIP_LIMITS} Facts: a trip outside them (brief.cant_plan_yet) is explained in your words, never searched.`);
   }
   return lines.join('\n');

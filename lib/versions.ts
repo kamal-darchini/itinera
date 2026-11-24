@@ -20,6 +20,7 @@ import { packJson, snapshotResult } from './trip.ts';
 import { dayKey } from './cost.ts';
 import type { Store } from './store/types.ts';
 import type { Settings } from './settings.ts';
+import { sampleVersions } from './samples.ts';
 
 export const VERSIONS_PER_TRIP = 4;
 /** One typed yes covers a named batch of up to 3 new versions. */
@@ -95,6 +96,8 @@ export async function readVersions(store: Store, user: string | null, trip: stri
     console.warn(`[versions ${trip}] read failed: ${e?.message || e}`);
     return { status: 503, body: { reason: 'store' } };
   }
+  // DEMO-1 (#111): a sample trip's versions for anyone who has none of their own (their changes are then theirs).
+  if (!rec) { const s = sampleVersions(trip); rec = s ? { ...s, owner: user } : null; }
   if (!rec) return { status: 200, body: { trip, chosen: null, versions: [], at: 0 } };
   // The record is keyed by its owner; this is the second check, in code.
   if (rec.owner !== user || rec.trip !== trip) return { status: 403, body: { reason: 'not_yours' } };

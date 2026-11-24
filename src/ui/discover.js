@@ -123,7 +123,7 @@ export function homeIdeas(was, raw) {
 // ---- HTML (esc from the page) ----------------------------------------------------------------------
 function dsHeadHtml(ideas, esc, board) {
   return `<div class="vbhead dshead"><h2 class="vbttl" id="dsTitle" tabindex="-1">${esc(IDEAS_COPY.title)} <span class="ash">· ${esc(ideas.words)}</span></h2>`
-    + `<p class="dsfrom small">${esc(fromLine(ideas))} <button type="button" class="ul" id="dsFrom">${esc(IDEAS_COPY.change)}</button></p>`
+    + `<p class="dsfrom small">${esc(fromLine(ideas))} · <button type="button" class="ul" id="dsFrom">${esc(IDEAS_COPY.change)}</button></p>`
     + `<button type="button" class="vbtn" id="${board ? 'dsClose' : 'dsBoard'}" aria-expanded="${board}">${esc(board ? IDEAS_COPY.close : IDEAS_COPY.board)}</button></div>`;
 }
 

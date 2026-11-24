@@ -13,7 +13,11 @@
 export const OP_COPY = {
   headline: 'Where to next?',
   headlineSub: 'Just describe it.',
-  lede: 'We check flights and hotels and show you the best few first.',
+  // DEMO-1: one line that says what Itinera is, for someone who has never heard of it.
+  lede: 'Itinera is an AI travel planner. Tell it your trip; it checks real flights and hotels and shows you the best few.',
+  sampleLead: 'Or try a sample:',
+  sampleTrip: 'Lisbon + Porto in late February',
+  sampleIdeas: 'Somewhere warm in February',
   heroPlaceholder: 'From Seattle, a week in Lisbon in early October with my wife. Around $4k all in…',
   placeholder: 'Say it in your words…',
   reading: 'Reading your trip…',

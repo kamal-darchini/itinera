@@ -37,6 +37,7 @@ import { HttpError, isRetryable } from '../http.ts';
 import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
+import { guestTake, guestGive, guestLeft } from '../guest.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
@@ -54,6 +55,8 @@ export type AskDeps = {
   data: { places: any; airports: any; config: any; offers?: any };
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
+  /** DEMO-1 (#111): the signed-in user; a guest has its own daily caps (lib/guest.ts). */
+  user?: string | null;
 };
 export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; same_round?: boolean };
 export type AskAnswer = { status: number; body: any; log: AskLog };
@@ -225,11 +228,15 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const day = dayKey(new Date(now()));
   const counted = quick ? { ok: true } : await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
   if (!counted.ok) return refuse(429, 'ask_limit', log);
+  // DEMO-1 (#111): a guest's own message cap (60 a day); refused, the global count is given back.
+  const guestAsk = quick ? { ok: true, key: null } : await guestTake(deps.store, deps.user, 'ask', now(), deps.env || process.env);
+  if (!guestAsk.ok) { await deps.store.increment(`ask_${day}`, -1).catch(() => 0); return refuse(429, 'ask_limit', log); }
 
   const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
-  const searchesLeft = Math.max(0, s.limits.searchesPerDay - searchesUsed);
+  const guestEnv = deps.env || process.env;
+  const searchesLeft = Math.min(Math.max(0, s.limits.searchesPerDay - searchesUsed), await guestLeft(deps.store, deps.user, 'searches', now(), guestEnv));
   // Compare plans (#97): version searches left today (read only), for the versions tool and its proposal line.
-  const versionsLeftToday = onePage ? await versionsLeft(deps.store, s, now()) : undefined;
+  const versionsLeftToday = onePage ? Math.min(await versionsLeft(deps.store, s, now()), await guestLeft(deps.store, deps.user, 'versions', now(), guestEnv)) : undefined;
   const picked = cleanPicked(input.picked);
   const subject = input.subject && typeof input.subject === 'object' && typeof input.subject.id === 'string' && (ASK_CITE_KINDS as readonly string[]).includes(input.subject.kind)
     ? { kind: input.subject.kind, id: input.subject.id.slice(0, 80) } : null;
@@ -254,6 +261,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, versionsLeft: versionsLeftToday, waitingVersions: waiting, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
+    ...(deps.user ? { user: deps.user, env: guestEnv } : {}),
     ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
   };
   if (quick) return calendarAnswer(input, ctx, log, deps, now, started);
@@ -406,6 +414,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     if (why === 'error') console.warn(`[ask] error: ${String(e?.message || e).slice(0, 200)}`);
     if ((why === 'llm_cap' || why === 'paused') && log.rounds === 1) {
       await deps.store.increment(`ask_${day}`, -1).catch(() => 0); // no call was made: the message doesn't count
+      await guestGive(deps.store, guestAsk.key);
       log.ms = now() - started;
       return refuse(why === 'paused' ? 503 : 429, why, log);
     }

@@ -19,6 +19,8 @@ import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, knownCity, type Learned } from '../places-learned.ts';
+import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
+import { writePrefs } from '../prefs.ts';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
@@ -66,7 +68,9 @@ export type AskAction =
   // not priced yet, only after their typed yes: run_search; free when every one is priced). legs [] on 1 city.
   | { type: 'cabin'; what: string; cabin: string; legs: string[]; mode?: 'show' | 'compare' | 'version'; proposal_id?: string }
   // DISCOVER-1: places suggested for their words, as versions on the board (free; a pick fills the brief).
-  | { type: 'discover'; what: string; ideas: any };
+  | { type: 'discover'; what: string; ideas: any }
+  // DEMO-1: their home airport city, once they confirm or state it (kept per user in prefs; free).
+  | { type: 'home'; what: string; city: string; name: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem; retry?: boolean };
 /** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
@@ -126,6 +130,9 @@ export type ToolCtx = {
   data: { places: any; airports: any; config: any; offers?: any };
   settings: Settings; budget: Budget; store: Store; fetch: FetchLike; sources: any; now?: () => number;
   searchesLeft: number;
+  /** DEMO-1 (#111): the signed-in user (a guest's discoveries count against its own cap) and the env it is read from. */
+  user?: string | null;
+  env?: Record<string, string | undefined>;
   /** Compare plans (#97): version searches left today (ITINERA_VERSIONS_PER_DAY). */
   versionsLeft?: number;
   /** UX-2 (H6): the versions the previous reply proposed, still waiting for the traveler's yes (a follow-up adds to them). */
@@ -1385,8 +1392,27 @@ export const limitFact = (reason: string) => `${TRIP_LIMITS} This trip has ${LIM
  * GUARD-1 (Kamal: "don't try to control AI a lot"): the model's flow decision stands; code keeps only the hard
  * limits (<= 2 places, a search after the trip questions and their go-ahead) and checks the places are real.
  */
+/**
+ * DEMO-1 (Kamal: "why does the AI keep asking 'From Seattle?'"): the home the model read from their words (#57: it
+ * judges "I moved to Vancouver" = home, "flying from Vancouver this time" = this trip only). A known city is kept per
+ * user (prefs, owner-only) and the page is told; anything else is ignored. Never throws, never a paid call.
+ */
+async function keepHome(c: ToolCtx, input: any): Promise<string | null> {
+  const said = plainText(input && input.home_city, 60);
+  if (!said || !c.user) return null;
+  const city = knownCity(c.data.places, said);
+  if (!city) return null;
+  const name = c.data.places.cities[city]?.name || said;
+  if (c.view && c.view.home && c.view.home.saved && c.view.home.city === city) return name;
+  try { await writePrefs(c.store, c.user, { home: { city, name } }); } catch { return null; }
+  c.actions.push({ type: 'home', what: `Home: ${name}`, city, name });
+  if (c.view) c.view.home = { city, name, saved: true };
+  return name;
+}
+
 async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.plan_trip;
+  await keepHome(c, input);
   const state = c.view ? c.view.state : c.result ? 'results' : c.brief ? 'asking' : 'empty';
   const agreed = typeof input.agreed === 'string' ? input.agreed.replace(/[<>()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   const ready = input.ready_to_search === true;
@@ -1538,12 +1564,14 @@ const plainText = (v: unknown, max: number) => (typeof v === 'string' ? v.replac
  */
 async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.discover;
+  await keepHome(c, input);
   const words = plainText(input.words, 600);
   if (!words && input.from_only !== true) return err('Copy what they want (their words) into words.', label);
   const home = c.view && c.view.home ? c.view.home : null;
   const from = plainText(input.from_city, 60) || (home ? home.name : '');
   if (!from) return err('Ask where they fly from, in one short question; nothing is suggested yet.', label);
-  const fromSaid = input.from_said === true || !home || from.toLowerCase() !== home.name.toLowerCase();
+  // DEMO-1: a stored home is theirs (said once): never asked again.
+  const fromSaid = input.from_said === true || !home || home.saved === true || from.toLowerCase() !== home.name.toLowerCase();
   const shown = c.view && c.view.ideas ? c.view.ideas.names : [];
   const more = input.more === true && shown.length > 0;
   const drop = more && Array.isArray(input.drop) ? input.drop.filter((x: any) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()) : [];
@@ -1573,9 +1601,12 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     return { label, content: { from: home.name, updated: r ? 'travel lines for the same ideas' : 'nothing (the same home)', note: `Noted, from ${home.name}. Say so in a few words; nothing is planned or searched until they pick one of ${ideasNow.names.join(', ')}.` } };
   }
   const at = c.now ? c.now() : Date.now();
+  // DEMO-1 (#111): a guest's discoveries (10 a day); refused, nothing is called.
+  const guestCount = await guestTake(c.store, c.user, 'discover', at, c.env || process.env);
+  if (!guestCount.ok) return err(GUEST_TEXT.discover, label);
   const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10) },
     { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
-  if ('error' in out) return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label);
+  if ('error' in out) { await guestGive(c.store, guestCount.key); return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label); }
   if (out.haiku) c.log.push({ name: 'discover_read', ok: true, paid: 'anthropic' });
   if (out.learned) {
     const was = c.learned || { cities: {}, airports: {} };

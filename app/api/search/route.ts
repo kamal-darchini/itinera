@@ -31,7 +31,8 @@ export async function POST(req: Request) {
     console.warn(`[search] 400 ${e instanceof BadBrief ? e.message : 'bad request'}`);
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }
-  const version = body?.version ? cleanVersionAsk(body.version, chatUser(req.headers.get('cookie'))) : null;
+  const user = chatUser(req.headers.get('cookie'));
+  const version = body?.version ? cleanVersionAsk(body.version, user) : null;
   if (body?.version && !version) return jsonError(400, 'This version can\'t be searched.');
   const known = new Set(deps.data.config.relaxations.map((r: any) => r.id));
   const relaxations = Array.isArray(body?.relaxations) ? body.relaxations.filter((id: unknown) => typeof id === 'string' && known.has(id)).slice(0, 5) : [];
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
   // North-star #6: a ping every 10 s while the run works, and the run id as soon as the run
   // exists, so the page can resume by id if the stream drops (lib/search-stream.ts).
   const stream = searchStream(async (send) => {
-    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => send({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}), ...(version ? { version, lazy: true } : {}) }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
+    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => send({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}), ...(version ? { version, lazy: true } : {}), user }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' } });
 }

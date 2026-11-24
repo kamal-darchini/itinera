@@ -122,7 +122,7 @@ test('map view: the toggle, the compact list (a radiogroup, 96 px rows), then th
   assert.match(h, /class="hmbox hmbox-desk"/);
   assert.match(h, /class="hmbox hmbox-phone"/);
   assert.match(h, /<span class="manl"[^>]*>Chiado<\/span>/);
-  assert.equal((h.match(/<small class="mattr">© OpenStreetMap<\/small>/g) || []).length >= 2, true);
+  assert.equal((h.match(/<small class="mattr">© OpenStreetMap contributors<\/small>/g) || []).length >= 2, true);
   assert.match(h, /<p class="hmfoot"><a class="ext" href="https:\/\/www\.google\.com\/maps\/[^"]+" target="_blank" rel="noopener">Open [^<]+ in Google Maps<\/a><\/p>/);
   assert.ok([...h.matchAll(/<img class="mtile" [^>]*>/g)].every((m) => /loading="lazy"/.test(m[0])), 'tiles load lazily');
   assert.doesNotMatch(h, /undefined|NaN|\[object/);

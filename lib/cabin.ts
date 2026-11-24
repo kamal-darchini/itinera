@@ -32,6 +32,7 @@ import { briefKey, lookup, remember } from './result-cache.ts';
 import { sourcesTag, type SearchDeps } from './orchestrator.ts';
 import { BudgetRefused } from './providers/types.ts';
 import { recordFailure } from './provider-health.ts';
+import { guestTake, GUEST_TEXT } from './guest.ts';
 
 export const CABINS = ['economy', 'premium_economy', 'business', 'first'];
 const NAMES: Record<string, string> = { economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' };
@@ -68,7 +69,7 @@ export async function cabinPriced(deps: { store: SearchDeps['store']; settings: 
 /** How long a tap waits for a run that is still finishing (its AI layout takes up to 15 s). */
 export const CABIN_WAIT_MS = 20_000;
 
-export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: number }): Promise<CabinAnswer> {
+export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: number; user?: string | null }): Promise<CabinAnswer> {
   const now = deps.now || Date.now;
   const runId = typeof body?.run_id === 'string' ? body.run_id : '';
   const cabin = typeof body?.cabin === 'string' ? body.cabin : '';
@@ -122,6 +123,10 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   const pending = inFlight.get(key);
   if (pending) return pending;
   const work = (async (): Promise<CabinAnswer> => {
+    // DEMO-1 (#111): a guest's cabin fare checks (4 a day), counted only on a miss (a kept copy above is free; a
+    // second tap while this one is in flight shares it).
+    const guestCount = await guestTake(deps.store, deps.user, 'cabin', started);
+    if (!guestCount.ok) return refuse(429, 'guest_cap', GUEST_TEXT.cabin);
     const ctx = {
       budget: deps.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, now: started,
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: deps.settings.limits.hotelsPerSearch } as any,

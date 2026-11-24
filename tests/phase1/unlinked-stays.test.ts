@@ -46,11 +46,11 @@ test('Switch on: the same stays are kept; rows and the Book table say "No bookin
   const ctx = { brief, config: data.config, airports: data.airports, now: NOW, sample: false, staysFor: result.staysFor };
   const row = stayTable(result.plans[0], result.plans, ctx).current;
   assert.deepEqual([row.source.link, row.source.no_link], [null, NO_LINK_TEST_TEXT]);
-  assert.equal(NO_LINK_TEST_TEXT, 'No booking link (test mode)');
+  assert.equal(NO_LINK_TEST_TEXT, 'No booking link: book with the hotel directly');
   const book = bookRows(result.plans[0], brief);
   assert.equal(book[0].link?.text, 'Book on Ignav'); // flights keep their links
-  assert.deepEqual([book[1].link, book[1].no_link], [null, 'No booking link (test mode)']);
-  assert.match(howWePicked(result).rules, /Test mode: stays without a booking link are kept/);
+  assert.deepEqual([book[1].link, book[1].no_link], [null, 'No booking link: book with the hotel directly']);
+  assert.match(howWePicked(result).rules, /Stays without a booking link are kept/);
   // Other stay checks still apply: the shared-bathroom and far stays are still dropped.
   const drops = Object.fromEntries(result.dropped.map((d: any) => [`${d.kind}:${d.check}`, d.count]));
   assert.equal(drops['stay:no_link'], undefined);

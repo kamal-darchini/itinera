@@ -283,6 +283,32 @@ export async function discover(q: DiscoverQuery, deps: DiscoverDeps): Promise<Di
   return { cards: cards.map((c, i) => ({ ...c, id: `d${randomUUID().slice(0, 6)}${i}` })), from: { key: fromKey!, name: home.name, airport: home.airport }, dropped, usd, haiku, fare_calls: fareCalls, learned: Object.keys(learned.cities).length ? learned : null };
 }
 
+/**
+ * Live fix (Kamal, rev 00218: "yes, from seattle" started a reading with no place): confirming or changing where
+ * they fly from only updates the ideas. Same home: nothing to do (0 calls). Another home: code's travel lines again
+ * for the same places (cached fares, no Haiku); the why and best time stay as they were.
+ */
+export async function rehome(keys: string[], q: DiscoverQuery, deps: DiscoverDeps): Promise<{ from: { key: string; name: string; airport: string }; cards: Partial<Card>[]; learned: Learned | null } | { error: string }> {
+  let fromKey = knownCity(deps.data.places, q.from);
+  let learned: Learned | null = null;
+  if (!fromKey && q.from && deps.settings.searchEnabled && deps.settings.keys.anthropic) {
+    const l = await learnCities([q.from], { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data, maxNew: 1 });
+    fromKey = l.keys[low(q.from)] || null;
+    if (Object.keys(l.added.cities).length) learned = l.added;
+  }
+  const home = fromKey ? deps.data.places.cities[fromKey] : null;
+  if (!home) return { error: 'no_home' };
+  const from = { key: fromKey!, name: home.name, airport: home.airport };
+  const cards = await Promise.all(keys.filter((k) => deps.data.places.cities[k] && k !== fromKey).map(async (key) => {
+    const city = deps.data.places.cities[key];
+    const airport = deps.data.airports[city.airport];
+    if (!airport) return null;
+    const c = await cardFor({ name: city.name, area: '', country: city.country, kind: 'town', why: '-', best_time: '', month: '' }, key, city, airport, { q, homeCode: home.search_code || home.airport, homeAirport: deps.data.airports[home.airport], deps, onFare: () => {} });
+    return { key, getting_there: c.getting_there, door: c.door, door_estimate: c.door_estimate, flights: c.flights, ...(c.fare_party !== undefined ? { fare_party: c.fare_party } : {}) };
+  }));
+  return { from, cards: cards.filter(Boolean) as Partial<Card>[], learned };
+}
+
 async function cardFor(idea: Idea, key: string, city: any, airport: any, o: { q: DiscoverQuery; homeCode: string; homeAirport: any; deps: DiscoverDeps; onFare: () => void }): Promise<Card> {
   const { q, deps } = o;
   const driveH = driveHours(city, airport);

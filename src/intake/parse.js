@@ -1034,6 +1034,22 @@ export function unsupportedReason(brief) {
 export const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above.';
 
 /**
+ * Live fix (Kamal, rev 00218: the one-size line said "one destination" and "edit the details above", neither true on
+ * the one page): what the trip asks for that we can't plan yet, said for its own reason, with the places as answers.
+ * → { text, choices } (choices: reply buttons, ≤ 3; [] when the answer is a number).
+ */
+export function unsupportedText(brief, places) {
+  const r = brief && brief.unsupported;
+  if (r === 'travelers') return { text: 'Up to 6 travelers in one trip for now. How many are going?', choices: [] };
+  if (r === 'nights') return { text: 'Up to 21 nights per trip for now. How many nights should we plan?', choices: [] };
+  if (r === 'one_way') return { text: 'Round trips only for now. When are you coming back?', choices: [] };
+  const name = (k) => (k && places && places.cities && places.cities[k] ? places.cities[k].name : k);
+  const firsts = Array.isArray(brief && brief.cities) && brief.cities.length ? brief.cities.map((c) => name(c.value)) : [name(brief && brief.destination && brief.destination.value)];
+  const all = [...new Set([...firsts, ...((brief && brief.extra_destinations) || [])].filter((x) => typeof x === 'string' && x))];
+  return { text: 'I can plan up to 2 cities in one trip. Which one or two should we plan?', choices: all.slice(0, 3).filter((x) => x.length <= 24) };
+}
+
+/**
  * The traveler edits a field on the brief (AC3). The field becomes 'set'.
  * field: 'origin' | 'destination' | 'dates' | 'travelers' | 'budget' | 'anchor' | 'toggle:<name>'
  */
@@ -1083,6 +1099,8 @@ export function setBriefField(brief, field, value, places) {
     delete b.cities;
     delete b.between;
     delete b.unsupported_reason;
+    // Live fix (rev 00218): the other places read go too (the summary shows one place; they kept the trip unsearchable).
+    b.extra_destinations = [];
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
     // The traveler picked one destination, so the PM-1 notes are answered.

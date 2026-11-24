@@ -16,7 +16,7 @@
 // Check your trip is skipped when there is nothing to ask, guess or flag
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
-import { parseTrip, setBriefField, weekQuestion, UNSUPPORTED_TEXT, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
+import { parseTrip, setBriefField, weekQuestion, unsupportedText, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
 import { prefChips, prefMenuItems, anchorPoint, reasonText, stayAreaText } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
@@ -69,7 +69,7 @@ import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangement
 import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 // Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
 import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, cabinWords, VERSIONS_MAX, VERSION_COPY } from './versions.js';
-import { cleanIdeas, mergeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
+import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -822,6 +822,8 @@ function questionHtml(q, i, last) {
   if (q.id === 'dates' && q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="datepanel dp-inline" id="dpInline" data-q="${i}" data-last="${last ? 1 : 0}"></div></div>`;
   if (q.kind === 'choice') return `<div class="q"><p>${esc(q.text)}</p>${q.helper ? `<p class="small ash qhelp">${esc(q.helper)}</p>` : ''}${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${opts}</div></div>`;
   if (q.kind === 'city') {
+    // Live fix (rev 00218): with a discovery open, where to is one of its ideas (a pick), never the sample cities.
+    if (q.id === 'destination' && DS.ideas) return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${DS.ideas.cards.map((c) => `<button type="button" aria-pressed="false" data-dpick="${esc(c.id)}">${esc(c.name)}${arrow}</button>`).join('')}</div></div>`;
     const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
     return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
   }
@@ -903,7 +905,7 @@ function renderTrip(refocusChip) {
       <div class="heard" aria-label="What we understood" aria-live="polite">${chipsHtml(b, true)}</div>
       <p class="small ash chiphelp">Tap anything to change it. An outline means it's our guess.</p>
       <div class="pop" id="pop" role="menu"></div>
-      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(UNSUPPORTED_TEXT)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1 && BACKEND.canSearch(b).ok)).join('')}
+      ${b.unsupported ? `<div class="q"><p class="note" style="margin-top:0">${esc(unsupportedText(b, DATA.places).text)}</p></div>` : b.questions.map((q, i) => questionHtml(q, i, n === 1 && BACKEND.canSearch(b).ok)).join('')}
       ${b.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
       ${redEyeNote(b)}${routeNote}${notUsedHtml(b)}
       <p class="morerow"><button class="small ul morebtn" type="button" id="more" aria-expanded="${moreOpen}" aria-controls="moreBox">${moreLabel(moreOpen)}</button></p>
@@ -6091,7 +6093,9 @@ function opAfterBrief() {
   const b = S.brief;
   opSaveDraft();
   if (!b) { opDraw(); return; }
-  if (b.unsupported) { opDraw(); askSay(UNSUPPORTED_TEXT); return; }
+  // Live fix (rev 00218): said once while it holds (it repeated after every turn), for its own reason.
+  if (b.unsupported) { opDraw(); const u = unsupportedText(b, DATA.places); const k = `${b.unsupported}|${u.choices.join(',')}`; if (OP.unsupSaid !== k) { OP.unsupSaid = k; askSay(u.text, { choices: u.choices }); } return; }
+  OP.unsupSaid = '';
   const qs = opOpenQuestions(b);
   if (qs.length) {
     const q = qs[0];
@@ -8532,8 +8536,11 @@ function opGo(place, view, o = {}) {
  * their own words of this conversation (the intake), plus what they agreed to in it; it searches once
  * nothing is left to settle and they asked to (ready). On a trip being checked, ready is their go-ahead.
  */
-function opPlanFromChat(agreed, ready) {
+function opPlanFromChat(agreed, ready, idea = '') {
   ACT_GATE.until = 0; // their go-ahead to plan (and search) is not a press of the chat's
+  // Live fix (rev 00218): an idea named in the chat is a pick: that one place is read (the others stay ideas).
+  const card = idea && DS.ideas ? DS.ideas.cards.find((c) => c.name.toLowerCase() === String(idea).toLowerCase()) : null;
+  if (card && opState() === 'empty') { dsPick(card.id, { quiet: true }); return; }
   const st = opState();
   if (st === 'asking') {
     if (!ready) return;
@@ -8874,6 +8881,8 @@ function dsDraw() {
 
 /** The tool's ideas: a first round replaces what was shown, "others?" joins it (the dropped ones go). */
 function dsTake(raw) {
+  // Live fix (rev 00218): "yes, from seattle" only updates the ideas (the home, and code's travel lines for another one).
+  if (raw && raw.from_only) { const was = DS.ideas; const n = homeIdeas(was, raw); if (!n) return {}; DS.ideas = n; dsKeep(); dsDraw(); return { undo: () => { DS.ideas = was; dsKeep(); dsDraw(); } }; }
   const next = cleanIdeas(raw);
   if (!next) return {};
   const ideas = raw.more ? mergeIdeas(DS.ideas, { ...next, drop: Array.isArray(raw.drop) ? raw.drop : [] }) : next;
@@ -8888,13 +8897,14 @@ function dsTake(raw) {
 }
 
 /** The pick: the brief is read from their words with the place filled in; the search waits for their yes. */
-function dsPick(id) {
+function dsPick(id, o = {}) {
   const ideas = DS.ideas;
   const card = ideas && ideas.cards.find((c) => c.id === id);
   if (!card) return;
   const text = pickText(ideas, card);
   dsClear();
-  askSay(`Planning ${card.name}, ${card.country_name || card.country}. I'll check the trip with you; nothing is searched until you say yes.`);
+  if (opState() !== 'empty') opStartOver({ quiet: true }); // the trip check's where-to: the idea is the trip now
+  if (!o.quiet) askSay(`Planning ${card.name}, ${card.country_name || card.country}. I'll check the trip with you; nothing is searched until you say yes.`);
   opStartTrip(text, false);
 }
 

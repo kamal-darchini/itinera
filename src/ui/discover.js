@@ -100,7 +100,25 @@ export function ideasEntry(ideas, now = Date.now()) {
 }
 
 /** The ideas as the chat's snapshot sees them (names only; the page's own figures stay on the page). */
-export const ideasView = (ideas) => (ideas ? { id: ideas.id, names: ideas.cards.map((c) => c.name) } : null);
+export const ideasView = (ideas) => (ideas ? { id: ideas.id, names: ideas.cards.map((c) => c.name), keys: ideas.cards.map((c) => c.key), from: ideas.from.key } : null);
+
+/**
+ * Live fix (rev 00218): the home confirmed or changed: the same ideas, from there (said), with code's new travel
+ * lines where the server sent them (by place). null when it isn't this discovery.
+ */
+export function homeIdeas(was, raw) {
+  if (!was || !raw || raw.id !== was.id || !raw.from || !DS_KEY_RE.test(String(raw.from.key || ''))) return null;
+  const from = { key: raw.from.key, name: dsT(raw.from.name, 60) || raw.from.key, said: true };
+  const upd = new Map((Array.isArray(raw.cards) ? raw.cards : []).filter((c) => c && DS_KEY_RE.test(String(c.key || ''))).map((c) => [c.key, c]));
+  const cards = was.cards.map((c) => {
+    const u = upd.get(c.key);
+    if (!u) return c;
+    const n = { ...c, getting_there: dsT(u.getting_there, 80) || c.getting_there, door: dsT(u.door, 80) || c.door, door_estimate: u.door_estimate === true, flights: dsT(u.flights, 60) || 'Fare on search' };
+    if (dsFin(u.fare_party)) n.fare_party = Math.round(u.fare_party); else delete n.fare_party;
+    return n;
+  });
+  return { ...was, from, cards };
+}
 
 // ---- HTML (esc from the page) ----------------------------------------------------------------------
 function dsHeadHtml(ideas, esc, board) {

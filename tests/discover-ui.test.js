@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { onePageTestStart } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
-import { cleanIdeas, mergeIdeas, pickText, ideasEntry, fromLine } from '../src/ui/discover.js';
+import { cleanIdeas, mergeIdeas, homeIdeas, pickText, ideasEntry, fromLine } from '../src/ui/discover.js';
+import { unsupportedText, parseTrip, setBriefField } from '../src/intake/parse.js';
 import { cleanTrip, readTrips, TRIPS_KEY } from '../src/ui/trips.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers } from './helpers.js';
@@ -28,7 +29,7 @@ const card = (id, key, name, country, flights, extra = {}) => ({ id, key, name, 
 const IDEAS = { id: IDS, more: false, drop: [], words: 'somewhere mild and quiet, 5 nights in March, 2 adults', from: { key: 'seattle', name: 'Seattle', airport: 'SEA', said: false }, month: '2027-03', start: '', end: '', nights: 5, adults: 2, children: [],
   cards: [card('d1', 'lisbon', 'Lisbon', 'PT', 'about $1,180 for 2, cached', { fare_party: 1180 }), card('d2', 'porto', 'Porto', 'PT', 'Fare on search')] };
 
-function start() {
+function start(script = null) {
   installFakeDom(PAGE);
   askReset();
   localStorage.setItem('itinera.theme', 'classic');
@@ -41,7 +42,8 @@ function start() {
   b.search = (brief, opts, p) => { searches.push(brief); return search(brief, opts, p); };
   const read = b.read.bind(b);
   b.read = (text, today) => { reads.push(text); return read(text, today); };
-  b.ask = async (body) => { asks.push(body); return { ok: true, body: { parts: [{ text: 'Lisbon is livelier, Porto calmer. From Seattle?', source: 'general' }], cites: [], actions: [{ type: 'discover', what: 'Ideas for your trip', ideas: IDEAS }], proposal: null, tools: ['discover'] } }; };
+  const first = { text: 'Lisbon is livelier, Porto calmer. From Seattle?', actions: [{ type: 'discover', what: 'Ideas for your trip', ideas: IDEAS }] };
+  b.ask = async (body) => { asks.push(body); const st = script ? script[Math.min(asks.length - 1, script.length - 1)] : first; return { ok: true, body: { parts: [{ text: st.text, source: 'general' }], cites: [], actions: st.actions || [], proposal: null, tools: [] } }; };
   onePageTestStart({ data: DATA, backend: b, onePage: true }, '#/', {});
   return { searches, reads, asks };
 }
@@ -75,7 +77,7 @@ test('the first page: the quiet line, then the ideas as tiles and side by side; 
   // The next message carries the ideas shown (names only), so "others?" knows them.
   send('others?');
   await until(() => asks.length === 2, 'the second message');
-  assert.deepEqual(asks[1].view.ideas, { id: IDS, names: ['Lisbon', 'Porto'] });
+  assert.deepEqual(asks[1].view.ideas, { id: IDS, names: ['Lisbon', 'Porto'], keys: ['lisbon', 'porto'], from: 'seattle' });
 });
 
 test('AC7 + AC8: a pick reads the trip with that place and stops before any search; the ideas reopen from Your trips with 0 calls', async () => {
@@ -113,4 +115,90 @@ test('pure parts: cleaning, "others?" merge, the pick\'s words, the trips row', 
   const t = cleanTrip(ideasEntry(ideas, Date.parse('2026-11-16T10:00:00Z')));
   assert.equal(t.ideas.cards.length, 2);
   assert.equal(cleanTrip({ run_id: OLD, title: 'x', ideas: IDEAS }).ideas, undefined, 'a discovery is kept only under its own id');
+});
+
+// ---- Live fixes (Kamal, rev 00218, the Discover session) ---------------------------------------------------------
+const ASKED = { text: 'Who is going, and how far are you happy to drive from the airport? From Seattle?' };
+const SHOWN = { text: 'Three ideas.', actions: [{ type: 'discover', what: 'Ideas', ideas: IDEAS }] };
+const HOME_OK = { text: 'Seattle it is.', actions: [{ type: 'discover', what: 'From Seattle', ideas: { id: IDS, from_only: true, from: { key: 'seattle', name: 'Seattle', airport: 'SEA', said: true }, cards: [] } }] };
+const idle = () => !document.querySelector('#askPanel .askpending');
+
+test('the 00218 conversation: wish → question → ideas on Home → "yes, from seattle" only confirms the home (no reading, ideas kept)', async () => {
+  const { reads, searches, asks } = start([ASKED, SHOWN, HOME_OK]);
+  send('one week in Feb somewhere warm, from Seattle, not big cities');
+  await until(() => asks.length === 1, 'the question');
+  await tick(20);
+  send('me and my wife, up to 3 hours');
+  await until(() => !ideasBox().hidden, 'the ideas on Home');
+  assert.equal(state(), 'empty');
+  assert.equal(ideasBox().querySelectorAll('.vtile[data-dpick]').length, 2, 'the tiles are drawn on the first page');
+  assert.match(ideasBox().textContent, /From Seattle\?/);
+  send('yes, from seattle');
+  await until(() => asks.length === 3 && !/From Seattle\?/.test(ideasBox().textContent), 'the home confirmed');
+  await tick(30);
+  assert.equal(state(), 'empty', 'no reading, no trip check');
+  assert.equal(reads.length, 0);
+  assert.equal(searches.length, 0);
+  assert.equal(ideasBox().querySelectorAll('[data-dpick]').length, 2, 'the ideas stay');
+});
+
+test('a trip check that needs where-to while ideas are open offers the ideas (never the sample cities); one tap picks one place', async () => {
+  const { reads } = start([SHOWN, { text: 'Reading your trip.', actions: [{ type: 'plan', what: 'Planning your trip', agreed: '', ready: false }] }]);
+  send('somewhere mild and quiet, 5 nights in March');
+  await until(() => !ideasBox().hidden, 'the ideas');
+  send('from Seattle, 5 nights Mar 3 to Mar 8 2027, 2 adults');
+  await until(() => reads.length === 1 && document.querySelector('#askLog [data-dpick]'), 'the where-to question');
+  const opts = [...document.querySelectorAll('#askLog [data-dpick]')].map((b) => b.textContent.replace(/ →$/, ''));
+  assert.deepEqual(opts, ['Lisbon', 'Porto']);
+  assert.ok(!document.querySelector('#askLog [data-city="osaka"]'));
+  document.querySelector('#askLog [data-dpick="d2"]').click();
+  await until(() => reads.length === 2, 'the pick read');
+  assert.match(reads[1], /Going to Porto, Portugal\./);
+  assert.doesNotMatch(reads[1], /Lisbon/, 'the pick fills exactly one place');
+});
+
+test('end to end: pick → the trip check → "ok, search for me" → exactly one search; an idea named in the chat is a pick', async () => {
+  const dated = { ...IDEAS, start: '2027-03-03', end: '2027-03-08', month: '2027-03' };
+  const { reads, searches } = start([{ text: 'Ideas.', actions: [{ type: 'discover', what: 'Ideas', ideas: dated }] }, { text: 'Planning Lisbon.', actions: [{ type: 'plan', what: 'Planning Lisbon', agreed: 'Lisbon', ready: false, idea: 'Lisbon' }] }, { text: 'Searching.', actions: [{ type: 'plan', what: 'Finding the plans', agreed: '', ready: true }] }]);
+  send('somewhere mild and quiet, Mar 3 to Mar 8');
+  await until(() => !ideasBox().hidden, 'the ideas');
+  send('Lisbon, let\'s do it');
+  await until(() => reads.length === 1 && state() === 'asking', 'the reading of the pick');
+  assert.match(reads[0], /Going to Lisbon, Portugal\. Flying from Seattle\. 2027-03-03 to 2027-03-08, 2 adults\.$/);
+  assert.equal(searches.length, 0, 'no search before their yes');
+  await tick(30);
+  send('ok, search for me');
+  await until(() => searches.length === 1, 'the search');
+  await tick(50);
+  assert.equal(searches.length, 1);
+  assert.equal(searches[0].destination.value, 'lisbon');
+  assert.deepEqual(searches[0].extra_destinations, []);
+  assert.ok(!searches[0].unsupported);
+});
+
+test('a changed home keeps the ideas with code\'s new lines; what we can\'t plan yet is said for its own reason', () => {
+  const ideas = cleanIdeas(IDEAS);
+  const moved = homeIdeas(ideas, { id: IDS, from_only: true, from: { key: 'denver', name: 'Denver', said: true }, cards: [{ key: 'lisbon', door: 'about 13 h, 1 stop', flights: 'Fare on search', getting_there: 'Fly to LIS, about 30 min by road' }] });
+  assert.deepEqual(moved.from, { key: 'denver', name: 'Denver', said: true });
+  assert.equal(moved.cards[0].flights, 'Fare on search');
+  assert.equal(moved.cards[0].fare_party, undefined, 'no old fare left behind');
+  assert.equal(moved.cards[1].why, ideas.cards[1].why);
+  assert.equal(homeIdeas(ideas, { id: OLD, from: { key: 'denver' } }), null);
+  const b = (o) => ({ destination: { value: 'lisbon' }, extra_destinations: [], travelers: { adults: 2, children: [] }, dates: { nights: 5 }, ...o });
+  assert.deepEqual(unsupportedText(b({ unsupported: 'destinations', extra_destinations: ['Funchal', 'Aruba'] }), places), { text: 'I can plan up to 2 cities in one trip. Which one or two should we plan?', choices: ['Lisbon', 'Funchal', 'Aruba'] });
+  assert.equal(unsupportedText(b({ unsupported: 'cities', extra_destinations: ['Porto', 'Paris'] }), places).text, 'I can plan up to 2 cities in one trip. Which one or two should we plan?');
+  assert.equal(unsupportedText(b({ unsupported: 'nights' }), places).text, 'Up to 21 nights per trip for now. How many nights should we plan?');
+  assert.equal(unsupportedText(b({ unsupported: 'travelers' }), places).text, 'Up to 6 travelers in one trip for now. How many are going?');
+  assert.match(unsupportedText(b({ unsupported: 'one_way' }), places).text, /^Round trips only/);
+  for (const r of ['destinations', 'cities', 'nights', 'travelers', 'one_way']) assert.doesNotMatch(unsupportedText(b({ unsupported: r }), places).text, /details above|one destination/);
+  // The pick's words name one place; one destination picked clears the others read (they made the trip unsearchable).
+  const read = parseTrip(pickText(ideas, ideas.cards[0]), places, '2026-11-16');
+  assert.equal(read.destination.value, 'lisbon');
+  assert.deepEqual(read.extra_destinations, []);
+  assert.equal(read.unsupported, null);
+  const many = parseTrip('From Seattle to Lisbon, Paris and Osaka, Mar 3 to Mar 8 2027, 2 adults', places, '2026-11-16');
+  assert.ok(many.unsupported);
+  const one = setBriefField(many, 'destination', 'lisbon', places);
+  assert.deepEqual(one.extra_destinations, []);
+  assert.equal(one.unsupported, null);
 });

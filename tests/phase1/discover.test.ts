@@ -136,11 +136,11 @@ function chatModel(steps: any[]) {
   };
 }
 const INPUT = { words: 'somewhere warm with forests, quiet, 5 nights in March', from_city: 'Seattle', from_said: false, month: '2027-03', start: '', end: '', nights: 5, adults: 2, children_ages: [], drive_limit_h: 2, drive_said: 'a couple of hours is fine', more: false, drop: [] };
-async function chat(model: any, view: any, rounds: any[][] = [WARM, [idea('Kaikoura', 'NZ'), idea('Hilo', 'US')]], store = new MemoryStore()) {
+async function chat(model: any, view: any, rounds: any[][] = [WARM, [idea('Kaikoura', 'NZ'), idea('Hilo', 'US')]], store = new MemoryStore(), message = 'somewhere warm with forests, quiet, 5 nights in March, 2 of us, a couple of hours driving is fine', brief: any = null) {
   const settings = liveSettings({});
   const { budget } = budgetFor(settings, store);
   const n = net({ rounds, fares: { FNC: [fare('FNC', 590)] }, model });
-  const r = await askItinera({ screen: 'home', message: 'somewhere warm with forests, quiet, 5 nights in March, 2 of us, a couple of hours driving is fine', view, today: '2026-11-16' },
+  const r = await askItinera({ screen: brief ? 'trip' : 'home', message, view, today: '2026-11-16', ...(brief ? { brief } : {}) },
     { settings, budget, store, fetch: n.fn, sources: { sample: false, nearby: travelpayoutsMonthFares('test-tp') }, data: fresh(), env: { ITINERA_ONE_PAGE: 'true' }, now: () => NOW });
   return { r, n, store };
 }
@@ -182,4 +182,42 @@ test('"others?" brings up to 2 fresh ones beside those kept; a full board asks w
   const sent = JSON.parse(two.n.discoverReqs[0].messages[0].content.slice(9));
   assert.equal(sent.n, 3, '2 wanted + 1 spare (only 2 can be shown)');
   assert.ok(sent.exclude.includes('Funchal'));
+});
+
+// ---- Live fixes (Kamal, rev 00218, the Discover session) ---------------------------------------------------------
+const SHOWN_VIEW = { ...HOME_VIEW, ideas: { id: '33333333-4444-4555-8666-777777777777', names: ['Lisbon', 'Porto'], keys: ['lisbon', 'porto'], from: 'seattle' } };
+
+test('00218: "yes, from seattle" after the ideas is no plan: plan_trip is refused, discover from_only confirms the home (0 Haiku calls)', async () => {
+  const { r, n } = await chat(chatModel([
+    { tool: 'plan_trip', input: { agreed: 'Puerto Vallarta, Funchal, Aruba; one week in February; 2 adults; from Seattle', ready_to_search: false } },
+    { tool: 'discover', input: { ...INPUT, words: '', from_said: true, from_only: true } },
+    { reply: 'Seattle it is.', said: 'none' },
+  ]), SHOWN_VIEW);
+  assert.ok(!r.body.actions.some((a: any) => a.type === 'plan'), 'no reading starts');
+  const a = r.body.actions.find((x: any) => x.type === 'discover');
+  assert.deepEqual(a.ideas, { id: SHOWN_VIEW.ideas.id, from_only: true, from: { key: 'seattle', name: 'Seattle', airport: 'SEA', said: true }, cards: [] });
+  assert.equal(n.haikuCalls(), 0);
+  assert.ok(n.calls.every((c) => c.url === ANTHROPIC));
+  const sent = JSON.stringify(JSON.parse(n.calls.filter((c) => JSON.parse(c.init.body).tools).at(1)!.init.body).messages);
+  assert.match(sent, /have not picked one/);
+});
+
+test('00218: another home updates the same ideas with code\'s travel lines (cached fares, no Haiku); a named idea is the pick', async () => {
+  const moved = await chat(chatModel([{ tool: 'discover', input: { ...INPUT, from_city: 'Denver', from_said: true, from_only: true } }, { reply: 'From Denver now.' }]), SHOWN_VIEW);
+  const a = moved.r.body.actions.find((x: any) => x.type === 'discover');
+  assert.equal(a.ideas.from.key, 'denver');
+  assert.deepEqual(a.ideas.cards.map((c: any) => c.key), ['lisbon', 'porto']);
+  assert.ok(a.ideas.cards.every((c: any) => c.flights === 'Fare on search' && c.door));
+  assert.equal(moved.n.haikuCalls(), 0);
+  const pick = await chat(chatModel([{ tool: 'plan_trip', input: { agreed: '', ready_to_search: false } }, { reply: 'Planning Porto.', said: 'plan' }]), SHOWN_VIEW, undefined, undefined, 'Porto, let\'s do it');
+  assert.deepEqual(pick.r.body.actions.map((x: any) => [x.type, x.idea]), [['plan', 'Porto']]);
+});
+
+test('00218: "ok, search for me" on a trip we can\'t plan yet is refused with its real reason (never "searching now")', async () => {
+  const brief = { destination: { value: 'lisbon' }, origin: { value: 'seattle' }, extra_destinations: ['Funchal'], unsupported: 'destinations', travelers: { adults: 2, children: [] }, dates: { nights: 7 } };
+  const { r, n } = await chat(chatModel([{ tool: 'plan_trip', input: { agreed: '', ready_to_search: true } }, { reply: 'Searching now for Seattle to Lisbon.', said: 'plan' }]), { state: 'asking', trips: [], categories: [] }, undefined, undefined, 'ok, search for me', brief);
+  assert.ok(!r.body.actions.some((a: any) => a.type === 'plan'));
+  assert.doesNotMatch(r.body.parts.map((p: any) => p.text).join(' '), /Searching now/);
+  const sent = JSON.stringify(JSON.parse(n.calls.filter((c) => JSON.parse(c.init.body).tools).at(1)!.init.body).messages);
+  assert.match(sent, /up to 2 cities in one trip/);
 });

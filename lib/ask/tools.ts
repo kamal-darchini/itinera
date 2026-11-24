@@ -18,8 +18,8 @@ import { SHELF_KEYS } from '../../src/curation/shelves.js';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
-import { learnCities, type Learned } from '../places-learned.ts';
-import { discover, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
+import { learnCities, knownCity, type Learned } from '../places-learned.ts';
+import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
 import type { Settings } from '../settings.ts';
@@ -31,7 +31,7 @@ import { filterFlights, filterHotels, sortHotels, sortFlights } from '../../src/
 import { compareFlights } from '../../src/curation/compare.js';
 import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
-import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
+import { setBriefField, CABINS, CABIN_LABELS, unsupportedText } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
@@ -53,7 +53,7 @@ export type AskAction =
   | { type: 'show'; what: string; steps: { do: string; section: string; items: string[]; order: string[] }[] }
   | { type: 'share'; what: string; as: string }
   | { type: 'go'; what: string; place: string; view: string; then?: string; back?: number }
-  | { type: 'plan'; what: string; agreed: string; ready: boolean }
+  | { type: 'plan'; what: string; agreed: string; ready: boolean; idea?: string }
   // Anything else on the page, by the ref of a control the page drew (src/ui/act.js): paid only after a typed
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
   | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string }
@@ -1386,8 +1386,21 @@ function planTrip(c: ToolCtx, input: any): ToolOut {
   const ready = input.ready_to_search === true;
   c.placeTool = true; // UX-3 (H12): a new trip is a tool's answer behind a reply about a place
   if (state === 'reading') return err('The page is reading their trip right now; answer, or wait for its question.', label);
+  // Live fix (rev 00218): with ideas on the first page, planning starts only with a pick of one of them (named, or the
+  // page's Plan this). "yes, from seattle" is not one: it read as a trip with no place and lost the ideas.
+  const ideas = state === 'empty' && c.view && c.view.ideas ? c.view.ideas : null;
+  if (ideas) {
+    const fold = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const said = fold(`${c.message || ''} ${agreed}`);
+    const picked = ideas.names.find((n) => said.includes(fold(n)));
+    if (!picked) return err(`Ideas are on the page (${ideas.names.join(', ')}) and they have not picked one. Confirming or changing where they fly from is discover from_only (it only updates the ideas); planning starts when they pick one. Answer in a few words, plan nothing.`, label);
+    c.actions.push({ type: 'plan', what: `Planning ${picked}`, agreed, ready, idea: picked });
+    return { label, content: { planning: true, idea: picked, ready_to_search: ready, note: 'The page reads that idea as their trip and asks what is missing itself. Say so in one short sentence.' } };
+  }
   if (state === 'asking') {
     if (!ready) return err('Their trip is already being checked: change it with propose_brief_change; call plan_trip with ready_to_search true when they want the plans found.', label);
+    // Live fix (rev 00218: "Searching now…" and nothing ran): a trip we can't plan yet is said with its real reason.
+    if (c.brief && c.brief.unsupported) return err(`The search can't start: ${unsupportedText(c.brief, c.data.places).text} Nothing is searching. Say that plainly (never that it is searching) and ask only that.`, label);
     c.actions.push({ type: 'plan', what: 'Finding the plans', agreed: '', ready: true });
     return { label, content: { ready_to_search: true, note: 'The page searches as soon as nothing is left to settle (it asks first if something is). Say so in one sentence.' } };
   }
@@ -1506,7 +1519,7 @@ const plainText = (v: unknown, max: number) => (typeof v === 'string' ? v.replac
 async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.discover;
   const words = plainText(input.words, 600);
-  if (!words) return err('Copy what they want (their words) into words.', label);
+  if (!words && input.from_only !== true) return err('Copy what they want (their words) into words.', label);
   const home = c.view && c.view.home ? c.view.home : null;
   const from = plainText(input.from_city, 60) || (home ? home.name : '');
   if (!from) return err('Ask where they fly from, in one short question; nothing is suggested yet.', label);
@@ -1528,6 +1541,17 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const children = Array.isArray(input.children_ages) ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : [];
   const drive = typeof input.drive_limit_h === 'number' && input.drive_limit_h > 0 && input.drive_limit_h <= 12 ? input.drive_limit_h : null;
   const driveSaid = plainText(input.drive_said, 120);
+  // Live fix (rev 00218): "yes, from seattle" with ideas on the page only updates them: no reading, no plan.
+  const ideasNow = c.view && c.view.ideas ? c.view.ideas : null;
+  if (input.from_only === true && ideasNow) {
+    const sameHome = Boolean(ideasNow.from) && knownCity(c.data.places, from) === ideasNow.from;
+    const r = sameHome ? null : await rehome(ideasNow.keys, { words, from, fromSaid: true, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n: 0, exclude: [], today: new Date(c.now ? c.now() : Date.now()).toISOString().slice(0, 10) },
+      { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: c.now ? c.now() : Date.now() });
+    if (r && 'error' in r) return err(DISCOVER_SAY.no_home, label);
+    const home = r ? r.from : { key: ideasNow.from, name: c.data.places.cities[ideasNow.from]?.name || from, airport: c.data.places.cities[ideasNow.from]?.airport || '' };
+    c.actions.push({ type: 'discover', what: `From ${home.name}`, ideas: { id: ideasNow.id, from_only: true, from: { ...home, said: true }, cards: r ? r.cards : [] } });
+    return { label, content: { from: home.name, updated: r ? 'travel lines for the same ideas' : 'nothing (the same home)', note: `Noted, from ${home.name}. Say so in a few words; nothing is planned or searched until they pick one of ${ideasNow.names.join(', ')}.` } };
+  }
   // Kamal (2026-11-23): ask how comfortable they are driving from the airport; the AI turns the answer into the limit.
   if (!more && drive === null && !driveSaid) return err(`Nothing is suggested yet. Ask first, in one short question: how far they are happy to drive from the airport${nights < 0 && !end ? ', how long' : ''}${!month && !start ? ', when' : ''}${adults < 0 ? ', who is going' : ''}${!fromSaid ? `, and "From ${from}?"` : ''}.`, label);
   const at = c.now ? c.now() : Date.now();

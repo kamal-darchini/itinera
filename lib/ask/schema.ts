@@ -272,6 +272,7 @@ function onePageTools() {
         drive_said: str('Their words on driving, or "".'),
         more: { type: 'boolean', description: '"Others?": up to 2 fresh ones.' },
         drop: { type: 'array', items: { type: 'string' }, description: 'With more: shown ideas they let go.' },
+        from_only: { type: 'boolean', description: 'Ideas shown, they confirm or change where from: only updates them.' },
       }),
     },
     {

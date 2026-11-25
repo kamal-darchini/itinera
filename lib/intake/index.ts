@@ -20,6 +20,7 @@ import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
 import { learnCities, knownCity, lower } from '../places-learned.ts';
 import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
+import { readStayStyle, withStayStyle } from '../stay-style.ts';
 import type { Learned } from '../places-learned.ts';
 import type { Store } from '../store/types.ts';
 
@@ -507,15 +508,18 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
 
+  // RESORT-1: the kind of stay and the resort areas, read beside the trip (its template is full); never waited for long.
+  const styling = readStayStyle(text, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch }).catch(() => ({ style: null, usd: 0 }));
   const llm = await readWithHaiku(text, today, deps.places, deps);
   if (!llm.ok) {
     console.warn(`[intake] Claude not used: ${llm.reason}`);
-    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
+    return { brief: base, source: 'keywords', usd: llm.usd + (await styling).usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
   }
   // Any city: look up the cities the reading names that we don't have yet (a few cents a
   // thousand, once per city), then read the brief with them in the list.
   let reading = fromWire(llm.reading);
-  let usd = llm.usd;
+  const styled = await styling;
+  let usd = llm.usd + styled.usd;
   let learned: Learned | undefined;
   let asks: Record<string, string> = {};
   const unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
@@ -532,7 +536,8 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     askWhichPlace(brief, asks);
     // HOTEL-1: where they want to stay, when it is not one of the city's areas ("the suburbs", "near the beach"):
     // Claude places it (one short call), code checks it is in this city; the page shows it and the chat can change it.
-    const words = unmatchedStayWords(brief, reading);
+    brief = withStayStyle(brief, styled.style, deps.places); // RESORT-1: its areas stand for "near the beach" words
+    const words = brief.prefs && brief.prefs.area && brief.prefs.area.spread ? null : unmatchedStayWords(brief, reading);
     if (words && !brief.cities) {
       const a = await resolveStayArea(words, brief.destination.value, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.places });
       usd += a.usd;

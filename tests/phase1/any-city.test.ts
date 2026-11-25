@@ -5,7 +5,7 @@ import { readTrip } from '../../lib/intake/index.ts';
 import { checkCity, mergeLearned, knownCity, learnCities, loadLearned, learnedIn, resetLearnedForTests, LEARNED_DOC } from '../../lib/places-learned.ts';
 import { cityGuide } from '../../lib/city-guide.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
-import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
+import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded, noStyle } from './helpers.ts';
 
 const fresh = () => ({ places: structuredClone(data.places), airports: structuredClone(data.airports) });
 beforeEach(() => resetLearnedForTests());
@@ -79,7 +79,7 @@ test('readTrip: "Istanbul" is looked up (3 Claude calls: reading, city, Türkiye
   const d = fresh();
   const f = fakeFetch(routes('Istanbul', ISTANBUL));
   const r = await readTrip('seattle to istanbul for a week in early october for two', TODAY, { settings, budget, fetch: f.fn as any, places: d.places, data: d, store });
-  assert.equal(f.calls.length, 3);
+  assert.equal(noStyle(f.calls).length, 3); // RESORT-1: the kind-of-stay call beside it is charged too
   assert.equal((r.learned?.entry?.TR as any)?.url, TURKEY_ENTRY.url);
   assert.equal(r.source, 'claude');
   assert.equal(r.brief.destination.value, 'istanbul');
@@ -92,7 +92,7 @@ test('readTrip: "Istanbul" is looked up (3 Claude calls: reading, city, Türkiye
   // Kept: a second reading of the same city costs one call only.
   const f2 = fakeFetch(routes('Istanbul', () => { throw new Error('no second lookup'); }));
   const r2 = await readTrip('seattle to istanbul', TODAY, { settings, budget, fetch: f2.fn as any, places: d.places, data: d, store });
-  assert.equal(f2.calls.length, 1);
+  assert.equal(noStyle(f2.calls).length, 1);
   assert.equal(r2.brief.destination.value, 'istanbul');
   assert.equal(r2.learned, undefined);
 });

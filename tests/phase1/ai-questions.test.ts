@@ -11,7 +11,7 @@ import { validateBrief } from '../../lib/validate.ts';
 import { parseTrip, setBriefField, answerAiQuestion, tripNeedsCheck, finishBrief } from '../../src/intake/parse.js';
 import { prefChips, prefMenuItems } from '../../src/curation/prefs.js';
 import { reapplySet, briefForSearch } from '../../src/ui/app.js';
-import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
+import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded, noStyle } from './helpers.ts';
 
 /** A full reading in the wire form the model sends (sentinels, flat anchor and times). */
 function wire(): any {
@@ -37,7 +37,7 @@ async function read(text: string, change: (r: any) => void = () => {}, settings 
   const out = await readTrip(text, TODAY, { settings, budget, fetch: f.fn as any, places: data.places, config: data.config });
   // STOPS-1: these tests are about the model's questions; the stops question is answered here (tests/phase1/stops-1.test.ts asks it).
   if (out.source === 'claude' && !keepStops) out.brief = finishBrief({ ...out.brief, ai_answered: [...(out.brief.ai_answered || []), 'stops'] }, data.places);
-  return { ...out, calls: f.calls.length };
+  return { ...out, calls: noStyle(f.calls).length };
 }
 const places = data.places;
 const ids = (b: any) => b.questions.map((q: any) => q.id);

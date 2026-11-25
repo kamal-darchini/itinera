@@ -17,6 +17,7 @@
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 import { parseTrip, setBriefField, weekQuestion, unsupportedText, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
+import { styleWant, styleFirm, styleSpread, styleChipText, styleMenu, stylePlural } from '../curation/style.js';
 import { prefChips, prefMenuItems, anchorPoint, reasonText, stayAreaText } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
@@ -281,6 +282,8 @@ function briefChips(b) {
   const hc = tg.hotel_class;
   if (hc && hc.on) chips.push({ id: 'hotel_class', text: hotelClassChip(hc), mark: hc.mark, pref: true });
   else if (hc && hc.budget) chips.push({ id: 'hotel_class', text: 'Budget stay', mark: hc.mark, pref: true });
+  // RESORT-1: the kind of stay, said or our guess from the place, always shown and one tap to change.
+  if (styleWant(b)) chips.push({ id: 'stay_style', text: styleChipText(tg.stay_style, cityName(b.destination.value)), mark: tg.stay_style.mark, pref: true });
   // AI pages phase 2 (AQ5, Loop 10 R66): the traveler's own limits, with their words. The walk and
   // hotel-class ones are already on the anchor and class chips; a checked bag "yes" is the bags chip.
   let upgrade = null;
@@ -445,6 +448,8 @@ function chipMenu(id, b) {
     const n = hc.on ? hc.min_stars : 4;
     items.push({ label: `${n}★ or more if possible`, current: hc.on && isSoft(hc), apply: set({ on: true, min_stars: n, budget: false, strength: 'soft' }) });
     items.push({ label: 'Budget stay · class not checked', current: hc.budget, apply: set({ on: false, budget: true, strength: 'hard' }) });
+  } else if (id === 'stay_style') {
+    for (const row of styleMenu(b.toggles.stay_style)) items.push({ label: row.label, current: row.current, apply: (x) => setBriefField(x, 'toggle:stay_style', row.value, places) });
   } else if (id.startsWith('pref:')) {
     // AQ5: a pick is the traveler's ("(you set it)"); "Our usual" clears it.
     for (const it of prefMenuItems(id.slice(5), b, S.config || DATA.config, places)) items.push({ label: it.label, current: it.current, apply: (x) => setBriefField(x, id, it.value, places) });
@@ -3082,8 +3087,9 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       ${off ? '' : lookWhyHtml(look, trade)}
       ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
-      <span class="hline ash">${card.district ? `${esc(card.district)} · ` : ''}${esc(card.walk)} · our estimate</span>
+      <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
       ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.kinds && styleWant(S.brief) ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
       ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
       ${hotelFactsHtml(card.facts, 'hline hfacts')}
@@ -3190,7 +3196,7 @@ function hotelRowHtml(s, name, checked, rec, priced, card, i, cmp = '', pick = n
       <input class="mradio" type="radio" name="${esc(name)}" value="${esc(s.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="mrth">${photoHtml(card, 'thumb')}</span>
       <span class="mrh"><span class="strong">${esc(card.name)}</span>${pickLabels(pick)}
-        <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''} · ${esc(card.walk)}${card.district ? ` · ${esc(card.district)}` : ''}</small>
+        <small>${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` (${esc(card.reviews.replace(/ reviews$/, ''))})` : ''}${card.walk ? ` · ${esc(card.walk)}` : ''}${card.district ? ` · ${esc(card.district)}` : ''}</small>
         <small>${esc(card.cancel)}</small>
         ${hotelFactsHtml(card.facts, 'hfacts', 'small')}
         ${off ? `<small class="mrcav">${esc(cav.length ? [...new Set(cav)].join(' · ') : UNPRICED_TEXT[priced.unpriced])}</small>` : ''}${inPlansHtml(rec)}</span>
@@ -3481,8 +3487,9 @@ function seeAllHtml(st, name, kind, items, view, rowHtml, walkMax, shelfName = '
   const n = items.length;
   const btn = `<button class="ul mallbtn" type="button" data-all="${esc(name)}" aria-expanded="${ls.open}" aria-controls="${esc(name)}_list">${ls.open ? `Hide the full list` : `See all ${n} ${noun}${n === 1 ? '' : 's'}`}</button>`;
   if (!ls.open) return `<div class="mall">${btn}</div>`;
-  const sorts = kind === 'flight' ? FLIGHT_SORTS : HOTEL_SORTS;
-  const filters = kind === 'flight' ? FLIGHT_FILTERS : hotelFilters(walkMax);
+  const far = kind === 'hotel' && styleSpread(S.brief); // RESORT-1: no walk to sort or filter by on a spread-out trip
+  const sorts = kind === 'flight' ? FLIGHT_SORTS : HOTEL_SORTS.filter(([k]) => !(far && k === 'walk'));
+  const filters = kind === 'flight' ? FLIGHT_FILTERS : hotelFilters(walkMax).filter(([k]) => !(far && k === 'walk'));
   let i = 0;
   const rows = (l) => l.map((o) => rowHtml(o, i++)).join('');
   const head = kind === 'flight' ? 'Also found (misses a check)' : 'Also found (misses a check or not priced for these dates)';
@@ -3656,7 +3663,7 @@ function mixHtml() {
   const sugs = `<div class="sugs" role="group" aria-label="Suggested pairs"><span class="small ash">Suggested:</span>${st.m.suggestions.map((sg) => `<button class="sug" type="button" data-sug="${esc(sg.key)}" aria-pressed="${sugActive(sg)}">${esc(sg.label)} · <span class="num">${esc(fmtMoney(sg.total))}</span></button>`).join('')}</div>`;
   const cardOf = (h, anchor, place, pt, city = '') => {
     const card = hotelCard(h, anchor, place, areaNotes(), storyNotes());
-    card.anchor_pt = pt;
+    card.anchor_pt = pt && pt.spread ? null : pt; // RESORT-1: an island's stay areas are not a centre to draw or measure to
     // STAR-1: which city's hotel it is and the source's hotel id, for its star.
     // HOTEL-1 (Kamal: starring Lisbon's Corpo Santo said "Next time you search Porto"): the hotel's own city, from where
     // it stands (the nearest city centre within 40 km), never only the trip's destination on the page.
@@ -3858,7 +3865,7 @@ function mixHtml() {
     if (st.step === 'hotel') {
       body += `<section class="msec mstep" aria-labelledby="mhH"><h3 class="mixh" id="mhH" tabindex="-1">Choose your hotel</h3>
       <p class="small ash mwin">${esc(ONE && w && pool.length ? stayWindowLine(w.check_in, w.check_out, w.check_in > localDate(flight.directions[0].dep)) : hotelWindowLine(w ? windowText(w.check_in, w.check_out, w.nights) : '', pool.length, false))}${checkedHtml(hb.checked)}</p>
-      ${stayAreaLineHtml(S.brief, pool.length)}
+      ${stayAreaLineHtml(S.brief, pool.length)}${styleNoneHtml()}
       ${hb.html}</section>`;
     } else if (!ONE) {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
@@ -6778,11 +6785,23 @@ const starKnown = (v) => v !== undefined && v !== null && v !== 'missing' && v !
  * searched ("Suburbs of Barcelona · 4–15 km from the centre · as the AI read it"), and honestly when the source had none
  * there. The chat changes it ("closer to the centre").
  */
+function styleNoneHtml() {
+  const none = S.result && Array.isArray(S.result.notes) && S.result.notes.find((x) => x.code === 'style_none');
+  return none ? `<p class="small mstylenone">${esc(noteText(none, S.brief))}</p>` : '';
+}
 function stayAreaLineHtml(brief, n) {
   const a = brief && brief.prefs && brief.prefs.area;
+  // RESORT-1: the kind of stay without stay areas of its own still says itself (and that it is our guess).
+  if ((!a || !a.ai) && styleWant(brief)) return `<p class="small ash mstayarea">${esc(styleChipText(styleWant(brief), cityName(brief.destination.value)))}</p>`;
   if (!a || !a.ai) return '';
   const c = DATA.places.cities[brief.destination && brief.destination.value] || {};
   const where = esc(stayAreaText(a, c.anchor || 'the centre'));
+  const t = styleWant(brief);
+  if (a.spread && t) {
+    const many = esc(stylePlural(t.kind));
+    const what = styleFirm(brief) ? `Only ${many}` : `${many.charAt(0).toUpperCase()}${many.slice(1)} first`;
+    return `<p class="small ash mstayarea">${n ? `${what}, searched along ${where}` : `No hotels came back along ${where}; ask the chat to look elsewhere on ${esc(c.name || 'the island')}`} <span class="ash">· ${t.lean ? `our guess for ${esc(c.name || 'this place')}; say so in the chat if you want other stays` : t.mark === 'set' ? 'as you set it' : `as the AI read “${esc(t.said || a.name)}”`}</span></p>`;
+  }
   return `<p class="small ash mstayarea">${n ? `Hotels searched: ${where}` : `No hotels came back for ${where}; ask the chat to widen it or stay nearer the centre`} <span class="ash">· as the AI read “${esc(a.said || a.name)}”</span></p>`;
 }
 

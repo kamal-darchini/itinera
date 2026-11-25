@@ -40,7 +40,8 @@ import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
 import { candidateStays } from './layout.ts';
-import { judgeStories, mergeStories } from './hotel-stories.ts';
+import { judgeStories, mergeStories, storyKey } from './hotel-stories.ts';
+import { styleWant, styleRank, kindsOfType } from '../src/curation/style.js';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
@@ -173,7 +174,8 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai';
     const hotelSteps = d.arrange ? resultScopes(result, brief).filter((x: string) => x.startsWith('hotels-')).map((x: string) => stepFromResult(result, brief, d.config, x)).filter(Boolean) : [];
     const hotels = hotelSteps.length ? startArrange(() => composeArrangement(hotelSteps, brief, null, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now }), runId) : null;
     // HOTEL-1: Historic & unique is decided once per hotel and kept (lib/hotel-stories.ts), alongside the layout.
-    const judging = judgeStories(candidateStays(result), { settings: s, budget: d.budget, fetch: d.fetch, store: d.store, now: d.now }).catch(() => null);
+    // RESORT-1: a trip about a kind of stay judged its hotels before the plans: what was kept is read, nothing asked again.
+    const judging = judgeStories(candidateStays(result), { keptOnly: Boolean(result.style_judged), settings: s, budget: d.budget, fetch: d.fetch, store: d.store, now: d.now }).catch(() => null);
     const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
     const judged = await judging;
     // The Flights step's arrangement normally came with the plans; one that landed after them comes now.
@@ -535,11 +537,37 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     // A live search that finds no stay at all is worth saying on the page too.
     if (!sources.sample && stayCount === 0) emit({ type: 'step', step: 'stays', status: 'done', looked: 0, note: roomsNote || `${sources.stays.name} returned no stays (${noteWin}).` });
 
+    // RESORT-1: what each hotel is (resort, beachfront, all-inclusive), judged once per hotel and kept (lib/hotel-stories.ts,
+    // the same batched call as Historic & unique), before the plans, so the trip's kind of stay ranks and filters them.
+    let styleBrief = brief;
+    let styleJudged = false;
+    const want = sources.sample ? null : styleWant(brief);
+    if (want && stayCount) {
+      const t1 = now();
+      const byHotel = new Map<string, any>();
+      for (const raw of [...stayCache.values()].flat()) { const k = storyKey(raw); if (k && !byHotel.has(k)) byHotel.set(k, raw); }
+      const toJudge = [...byHotel.values()].sort((a, b) => styleRank({ type: b.type }, want.kind) - styleRank({ type: a.type }, want.kind));
+      const j = await judgeStories(toJudge, { kinds: true, settings, budget: meter.budget, fetch: deps.fetch, store: deps.store, now }).catch(() => null);
+      const kinds = j ? j.kinds : {};
+      for (const raw of [...stayCache.values()].flat()) {
+        const k = storyKey(raw);
+        if (k && kinds[k]) raw.stay_kinds = kinds[k];
+        if (k && raw.near_area && j && j.areas[k]) raw.near_area = { name: j.areas[k] };
+      }
+      styleJudged = Boolean(j);
+      // Nothing could be judged (a cap, a failure) and the source types none: "only" can't be checked, so it orders only.
+      const known = Object.keys(kinds).length > 0 || toJudge.some((h) => kindsOfType(h.type).length);
+      if (!known && want.strength === 'hard') styleBrief = { ...brief, toggles: { ...brief.toggles, stay_style: { ...want, strength: 'soft' } } };
+      const types: Record<string, number> = {};
+      for (const h of toJudge) types[h.type] = (types[h.type] || 0) + 1;
+      await log({ step: 'stay_style', status: 'done', ms: now() - t1, looked: toJudge.length, passed: toJudge.filter((h) => styleRank(h, want.kind) === 2).length, details: { kind: want.kind, strength: want.strength, judged: Object.keys(kinds).length, asked: j ? j.log.asked : 0, usd: j ? j.log.usd : 0, ...(j && j.log.reason ? { reason: j.log.reason } : {}), types } });
+    }
+
     // 4. Curation: checks and plans (code, no LLM).
     const upgradeFlights = await upgradeSearch;
     t = now();
     const result = runCuration({
-      brief, config, airports: data.airports, now: started,
+      brief: styleBrief, config, airports: data.airports, now: started,
       flights: rawFlights,
       upgradeFlights, upgradeCabin: upCabin,
       stays: [],
@@ -548,7 +576,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     });
     // Kamal #72: the mix-and-match lists: up to 6 varied good hotels (every searched
     // window) and up to 5 good flights, as plain JSON on the result.
-    result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans });
+    result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans, brief: styleBrief });
+    if (styleJudged) (result as any).style_judged = true;
     result.flight_choices = flightChoices(result.flights);
     // Roadmap #6: the engine adds "Built from saved prices" only to plans that pass
     // every check; closest plans (#65) built on cached fares say it too.

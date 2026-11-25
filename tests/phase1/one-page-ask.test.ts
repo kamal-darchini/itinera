@@ -103,7 +103,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // DISCOVER-1 adds discover and line 15 (~600 tokens, cached: ≈ $0.00006 a message).
   // GUARD-1 adds plan_trip places and new_trip and line 16, the hard limits as facts (~100 tokens, cached).
   // DEMO-1 adds home_city on plan_trip and discover and the stored-home words of line 15 (~125 tokens, cached: ≈ $0.00001 a message).
-  assert.ok(extra <= 5560, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // RESORT-1 adds propose_brief_change stay_style (~80 tokens, cached: ≈ $0.00001 a message).
+  assert.ok(extra <= 5645, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

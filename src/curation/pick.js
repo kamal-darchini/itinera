@@ -19,6 +19,7 @@
 // duplicate flight + stay, never padded to 3 (R19).
 
 import { partySize } from './normalize.js';
+import { styleSpread } from './style.js';
 
 /**
  * Stays can be one list (all flights share the trip dates) or a function
@@ -86,6 +87,7 @@ export function pickFastest(flights, cheapest, brief, config, stays = [cheapest.
 }
 
 export function pickBestLocated(stays, cheapest, brief, config) {
+  if (styleSpread(brief)) return { plan: null, capped: false }; // RESORT-1: no one centre to be closer to
   const cap = alternativeCap(cheapest.total, brief, config);
   const byDistance = [...staysFor(stays)(cheapest.flight)].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total);
   const min = config.plans.best_located_min_closer_min;

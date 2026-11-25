@@ -15,7 +15,7 @@ import { parseTrip, setBriefField, answerAiQuestion } from '../../src/intake/par
 import { prefChips, prefMenuItems, sanitizePrefs, SEATS_TEXT } from '../../src/curation/prefs.js';
 import { normalizeFlight } from '../../src/curation/normalize.js';
 import { flightCard, seatLine, seatStepNote, SEAT_FEES_TEXT, SEAT_INCLUDED_TEXT, SEAT_NOT_INCLUDED_TEXT } from '../../src/curation/mix.js';
-import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
+import { data, TODAY, liveSettings, budgetFor, fakeFetch, recorded, noStyle } from './helpers.ts';
 
 const places = data.places;
 
@@ -58,7 +58,7 @@ test('seats: a question id and a pref name in the schema; when to ask lives in t
 test('seats: the model asks it → the two fixed answers; "Yes" sets seats=choose with a chip, editable like other prefs (1 Claude call, no provider calls)', async () => {
   const r = await read('seattle to lisbon mar 12-19, me and my wife', (x) => { x.questions = [{ id: 'seats', ask: 'Would you like to pick seats together?' }]; });
   assert.equal(r.source, 'claude');
-  assert.equal(r.calls.length, 1, 'only the intake call');
+  assert.equal(noStyle(r.calls).length, 1, 'only the intake call');
   const q = r.brief.questions.find((x: any) => x.ai === 'seats');
   assert.ok(q, JSON.stringify(r.brief.questions));
   assert.equal(q.text, 'Would you like to pick seats together?');

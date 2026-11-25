@@ -70,7 +70,7 @@ export function discoverSchema() {
         items: {
           type: 'object', additionalProperties: false, required: ['name', 'area', 'country', 'kind', 'why', 'best_time', 'month'],
           properties: {
-            name: { type: 'string', description: 'The town, village or small city to stay in (the base), its usual English name, e.g. "Funchal". Never a region, park, island or country by itself: for a park or an island, the town people stay in.' },
+            name: { type: 'string', description: 'The town, village or small city to stay in (the base), its usual English name, e.g. "Funchal". Never a region, park, island or country by itself: for a park or an island, the town people stay in, or, when they want resorts or a beach stay, the resort area itself, e.g. "Palm Beach" (area "Aruba") or "Wailea" (area "Maui").' },
             area: { type: 'string', description: 'The island, park, coast or region it is the base for, e.g. "Madeira" or "Olympic National Park". "" when the town is the place.' },
             country: { type: 'string', description: 'ISO 3166-1 alpha-2 country code of the base town, e.g. "PT".' },
             kind: { type: 'string', enum: [...DISCOVER_KINDS], description: 'What the place mainly is for this traveler.' },
@@ -88,6 +88,7 @@ export function discoverSystemPrompt(): string {
   return [
     'You suggest travel destinations for a trip planner, from what a traveler describes (a feeling, a landscape, a pace).',
     '- Suggest exactly the number of places asked, each a real place that fits their words. Mix the kinds: towns, islands, parks and lodge areas, coasts; not only big cities. At most one capital or very large city.',
+    '- When their words are about resorts, all-inclusive stays or lying on a beach, most of the places are resort areas and resort islands (Palm Beach in Aruba, Bávaro in Punta Cana, Wailea on Maui), not towns to sightsee in.',
     '- Each base town must be within the traveler\'s drive limit of a commercial airport (drive_limit_h hours by road; when it is -1, about 2 h).',
     '- Never suggest a place in exclude, nor their home city.',
     '- Your words carry no prices, flight times, durations or distances: our code adds them from real data.',

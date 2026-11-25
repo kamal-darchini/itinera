@@ -82,6 +82,7 @@
     { "id": "drop_wish", "applies_to": "stay", "per_wish": "drop", "label": "Don't require {wish}" },
     { "id": "hotel_class_lower", "applies_to": "stay", "lower_toggle": "hotel_class", "label": "Allow {stars}★ and up" },
     { "id": "hotel_class_off", "applies_to": "stay", "turn_off_toggle": "hotel_class", "label": "Any hotel class" },
+    { "id": "stay_style_off", "applies_to": "stay", "turn_off_toggle": "stay_style", "label": "Any kind of stay" },
     { "id": "s1_45", "applies_to": "stay", "set": { "stay_checks.S1_max_minutes_to_anchor": 45 }, "label": "Stay up to 45 min from {anchor}" },
     { "id": "s2_75", "applies_to": "stay", "set": { "stay_checks.S2_min_score_out_of_10": 7.5 }, "label": "Accept reviews from 7.5 / 10" }
   ]

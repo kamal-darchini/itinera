@@ -29,6 +29,7 @@ import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './norma
 import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
+import { styleWant, styleFirm, styleFits, styleRank, stylePlural } from './style.js';
 import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest } from './options.js';
 
 /**
@@ -109,7 +110,15 @@ function evaluate(input, rawFlights, suspended) {
   };
   const goodStaysFor = (f) => staysIn(f.stay_window).good;
 
-  const picked = pickPlans(goodFlights, goodStaysFor, brief, config);
+  // RESORT-1: the plans come from the stays of the kind they want while any passes (a soft wish or the AI's assumption
+  // included), else from the closest to it, else from all. The page's own list of good stays keeps every one of them.
+  const want = styleWant(brief);
+  let ofKind = (list) => list;
+  if (want) {
+    const top = Math.max(0, ...goodFlights.flatMap((f) => goodStaysFor(f)).map((s) => styleRank(s, want.kind)));
+    if (top > 0) ofKind = (list) => list.filter((s) => styleRank(s, want.kind) === top);
+  }
+  const picked = pickPlans(goodFlights, want ? (f) => ofKind(goodStaysFor(f)) : goodStaysFor, brief, config);
 
   // Decision #65: every candidate alternative (preferences, not gates), and a
   // better-cabin pool when the extra search was made. Lowest price stays from
@@ -126,7 +135,7 @@ function evaluate(input, rawFlights, suspended) {
     candidates = buildCandidates({
       cheapest, brief, config, upgrade,
       flights: { good: goodFlights, near: flights.filter((f) => isNearMiss(f, brief)) },
-      stays: (f) => staysIn(f.stay_window),
+      stays: (f) => (want ? { ...staysIn(f.stay_window), good: ofKind(staysIn(f.stay_window).good), near: ofKind(staysIn(f.stay_window).near) } : staysIn(f.stay_window)),
     });
     picked.plans = plansWithAlternatives(cheapest, candidates, brief, []);
     if (picked.plans.length >= 3) picked.fewer = [];
@@ -425,6 +434,11 @@ export function runCuration(input) {
   };
   if (state.flights.length > 0 && state.goodFlights.length === 0) setAside(FLIGHT_TOGGLES, (t) => t.goodFlights.length > 0);
   if (state.goodFlights.length > 0 && state.picked.plans.length === 0) setAside(STAY_TOGGLES, (t) => t.picked.plans.length > 0);
+  // RESORT-1: "only resorts" and none passes: said plainly, and the closest stays are shown (never a dead end).
+  if (state.goodFlights.length > 0 && state.picked.plans.length === 0 && styleFirm(input.brief)) {
+    const trial = evaluate(input, rawFlights, new Set([...base, 'stay_style']));
+    if (trial.picked.plans.length) { state = trial; base = new Set([...base, 'stay_style']); }
+  }
   const priceChanges = [];
   let live = null;
 
@@ -457,6 +471,8 @@ export function runCuration(input) {
     : { code: 'soft_aside', toggle: n, kind: FLIGHT_TOGGLES.includes(n) ? 'flight' : 'stay',
       walk_min: walkLimit(input.brief, input.config), max_min: walkCeiling(walkLimit(input.brief, input.config), input.config) }));
   notes.unshift(...asideNotes);
+  const style = styleWant(input.brief);
+  if (style && state.goodStays.length && !state.goodStays.some((s) => styleFits(s, style.kind))) notes.unshift({ code: 'style_none', many: stylePlural(style.kind) });
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   let { plans, fewer, qualified, over_budget } = state.picked;
   // Decision #65 (rev 00044): nothing passes every check → the closest plans, each with its caveats.

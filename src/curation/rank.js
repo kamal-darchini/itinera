@@ -28,6 +28,7 @@ import { fmtMoney, fmtDuration, fmtTime } from './time.js';
 import { isNearMiss } from './options.js';
 import { pwFlightSig } from './price-watch.js';
 import { walkLimit } from './checks.js';
+import { inSpread, stylePool, styleRank, styleSpread, styleWant } from './style.js';
 
 /** Defaults the reading moves (see rankWeights). Per traveler for flights; hotels in shares of the pool's median price. */
 export const RANK_DEFAULTS = {
@@ -283,7 +284,7 @@ export function hotelScore(s, w, opts) {
   if (hc.on) fit += st === null ? -h.cls / 2 : st >= hc.min_stars ? h.cls : -h.cls;
   const wk = walkOf(s);
   const lim = opts.walkMax || 15;
-  fit += wk === null ? -h.walk / 2 : clamp((lim - wk) / lim) * h.walk;
+  if (!styleSpread(opts.brief)) fit += wk === null ? -h.walk / 2 : clamp((lim - wk) / lim) * h.walk; // RESORT-1: no centre to walk to
   const r = rkRating(s);
   const min = finite(opts.minReview) ? opts.minReview : 8;
   fit += r === null ? -h.rating / 2 : clamp((r - min) / Math.max(0.5, 10 - min)) * h.rating;
@@ -297,8 +298,12 @@ const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.lengt
  */
 export function hotelPicks(stays, brief, opts = {}) {
   const w = opts.weights || rankWeights(brief, opts);
-  const pool = (stays || []).filter((s) => priced(s) && passes(s));
-  if (!pool.length) return { picks: [], weights: w };
+  const all = (stays || []).filter((s) => priced(s) && passes(s));
+  if (!all.length) return { picks: [], weights: w };
+  // RESORT-1: the picks come from the kind of stay the trip wants, while any passes; the whole list keeps the others after them.
+  const pool = stylePool(all, brief);
+  const want = styleWant(brief);
+  const spread = styleSpread(brief);
   const o = { ...opts, brief, unit: median(pool.map((s) => s.total)) * w.hotel.fit_share };
   const sc = (s) => hotelScore(s, w, o);
   // Ties broken by hotel id, never by the order LiteAPI sent.
@@ -316,13 +321,13 @@ export function hotelPicks(stays, brief, opts = {}) {
   };
   add(sticky.offer, 'Recommended');
   add(value, 'Best value');
-  const third = w.walkStressed ? [[close, 'Closest'], [rated, 'Top rated']] : [[rated, 'Top rated'], [close, 'Closest']];
+  const third = spread ? [[rated, 'Top rated'], [null, 'Closest']] : w.walkStressed ? [[close, 'Closest'], [rated, 'Top rated']] : [[rated, 'Top rated'], [close, 'Closest']];
   add(third[0][0], third[0][1]);
   // The other of Top rated / Closest: a second label when it is a card already, else the third card when there is room.
   const other = third[1][0];
   if (other && (cards.some((c) => c.offer.id === other.id) || cards.length < 3)) add(other, third[1][1]);
   for (const c of cards) c.reason = hotelReason(c, value, w, o);
-  return { picks: cards, weights: w, score: sc, held: sticky.held, key: hotelKey(sticky.offer) };
+  return { picks: cards, weights: w, score: want ? (s) => sc(s) - styleRank(s, want.kind) * 1e7 : sc, held: sticky.held, key: hotelKey(sticky.offer) };
 }
 
 /**
@@ -343,7 +348,7 @@ function hotelReason(c, value, w, o) {
     const r = rkRating(s); const rv = rkRating(value);
     if (r !== null && (rv === null || r > rv)) diffs.push({ k: 0, v: h.rating * (r - (rv === null ? min : rv)) / Math.max(0.5, 10 - min), text: 'better rated' });
     const wk = walkOf(s); const wv = walkOf(value);
-    if (wk !== null && (wv === null || wk < wv)) diffs.push({ k: 1, v: h.walk * ((wv === null ? lim * 2 : wv) - wk) / lim, text: 'closer' });
+    if (!inSpread(s) && wk !== null && (wv === null || wk < wv)) diffs.push({ k: 1, v: h.walk * ((wv === null ? lim * 2 : wv) - wk) / lim, text: 'closer' });
     const st = rkStars(s); const sv = rkStars(value);
     if (st !== null && (sv === null || st > sv)) diffs.push({ k: 2, v: h.cls * (hc.on ? 0.5 : 0.15) * (st - (sv || 0)), text: 'a higher class' }); // class counts most when asked
     const parts = diffs.sort((a, b) => b.v - a.v).slice(0, 2).sort((a, b) => a.k - b.k).map((d) => d.text);

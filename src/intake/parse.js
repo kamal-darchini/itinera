@@ -1103,6 +1103,9 @@ export function setBriefField(brief, field, value, places) {
     b.extra_destinations = [];
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
+    // RESORT-1: the kind of stay guessed from the old place goes with it (the traveler's own words stay).
+    if (b.toggles.stay_style && b.toggles.stay_style.lean) delete b.toggles.stay_style;
+    if (b.prefs && b.prefs.area && b.prefs.area.spread) { delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     // The traveler picked one destination, so the PM-1 notes are answered.
     b.notes = b.notes.filter((n) => !/^We read \d+ destinations|on our map yet\. Check the spelling/.test(n));
     const d = places.cities[value];
@@ -1118,6 +1121,7 @@ export function setBriefField(brief, field, value, places) {
   else if (field.startsWith('toggle:')) {
     const name = field.slice(7);
     b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };
+    if (name === 'stay_style') { delete b.toggles[name].lean; b.toggles[name].said = ''; } // RESORT-1: theirs now, not our guess
   }
   return finishBrief(b, places);
 }

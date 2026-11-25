@@ -25,6 +25,7 @@ const MODULES = [
   'src/curation/tradeoff.js',
   'src/curation/labels.js',
   'src/curation/normalize.js',
+  'src/curation/style.js',
   'src/curation/checks.js',
   'src/curation/prefs.js',
   'src/curation/pick.js',

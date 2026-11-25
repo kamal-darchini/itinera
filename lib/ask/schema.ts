@@ -6,6 +6,7 @@
 // Kamal: the chat stays plain and typed: no buttons. Free changes apply when asked; a new search
 // runs only when the traveler says yes in words to the change proposed in the previous reply.
 
+import { STYLE_KINDS } from '../../src/curation/style.js';
 import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_REST } from '../../src/curation/arrange.js';
 import { VERSION_ROWS } from '../../src/ui/versions.js';
 
@@ -135,6 +136,8 @@ export function askTools(o: { onePage?: boolean } = {}) {
           seats: { type: 'string', enum: [...ASK_SEATS], description: 'any = any seat is fine; choose = they want to pick seats.' },
           recheck: { type: 'boolean', description: 'true = the same trip searched again for fresh prices ("check the prices again").' },
           // Decision #101: what "nights" means is the model's to judge from their words; code does the date arithmetic.
+          // RESORT-1: the kind of stay (a "?" = if possible, as the toggles' if_possible).
+          stay_style: { type: 'string', enum: ['unchanged', 'any', ...STYLE_KINDS, ...STYLE_KINDS.map((k: string) => `${k}?`)], description: 'Kind of stay they want, "?" = softly; any = no longer.' },
           hotel_nights: int('Nights at the hotel ("5 nights in Lisbon"), from the day they land; days away is nights ("5 days" = 4). -1 = no.'),
           // UX-4 (H15): another place keeps the trip's dates and nights unless their words move them too (code drops them).
           dates_asked: { type: 'boolean', description: 'With another place: true only if their words also move the dates.' },

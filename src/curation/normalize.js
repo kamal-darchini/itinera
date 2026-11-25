@@ -293,6 +293,11 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     transit_min: transit === null ? MISSING : transit,
     minutes_to_anchor: minutes,
     anchor_mode: mode,
+    // RESORT-1: what the hotel was judged to be (the AI's stored judgment), the area of a spread-out trip it is near,
+    // and whether the rate itself is all-inclusive. Absent on every other trip.
+    ...(Array.isArray(raw.stay_kinds) ? { stay_kinds: raw.stay_kinds } : {}),
+    ...(raw.near_area ? { near_area: raw.near_area } : {}),
+    ...(raw.board_all_inclusive === true ? { board_all_inclusive: true } : {}),
     terrain_note: orMissing(raw.terrain_note),
     // R43 (PM-9): the source's own hotel id, so offers at the same hotel can be matched.
     hotel_id: orMissing(raw.hotel_id),

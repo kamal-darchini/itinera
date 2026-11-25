@@ -7,6 +7,7 @@
 
 import { known, timeOfDayMin, clockToMin } from './time.js';
 import { partySize } from './normalize.js';
+import { styleFirm, styleFits, stylePlural, styleWant, kindsOfType } from './style.js';
 
 // ---- Toggles ---------------------------------------------------------------
 
@@ -255,9 +256,12 @@ export function stayFailures(s, ctx) {
   if (!S1(s, cfg)) fails.push('S1');
   if (!S2(s, cfg)) fails.push('S2');
   if (!S3(s, cfg, brief)) fails.push('S3');
-  if (!S4(s, cfg)) fails.push('S4');
+  // RESORT-1 (live: all 12 Aruba resorts were dropped here, their type being "Resorts"): on a trip about a kind of stay, a
+  // place the source types as a resort, an all-inclusive, a villa or a lodge counts as a hotel does (#39), and says so.
+  const typed = s.room.bathroom === 'missing' && Boolean(styleWant(brief)) && kindsOfType(s.type).length > 0;
+  if (!typed && !S4(s, cfg)) fails.push('S4');
   // Remember the assumption so the page can say so (decision #39).
-  s.bathroom_assumed = bathroomAssumed(s, cfg);
+  s.bathroom_assumed = typed || bathroomAssumed(s, cfg);
 
   // R61 "walkable means walkable": measured on foot only, against this trip's
   // limit. A soft or guessed wish set aside (R22) only widens to the fallback
@@ -279,6 +283,8 @@ export function stayFailures(s, ctx) {
     const min = brief.toggles.hotel_class.min_stars;
     if (!known(s.stars) || s.stars < min) fails.push('T_hotel_class');
   }
+  // RESORT-1: the kind of stay they said plainly (only resorts). A soft wish or the AI's assumption only orders.
+  if (styleFirm(brief) && !(suspended && suspended.has('stay_style')) && !styleFits(s, brief.toggles.stay_style.kind)) fails.push('T_stay_style');
   // Stay wishes (R25): pass only on "yes". "No" and "not stated" fail with
   // their own ids, so How we picked never blames a hotel for data the source
   // didn't send. A not-stated wish that was let in is remembered for the plan.
@@ -333,6 +339,7 @@ export function checkLabel(id, cfg, brief, kind) {
     T_walkable: `Stays: more than ${walkLimit(brief, cfg)} min walk from ${anchor}`,
     T_free_cancel: 'Stays: no free cancellation',
 
+    T_stay_style: `Stays: not ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)}, as far as their listings say`,
     T_hotel_class: `Stays: hotel class not listed, or under ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★`,
   };
   if (id.startsWith('T_no:')) return `Stays: no ${wishName(id.slice(5))}`;
@@ -372,6 +379,7 @@ export function checkShortName(id, cfg, brief) {
     T_walkable: `Walkable to ${brief.anchor.value}`,
     T_free_cancel: 'Free cancellation only',
 
+    T_stay_style: `Only ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)}`,
     T_hotel_class: `Hotel class ${brief.toggles.hotel_class ? brief.toggles.hotel_class.min_stars : ''}★ or more`,
   };
   // R53: never "Requiring pets" (read as the stays requiring them); blockingSentence words these itself.

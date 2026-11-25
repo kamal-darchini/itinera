@@ -20,7 +20,7 @@ import { readTrip } from '../../lib/intake/index.ts';
 import { buildRequest } from '../../lib/intake/haiku.ts';
 import { resetLearnedForTests } from '../../lib/places-learned.ts';
 import { ASK_COPY } from '../../src/ui/chat.js';
-import { data, NOW, TODAY, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, recorded } from './helpers.ts';
+import { data, NOW, TODAY, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, recorded, noStyle } from './helpers.ts';
 
 const TRIP = '11111111-2222-4333-8444-555555555555';
 const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
@@ -197,5 +197,5 @@ test('M13 · stubbed reading of "maybe business class if it\'s not crazy": econo
   assert.equal(out.brief.cabin.value, 'economy');
   assert.equal(out.brief.prefs.upgrade_interest.value, true);
   assert.equal(out.brief.prefs.upgrade_interest.said, "maybe business class if it's not crazy");
-  assert.equal(f.calls.length, 1, 'one reading, no fare call');
+  assert.equal(noStyle(f.calls).length, 1, 'one reading, no fare call');
 });

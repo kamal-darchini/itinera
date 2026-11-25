@@ -23,6 +23,7 @@
 import { makePlan, alternativeCap, comfortCap, alternativeOrder } from './pick.js';
 import { fmtDuration, fmtMoney } from './time.js';
 import { walkLimit } from './checks.js';
+import { styleSpread, stylePlural } from './style.js';
 import { planTrade } from './tradeoff.js';
 
 export const OPTION_KEYS = ['more_comfort', 'best_located', 'fastest', 'upgrade', 'nonstop', 'free_cancel'];
@@ -67,6 +68,7 @@ export function missCaveat(id, o, brief, config) {
     case 'T_walkable': return Number.isFinite(o.walk_min) ? `About ${o.walk_min} min walk to ${anchor}, over the ${walkLimit(brief, config)} min you asked` : `Walk to ${anchor} unknown`;
     case 'T_free_cancel': return 'No free cancellation';
     case 'T_hotel_class': return `${Number.isFinite(o.stars) ? `${o.stars}★` : 'Class not listed'}, under the ${brief.toggles.hotel_class.min_stars}★ you asked`;
+    case 'T_stay_style': return `Not listed as one of the ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)} you asked`;
     default: return 'Misses one of our checks'; // roadmap #19: never a raw check id
   }
 }
@@ -143,7 +145,7 @@ export function buildCandidates(ctx) {
   };
 
   // Best located: the closest stay.
-  stayCand('best_located', (s) => s.id !== base.stay.id && s.minutes_to_anchor < base.stay.minutes_to_anchor,
+  if (!styleSpread(brief)) stayCand('best_located', (s) => s.id !== base.stay.id && s.minutes_to_anchor < base.stay.minutes_to_anchor,
     (a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total, cap,
     (s) => (base.stay.minutes_to_anchor - s.minutes_to_anchor < p.best_located_min_closer_min ? [`Only ${base.stay.minutes_to_anchor - s.minutes_to_anchor} min closer to ${brief.anchor.value}`] : []),
     (s) => ({ closer_min: base.stay.minutes_to_anchor - s.minutes_to_anchor }));

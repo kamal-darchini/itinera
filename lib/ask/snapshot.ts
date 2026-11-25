@@ -7,6 +7,7 @@
 // for every listed id go in once, keyed by id. A size cap trims the least relevant parts first;
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
+import { styleWant, nearAreaText } from '../../src/curation/style.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
 export type AskScreen = (typeof ASK_SCREENS)[number];
@@ -68,6 +69,8 @@ export function hotelFacts(s: any, tags: string[] = []) {
     rating10: s.review ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
     walk_min: fin(s.walk_min), to_anchor_min: fin(s.minutes_to_anchor), to_anchor_by: str(s.anchor_mode, 10),
     free_cancellation: s.cancellation ? s.cancellation.free === true : null,
+    // RESORT-1: what it was judged to be, and how far it is from the stay area on a spread-out trip (never minutes to a centre).
+    ...(Array.isArray(s.stay_kinds) ? { kinds_ai: s.stay_kinds.map(String) } : {}), ...(s.near_area ? { near: nearAreaText(s), to_anchor_min: null, to_anchor_by: null, walk_min: null } : {}),
     price: fin(s.total), nights: fin(s.nights), checks_missed: (s.failures || []).map(String), tags,
   });
 }
@@ -109,7 +112,8 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     cabin: b.cabin ? clean({ value: str(b.cabin.value, 20), mark: mark(b.cabin.mark) }) : null,
     budget_usd: b.budget && fin(b.budget.amount) ? clean({ value: b.budget.amount, mark: mark(b.budget.mark) }) : null,
     stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark), ...(b.prefs && b.prefs.area && b.prefs.area.ai ? { radius_km: fin(b.prefs.area.radius_km), avoid_core_km: fin(b.prefs.area.avoid_core_km) || null } : {}) }) : null,
-    toggles_on: toggles,
+    toggles_on: toggles.filter((k: string) => k !== 'stay_style'),
+    stay_style: styleWant(b) ? clean({ kind: styleWant(b).kind, only: styleWant(b).strength === 'hard', our_guess: styleWant(b).lean === true || null }) : null,
     // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
     other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
     cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,

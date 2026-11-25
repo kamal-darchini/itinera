@@ -20,6 +20,7 @@
 // ============================================================================
 
 import { fmtMoney } from './time.js';
+import { styleWant, styleFits, styleFirst, styleLabel, styleFirm } from './style.js';
 
 /** Cards per shelf, shelves per city, the fewest hotels a shelf needs, shelves one hotel may sit on. */
 export const SHELF_MAX_CARDS = 6;
@@ -58,6 +59,8 @@ export const SHELF_TABLE = [
   { key: 'underbudget', base: 1, w: { budget: 4 }, sort: 'price' },
   // Kamal: hotels with something interesting (a historic building, a former palace, inside a UNESCO-listed area).
   // Members are the hotels the AI layout gave a story (opts.stories); with nothing said it sits just after Best value.
+  // RESORT-1: the kind of stay the trip is about (Resorts, All-inclusive …); drawn only when the trip wants one.
+  { key: 'style', base: -9, w: {}, sort: 'rec' },
   { key: 'story', base: 2.55, w: { story: 4, luxury: 1.5 }, sort: 'rec' },
 ];
 export const SHELF_KEYS = SHELF_TABLE.map((r) => r.key);
@@ -125,6 +128,7 @@ function shContext(pool, opts) {
     budgetLeft: shFinite(opts.budgetLeft) ? opts.budgetLeft : null,
     party: opts.party || 1,
     stories: opts.stories && typeof opts.stories === 'object' ? opts.stories : {},
+    style: styleWant(opts.brief),
   };
 }
 
@@ -139,6 +143,7 @@ function shTestOf(key, cx) {
     freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
     family: (s) => shFamily(s, cx.party),
     underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,
+    style: (s) => Boolean(cx.style) && styleFits(s, cx.style.kind),
     story: (s) => typeof cx.stories[s.name] === 'string' && cx.stories[s.name] !== '',
   }[key] || (() => false);
 }
@@ -159,8 +164,10 @@ export function shelfTest(key, pool, opts = {}) {
  */
 export function shelfMembers(key, pool, brief, opts = {}) {
   const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
-  const cx = shContext(ok, { ...opts, party: shParty(brief) });
-  return ok.filter(shTestOf(key, cx)).sort(shSorter(key, opts.score));
+  const cx = shContext(ok, { ...opts, brief, party: shParty(brief) });
+  const first = styleFirst(brief); // RESORT-1: the kind of stay they want first in every category
+  const by = shSorter(key, opts.score);
+  return ok.filter(shTestOf(key, cx)).sort((a, b) => first(a, b) || by(a, b));
 }
 
 /** The shelf's name. opts: { anchor } (the place the walk is measured to). */
@@ -175,6 +182,7 @@ export function shelfLabel(key, opts = {}) {
     family: 'Apartments and family rooms',
     underbudget: 'Within your budget',
     story: 'Historic & unique',
+    style: styleLabel((styleWant(opts.brief) || {}).kind),
   }[key] || key;
 }
 
@@ -185,6 +193,7 @@ function shSub(key, cx, opts) {
   if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
   if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
   if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
+  if (key === 'style') return styleFirm(opts.brief) ? 'As their listings say, read by the AI' : 'As their listings say, read by the AI; the other stays are in the other tabs';
   if (key === 'story') return cx.storyCount ? 'Historic buildings, restored old places, former palaces and convents, UNESCO sites, one-of-a-kind stays (as the AI reads them)' : 'None of these hotels stands out as historic or one of a kind (as the AI reads them).';
   return '';
 }
@@ -228,14 +237,17 @@ export const FIXED_CATEGORIES = ['value', 'toprated', 'story'];
 export function hotelShelves(pool, brief, opts = {}) {
   const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
   if (!ok.length) return [];
-  const cx = shContext(ok, { ...opts, party: shParty(brief) });
+  const cx = shContext(ok, { ...opts, brief, party: shParty(brief) });
+  const first = styleFirst(brief);
   const out = [];
-  for (const key of FIXED_CATEGORIES) {
-    const members = ok.filter(shTestOf(key, cx)).sort(shSorter(key, opts.score));
+  // RESORT-1: the kind of stay the trip is about leads, when it wants one.
+  for (const key of cx.style ? ['style', ...FIXED_CATEGORIES] : FIXED_CATEGORIES) {
+    const by = shSorter(key, opts.score);
+    const members = ok.filter(shTestOf(key, cx)).sort((a, b) => first(a, b) || by(a, b));
     if (key === 'story') cx.storyCount = members.length;
     if (!members.length && key !== 'story') continue;
     const row = SHELF_TABLE.find((r) => r.key === key);
-    out.push({ key, label: shelfLabel(key, opts), sub: shSub(key, cx, opts), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
+    out.push({ key, label: shelfLabel(key, { ...opts, brief }), sub: shSub(key, cx, { ...opts, brief }), count: members.length, cards: members.slice(0, SHELF_MAX_CARDS), sort: row.sort });
   }
   return out;
 }

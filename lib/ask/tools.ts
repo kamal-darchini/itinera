@@ -23,6 +23,8 @@ import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
 import { writePrefs } from '../prefs.ts';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
+import { readStayStyle, styleArea } from '../stay-style.ts';
+import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
@@ -701,6 +703,21 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const now = v.on ? `${v.min_stars}★ or more` : 'any class';
       if (was !== now) { chips.push(`Hotel class: ${was} → ${now}`); apply('toggle:hotel_class', v); }
     }
+    if (typeof input.stay_style === 'string' && input.stay_style && input.stay_style !== 'unchanged') {
+      const kind = input.stay_style.replace(/\?$/, '');
+      const was = styleWant(b);
+      const text = (t: any) => (t ? styleChipText({ ...t, mark: 'read', said: '' }) : 'any kind of stay');
+      if (STYLE_KINDS.includes(kind)) {
+        const v = { on: true, kind, strength: input.stay_style.endsWith('?') ? 'soft' : 'hard' };
+        if (!was || was.kind !== v.kind || was.strength !== v.strength || was.lean) { chips.push(`Stays: ${text(was)} → ${text(v)}`); apply('toggle:stay_style', v); }
+      } else if (kind === 'any' && was) {
+        chips.push(`Stays: ${text(was)} → any kind of stay`);
+        apply('toggle:stay_style', { on: false });
+        if (b.prefs?.area?.spread) apply('pref:area', null);
+      }
+    }
+    // The stay areas the AI read for that kind (checked like any area); an area they named themselves stays.
+    if (input.style_area && (!b.prefs?.area || b.prefs.area.ai)) { const was = stayAreaText(b.prefs?.area); apply('pref:area', input.style_area); const at = stayAreaText(b.prefs?.area); if (at && at !== was) chips.push(`Along ${at}`); }
     if (typeof input.seats === 'string' && (ASK_SEATS as readonly string[]).includes(input.seats) && input.seats !== 'unchanged') {
       const was = b.prefs?.seats?.value || null;
       if (was !== input.seats) { chips.push(`Seats: ${was === 'choose' ? 'choose them' : was === 'any' ? 'any seat' : 'not said'} → ${input.seats === 'choose' ? 'choose them' : 'any seat'}`); apply('pref:seats', input.seats); }
@@ -875,6 +892,20 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   if (typeof input.area === 'string' && input.area.trim() && c.brief.destination?.value && !findArea(c.data.places, c.brief.destination.value, input.area.trim()) && c.settings && c.budget && c.fetch) {
     const a = await resolveStayArea(input.area, c.brief.destination.value, { settings: c.settings, budget: c.budget, fetch: c.fetch, places: c.data.places });
     if (a.area) input = { ...input, area: a.area };
+  }
+  // RESORT-1: the kind of stay they now want, or a new place under the kind they said: Claude names the stay areas there,
+  // code checks them (briefOps). A failure keeps the place's own centre.
+  const styleIn = typeof input.stay_style === 'string' ? input.stay_style.replace(/\?$/, '') : '';
+  const was = styleWant(c.brief);
+  const kind = STYLE_KINDS.includes(styleIn) ? styleIn : moves && was && !was.lean && styleIn !== 'any' ? was.kind : '';
+  if (kind && !(typeof input.area === 'object') && !Array.isArray(c.brief.cities) && c.settings && c.budget && c.fetch) {
+    const to = keyOf(input.destination_city) || c.brief.destination?.value;
+    const place = to && c.data.places.cities[to];
+    if (place) {
+      const r = await readStayStyle(`${kind.replace('_', ' ')} stays in ${place.name}`, { settings: c.settings, budget: c.budget, fetch: c.fetch });
+      const area = r.style && styleArea(r.style, c.data.places, to);
+      if (area) input = { ...input, style_area: area };
+    }
   }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);

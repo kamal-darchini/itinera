@@ -108,7 +108,8 @@ export function stayTradeFacts(s, b, o = {}) {
   if (r !== null && (rb === null || r.toFixed(1) !== rb.toFixed(1))) out.push({ k: 'rating', dir: rb === null || r > rb ? 'higher' : 'lower', text: `rated ${r.toFixed(1)}` });
   const w = trWalk(s);
   const wb = trWalk(b);
-  if (trFin(w.min) && trFin(wb.min) && w.mode === wb.mode && Math.round(w.min) !== Math.round(wb.min)) {
+  // RESORT-1: on a spread-out trip each stay is measured to its own beach: no minutes compared.
+  if (!s.near_area && trFin(w.min) && trFin(wb.min) && w.mode === wb.mode && Math.round(w.min) !== Math.round(wb.min)) {
     const d = Math.round(wb.min) - Math.round(w.min);
     out.push({ k: 'walk', dir: d > 0 ? 'closer' : 'farther', text: `${Math.abs(d)} min ${d > 0 ? 'closer' : 'farther'}${o.anchor ? ` ${d > 0 ? 'to' : 'from'} ${o.anchor}` : ''}` });
   }

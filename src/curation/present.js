@@ -11,6 +11,8 @@ import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
 import { prefLines } from './prefs.js';
+import { nearAreaText, inSpread } from './style.js';
+
 import { CABIN_NAMES, CLOSEST_HEADER } from './options.js';
 
 // ---- Small text helpers ----------------------------------------------------
@@ -27,6 +29,7 @@ export function stopsText(dir, airports) {
  * (`walk_shown`), always the walk; otherwise the quicker of walk and transit (S1).
  */
 export function anchorMinutes(stay) {
+  if (inSpread(stay)) return { min: 'missing', mode: null, transit: null }; // RESORT-1: no centre to measure to
   if (stay.walk_shown) return { min: stay.walk_min, mode: 'walk', transit: stay.not_walkable && known(stay.transit_min) ? stay.transit_min : null };
   return { min: stay.minutes_to_anchor, mode: stay.anchor_mode, transit: null };
 }
@@ -87,6 +90,8 @@ export function walkMenuItems(brief, config) {
 /** Loop 5 (R33, L4-D7): minutes to the anchor are our map estimate, so they read "about". */
 export function stayDistanceText(stay, anchor) {
   const { min, mode, transit } = anchorMinutes(stay);
+  // RESORT-1: a trip spread over an island or a coast: the beach or area it is in, never minutes to a centre.
+  if (inSpread(stay)) return nearAreaText(stay);
   if (!known(min)) return 'Distance unknown';
   // R61: a stay let in by transit still says how far the walk is.
   if (transit !== null) return `about ${min} min walk, about ${transit} min by transit to ${anchor}`;
@@ -254,7 +259,7 @@ export function whyText(plan, brief, airports) {
   if (gives.length) return `Lowest total. Trade-off: ${gives.join('; ')}.`;
   // Nothing given up: still state one checkable fact with a number (AC18).
   const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
-  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, anchorName(brief))}.`;
+  return `Lowest total: ${[stops, stayDistanceText(plan.stay, anchorName(brief))].filter(Boolean).join(', ')}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -645,7 +650,7 @@ export function bathroomText(offer) {
 function stayRow(offer, tag, ctx, delta, choosable) {
   const fresh = freshness(offer, ctx, false);
   const shown = anchorMinutes(offer);
-  const anchorText = known(shown.min) ? `${shown.min} min ${shown.mode === 'walk' ? 'walk' : 'by transit'}` : 'Unknown';
+  const anchorText = inSpread(offer) ? nearAreaText(offer) || 'Not measured' : known(shown.min) ? `${shown.min} min ${shown.mode === 'walk' ? 'walk' : 'by transit'}` : 'Unknown';
   const transitSub = shown.transit !== null ? `${shown.transit} min by transit` : null;
   const room = offer.room;
   return {
@@ -920,6 +925,7 @@ export function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
+    case 'style_none': return `No ${note.many} passed our checks for your dates; these stays come closest.`; // RESORT-1
     case 'soft_aside': return softAsideText(note, brief);
     // Loop 7 (multi-city), copy from docs/design/multi-city.md §A.
     case 'multi_one_way': return `Priced as ${note.count} one-way flights. One ticket for the whole trip can cost less; we didn't search for one.`;
@@ -1369,6 +1375,7 @@ const RELAXED_TEXT = {
   s2_75: 'reviews from 7.5 / 10',
   hotel_class_lower: 'stays of {stars}★ and up',
   hotel_class_off: 'any hotel class',
+  stay_style_off: 'any kind of stay',
   f2_200: 'journeys up to 2× the fastest',
   f3_360: 'connections up to 6 h',
   f4_off: 'flights at any hour',

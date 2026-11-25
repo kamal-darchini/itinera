@@ -38,7 +38,7 @@ export type StayStats = {
   rooms?: number; // L7-T3: rooms asked for (only when more than 1)
   multi_room_missing?: number; // L7-T3: hotels with rates, but none for all the rooms together
   multi_room_fallback?: number; // L7-T3: hotels kept by matching rooms without occupancyNumber
-  radius_m?: number; // HOTEL-1: the hotel list's radius around the stay area (4 km around the centre by default)
+  areas?: number; radius_m?: number; // HOTEL-1: the hotel list's radius around the stay area (4 km around the centre by default)
   area_empty?: boolean; // HOTEL-1: the source listed no hotel in the area the traveler asked for
 };
 

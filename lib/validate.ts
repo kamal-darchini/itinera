@@ -3,6 +3,7 @@
 
 import { finishBrief, CABINS, defaultHotelClass, isMultiCity } from '../src/intake/parse.js';
 import { sanitizePrefs } from '../src/curation/prefs.js';
+import { checkStyle } from '../src/curation/style.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const TOGGLES = ['nonstop_only', 'no_overnight', 'depart_after', 'arrive_before', 'checked_bags', 'walkable', 'free_cancellation_only', 'separate_beds', 'must_haves'];
@@ -55,6 +56,8 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
     const u = b.toggles[k].unstated_ok;
     if (u !== undefined && (!Array.isArray(u) || u.some((i: any) => !(MUST.has(i) || i === 'separate_beds')))) fail(`bad toggle ${k}`);
   }
+  // RESORT-1: the kind of stay; absent = none asked. A wrong shape is dropped.
+  if (b.toggles.stay_style !== undefined) { const ss = checkStyle(b.toggles.stay_style); if (ss) b.toggles.stay_style = ss; else delete b.toggles.stay_style; }
   const city = places.cities[b.destination.value];
   // Loop 10 (R63–R66): the trip's own limits, types and bounds only; an area is looked up again.
   b.prefs = sanitizePrefs(b.prefs, places, b.destination.value);

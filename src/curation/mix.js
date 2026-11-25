@@ -20,6 +20,7 @@ import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
 import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
 import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
+import { kindsText, inSpread } from './style.js';
 import { flightCabinLabel } from './cabin-label.js';
 
 export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
@@ -201,7 +202,10 @@ export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
     stars_sub: cls.sub,
     rating: s.review && Number.isFinite(s.review.score10) ? `${s.review.score10.toFixed(1)}/10` : 'No rating',
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
-    walk: stayDistanceText(s, anchor).replace(/^about /, 'About '),
+    walk: stayDistanceText(s, anchor).replace(/^about /, 'About ').replace(/^in /, 'In '),
+    spread: inSpread(s), // RESORT-1: the walk line is the area the AI read, not our estimate of minutes
+    // RESORT-1: what the hotel is, only where it was judged for this trip (labelled AI) and only what was judged.
+    kinds: Array.isArray(s.stay_kinds) ? (kindsText(s) || {}).text || '' : '',
     cancel: cancellationText(s),
     // Roadmap #20: check-in and check-out times and the meal plan, each only when the source gives it.
     facts: x.facts,

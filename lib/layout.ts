@@ -136,7 +136,7 @@ export function layoutInput(result: any, brief: any) {
       stay: {
         name: s.name, stars: typeof s.stars === 'number' && s.stars > 0 ? `${s.stars}★` : null,
         walk: s.walk_shown && typeof s.walk_min === 'number' ? `${s.walk_min} min walk` : null,
-        to_area: typeof s.minutes_to_anchor === 'number' ? `${s.minutes_to_anchor} min` : null,
+        to_area: !s.near_area && typeof s.minutes_to_anchor === 'number' ? `${s.minutes_to_anchor} min` : null,
         reviews: s.review && typeof s.review.score10 === 'number' ? `${s.review.score10}/10 from ${Number(s.review.count || 0).toLocaleString('en-US')} reviews` : null,
         nights: typeof s.nights === 'number' ? `${s.nights} nights` : null,
         free_cancellation: Boolean(s.cancellation && s.cancellation.free),

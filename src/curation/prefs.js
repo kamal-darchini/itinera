@@ -62,7 +62,7 @@ export function anchorPoint(places, brief, cityKey = brief.destination.value) {
   const c = places.cities[cityKey];
   const pa = brief.prefs && brief.prefs.area && cityKey === brief.destination.value ? brief.prefs.area : null;
   const ai = pa && pa.ai ? checkStayArea(pa, places, cityKey) : null;
-  if (ai) return { name: ai.name, lat: ai.lat, lng: ai.lng, radius_km: ai.radius_km, avoid_core_km: ai.avoid_core_km, ai: true };
+  if (ai) return { name: ai.name, lat: ai.lat, lng: ai.lng, radius_km: ai.radius_km, avoid_core_km: ai.avoid_core_km, ai: true, ...(ai.spread ? { spread: true } : {}), ...(ai.more ? { more: ai.more } : {}) };
   const a = pa ? findArea(places, cityKey, pa.value) : null;
   return a ? { name: a.name, lat: a.lat, lng: a.lng } : c ? { name: c.anchor || c.name, lat: c.anchor_lat, lng: c.anchor_lng } : null;
 }
@@ -70,6 +70,8 @@ export function anchorPoint(places, brief, cityKey = brief.destination.value) {
 /** HOTEL-1: how far from the city's centre a stay area may lie, and the radius bounds. */
 export const STAY_AREA_MAX_KM = 30;
 export const STAY_AREA_RADIUS = { min: 0.5, max: 30 };
+/** RESORT-1: a trip spread over an island or a coast: its resort areas may lie this far from the place's centre (Maui's west side). */
+export const SPREAD_AREA_MAX_KM = 60;
 const kmApart = (aLat, aLng, bLat, bLng) => {
   const r = (d) => (d * Math.PI) / 180;
   const h = Math.sin(r(bLat - aLat) / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(r(bLng - aLng) / 2) ** 2;
@@ -80,6 +82,7 @@ const kmApart = (aLat, aLng, bLat, bLng) => {
  * raw: { name, lat, lng, radius_km, avoid_core_km, said?, source? } → the area pref ({ value: 'ai', …, ai: true }) or
  * null when the point is not within STAY_AREA_MAX_KM of this city's centre, or a number is out of bounds.
  */
+/** @returns {any} */
 export function checkStayArea(raw, places, cityKey) {
   const c = places && places.cities && places.cities[cityKey];
   if (!raw || typeof raw !== 'object' || !c || !Number.isFinite(c.anchor_lat)) return null;
@@ -87,14 +90,18 @@ export function checkStayArea(raw, places, cityKey) {
   const { lat, lng } = raw;
   if (!name || name.length > 60 || /[<>{}]/.test(name) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   const off = kmApart(lat, lng, c.anchor_lat, c.anchor_lng);
-  if (off > STAY_AREA_MAX_KM) return null;
+  const spread = raw.spread === true;
+  if (off > (spread ? SPREAD_AREA_MAX_KM : STAY_AREA_MAX_KM)) return null;
   const radius = Number(raw.radius_km);
   if (!Number.isFinite(radius) || radius < STAY_AREA_RADIUS.min || radius > STAY_AREA_RADIUS.max) return null;
   const core = Number.isFinite(raw.avoid_core_km) && raw.avoid_core_km > 0 ? Math.min(raw.avoid_core_km, radius - 0.5) : 0;
   const r1 = (x) => Math.round(x * 10) / 10;
+  // RESORT-1: one more stay area (Palm Beach and Eagle Beach), checked the same way; one that fails is dropped.
+  const second = spread && Array.isArray(raw.more) ? raw.more.slice(0, 1).map((m) => (m && typeof m === 'object' ? checkStayArea({ ...m, spread: true, more: null, avoid_core_km: 0 }, places, cityKey) : null)).filter(Boolean) : [];
   return {
     value: 'ai', name, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4, radius_km: r1(radius), avoid_core_km: core > 0 ? r1(core) : 0,
     said: typeof raw.said === 'string' ? raw.said.trim().slice(0, 40) : '', source: ['claude', 'keywords', 'set'].includes(raw.source) ? raw.source : 'claude', ai: true,
+    ...(spread ? { spread: true } : {}), ...(second.length ? { more: second.map((m) => ({ name: m.name, lat: m.lat, lng: m.lng, radius_km: m.radius_km })) } : {}),
   };
 }
 
@@ -102,13 +109,15 @@ export function checkStayArea(raw, places, cityKey) {
 export function stayAreaText(a, centre = 'the centre') {
   if (!a || !a.ai) return a && a.name ? `Near ${a.name}` : '';
   const r = (x) => (x < 1 ? `${Math.round(x * 1000)} m` : `${x} km`);
+  if (a.spread) return [a.name, ...(a.more || []).map((m) => m.name)].join(' and ');
   return a.avoid_core_km > 0 ? `${a.name} · ${a.avoid_core_km}–${a.radius_km} km from ${centre}` : `Near ${a.name} · within ${r(a.radius_km)}`;
 }
 
 /** HOTEL-1: the minutes (by transit) a stay at the edge of the area is from its point: S1 lets every stay in the area pass. */
 export function stayAreaMinutes(a) {
   if (!a || !a.ai || !Number.isFinite(a.radius_km)) return null;
-  return Math.min(90, Math.round(8 + ((a.radius_km * 1.3) / 18) * 60));
+  const r = Math.max(a.radius_km, ...(a.more || []).map((m) => m.radius_km));
+  return Math.min(a.spread ? 180 : 90, Math.round(8 + ((r * 1.3) / 18) * 60));
 }
 
 /** Same estimate as lib/geo.ts: straight line × 1.3, walking 4.8 km/h; transit 8 min + 18 km/h. */

@@ -12,6 +12,7 @@
 // The model decides what matters to this traveler (#57); code only checks (#58). Pure: no DOM, no calls.
 
 import { shelfTest } from './shelves.js';
+import { hotelKinds, kindsText, nearAreaText, inSpread } from './style.js';
 import { tradeNumbers } from './tradeoff.js';
 import { fmtDuration, fmtMoney, fmtTime } from './time.js';
 
@@ -107,7 +108,7 @@ export function arrHotelFacts(s, total = s.total) {
   const area = typeof s.area === 'string' && s.area && s.area !== 'Address not listed' && s.area !== 'missing' ? s.area.split(',')[0].trim().slice(0, 40) : null;
   return {
     name: s.name, area, stars,
-    text: [stars ? `${stars}★` : '', r ? `rated ${r.score10}/10 from ${Number(r.count || 0).toLocaleString('en-US')} reviews` : '', mins !== null ? `${mins} min away` : '', s.cancellation && s.cancellation.free ? 'free cancellation' : '', area ? `in ${area}` : '', Number.isFinite(total) ? fmtMoney(total) : ''].filter(Boolean).join(' · '),
+    text: [stars ? `${stars}★` : '', r ? `rated ${r.score10}/10 from ${Number(r.count || 0).toLocaleString('en-US')} reviews` : '', inSpread(s) ? nearAreaText(s) : mins !== null ? `${mins} min away` : '', Array.isArray(s.stay_kinds) && kindsText(s) ? kindsText(s).text.toLowerCase() : '', s.cancellation && s.cancellation.free ? 'free cancellation' : '', area ? `in ${area}` : '', Number.isFinite(total) ? fmtMoney(total) : ''].filter(Boolean).join(' · '),
   };
 }
 
@@ -155,6 +156,7 @@ function honest(text, allowed, max) {
  * A check on the AI's words against our labels, like the trade-off line's (src/curation/tradeoff.js aiFits).
  */
 const arrHas = (cs, label) => cs.some((c) => (c.labels || []).includes(label));
+const arrKind = (cs, kind) => !cs.some((c) => c.offer && Array.isArray(c.offer.stay_kinds)) || cs.every((c) => hotelKinds(c.offer).includes(kind));
 const ARR_CLAIMS = {
   flight: [
     { re: /\b(cheapest|lowest[- ](price|priced|total|fare)|least expensive)\b/i, ok: (cs) => arrHas(cs, 'Cheapest') },
@@ -165,6 +167,10 @@ const ARR_CLAIMS = {
     { re: /\b(cheapest|lowest[- ](price|priced|total)|least expensive|best value)\b/i, ok: (cs, b) => b === 'value' || arrHas(cs, 'Best value') },
     { re: /\b(top[- ]rated|best[- ]rated|highest[- ]rated)\b/i, ok: (cs, b) => b === 'toprated' || arrHas(cs, 'Top rated') },
     { re: /\b(closest|nearest)\b/i, ok: (cs, b) => b === 'closest' || arrHas(cs, 'Closest') },
+    // RESORT-1: where the hotels were judged, a kind is claimed only for cards that are it (never an invented "beachfront").
+    { re: /\bresorts?\b/i, ok: (cs) => arrKind(cs, 'resort') },
+    { re: /\b(beach-?front|ocean-?front|on the beach)\b/i, ok: (cs) => arrKind(cs, 'beachfront') },
+    { re: /\ball[- ]inclusive\b/i, ok: (cs) => arrKind(cs, 'all_inclusive') },
   ],
 };
 export function claimsFit(text, cards, basis, kind) {

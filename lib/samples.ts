@@ -60,7 +60,9 @@ export function ensureSamples(store: Store): Promise<void> {
   if (!seeded) {
     seeded = (async () => {
       for (const run of S.runs as RunRecord[]) {
-        if (await store.getRun(run.id)) continue;
+        // PLACE-1: a sample edited since it was stored (sample_rev) is stored again; otherwise it is left as is.
+        const had = (await store.getRun(run.id)) as any;
+        if (had && (had.sample_rev || 1) >= ((run as any).sample_rev || 1)) continue;
         const snap = (S.results as ResultSnapshot[]).find((x) => x.run_id === run.id);
         if (!snap) continue;
         await store.saveResult({ ...snap });

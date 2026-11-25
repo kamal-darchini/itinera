@@ -2,7 +2,7 @@
 // fixtures/places.json is looked up once by Claude Haiku and kept, so Itinera can
 // plan a trip to Istanbul as well as to Lisbon.
 //
-//   learnCities(names, deps) → { added: { cities, airports }, failed: [name], usd }
+//   learnCities(names, deps) → { added: { cities, airports }, failed: [name], asks: { name: question }, usd }
 //
 // Same pattern as the other Claude calls (decision #58):
 //   - template           a JSON schema whose field descriptions carry the meaning; Haiku fills it
@@ -10,7 +10,10 @@
 //   - checked in code    IATA and country codes, a real IANA time zone, coordinates in range, the
 //                        airport within 150 km of the center and every area within 30 km of it
 //   - kept               one document in run_results (`places_learned`), read once per instance;
-//                        a city already learned costs nothing again
+//                        a city already learned costs nothing again. A place not found is never kept
+// PLACE-1 (Kamal, live: "Aruba" refused as not a town with an airport): a place is anywhere a traveler flies to
+// and stays in (a city, a town, an island, an island country, a resort or park area). The model judges whether it
+// has one clear airport; when it is too broad or could be several places it words the one question to ask.
 // The 13 hand-entered cities stay as they are and always win over a learned one.
 //
 // North-star #9: the same document keeps, per country, the official entry-rules page Claude
@@ -49,22 +52,24 @@ export function citySchema() {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['found', 'name', 'country', 'airport', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
+    required: ['found', 'ask', 'name', 'country', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
     properties: {
-      found: { type: 'boolean', description: 'true only for a real city or town with a commercial airport within about 150 km. false for a country, a region, a landmark, a misspelling you cannot place, or anything made up.' },
-      name: { type: 'string', description: 'The city\'s usual English name, e.g. "Istanbul". "" when not found.' },
-      country: { type: 'string', description: 'ISO 3166-1 alpha-2 country code, e.g. "TR".' },
-      airport: { type: 'string', description: 'IATA code of the main international airport travelers use for this city, e.g. "IST".' },
+      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when one commercial airport within about 150 km is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
+      ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
+      name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
+      country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
+      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA".' },
+      airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
       airport_lat: { type: 'number' },
       airport_lng: { type: 'number' },
-      center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet".' },
+      center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet"; for an island or an area, the town or beach most visitors stay near, e.g. "Palm Beach" in Aruba.' },
       center_lat: { type: 'number' },
       center_lng: { type: 'number' },
       center_aliases: { type: 'array', items: { type: 'string' }, description: 'Lower-case words a traveler might use for that center ("old town", "city center", other names of it).' },
-      areas: { type: 'array', items: AREA, description: '3 to 5 well-known neighborhoods where visitors stay, the center first, each with its coordinates.' },
-      aliases: { type: 'array', items: { type: 'string' }, description: 'Lower-case names of the city: English, local, older (e.g. "istanbul", "constantinople").' },
+      areas: { type: 'array', items: AREA, description: '3 to 5 well-known neighborhoods, towns or beaches of the place where visitors stay, the center first, each with its coordinates, within about 30 km of the center.' },
+      aliases: { type: 'array', items: { type: 'string' }, description: 'Lower-case other names of this same place: English, local, older (e.g. "istanbul", "constantinople"); never a town inside it or a wider region.' },
       region: { type: 'string', description: 'One of: Europe, Asia, Africa, North America, South America, Oceania, Middle East.' },
     },
   };
@@ -73,9 +78,9 @@ export function citySchema() {
 export function citySystemPrompt(): string {
   return [
     'You fill in the travel facts of one place a traveler named, for a trip planner.',
-    '- Only real places. If it is not a city or town you can place with confidence, set found = false and leave the rest empty (0 for numbers).',
+    '- Only real places. An island, a resort area or a park area counts as much as a city: judge whether a traveler could fly there and stay. If you cannot place it with confidence, set found = false and leave the rest empty (0 for numbers).',
     '- Coordinates are decimal degrees, to 4 decimals.',
-    '- The airport is the one most travelers fly into for this city, even if it sits in a neighboring town.',
+    '- The airport is the one most travelers fly into for this place, even if it sits in a neighboring town.',
   ].join('\n');
 }
 
@@ -93,7 +98,7 @@ export function buildCityRequest(name: string, s: Settings) {
 }
 
 // ---- The code check on the reply --------------------------------------------------
-const lower = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+export const lower = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 export const cityKey = (name: string) => lower(name).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
 const inRange = (lat: unknown, lng: unknown) => typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0);
 const round4 = (x: number) => Math.round(x * 1e4) / 1e4;
@@ -113,9 +118,12 @@ const words = (xs: unknown, max: number) => (Array.isArray(xs) ? xs : [])
  * The model's reply → { key, city, airport } in the shape of fixtures/places.json and
  * fixtures/airports.json, or { error } naming the first check it failed.
  */
-export function checkCity(raw: any, asked: string): { key: string; city: any; airport: any } | { error: string } {
+export function checkCity(raw: any, asked: string): { key: string; city: any; airport: any } | { error: string; ask?: string } {
   if (!raw || typeof raw !== 'object') return { error: 'invalid_output' };
-  if (raw.found !== true) return { error: 'not_found' };
+  if (raw.found !== true) {
+    const ask = typeof raw.ask === 'string' ? raw.ask.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
+    return { error: 'not_found', ...(ask ? { ask } : {}) };
+  }
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name || name.length > 60 || /[<>{}]/.test(name)) return { error: 'bad_name' };
   const key = cityKey(name);
@@ -130,7 +138,7 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   const areas: Record<string, any> = {};
   for (const a of Array.isArray(raw.areas) ? raw.areas : []) {
     if (!a || typeof a.name !== 'string' || !a.name.trim() || a.name.length > 60 || !inRange(a.lat, a.lng)) continue;
-    if (km(a.lat, a.lng, raw.center_lat, raw.center_lng) > 30) continue; // not in this city
+    if (km(a.lat, a.lng, raw.center_lat, raw.center_lng) > 30) continue; // not near this center (none left: the place keeps its center only)
     const k = lower(a.name);
     if (!areas[k] && Object.keys(areas).length < 5) areas[k] = { name: a.name.trim(), lat: round4(a.lat), lng: round4(a.lng) };
   }
@@ -144,7 +152,8 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
     ...(search ? { search_code: search } : {}),
     learned: true,
   };
-  const airport = { city: name, country: raw.country, tz: raw.airport_tz, lat: round4(raw.airport_lat), lng: round4(raw.airport_lng) };
+  const apCity = typeof raw.airport_city === 'string' && raw.airport_city.trim() && raw.airport_city.length <= 60 && !/[<>{}]/.test(raw.airport_city) ? raw.airport_city.trim() : name;
+  const airport = { city: apCity, country: raw.country, tz: raw.airport_tz, lat: round4(raw.airport_lat), lng: round4(raw.airport_lng) };
   return { key, city, airport };
 }
 
@@ -263,7 +272,7 @@ export async function entrySourceFor(cc: string, deps: LearnDeps): Promise<{ sta
   return now ? { status: 200, body: { country: code, source: now } } : { status: 503, body: { reason: 'unavailable' } };
 }
 
-async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key: string; city: any; airport: any; usd: number } | { ok: false; reason: string; usd: number }> {
+async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key: string; city: any; airport: any; usd: number } | { ok: false; reason: string; ask?: string; usd: number }> {
   const s = deps.settings;
   const req = buildCityRequest(name, s);
   const estIn = Math.ceil(JSON.stringify(req).length / 3);
@@ -294,7 +303,7 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   const checked = checkCity(raw, name);
   // One timing line per lookup (READ-1): ms, tokens, usd, ok or the check that failed.
   console.log(llmLogLine('places', what, Date.now() - started, tokensOf(body.usage), usd, 'error' in checked ? checked.error : 'ok'));
-  if ('error' in checked) return { ok: false, reason: checked.error, usd };
+  if ('error' in checked) return { ok: false, reason: checked.error, ...(checked.ask ? { ask: checked.ask } : {}), usd };
   return { ok: true, ...checked, usd };
 }
 
@@ -303,9 +312,10 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
  * `deps.data` and keep them. Names we already know are skipped (0 calls).
  * Never throws; a place that fails stays unknown and the reading says so.
  */
-export async function learnCities(names: string[], deps: LearnDeps): Promise<{ added: Learned; failed: string[]; usd: number; keys: Record<string, string> }> {
+export async function learnCities(names: string[], deps: LearnDeps): Promise<{ added: Learned; failed: string[]; asks: Record<string, string>; usd: number; keys: Record<string, string> }> {
   const added: Learned = { cities: {}, airports: {} };
   const failed: string[] = [];
+  const asks: Record<string, string> = {}; // asked name (lower case) → the question to ask when it is too broad or unclear
   const keys: Record<string, string> = {}; // asked name (lower case) → city key
   let usd = 0;
   const s = deps.settings;
@@ -322,7 +332,7 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     let r: any;
     try { r = await p; } finally { inFlight.delete(fk); }
     usd += r.usd || 0;
-    if (!r.ok) { console.warn(`[places] "${name}" not learned: ${r.reason}`); failed.push(name); continue; }
+    if (!r.ok) { console.warn(`[places] "${name}" not learned: ${r.reason}`); failed.push(name); if (r.ask) asks[fk] = r.ask; continue; }
     // The model may name a city we have under another spelling ("Lisboa").
     const same = knownCity(deps.data.places, r.city.name);
     if (same) { keys[fk] = same; continue; }
@@ -339,5 +349,5 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     if (Object.keys(e.entry).length) added.entry = e.entry;
   }
   if ((Object.keys(added.cities).length || added.entry) && deps.store) await keep(deps.store, deps.data);
-  return { added, failed, usd, keys };
+  return { added, failed, asks, usd, keys };
 }

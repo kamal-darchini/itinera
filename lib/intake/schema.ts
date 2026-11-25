@@ -184,7 +184,7 @@ export function systemPrompt(places: any, today: string): string {
     '- "Not said" is never null: use "none" for a choice, "" for text and -1 for a number (a child\'s age not given: -1).',
     '- Only report what the text says or clearly implies. Never invent dates, people, budgets or places.',
     '- mark "read" = stated in the text; "inferred" = a reasonable guess from the words (e.g. "with my wife" → 2 adults); "default" = not mentioned.',
-    '- origin.city / destination.city: a city key below when the city is in the list; for any other real city or town, its usual English name in Title Case ("Istanbul", "Buenos Aires"); "none" when not said. A country, region or area that is not a city ("Italy", "the Alps", "Tuscany") is not a city: put it in other_places with its role. Every destination beyond the first also goes in other_places (or destination plus other_places). Never drop a place silently.',
+    '- origin.city / destination.city: a city key below when the city is in the list; for any other real place to fly to and stay in (city, town, island, resort or park area), its usual English name in Title Case as they named it ("Istanbul", "Aruba"); "none" when not said. One too broad for one airport ("Italy") goes in other_places with its role. Every destination beyond the first also goes in other_places (or destination plus other_places). Never drop a place silently.',
     '- Names may be typed in lower case ("lisbon and rome", "seattle to istanbul"): a place is still a place. Places in other_places are in Title Case ("Rome").',
     '- "Portland" alone is ambiguous: destination.ambiguous = "portland", city = null.',
     '- dates: exact dates as YYYY-MM-DD (the next future occurrence), with end = return date; or else a rough window as real dates: window_start and window_end (YYYY-MM-DD) and window_quote (the phrase as typed, without "in" or "sometime in"). early = days 1–10, mid = 10–20, late = 20 to the month\'s end, a bare month = the whole month; two parts joined by or / to / through / and ("late February or early March") make one window from the first\'s start to the second\'s end; the year is the next one whose window ends after today. "" for each when not said. nights if given ("a week away" = 7, the days away; #101), else -1.',
@@ -199,7 +199,7 @@ export function systemPrompt(places: any, today: string): string {
     ...MULTI_CITY_RULES,
     ...PREFS_RULES,
     ...QUESTIONS_RULES,
-    'Cities we have (use the key; any other real city by its name):',
+    'Cities we have (use the key; any other real place by its name):',
     cities,
   ].join('\n');
 }

@@ -210,7 +210,7 @@ function onePageTools() {
       input_schema: obj({
         agreed: str('What earlier turns add to their latest message: what they said or accepted before (places you suggested and they took, month, length, who, from where), in their words; never a question they asked or a place they did not pick. "" when the latest message says it all.'),
         ready_to_search: { type: 'boolean', description: 'true when they ask for it ("plan a week in…", "find flights", "let\'s do it", a whole trip); false only while they are still deciding ("maybe", "thinking about").' },
-        places: { type: 'array', items: { type: 'string' }, description: 'Where it goes, as you understood: 1 town or 2 in order ("Funchal, Portugal"); [] = not chosen.' },
+        places: { type: 'array', items: { type: 'string' }, description: 'Where it goes, as they named it: 1 place or 2 in order, a town, island or resort area ("Funchal, Portugal", "Aruba"); [] = not chosen.' },
         new_trip: { type: 'boolean', description: 'A trip is being checked; they want a different one.' },
         home_city: str('Their home, only when they confirm or state it ("yes, from Seattle", "I moved to Denver"); "" otherwise (a one-trip origin isn\'t).'),
       }),

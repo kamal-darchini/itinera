@@ -139,7 +139,7 @@ test('H12 · a place that can\'t be placed: the tool says so plainly (no "Edit t
   ] });
   assert.deepEqual(m.lookups, ['Place: Atlantis']);
   const err = JSON.parse(toolResult(m, 1).content).error;
-  assert.match(err, /^We looked "Atlantis" up and couldn't place it as a city with an airport\./);
+  assert.match(err, /^We looked "Atlantis" up and couldn't place it as somewhere to fly to\./);
   assert.doesNotMatch(err, /Edit trip/);
   assert.equal(m.reqs.length, 2, 'backed: no nudge');
   assert.equal(r.body.proposal, null);

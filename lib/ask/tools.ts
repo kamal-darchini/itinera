@@ -18,7 +18,7 @@ import { SHELF_KEYS } from '../../src/curation/shelves.js';
 import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
-import { learnCities, knownCity, type Learned } from '../places-learned.ts';
+import { learnCities, knownCity, lower, type Learned } from '../places-learned.ts';
 import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
 import { writePrefs } from '../prefs.ts';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
@@ -160,6 +160,7 @@ export type ToolCtx = {
   confirm?: { id: string; what: string } | null;
   /** UX-3 (H12): a tool looked a place up in this message (the honest-reply guard checks a reply about a place has one). */
   placeTool?: boolean;
+  placeQs?: Record<string, string>;
   /** UX-3 (H12): the code-made Compare / Replace question for a place (#102), shown with its two reply buttons. */
   placeAsk?: { question: string; choices: string[]; place?: PlaceAsked } | null;
   /** UX-3 (H12): cities looked up in this message (the page adds them to its lists, as after a reading). */
@@ -487,7 +488,11 @@ export function cityKey(places: any, words: string): { key?: string; options?: s
 }
 
 /** UX-3 (H12): a place that was looked up and couldn't be placed: said plainly, never "write it in Edit trip" (the one page has none). */
-export const placeUnknown = (words: string) => `We looked "${words}" up and couldn't place it as a city with an airport. Say so plainly and ask which city they mean (with its country).`;
+export const placeUnknown = (words: string, ask = '') => (ask
+  ? `We looked "${words}" up: it is too broad or unclear for one airport. Ask them one short question (for example: ${ask}).`
+  : `We looked "${words}" up and couldn't place it as somewhere to fly to. Say so plainly and ask which place they mean (with its country).`);
+/** PLACE-1: the question the lookup worded for a place too broad or unclear ('' when it had none). */
+const placeAskOf = (c: ToolCtx, words: string) => (c.placeQs && c.placeQs[lower(String(words || ''))]) || '';
 
 /**
  * UX-3 (H12): places the chat names that we don't have yet are looked up once, as the reading does (#88: one Haiku call
@@ -498,6 +503,7 @@ export async function learnPlaces(c: ToolCtx, words: string[]): Promise<void> {
   if (!todo.length || !c.settings || !c.budget || !c.fetch) return;
   try {
     const l = await learnCities(todo, { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data });
+    if (Object.keys(l.asks).length) c.placeQs = { ...(c.placeQs || {}), ...l.asks };
     if (Object.keys(l.added.cities).length) {
       const was = c.learned || { cities: {}, airports: {} };
       c.learned = { cities: { ...was.cities, ...l.added.cities }, airports: { ...was.airports, ...l.added.airports }, ...(l.added.entry || was.entry ? { entry: { ...(was.entry || {}), ...(l.added.entry || {}) } } : {}) };
@@ -523,7 +529,7 @@ export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: st
   for (const w of words) {
     const k = cityKey(c.data.places, w);
     if (k.options) return { error: `"${w}" could be ${k.options.join(' or ')}. Ask which one.`, say: `"${w}" could be ${k.options.join(' or ')}. Which one do you mean?` };
-    if (!k.key) return { error: placeUnknown(w), say: `I couldn't place "${w}" as a city with an airport. Which city do you mean, and in which country?` };
+    if (!k.key) { const q = placeAskOf(c, w); return { error: placeUnknown(w, q), say: q || `I couldn't place "${w}" as somewhere to fly to. Which place do you mean, and in which country?` }; }
     names.push(cityName(c.data.places, k.key));
     keys.push(k.key);
   }
@@ -1428,7 +1434,7 @@ async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const keys = names.map(keyOf).filter(Boolean);
   if (names.length && keys.length < names.length) {
     const miss = names.filter((n) => !keyOf(n));
-    return err(`We could not place ${miss.join(', ')} on our map (a real town with an airport in reach). Say so and ask which town they mean.`, label);
+    return err(miss.map((n) => placeUnknown(n, placeAskOf(c, n))).join(' '), label);
   }
   const ideas = state === 'empty' && c.view && c.view.ideas ? c.view.ideas : null;
   if (ideas) {

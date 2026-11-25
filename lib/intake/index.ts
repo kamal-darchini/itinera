@@ -18,7 +18,7 @@ import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
-import { learnCities, knownCity } from '../places-learned.ts';
+import { learnCities, knownCity, lower } from '../places-learned.ts';
 import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
 import type { Learned } from '../places-learned.ts';
 import type { Store } from '../store/types.ts';
@@ -491,6 +491,14 @@ export function applyLoop4Reading(b: any, r: any) {
   }
 }
 
+/** PLACE-1: a destination too broad or unclear ("Spain") is asked about in the lookup's own words, not called unknown. */
+function askWhichPlace(brief: any, asks: Record<string, string>) {
+  const qs = (brief.unknown_places || []).filter((p: any) => p.role === 'destination').map((p: any) => asks[lower(p.name)]);
+  if (!qs.length || qs.some((q: any) => !q)) return;
+  const at = brief.notes.findIndex((n: string) => /^We couldn't find .* on our map yet\./.test(n));
+  if (at >= 0) brief.notes.splice(at, 1, ...new Set(qs));
+}
+
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null }): Promise<IntakeResult> {
   const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
@@ -509,16 +517,19 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   let reading = fromWire(llm.reading);
   let usd = llm.usd;
   let learned: Learned | undefined;
+  let asks: Record<string, string> = {};
   const unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
   if (unknown.length && deps.data) {
     const l = await learnCities(unknown, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
     usd += l.usd;
+    asks = l.asks;
     if (Object.keys(l.keys).length) reading = placeLearned(reading, l.keys);
     if (Object.keys(l.added.cities).length) learned = l.added;
   }
   try {
     let brief = applyReading(base, reading, deps.places, today, opts);
     brief.reader = 'claude';
+    askWhichPlace(brief, asks);
     // HOTEL-1: where they want to stay, when it is not one of the city's areas ("the suburbs", "near the beach"):
     // Claude places it (one short call), code checks it is in this city; the page shows it and the chat can change it.
     const words = unmatchedStayWords(brief, reading);

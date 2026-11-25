@@ -29,14 +29,32 @@ test('samples: no person, no email, no id but the new samples, nothing of the re
   const ok = new Set([...SAMPLE_IDS, S.ideas.id]);
   for (const id of all.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) || []) assert.ok(ok.has(id), `another run's id: ${id}`);
   // The traveler's words are the made-up text of the capture script, in every run and brief.
+  const build = fs.readFileSync(new URL('../../scripts/build-samples.mjs', import.meta.url), 'utf8');
   const capture = fs.readFileSync(new URL('../../scripts/capture-samples.mjs', import.meta.url), 'utf8');
   for (const r of S.runs) {
-    assert.ok(capture.includes(`'${r.text}'`));
+    assert.ok(build.includes(`'${r.text}'`));
+    assert.equal(r.brief.dates.lead, 1);
     assert.equal(r.brief.text, r.text);
     assert.equal(r.owner, undefined);
   }
   assert.ok(capture.includes(`'${S.ideas.words}'`));
   assert.match(S.trip, /^7c1d2e00-/);
+});
+
+test('samples: the text says the nights shown, no heading claims a wish it never asked, an edited sample is stored again', async () => {
+  for (const x of S.results) {
+    const r = JSON.parse(gunzipSync(Buffer.from(x.json.slice(3), 'base64')).toString('utf8'));
+    const text = S.runs.find((run: any) => run.id === x.run_id).text;
+    const [lisbon, porto] = r.plans[0].stays.map((s: any) => s.nights);
+    assert.ok(text.includes(`Lisbon ${lisbon} nights then Porto ${porto} nights`));
+    assert.doesNotMatch(JSON.stringify(r.arrange || ''), /as you'd like/i);
+  }
+  const { ensureSamples: again } = await import(`../../lib/samples.ts?again=${Date.now()}`);
+  const store = new MemoryStore();
+  const old = S.runs[0];
+  await store.createRun({ ...old, text: 'the first text', sample_rev: undefined });
+  await again(store);
+  assert.equal((await store.getRun(old.id))!.text, old.text);
 });
 
 test('samples: the scripts never touch a database or a cloud login', () => {

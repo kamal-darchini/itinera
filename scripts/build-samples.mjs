@@ -29,6 +29,14 @@ const clean = (v) => {
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => !k.startsWith('_') && !(typeof x === 'string' && /kamal/i.test(x))).map(([k, x]) => [k, clean(x)]));
 };
 
+// PLACE-1: the text says the nights the page shows (the flight out lands the next day, so Lisbon's 3 are 2 at the hotel;
+// dates.lead counts that travel day), and a heading never says a wish the text doesn't have.
+const SHOWN_TEXT = 'Two friends from San Francisco, Lisbon 2 nights then Porto 3 nights, late April 2027, flying between, about $4,500';
+const LEAD_DAYS = 1;
+const SAMPLE_REV = 2;
+const HEADINGS = { "Nonstop, as you'd like": 'Nonstop' };
+const plainHeadings = (result) => { for (const st of Object.values(result.arrange?.steps || {})) for (const g of st.groups || []) g.title = HEADINGS[g.title] || g.title; return result; };
+
 const runs = [];
 const results = [];
 const picks = {};
@@ -38,12 +46,13 @@ let first = null;
 RUNS.forEach(([sid, rid], i) => {
   const r = stored('runs', rid);
   const s = stored('results', rid);
-  const run = { id: sid, text: state.brief.text, steps: [] };
+  const run = { id: sid, text: SHOWN_TEXT, steps: [], sample_rev: SAMPLE_REV };
   for (const k of KEEP) if (r[k] !== undefined) run[k] = r[k];
   // A place the app knows is not an unknown place.
   run.brief = { ...r.brief, unknown_places: (r.brief.unknown_places || []).filter((u) => !Object.values(places.cities).some((c) => c.name === u.name)) };
+  run.brief = { ...run.brief, text: SHOWN_TEXT, dates: { ...run.brief.dates, lead: LEAD_DAYS } };
   if (i > 0) run.version_of = id(1);
-  const result = clean(unpack(s.json));
+  const result = plainHeadings(clean(unpack(s.json)));
   runs.push(clean(run));
   results.push({ run_id: sid, checked_at: s.checked_at, sample: false, relaxations: s.relaxations || [], json: pack(result), ...(s.prices ? { prices: clean({ ...s.prices, run_id: sid }) } : {}) });
   const p = result.plans[0];

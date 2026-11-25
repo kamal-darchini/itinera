@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-25: rev 00232 is on the MAIN URL**: RESORT-2 (#114: one decision; airport drives flights, region drives hotels; resorts are one destination). Rollback: `--to-revisions itinera-00230-gup=100`. Demo waits on Kamal testing Bahamas + Aruba. Waiting on Kamal: review floor for resorts (8.0), mixed-airline rule F3 (1 of 21 flights passed), yes/no on the 8 old sample documents, guest login.
+
 - **2026-11-24: rev 00230 is on the MAIN URL**: RESORT-1 (#113: kind of stay, resort areas, Resorts tab; resorts no longer dropped for an unstated bathroom). Rollback: `--to-revisions itinera-00228-xaz=100`. Not checked: a fresh live Aruba search with the fix. Waiting on Kamal: Aruba retest, final test, guest login, yes/no on the 8 old sample documents.
 
 - **2026-11-24: rev 00228 is on the MAIN URL**: PLACE-1 (islands, resort areas and regions are places; sample quirks fixed). Rollback: `--to-revisions itinera-00226-zat=100`. Waiting on Kamal: final test, then the guest login; yes/no on deleting the 8 old sample documents.

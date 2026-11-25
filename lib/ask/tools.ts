@@ -37,7 +37,7 @@ import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
-import { walkLimit } from '../../src/curation/checks.js';
+import { walkLimit, tierCost } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
 import { versionLabel, versionsAsk, VERSION_ROWS, VERSIONS_MAX, VERSION_BATCH_MAX } from '../../src/ui/versions.js';
 
@@ -366,15 +366,16 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
   if (c.result.multi) return filterMulti(c, ff, hf, sort, max, walkMax, label);
   const flights = sortFlights(filterFlights((c.result.flights || []).filter(ok), ff), 'price');
   const pickedF = resultPool(c.result).flights.get(String(c.picked.flight_id || '')) || (c.result.plans?.[0]?.flight) || flights[0];
-  const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort === 'rec' ? 'price' : sort);
+  const ranked = (s: any) => s.total + tierCost(s, c.brief); // STAY-1: cheapest among the well rated first, the others after
+  const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort, ranked);
   // Flight + hotel under the traveler's total: each flight with the hotels of its own window.
   let pairs: any[] = [];
   if (max > 0) {
     for (const f of flights) {
       const hs = sortHotels(filterHotels(staysForFlight(c.result, f).filter(ok), hf, walkMax), 'price');
-      for (const s of hs) if (f.total + s.total <= max) pairs.push({ flight_id: String(f.id), hotel_id: String(s.id), total: f.total + s.total });
+      for (const s of hs) if (f.total + s.total <= max) pairs.push({ flight_id: String(f.id), hotel_id: String(s.id), total: f.total + s.total, low: tierCost(s, null) ? 1 : 0 });
     }
-    pairs = pairs.sort((a, b) => a.total - b.total);
+    pairs = pairs.sort((a, b) => a.low - b.low || a.total - b.total).map(({ low, ...p }) => p);
   }
   const words = [
     ...ff.map((k: string) => FLIGHT_WORDS[k]),
@@ -415,7 +416,7 @@ function filterMulti(c: ToolCtx, ff: string[], hf: string[], sort: string, max: 
   });
   const cities = (c.result.cities || []).map((x: any) => {
     const all = Array.isArray(x && x.stays) ? x.stays : Object.values((x && x.stays) || {}).flat();
-    const list = sortHotels(filterHotels((all as any[]).filter(priced), hf, walkMax), sort === 'rec' ? 'price' : sort);
+    const list = sortHotels(filterHotels((all as any[]).filter(priced), hf, walkMax), sort, (s: any) => s.total + tierCost(s, null));
     return { city: cityName(c.data.places, x.city), hotels_matching: list.length, top_hotels: list.slice(0, 2).map((s: any) => hotelFacts(s)) };
   });
   const words = [...ff.map((k) => FLIGHT_WORDS[k]), ...hf.map((k) => hotelWords(walkMax)[k]), ...(sort !== 'rec' ? [`hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : [])];

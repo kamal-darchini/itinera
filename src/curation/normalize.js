@@ -276,7 +276,8 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
   const total = priceKnown ? p.nightly * nights + taxes + fees : MISSING;
 
   const review = raw.review || {};
-  const score10 = known(review.score) && known(review.scale) ? Math.round((review.score / review.scale) * 100) / 10 : MISSING;
+  // STAY-1: 0 is how LiteAPI sends "no score" (never a rating of 0).
+  const score10 = known(review.score) && known(review.scale) && review.score > 0 ? Math.round((review.score / review.scale) * 100) / 10 : MISSING;
 
   return {
     ...COMMON(raw),
@@ -302,7 +303,7 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     // R43 (PM-9): the source's own hotel id, so offers at the same hotel can be matched.
     hotel_id: orMissing(raw.hotel_id),
     airport_transfer_min: orMissing(raw.airport_transfer_min),
-    review: { score: orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
+    review: { score: review.score === 0 ? MISSING : orMissing(review.score), scale: orMissing(review.scale), count: orMissing(review.count), score10 },
     room: {
       type: orMissing(raw.room && raw.room.type),
       rooms: orMissing(raw.room && raw.room.rooms),

@@ -17,8 +17,8 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, partySize } from './normalize.js';
-import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
-import { blockingCheck, countDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
+import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { blockingCheck, countDrops, countStayDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
 import { isNearMiss, missCaveat, closestFlightOk } from './options.js';
@@ -127,13 +127,16 @@ function evaluateCity(input, city, windows) {
     judgeAll(suspended);
   }
   const all = [...byWindow.values()];
+  // STAY-1: the plans' stays come from the well-rated ones while any fits; the others are listed, and fill in with their rating said.
+  const mayPick = pickable(all.flatMap((x) => x.good), brief);
   return {
-    city, brief, aside, suspended,
+    city, brief, aside, suspended, mayPick,
+    pickFor: (w) => (byWindow.get(w.key) || { good: [] }).good.filter(mayPick),
     windows: all.map((x) => x.window),
     stays: all.flatMap((x) => x.stays),
     good: all.flatMap((x) => x.good),
     goodFor: (w) => (byWindow.get(w.key) || { good: [] }).good,
-    nearFor: (w) => (byWindow.get(w.key) || { near: [] }).near,
+    nearFor: (w) => { const x = byWindow.get(w.key) || { near: [], good: [] }; return [...x.near, ...x.good.filter((s) => !mayPick(s) && s.rating_tier >= 2)]; },
   };
 }
 
@@ -157,7 +160,7 @@ function lowestPrice(legs, cities, dates, mode) {
     for (const f of flights) {
       const w = legWindow(fixedIn || landing(f), checkOut);
       if (w.nights < 1) continue; // a city with < 1 night is not a plan (AC97)
-      const s = cheapestIn(city.goodFor(w));
+      const s = cheapestIn(city.pickFor(w));
       if (s && (!best || f.total + s.total < best.total)) best = { flight: f, stay: s, total: f.total + s.total };
     }
     return best;
@@ -166,7 +169,7 @@ function lowestPrice(legs, cities, dates, mode) {
   let p2;
   if (between) p2 = bestPart(shortlist(between), city2, dates.end);
   else {
-    const s = cheapestIn(city2.goodFor(legWindow(dates.change, dates.end)));
+    const s = cheapestIn(city2.pickFor(legWindow(dates.change, dates.end)));
     p2 = s ? { flight: null, stay: s, total: s.total } : null;
   }
   const f3 = shortlist(home)[0] || null;
@@ -196,12 +199,14 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
     const caveats = [...extraCaveats];
     for (const f of flights) for (const id of f.failures || []) { misses.push(id); caveats.push(missCaveat(id, f, brief, config)); }
     stays.forEach((s, i) => { for (const id of s.failures || []) { misses.push(id); caveats.push(`${cityName(cities[i])} stay: ${missCaveat(id, s, cities[i].brief, config)}`); } });
+    const low = stays.map((s, i) => (!(s.failures || []).length && !cities[i].mayPick(s) ? lowTierText(s) : ''));
+    low.forEach((t, i) => { if (t) caveats.push(`${cityName(cities[i])} stay: ${t}`); });
     if (budget && total > budget) caveats.push(`${fmtMoney(total - budget)} over your budget`);
     // Roadmap #2, approved backlog 5: one code-built line against Lowest price, per leg and per city (≤ 3 facts).
     const tradeoff = multiPlanTrade({ flights, stays, total }, pick, { legs: legs.map(legName), cities: cities.map(cityName), anchors: cities.map((c) => c.brief.anchor.value) }, brief);
-    return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !(budget && total > budget), tradeoff };
+    return { key, label, multi: true, flights, stays, total, per_person: Math.round(total / partySize(brief)), delta: total - pick.total, gain, caveats, misses, meets: !misses.length && !low.some(Boolean) && !(budget && total > budget), tradeoff };
   };
-  const pool = (c, w) => [c.goodFor(w), c.nearFor(w)];
+  const pool = (c, w) => [c.pickFor(w), c.nearFor(w)];
   const best = (lists, rank) => { for (const l of lists) { const x = [...l].sort(rank)[0]; if (x) return x; } return null; };
   const out = [];
 
@@ -253,7 +258,7 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
   const seen = new Set([sig(pick), ...out.map(sig)]);
   const runners = [];
   pick.stays.forEach((base, i) => {
-    for (const s of [...cities[i].goodFor(windowOf(base))].sort((a, b) => a.total - b.total)) {
+    for (const s of [...cities[i].pickFor(windowOf(base))].sort((a, b) => a.total - b.total)) {
       if (s.id === base.id) continue;
       const stays = pick.stays.map((x, j) => (j === i ? s : x));
       runners.push(make('other', 'Next lowest price', pick.flights, stays, `the next lowest total, another stay in ${cityName(cities[i])}`));
@@ -305,7 +310,7 @@ function multiClosest(legs, cities, dates, mode, brief, config, places) {
   const [city1, city2] = cities;
   const between = mode === 'flight';
   const mids = between ? usable[1] : [null];
-  const staysFor = (city, w) => (w.nights < 1 ? [] : [...city.goodFor(w)].sort(byTotal).slice(0, CLOSE_STAYS));
+  const staysFor = (city, w) => (w.nights < 1 ? [] : [...city.pickFor(w)].sort(byTotal).slice(0, CLOSE_STAYS));
   const combos = [];
   for (const o of usable[0]) {
     const s1 = staysFor(city1, legWindow(landing(o), dates.change));
@@ -432,6 +437,8 @@ export function runMultiCuration(input) {
       flights: { looked: legs.reduce((n, l) => n + l.flights.length, 0), passed: legs.reduce((n, l) => n + l.good.length, 0) },
       stays: { looked: city1.stays.length + city2.stays.length, passed: city1.good.length + city2.good.length },
     },
+    // STAY-1: what each stay check removed, per source property type (counts only), for the run's log line.
+    stay_drops: countStayDrops([...city1.stays, ...city2.stays]),
     dropped: [
       ...legs.flatMap((l) => countDrops(l.flights, 'flight', config, brief).map((d) => ({ ...d, part: `${name(l.from)} → ${name(l.to)}` }))),
       ...[city1, city2].flatMap((c) => countDrops(c.stays, 'stay', config, c.brief).map((d) => ({ ...d, part: name(c.city) }))),

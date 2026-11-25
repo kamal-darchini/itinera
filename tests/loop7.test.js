@@ -156,10 +156,24 @@ test('AC99a: Nonstop hard and no nonstop Lisbon → Porto → no plans; the sent
   assert.equal(run(applied, [OUT, betweenStops, HOME], cityStays).plans[0].key, 'cheapest');
 });
 
-test('AC99b: every Porto stay fails S2 → "No stay in Porto passed our checks." and the R23 line names Porto', () => {
+test('STAY-1, 2 cities: lower rated, unscored and unstated stays are listed in each city; the plans use the well rated while one fits; the drops are counted', () => {
+  const bath = (bathroom) => ({ room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom } });
+  const r = run(brief2(), [OUT, BETWEEN, HOME], (city) => (city === 'lisbon'
+    ? [stay('L76', 50, { review: { score: 7.6, scale: 10, count: 900 } }), stay('L90', 60, { review: { score: 9, scale: 10, count: 900 } }), stay('L0', 20, { review: { score: 0, scale: 10, count: 0 } })]
+    : [stay('Phostel', 15, { type: 'Hostels', ...bath(undefined) }), stay('Pshared', 10, { type: 'Hotels', ...bath('shared') }), stay('P1', 90)]));
+  assert.deepEqual(r.plans[0].stays.map((s) => s.id), ['L90', 'P1']);
+  for (const p of r.plans) assert.ok(p.stays.every((s) => s.rating_tier === 4) || p.caveats.some((c) => /^Lisbon stay: Rated 7\.6/.test(c)), JSON.stringify(p.caveats));
+  assert.deepEqual(r.cities.map((c) => [...new Set(c.stays.filter((s) => !s.failures.length).map((s) => s.id))].sort()), [['L0', 'L76', 'L90'], ['P1', 'Phostel']]);
+  assert.deepEqual([Object.keys(r.stay_drops.checks), Object.keys(r.stay_drops.types.S4)], [['S4'], ['Hotels']]);
+});
+
+test('AC99b: every Porto stay has a shared bathroom (S4) → "No stay in Porto passed our checks." and the R23 line names Porto', () => {
   const b = brief2();
   const low = { review: { score: 6, scale: 10, count: 300 } };
-  const r = run(b, [OUT, BETWEEN, HOME], (city, w) => (city === 'lisbon' ? lisbon(w) : [stay('P1', 90, low), stay('P2', 110, low)]));
+  const shared = { room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: 'shared' } };
+  const lows = run(b, [OUT, BETWEEN, HOME], (city, w) => (city === 'lisbon' ? lisbon(w) : [stay('P1', 90, low), stay('P2', 110, low)]));
+  assert.ok(lows.plans.length > 0, 'STAY-1: low ratings rank, never a dead end');
+  const r = run(b, [OUT, BETWEEN, HOME], (city, w) => (city === 'lisbon' ? lisbon(w) : [stay('P1', 90, shared), stay('P2', 110, shared)]));
   assert.equal(r.plans.length, 0);
   assert.equal(blockingSentence(r.blocking), 'No stay in Porto passed our checks.');
   assert.equal(deadEndLine(r), "Nothing we found in Porto fits every check. Change the dates or a stay wish and we'll search again."); // Polish 1 (P1-3)

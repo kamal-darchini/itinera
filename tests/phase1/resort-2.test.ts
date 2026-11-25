@@ -228,14 +228,15 @@ async function search(brief: any, d: any, kindsOf: (name: string) => string[] | 
 const KINDS = (name: string): string[] => (/Riu Palace/.test(name) ? ['all_inclusive'] : /Warwick|Sandals|Breezes/.test(name) ? ['resort', 'all_inclusive'] : /Resort|Atlantis|Baha Mar|British Colonial/.test(name) && !/SLS|Margaritaville|^Harborside$/.test(name) ? ['resort'] : []);
 const passing = (r: any) => [...new Set(r.stays.filter((s: any) => !s.failures.length).map((s: any) => s.name))].sort();
 
-test('the failure as it was: no kind of stay and one narrow area (what the old reading sent) has no plan; the two checks that dropped the 8 stays', async () => {
+test('the failure as it was (no kind of stay, one narrow area: 0 of 8 stays passed): STAY-1 drops none of the 8; what the source does not say is said', async () => {
   const { d, plain } = nassauBrief();
   // The circle whose 46 listed, 7 priced, 8 stays match production's counts (Cable Beach, 4 km).
   const old = { ...plain, prefs: { area: { value: 'ai', name: 'Cable Beach', lat: 25.05, lng: -77.3925, radius_km: 4, avoid_core_km: 0, said: 'on the beach', source: 'claude', ai: true } } };
   const r = await search(old, d, KINDS);
-  assert.deepEqual([r.result.plans.length, r.result.counts.stays], [0, { looked: 8, passed: 0 }]);
-  assert.deepEqual(r.result.stay_drops.checks, { S2: 10, S4: 10 }, 'over both windows: 5 of 8 a bathroom the listing does not state (type Resorts), 5 of 8 reviews under 8.0');
-  assert.ok(r.lines.some((l) => /\[run r1\] stay checks: looked=16 passed=0 S2=10 S4=10 plans=0$/.test(l)), 'counts only, one line');
+  assert.deepEqual([r.result.plans.length, r.result.counts.stays], [3, { looked: 8, passed: 8 }]);
+  assert.deepEqual(r.result.stay_drops.checks, {}, 'was S2=10 S4=10 over both windows');
+  assert.ok(r.lines.some((l) => /\[run r1\] stay checks: looked=16 passed=16 plans=3$/.test(l)), 'counts only, one line');
+  assert.ok(r.result.plans.every((p: any) => p.stay.rating_tier === 4 || p.caveats.some((c: string) => /^Rated/.test(c))), 'the plans are the well rated');
 });
 
 test('now: the same trip with its decision finds the resorts, judged before they are filtered; a resort whose text does not say beachfront still counts', async () => {
@@ -247,7 +248,7 @@ test('now: the same trip with its decision finds the resorts, judged before they
   for (const n of ['Grand Hyatt Baha Mar', 'Rosewood Baha Mar', 'The Reef at Atlantis', 'British Colonial Nassau']) assert.ok(names.includes(n), n);
   assert.ok(names.every((n) => KINDS(n as string).includes('resort')), 'firm: only resorts');
   assert.equal(r.result.notes.some((x: any) => /style_none|stays_closest/.test(x.code)), false);
-  assert.ok(r.lines.some((l) => /stay checks: looked=\d+ passed=\d+ .*T_stay_style=\d+ .*plans=3$/.test(l)));
+  assert.ok(r.lines.some((l) => /stay checks: looked=\d+ passed=\d+ T_stay_style=\d+\([A-Za-z_]+:\d+[A-Za-z_:,\d]*\).* plans=3$/.test(l)));
   assert.deepEqual([styleRank({ stay_kinds: ['resort'] }, 'beach_resort'), styleRank({ stay_kinds: ['beachfront'] }, 'beach_resort')], [2, 1]);
 });
 
@@ -268,18 +269,24 @@ test('firm, no resort passes: said in one line, the closest stays shown and mark
 
 test('every stay fails another check: it is named, the closest are shown and each says what it misses; a price, link or shared bathroom is never set aside', async () => {
   const { d, b } = nassauBrief();
-  const low = await search(b, d, KINDS, (h) => ({ ...h, rating: h.rating > 7 ? 7 : h.rating }));
+  const lowRated = (h: any) => ({ ...h, rating: h.rating > 7 ? 7 : h.rating });
+  // STAY-1: lower ratings alone are no dead end and no exception.
+  const ranked = await search(b, d, KINDS, lowRated);
+  assert.ok(ranked.result.plans.length > 0 && !ranked.result.notes.some((x: any) => x.code === 'stays_closest'));
+  resetStoriesForTests();
+  const asked = (x: any) => ({ ...x, prefs: { ...x.prefs, min_review: { value: 8, said: 'rated 8 or more', source: 'claude' } } });
+  const low = await search(asked(b), d, KINDS, lowRated);
   assert.ok(low.result.plans.length > 0);
   const note = low.result.notes.find((x: any) => x.code === 'stays_closest');
   assert.match(noteText(note, b), /^No stay for your dates passed every check \(.+\); these come closest, and each says what it misses\.$/);
   const shown = low.result.stays.filter((s: any) => !s.failures.length);
-  assert.ok(shown.every((s: any) => s.missed_text.some((t: string) => /^Rated \d\.\d\/10/.test(t))), JSON.stringify(shown[0]?.missed_text));
+  assert.ok(shown.every((s: any) => s.missed_text.some((t: string) => /^Rated \d\.\d\/10|^No review score$/.test(t))), JSON.stringify(shown[0]?.missed_text));
   assert.ok(shown.every((s: any) => KINDS(s.name).includes('resort')), 'the kind they want first');
   assert.ok(low.lines.some((l) => /passed=0 .*S2=\d+.* closest=shown plans=/.test(l)), 'the drops are counted before anything is set aside');
   // The same on a city trip: no plan, as before (its own "Try this" rows).
   resetStoriesForTests();
   const { plain } = nassauBrief();
-  const city = await search(plain, d, KINDS, (h) => ({ ...h, rating: h.rating > 7 ? 7 : h.rating }));
+  const city = await search(asked(plain), d, KINDS, lowRated);
   assert.equal(city.result.plans.length, 0);
   assert.equal(city.result.notes.some((x: any) => x.code === 'stays_closest'), false);
 });

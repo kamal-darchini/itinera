@@ -86,9 +86,10 @@ test('AC58: Separate beds hard; twin (yes) $700, double (no) $500, not stated $4
   assert.ok(curate(after, [nonstop('F1')], [dbl, ns]).plans.every((p) => p.stay.id === 'unsaid'));
 });
 
-test('AC59: every stay fails S2 → the R23 line ends "Try other dates or change a stay wish."; no airport advice', () => {
+test('AC59: every stay is under the rating asked (S2) → the R23 line ends "Try other dates or change a stay wish."; no airport advice', () => {
   const low = { review: { score: 6.5, scale: 10, count: 300 } };
-  const r = curate(makeBrief(), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]);
+  assert.ok(curate(makeBrief(), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]).plans.length > 0, 'STAY-1: no rating asked, none cut');
+  const r = curate(makeBrief({ prefs: { min_review: { value: 9, said: 'rated 9 or more', source: 'claude' } } }), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]);
   assert.equal(r.plans.length, 0);
   const line = deadEndLine(r);
   assert.match(line, /Change the dates or a stay wish and we'll search again\.$/); // Polish 1 (P1-3)

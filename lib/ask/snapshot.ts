@@ -8,6 +8,8 @@
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
 import { styleWant, nearAreaText } from '../../src/curation/style.js';
+import { hasScore, tierCost } from '../../src/curation/checks.js';
+import { bathroomNote } from '../../src/curation/present.js';
 import { gatewayOf, stayAreaText } from '../../src/curation/prefs.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
@@ -67,7 +69,9 @@ export function flightFacts(f: any, tags: string[] = []) {
 export function hotelFacts(s: any, tags: string[] = []) {
   return clean({
     id: String(s.id), name: str(s.name, 60), area: known(s.area) ? str(s.area, 40) : null, stars: fin(s.stars),
-    rating10: s.review ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
+    rating10: hasScore(s) ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
+    // STAY-1: what the source doesn't say is said as such, never guessed.
+    ...(hasScore(s) ? {} : { rating: 'no score' }), ...(bathroomNote(s) ? { bathroom: 'not stated' } : {}),
     walk_min: fin(s.walk_min), to_anchor_min: fin(s.minutes_to_anchor), to_anchor_by: str(s.anchor_mode, 10),
     free_cancellation: s.cancellation ? s.cancellation.free === true : null,
     // RESORT-1: what it was judged to be, and how far it is from the stay area on a spread-out trip (never minutes to a centre).
@@ -443,7 +447,8 @@ export function shownItems(result: any, picked: Picked) {
   const price = (o: any) => (Number.isFinite(o.total) ? o.total : Infinity);
   const passing = (o: any) => !(o.failures || []).length;
   for (const f of [...flights.values()].filter(passing).sort((a, b) => price(a) - price(b))) addF(f.id);
-  for (const s of [...hotels.values()].filter(passing).sort((a, b) => price(a) - price(b))) addH(s.id);
+  const tier = (s: any) => (tierCost(s, null) ? 1 : 0); // STAY-1: the well rated first
+  for (const s of [...hotels.values()].filter(passing).sort((a, b) => tier(a) - tier(b) || price(a) - price(b))) addH(s.id);
   return { flightIds: fIds, hotelIds: hIds, pool: { flights: flights.size, hotels: hotels.size } };
 }
 

@@ -301,7 +301,7 @@ function briefChips(b) {
   if (upgrade) chips.push({ id: 'cabin', text: `${cabinLabel}, a better cabin to compare ${reasonText(b.prefs.upgrade_interest)}`, mark: upgrade.mark === 'set' ? 'set' : b.cabin.mark === 'default' ? 'inferred' : b.cabin.mark });
   else chips.push({ id: 'cabin', text: cabinLabel, mark: b.cabin.mark });
   const bagsWords = /checked/i.test(b.bags.value) ? '1 carry-on + 1 checked bag each' : '1 carry-on each';
-  const defaultsText = [bagsWords, 'private bathroom'].join(' · ');
+  const defaultsText = [bagsWords, 'no shared bathrooms'].join(' · ');
   chips.push({ id: 'defaults', text: `Assumed: ${defaultsText}`, mark: 'default', static: true });
   return chips;
 }
@@ -3090,6 +3090,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
       ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
       ${card.transfer ? `<span class="hline ash htransfer">${esc(card.transfer)} · our estimate</span>` : ''}
+      ${card.bathroom ? `<span class="hline hmissed">${esc(card.bathroom)}</span>` : ''}
       ${card.missed && card.missed.length ? `<span class="hline hmissed">${esc(card.missed.join(' · '))}</span>` : ''}
       ${card.kinds && styleWant(S.brief) ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
       ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
@@ -5625,13 +5626,13 @@ function renderHow() {
     <h4>A good stay</h4>${t('Stay checks', [
       ['Location', `At most ${sc.S1_max_minutes_to_anchor} min on foot or by transit to where you want to be`],
       ['Time to your place', TIME_TO_PLACE_TEXT], // R33 (L4-D7)
-      ['Reviews', `At least ${sc.S2_min_score_out_of_10.toFixed(1)} / 10 from at least ${sc.S2_min_reviews} reviews`],
+      ['Reviews', `They rank stays, they don't remove them: plans use stays rated ${sc.S2_min_score_out_of_10.toFixed(1)} / 10 or more from at least ${sc.S2_min_reviews} reviews while any fits; a lower score, few reviews or no score comes after. If you ask for a rating, it's a check`],
       ['Fits the party', `Sleeps everyone, at most ${sc.S3_max_adults_per_room} adults per room`],
-      ['Private', 'A private room with a private bathroom'],
+      ['Private', 'No dorm beds or shared bathrooms. When the source does not state the bathroom, the stay is shown and says so (hostels and guesthouses rank low)'],
       ['Honest price', 'Rate × nights + taxes + mandatory fees; unknown fees are labeled'],
     ])}
     <h4>The plans</h4>${t('Plan rules', [
-      ['Lowest price', 'Lowest total trip cost; ties go to the shorter journey'],
+      ['Lowest price', 'Lowest total trip cost, with a well-rated stay while one fits; ties go to the shorter journey'],
       ['Fastest', `Shortest journey with the Lowest price stay, if it saves at least ${c.plans.fastest_min_saving_min / 60} h`],
       ['Best located', `Closest stay with the Lowest price flight, if at least ${c.plans.best_located_min_closer_min} min closer`],
       ['More comfort', `The Lowest price flight with the stay that has the most stars (as the source lists them), then the best reviews, if it has more stars or reviews at least ${c.plans.comfort_min_review_gain} higher`],

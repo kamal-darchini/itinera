@@ -20,6 +20,7 @@
 // ============================================================================
 
 import { fmtMoney } from './time.js';
+import { hasScore, wellRated } from './checks.js';
 import { styleWant, styleFits, styleFirst, styleLabel, styleFirm } from './style.js';
 
 /** Cards per shelf, shelves per city, the fewest hotels a shelf needs, shelves one hotel may sit on. */
@@ -66,7 +67,7 @@ export const SHELF_TABLE = [
 export const SHELF_KEYS = SHELF_TABLE.map((r) => r.key);
 
 const shFinite = (n) => Number.isFinite(n);
-const shRating = (s) => (s.review && shFinite(s.review.score10) ? s.review.score10 : null);
+const shRating = (s) => (hasScore(s) ? s.review.score10 : null);
 const shReviews = (s) => (s.review && shFinite(s.review.count) ? s.review.count : 0);
 /** Minutes to the anchor, on foot or by transit (the quicker, as the stay check reads it). */
 const shMinutes = (s) => (shFinite(s.minutes_to_anchor) ? s.minutes_to_anchor : shFinite(s.walk_min) ? s.walk_min : null);
@@ -117,14 +118,17 @@ function shFamily(s, party) {
 /** The context every test reads: medians of the pool, the walk limit, the budget left. */
 function shContext(pool, opts) {
   const priced = pool.filter((s) => shFinite(s.total));
+  const well = priced.filter(wellRated); // STAY-1: Best value is measured on, and made of, the well rated while any
+  const basis = well.length ? well : priced;
   const near = priced.filter((s) => shMinutes(s) !== null && shMinutes(s) <= (opts.walkMax || 15));
   return {
     walkMax: opts.walkMax || 15,
     // Closest: the hotels within the traveler's walk limit; when fewer than a shelf, every hotel with a known distance, nearest first.
     closestAll: near.length < SHELF_MIN_CARDS,
     topMin: Math.max(SHELF_TOP_SCORE, shFinite(opts.minReview) ? opts.minReview : 0),
-    medPrice: shMedian(priced.map((s) => s.total)),
-    medRating: shMedian(priced.map(shRating).filter((r) => r !== null)),
+    valueOf: new Set(basis),
+    medPrice: shMedian(basis.map((s) => s.total)),
+    medRating: shMedian(basis.map(shRating).filter((r) => r !== null)),
     budgetLeft: shFinite(opts.budgetLeft) ? opts.budgetLeft : null,
     party: opts.party || 1,
     stories: opts.stories && typeof opts.stories === 'object' ? opts.stories : {},
@@ -139,7 +143,7 @@ function shTestOf(key, cx) {
     four: (s) => s.stars === 4,
     toprated: (s) => shRating(s) !== null && shRating(s) >= cx.topMin && shReviews(s) >= SHELF_TOP_REVIEWS,
     // Good rating for the price: rated at or above the middle of these hotels, priced at or below the middle.
-    value: (s) => shFinite(s.total) && shRating(s) !== null && cx.medPrice !== null && cx.medRating !== null && s.total <= cx.medPrice && shRating(s) >= cx.medRating,
+    value: (s) => cx.valueOf.has(s) && shFinite(s.total) && shRating(s) !== null && cx.medPrice !== null && cx.medRating !== null && s.total <= cx.medPrice && shRating(s) >= cx.medRating,
     freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
     family: (s) => shFamily(s, cx.party),
     underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,

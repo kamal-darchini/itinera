@@ -32,9 +32,12 @@
     "S1_max_minutes_to_anchor": 30,
     "S2_min_score_out_of_10": 8.0,
     "S2_min_reviews": 50,
+    "_S2_note": "STAY-1: ratings rank, they never drop a stay, unless the traveler asked for a rating (prefs.min_review). Plans and picks come from stays of this score and number of reviews while any fits; S2_fair_below: how far under still counts as fair.",
+    "S2_fair_below": 1.0,
     "S3_max_adults_per_room": 2,
     "S4_private_bathroom": true,
-    "_S4_note": "Decision #39: when the source doesn't state the bathroom type, these property types count as private bathroom. Every other type (hostel, guesthouse, unknown…) stays unknown and is dropped. Compared case-insensitively, ignoring spaces and hyphens.",
+    "_S4_note": "STAY-1 (replaces #39's drop): a shared bathroom or a dorm bed is removed; a bathroom the source doesn't state never is. The assume types count as private; the rank-low types rank low when it isn't stated; every other type says 'bathroom not stated'. Compared case-insensitively, ignoring spaces and hyphens.",
+    "S4_rank_low_types": ["hostel", "guesthouse", "homestay", "capsule", "missing"],
     "S4_assume_private_for_types": ["hotel", "aparthotel"]
   },
 

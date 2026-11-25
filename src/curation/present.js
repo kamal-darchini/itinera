@@ -6,7 +6,7 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
 import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
-import { failName } from './checks.js';
+import { failName, hasScore } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
@@ -145,7 +145,9 @@ const shortClass = (stars) => (known(stars) ? `${stars}★` : 'class not listed'
 const score10 = (n) => (Number.isFinite(n) ? `${n.toFixed(1)}/10` : 'no score');
 
 export function reviewText(stay) {
-  return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
+  // STAY-1: a hotel with no score is shown, and says so.
+  const n = Number.isFinite(stay.review.count) ? `${stay.review.count.toLocaleString('en-US')} reviews` : '';
+  return hasScore(stay) ? { main: `${stay.review.score} / ${stay.review.scale}`, sub: n } : { main: 'No score', sub: n };
 }
 
 /**
@@ -388,7 +390,7 @@ export function comparisonTable(plans, ctx) {
       // R61: with Walkable on, lead with the walk, as the Plan page Stay row does ("about 9 min walk to Chiado"; R33 keeps "about").
       : { main: p.stay.name, sub: p.stay.walk_shown ? `about ${p.stay.walk_min} min walk to ${anchorName(brief)}` : stayDistanceText(p.stay, anchorName(brief)) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
-    { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
+    { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => (hasScore(p.stay) ? { main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${(p.stay.review.count || 0).toLocaleString('en-US')})` } : { main: 'No score' }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? joinItems(w, ', ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
@@ -647,6 +649,8 @@ export function bathroomText(offer) {
   if (offer.bathroom_assumed) return 'private bathroom (assumed, hotel)';
   return known(offer.room.bathroom) ? `${offer.room.bathroom} bathroom` : 'bathroom not stated';
 }
+/** STAY-1: the card's note when the source doesn't state the bathroom (and the type isn't one we assume private), or ''. */
+export const bathroomNote = (offer) => (offer.room && offer.room.bathroom === 'missing' && !offer.bathroom_assumed ? 'Bathroom not stated' : '');
 
 function stayRow(offer, tag, ctx, delta, choosable) {
   const fresh = freshness(offer, ctx, false);

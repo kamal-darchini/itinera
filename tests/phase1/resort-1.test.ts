@@ -233,12 +233,14 @@ test('cards: only judged facts, distance to the beach, never minutes to a centre
   assert.deepEqual([styleRank({ type: 'Hotel', board_all_inclusive: true }, 'all_inclusive'), styleRank(R('r1'), 'all_inclusive'), styleRank(C('c1'), 'all_inclusive')], [2, 1, 0]);
 });
 
-test('live fix: a place the source types "Resorts" counts as a hotel does for its bathroom on a resort trip (all 12 Aruba resorts were dropped); city trips as before', async () => {
+test('live fix: a place the source types "Resorts" counts as a hotel does for its bathroom on a resort trip (all 12 Aruba resorts were dropped); a city trip shows it too and says it is not stated (STAY-1)', async () => {
   const { b } = await arubaBrief();
   const s = (): any => ({ ...R('r1'), type: 'Resorts', price_type: 'live_quote', item_url: 'https://x.example', room: { type: 'Guest room', bathroom: 'missing', sleeps: 4, rooms: 1 } });
   const fails = (brief: any, x = s()) => stayFailures(x, { config: effectiveConfig(data.config, brief), brief, now: NOW });
   assert.equal(fails(b).includes('S4'), false);
-  assert.equal(fails(await lisbonBrief()).includes('S4'), true);
+  const cityStay = s();
+  assert.equal(fails(await lisbonBrief(), cityStay).includes('S4'), false);
+  assert.deepEqual([cityStay.bathroom_assumed, (hotelCard(cityStay, 'x', 'y') as any).bathroom, (hotelFacts(cityStay) as any).bathroom], [false, 'Bathroom not stated', 'not stated']);
   const shared = s(); shared.room.bathroom = 'shared';
   assert.equal(fails(b, shared).includes('S4'), true, 'a stated shared bathroom still fails');
   assert.equal(fails(b, { ...s(), type: 'Hotels', stay_kinds: [] }).includes('T_stay_style'), true);

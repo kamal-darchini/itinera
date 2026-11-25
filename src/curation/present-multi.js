@@ -11,6 +11,7 @@
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, addDays, nightsBetween } from './time.js';
 import { priceLabel, viewLink, bookLink } from './labels.js';
 import { partySize } from './normalize.js';
+import { hasScore } from './checks.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
@@ -160,7 +161,7 @@ export function multiComparisonTable(plans, ctx) {
   base.cities.forEach((c, i) => rows.push({ id: `stay:${i}`, label: `Stay in ${c.name}`, cells: cell((p) => ({ main: p.stays[i].name, sub: stayDistanceText(p.stays[i], c.anchor) })) }));
   const perCity = (fn) => cell((p) => ({ lines: base.cities.map((c, i) => ({ lead: c.name, ...fn(p.stays[i], i) })) }));
   rows.push({ id: 'class', label: 'Hotel class', cells: perCity((s) => ({ text: classCell(s).main, muted: !known(s.stars) })) });
-  rows.push({ id: 'reviews', label: 'Reviews', cells: perCity((s) => ({ text: `${s.review.score10.toFixed(1)} (${s.review.count.toLocaleString('en-US')})` })) });
+  rows.push({ id: 'reviews', label: 'Reviews', cells: perCity((s) => ({ text: hasScore(s) ? `${s.review.score10.toFixed(1)} (${(s.review.count || 0).toLocaleString('en-US')})` : 'No score' })) });
   rows.push({ id: 'cancel', label: 'Free cancellation', cells: perCity((s, i) => {
     if (s.cancellation.free) return { colon: true, text: known(s.cancellation.deadline) ? `Yes, until ${fmtDateRange(s.cancellation.deadline, s.cancellation.deadline).split(' – ')[0]}` : 'Yes' };
     const refund = refundableAtSameHotel({ stay: s, flight: null }, () => mcGoodStaysLike(ctx.result, i, s));

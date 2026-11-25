@@ -119,6 +119,7 @@ export function fromWire(r: any): any {
   for (const k of ['start', 'end', 'nights', 'window_start', 'window_end', 'window_quote']) at(x.dates, k);
   at(x.travelers, 'adults');
   if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
+  if (x.travelers && x.travelers.adults === 0) x.travelers.adults = null; // STAY-1, live: 0 for "not said" failed the whole reading
   at(x, 'budget_usd'); at(x, 'cabin');
   if (x.budget_usd === 0) x.budget_usd = null; // live: the model sends 0 for "no budget" and the whole reading failed validation
   if (x.dates && x.dates.nights === 0) x.dates.nights = null;
@@ -598,6 +599,10 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     return { brief, source: 'claude', usd, ms: Date.now() - started, note: null, ...(learned ? { learned } : {}) };
   } catch (e: any) {
     console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
-    return { brief: base, source: 'keywords', usd, ms: Date.now() - started, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}`, ...(learned ? { learned } : {}) };
+    // STAY-1 (live, Aruba): the stay decision was made and is sound on its own; the keyword reading keeps it (and the place
+    // it settled), or a resort trip is searched as a city trip with nothing judged.
+    let kept = base;
+    try { kept = withStayStyle(dropWider({ ...parseTrip(text, deps.places, today, opts), reader: 'keywords' }, reading, widerNames(d), deps.places).base, d, deps.places); } catch { /* the keyword reading as it is */ }
+    return { brief: kept, source: 'keywords', usd, ms: Date.now() - started, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}`, ...(learned ? { learned } : {}) };
   }
 }

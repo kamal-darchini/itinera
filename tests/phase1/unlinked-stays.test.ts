@@ -54,7 +54,7 @@ test('Switch on: the same stays are kept; rows and the Book table say "No bookin
   // Other stay checks still apply: the shared-bathroom and far stays are still dropped.
   const drops = Object.fromEntries(result.dropped.map((d: any) => [`${d.kind}:${d.check}`, d.count]));
   assert.equal(drops['stay:no_link'], undefined);
-  assert.equal(drops['stay:S4'], 4);
+  assert.equal(drops['stay:S4'], 1);
 });
 
 test('Switch on changes nothing for sample data or flights: a sample stay without a link is still dropped', async () => {

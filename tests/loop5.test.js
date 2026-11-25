@@ -67,7 +67,7 @@ test('AC66: T1-shaped (Lowest price and More comfort share the flight) → "Same
 
 test('AC67: 7 good flights, every stay fails → "Flights that passed", cheapest 3 with a price label and "View on", "Cheapest 3 of 7 shown.", no "Book"', () => {
   const flights = [5, 3, 7, 1, 6, 2, 4].map((k) => nonstop(`f${k}`, '2027-03-12T10:00', '2027-03-12T18:30', { fare: { adult: 200 + k * 10, child: 200 + k * 10 } }));
-  const stays = [rawStay('far', { to_anchor: { walk_min: 90, transit_min: 70 } }), rawStay('low', { review: { score: 6, scale: 10, count: 300 } })];
+  const stays = [rawStay('far', { to_anchor: { walk_min: 90, transit_min: 70 } }), rawStay('shared', { room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: 'shared' } })];
   const r = curate(makeBrief(), flights, stays);
   assert.equal(r.plans.length, 0);
   assert.equal(r.blocking.kind, 'stay');

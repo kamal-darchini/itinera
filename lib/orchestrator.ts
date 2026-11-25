@@ -555,6 +555,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
         if (k && raw.near_area && j && j.areas[k]) raw.near_area = { name: j.areas[k] };
       }
       styleJudged = Boolean(j);
+      // STAY-1: the judging (bounded by its own timeout, lib/hotel-stories.ts) ends before the stay checks; not all in: said.
+      if (!j || j.log.reason) console.log(`[run ${runId}] stay kinds not all judged before the checks: ${j ? j.log.reason : 'failed'} judged=${Object.keys(kinds).length}/${toJudge.length}`);
       // RESORT-2: "only" filters after the judging: nothing judged (a cap, a failure) orders only, by the source's own types.
       const known = Object.keys(kinds).length > 0;
       if (!known && want.strength === 'hard') styleBrief = { ...brief, toggles: { ...brief.toggles, stay_style: { ...want, strength: 'soft' } } };
@@ -867,6 +869,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
       maxWindows: settings.limits.stayWindowsPerSearch,
     });
+    console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)} cities=2 plans=${result.plans.length}`); // STAY-1
     // Kamal #72: the mix-and-match lists per city (≤ 6 varied good hotels) and per leg (≤ 5 good flights).
     (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
     // UX-2 follow-up: no plan because a city's stay window didn't load is "couldn't search", never "No plans fit".

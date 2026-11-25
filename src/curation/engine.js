@@ -26,7 +26,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, pickable, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
 import { styleWant, styleFirm, styleFits, styleRank, stylePlural, notKindText } from './style.js';
@@ -118,13 +118,14 @@ function evaluate(input, rawFlights, suspended) {
 
   // RESORT-1: the plans come from the stays of the kind they want while any passes (a soft wish or the AI's assumption
   // included), else from the closest to it, else from all. The page's own list of good stays keeps every one of them.
+  // STAY-1: and from the well-rated ones while any fits: a lower rated or unscored stay is listed, never pre-picked.
   const want = styleWant(brief);
-  let ofKind = (list) => list;
-  if (want) {
-    const top = Math.max(0, ...goodFlights.flatMap((f) => goodStaysFor(f)).map((s) => styleRank(s, want.kind)));
-    if (top > 0) ofKind = (list) => list.filter((s) => styleRank(s, want.kind) === top);
-  }
-  const picked = pickPlans(goodFlights, want ? (f) => ofKind(goodStaysFor(f)) : goodStaysFor, brief, config);
+  const allGood = [...new Set(goodFlights.map((f) => staysIn(f.stay_window)))].flatMap((w) => w.good);
+  const mayPick = pickable(allGood, brief);
+  const top = want ? Math.max(0, ...allGood.filter(mayPick).map((s) => styleRank(s, want.kind))) : 0;
+  const ofKind = (list) => (top > 0 ? list.filter((s) => styleRank(s, want.kind) === top) : list);
+  const lower = (s) => s.failures.length === 0 && !mayPick(s);
+  const picked = pickPlans(goodFlights, (f) => goodStaysFor(f).filter(mayPick), brief, config);
 
   // Decision #65: every candidate alternative (preferences, not gates), and a
   // better-cabin pool when the extra search was made. Lowest price stays from
@@ -141,7 +142,8 @@ function evaluate(input, rawFlights, suspended) {
     candidates = buildCandidates({
       cheapest, brief, config, upgrade,
       flights: { good: goodFlights, near: flights.filter((f) => isNearMiss(f, brief)) },
-      stays: (f) => (want ? { ...staysIn(f.stay_window), good: ofKind(staysIn(f.stay_window).good), near: ofKind(staysIn(f.stay_window).near) } : staysIn(f.stay_window)),
+      stays: (f) => { const w = staysIn(f.stay_window); return { ...w, good: w.good.filter(mayPick), near: ofKind([...w.near, ...w.good.filter((s) => lower(s) && s.rating_tier >= 2)]) }; },
+      lower,
     });
     picked.plans = plansWithAlternatives(cheapest, candidates, brief, []);
     if (picked.plans.length >= 3) picked.fewer = [];
@@ -181,25 +183,29 @@ function applyLiveQuotes(rawFlights, state, quotes) {
 }
 
 /**
- * RESORT-2: every stay check's drops over the windows of this run, counts only: { looked, passed, checks: { S2: 5, … } }
- * (a stay that fails two checks counts under both).
+ * RESORT-2: every stay check's drops over the windows of this run, counts only: { looked, passed, checks: { S2: 5, … },
+ * types: { S4: { Hostels: 3 } } } (a stay that fails two checks counts under both). STAY-1: per source property type too.
  */
-function stayDropCounts(state) {
-  const out = { looked: 0, passed: 0, checks: {} };
-  const seen = new Set();
-  for (const f of state.flights) {
-    if (seen.has(f.stay_window.key)) continue;
-    seen.add(f.stay_window.key);
-    for (const s of state.staysIn(f.stay_window).stays) {
-      out.looked += 1;
-      if (!s.failures.length) out.passed += 1;
-      for (const id of s.failures) out.checks[id] = (out.checks[id] || 0) + 1;
+export function countStayDrops(stays) {
+  const out = { looked: 0, passed: 0, checks: {}, types: {} };
+  for (const s of stays) {
+    out.looked += 1;
+    if (!s.failures.length) out.passed += 1;
+    const type = (typeof s.type === 'string' && s.type.replace(/[^A-Za-z -]/g, '').trim().replace(/[ -]+/g, '_').slice(0, 30)) || 'missing';
+    for (const id of s.failures) {
+      out.checks[id] = (out.checks[id] || 0) + 1;
+      const t = (out.types[id] = out.types[id] || {});
+      t[type] = (t[type] || 0) + 1;
     }
   }
   return out;
 }
-/** The one log line: "stay checks: looked=8 passed=0 S4=5 S2=5". */
-export const stayDropsLine = (d) => `stay checks: looked=${d.looked} passed=${d.passed}${Object.entries(d.checks).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id, n]) => ` ${id}=${n}`).join('')}`;
+function stayDropCounts(state) {
+  return countStayDrops([...new Set(state.flights.map((f) => state.staysIn(f.stay_window)))].flatMap((w) => w.stays));
+}
+const mostFirst = (o) => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+/** The one log line: "stay checks: looked=8 passed=0 S4=5(Hostels:3,Guesthouses:2) S3=1(Hotels:1)". Types and counts only. */
+export const stayDropsLine = (d) => `stay checks: looked=${d.looked} passed=${d.passed}${mostFirst(d.checks).map(([id, n]) => ` ${id}=${n}${d.types && d.types[id] ? `(${mostFirst(d.types[id]).map(([t, k]) => `${t}:${k}`).join(',')})` : ''}`).join('')}`;
 
 /** Count each dropped offer under its first failing check (R9). */
 export function countDrops(offers, kind, config, brief) {
@@ -474,7 +480,7 @@ export function runCuration(input) {
     const groups = new Map();
     for (const f of state.goodFlights) for (const s of state.staysIn(f.stay_window).stays) {
       const fails = [...s.failures].sort();
-      if (!fails.length || !fails.every((id) => asideStayCheck(id, s))) continue;
+      if (!fails.length || !fails.every((id) => asideStayCheck(id))) continue;
       const k = fails.join(',');
       const g = groups.get(k) || { fails, rank: 0, ids: new Set() };
       g.rank = Math.max(g.rank, styleRank(s, styleWant(input.brief).kind));

@@ -17,7 +17,8 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, fmtAge } from './time.js';
 import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
-import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
+import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge, bathroomNote } from './present.js';
+import { hasScore, pickableStays } from './checks.js';
 import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
 import { kindsText, inSpread } from './style.js';
@@ -46,7 +47,7 @@ function mixUniq(list, max) {
 
 /** A varied hotel list: the suggested stays first, then the cheapest, the best rated and the closest in turn. */
 export function variedHotels(first, pool, max = MIX_HOTELS) {
-  const rest = pool.filter(mixPasses);
+  const rest = pickableStays(pool.filter(mixPasses)); // STAY-1: the well-rated ones while any
   const lists = [[...rest].sort(mixByTotal), [...rest].sort((a, b) => mixScoreOf(b) - mixScoreOf(a) || mixByTotal(a, b)), [...rest].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || mixByTotal(a, b))];
   const order = [...first];
   for (let i = 0; i < rest.length; i++) for (const l of lists) if (l[i]) order.push(l[i]);
@@ -200,7 +201,9 @@ export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
     description: x.description,
     stars: cls.main,
     stars_sub: cls.sub,
-    rating: s.review && Number.isFinite(s.review.score10) ? `${s.review.score10.toFixed(1)}/10` : 'No rating',
+    rating: hasScore(s) ? `${s.review.score10.toFixed(1)}/10` : 'No score',
+    // STAY-1: an unstated bathroom is said on the card, never a reason to hide the stay.
+    bathroom: bathroomNote(s),
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
     walk: stayDistanceText(s, anchor).replace(/^about /, 'About ').replace(/^in /, 'In '),
     spread: inSpread(s), // RESORT-1: the walk line is the area the AI read, not our estimate of minutes

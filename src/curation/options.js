@@ -22,7 +22,7 @@
 
 import { makePlan, alternativeCap, comfortCap, alternativeOrder } from './pick.js';
 import { fmtDuration, fmtMoney } from './time.js';
-import { walkLimit } from './checks.js';
+import { walkLimit, lowTierText } from './checks.js';
 import { styleSpread, stylePlural } from './style.js';
 import { planTrade } from './tradeoff.js';
 
@@ -64,11 +64,10 @@ export function missCaveat(id, o, brief, config) {
     case 'T_depart_after': return `Departs before ${brief.toggles.depart_after.value}`;
     case 'T_arrive_before': return `Arrives after ${brief.toggles.arrive_before.value}`;
     case 'S1': return `${o.minutes_to_anchor} min from ${anchor}`;
-    case 'S2': return o.review && Number.isFinite(o.review.score10) ? `Rated ${o.review.score10.toFixed(1)}/10 from ${o.review.count} reviews` : 'Few reviews';
+    case 'S2': return lowTierText(o) || (o.review && Number.isFinite(o.review.score10) ? `Rated ${o.review.score10.toFixed(1)}/10` : 'No review score');
     case 'T_walkable': return Number.isFinite(o.walk_min) ? `About ${o.walk_min} min walk to ${anchor}, over the ${walkLimit(brief, config)} min you asked` : `Walk to ${anchor} unknown`;
     case 'T_free_cancel': return 'No free cancellation';
     case 'T_hotel_class': return `${Number.isFinite(o.stars) ? `${o.stars}★` : 'Class not listed'}, under the ${brief.toggles.hotel_class.min_stars}★ you asked`;
-    case 'S4': return 'Private bathroom not stated'; // RESORT-2
     case 'T_stay_style': return `Not listed as one of the ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)} you asked`;
     default: return 'Misses one of our checks'; // roadmap #19: never a raw check id
   }
@@ -111,10 +110,13 @@ export function buildCandidates(ctx) {
     Object.assign(plan, extra);
     const misses = [...(flight.failures || []), ...(stay.failures || [])];
     const caveats = [...prefCaveats, ...misses.map((id) => missCaveat(id, id.startsWith('S') || ['T_walkable', 'T_free_cancel', 'T_hotel_class'].includes(id) ? stay : flight, brief, config))];
+    // STAY-1: a stay rated under the plans' usual level fills in only with its own rating said.
+    const low = ctx.lower && ctx.lower(stay) ? lowTierText(stay) : '';
+    if (low && !caveats.includes(low)) caveats.push(low);
     if (budget && plan.total > budget) caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);
     plan.misses = misses;
     plan.caveats = caveats;
-    plan.meets = meetsRule && misses.length === 0 && (!budget || plan.total <= budget);
+    plan.meets = meetsRule && misses.length === 0 && !low && (!budget || plan.total <= budget);
     plan.option = true;
     plan.base_flight_id = base.flight.id;
     plan.base_stay_id = base.stay.id;

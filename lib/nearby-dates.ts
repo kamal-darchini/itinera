@@ -19,7 +19,7 @@
 
 import { isMultiCity } from '../src/intake/parse.js';
 import { addDays, nightsBetween } from '../src/curation/time.js';
-import { effectiveConfig } from '../src/curation/prefs.js';
+import { effectiveConfig, gatewayOf } from '../src/curation/prefs.js';
 import { BudgetRefused } from './providers/types.ts';
 import type { MonthFareSource } from './providers/travelpayouts.ts';
 import type { SourceContext } from './providers/types.ts';
@@ -145,7 +145,7 @@ export async function findNearbyDates(brief: any, result: any, d: { source: Mont
   const baseline = baselineFare(result);
   if (baseline === null) return { nearby: null, calls: 0, reason: 'no_baseline', looked: 0 };
   const origin = d.places?.cities?.[brief.origin.value]?.airport;
-  const destination = d.places?.cities?.[brief.destination.value]?.airport;
+  const destination = (gatewayOf(brief) || d.places?.cities?.[brief.destination.value])?.airport;
   if (!origin || !destination) return { nearby: null, calls: 0, reason: 'no_airport', looked: 0 };
   const travelers = brief.travelers.adults + brief.travelers.children.length;
   let maxStops: number | undefined;

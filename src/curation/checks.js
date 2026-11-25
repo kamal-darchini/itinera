@@ -7,7 +7,7 @@
 
 import { known, timeOfDayMin, clockToMin } from './time.js';
 import { partySize } from './normalize.js';
-import { styleFirm, styleFits, stylePlural, styleWant, kindsOfType } from './style.js';
+import { styleFirm, styleFits, stylePlural, styleWant, styleSpread, hotelKinds } from './style.js';
 
 // ---- Toggles ---------------------------------------------------------------
 
@@ -253,12 +253,14 @@ export function stayFailures(s, ctx) {
   if (!hasLink(s) && !s.unlinked_test_mode) fails.push('no_link');
   if (isExpired(s, now)) fails.push('expired');
   if (!S5_price(s)) fails.push('S5_price');
-  if (!S1(s, cfg)) fails.push('S1');
+  // RESORT-2: a stay region's hotels were searched inside its areas; no minutes to a point or to the airport's city drop one.
+  const spread = styleSpread(brief);
+  if (!spread && !S1(s, cfg)) fails.push('S1');
   if (!S2(s, cfg)) fails.push('S2');
   if (!S3(s, cfg, brief)) fails.push('S3');
   // RESORT-1 (live: all 12 Aruba resorts were dropped here, their type being "Resorts"): on a trip about a kind of stay, a
   // place the source types as a resort, an all-inclusive, a villa or a lodge counts as a hotel does (#39), and says so.
-  const typed = s.room.bathroom === 'missing' && Boolean(styleWant(brief)) && kindsOfType(s.type).length > 0;
+  const typed = s.room.bathroom === 'missing' && Boolean(styleWant(brief)) && hotelKinds(s).some((k) => k !== 'beachfront');
   if (!typed && !S4(s, cfg)) fails.push('S4');
   // Remember the assumption so the page can say so (decision #39).
   s.bathroom_assumed = typed || bathroomAssumed(s, cfg);
@@ -268,9 +270,9 @@ export function stayFailures(s, ctx) {
   // walk; "Allow stays up to 30 min by transit" (transit_ok) lets S1 decide,
   // and the stay is then marked not walkable. Either way the page shows the walk.
   const wk = brief.toggles.walkable;
-  s.walk_shown = Boolean(wk && wk.on) && known(s.walk_min);
+  s.walk_shown = Boolean(wk && wk.on) && !spread && known(s.walk_min);
   s.not_walkable = false;
-  if (wk && wk.on) {
+  if (wk && wk.on && !spread) {
     const limit = walkLimit(brief, cfg, suspended);
     const walks = known(s.walk_min) && s.walk_min <= limit;
     if (!walks && wk.transit_ok) s.not_walkable = true;
@@ -295,7 +297,19 @@ export function stayFailures(s, ctx) {
     if (state === 'unknown' && unstatedOk(brief, wish, toggle, suspended)) { s.unconfirmed.push(wish); continue; }
     fails.push(state === 'no' ? `T_no:${wish}` : `T_unstated:${wish}`);
   }
+  // RESORT-2: the checks set aside for this run on a resort trip no stay passes (engine.js): kept as what this stay
+  // misses, so its card and plan say so. Facts (price, link, party, a shared bathroom) are never set aside.
+  delete s.missed;
+  const off = suspended ? fails.filter((id) => suspended.has(`stay:${id}`) && asideStayCheck(id, s)) : [];
+  if (off.length) { s.missed = off; return fails.filter((id) => !off.includes(id)); }
   return fails;
+}
+
+/** RESORT-2: a stay check that may be set aside when no stay passes on a resort trip: a preference, or a fact the source doesn't state. */
+export function asideStayCheck(id, s) {
+  if (id === 'S1' || id === 'S2' || id === 'T_stay_style' || id === 'T_walkable' || id === 'T_free_cancel' || id === 'T_hotel_class') return true;
+  if (id === 'S4') return s.room.bathroom === 'missing' && s.type !== 'hostel dorm';
+  return id.startsWith('T_unstated:');
 }
 
 /** Fastest journey per direction across every offer on the route (F2's yardstick). */

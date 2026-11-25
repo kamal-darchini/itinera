@@ -18,9 +18,9 @@ import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
-import { learnCities, knownCity, lower } from '../places-learned.ts';
+import { learnCities, learnPlace, knownCity, lower } from '../places-learned.ts';
 import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
-import { readStayStyle, withStayStyle } from '../stay-style.ts';
+import { readStayStyle, withStayStyle, widerNames, placeFromStyle, norm } from '../stay-style.ts';
 import type { Learned } from '../places-learned.ts';
 import type { Store } from '../store/types.ts';
 
@@ -500,6 +500,33 @@ function askWhichPlace(brief: any, asks: Record<string, string>) {
   if (at >= 0) brief.notes.splice(at, 1, ...new Set(qs));
 }
 
+/**
+ * RESORT-2 (Kamal, live: "Nassau … in the Bahamas" read as two places, so the resort wish was dropped): names the decision
+ * judged to be only the wider area of this trip's stay leave the reading's other places and the keyword reading's.
+ * Never the trip's own place, and never when the reading has no place of its own.
+ */
+export function dropWider(base: any, r: any, wider: string[], places: any): { base: any; reading: any } {
+  const dest = r && r.destination && typeof r.destination.city === 'string' ? r.destination.city : '';
+  if (!wider.length || !dest || dest === 'none') return { base, reading: r };
+  const own = norm((places.cities[knownCity(places, dest) || ''] || {}).name || dest);
+  const gone = new Set(wider.map(norm).filter((w) => w !== own && w !== norm(dest)));
+  const is = (v: unknown) => typeof v === 'string' && gone.has(norm(v));
+  const city = (k: unknown) => (typeof k === 'string' && places.cities[k] ? places.cities[k].name : k);
+  const reading = { ...r, other_places: (Array.isArray(r.other_places) ? r.other_places : []).filter((p: any) => !(p && is(city(p.name)) || p && is(p.name))) };
+  // Nassau + Bahamas is one stop, never a 2-place trip; two real stops are never touched.
+  if (r.multi_city && Array.isArray(r.multi_city.cities)) reading.multi_city = { ...r.multi_city, cities: r.multi_city.cities.filter((c: any) => !(c && (is(c.city) || is(city(c.city))))) };
+  return {
+    reading,
+    base: {
+      ...base,
+      unknown_places: (base.unknown_places || []).filter((p: any) => !(p && p.role === 'destination' && is(p.name))),
+      extra_destinations: (base.extra_destinations || []).filter((x: any) => !(is(x) || is(city(x)))),
+      ...(base.destination && is(city(base.destination.value)) ? { destination: { value: null, mark: 'default', ambiguous: null } } : {}),
+      notes: (base.notes || []).filter((n: string) => !/^We read \d+ destinations/.test(n)),
+    },
+  };
+}
+
 export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null }): Promise<IntakeResult> {
   const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
@@ -522,22 +549,47 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   let usd = llm.usd + styled.usd;
   let learned: Learned | undefined;
   let asks: Record<string, string> = {};
-  const unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
+  // RESORT-2: the one decision (what the stay is about, its region, its gateway airport) settles the place of a resort
+  // trip: the wider area is not another stop, and a place we don't have comes with its airport and areas (no lookup).
+  const d = styled.style;
+  const cleaned = dropWider(base, reading, widerNames(d), deps.places);
+  reading = cleaned.reading;
+  let unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
+  const named = (v: any) => (typeof v === 'string' ? norm(v) : '');
+  const isPlace = !d ? undefined : unknown.find((n) => norm(d.place || '') === norm(n)) || unknown.find((n) => named(reading.destination && reading.destination.city) === norm(n) && (d.wider || []).some((w) => norm(w) === norm(n)));
+  if (d && isPlace && deps.data) {
+    if (d.intent === 'resort' && d.ask) {
+      asks[lower(isPlace)] = d.ask; // several regions fit: one short question, never a dead end
+      unknown = unknown.filter((n) => n !== isPlace);
+    } else {
+      const raw = placeFromStyle(d);
+      const l = raw ? await learnPlace(raw, d.place!, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data }) : null;
+      if (l && l.key) {
+        usd += l.usd;
+        reading = placeLearned(reading, { [lower(isPlace)]: l.key });
+        if (Object.keys(l.added.cities).length) learned = l.added;
+        unknown = unknown.filter((n) => n !== isPlace);
+      }
+    }
+  }
   if (unknown.length && deps.data) {
     const l = await learnCities(unknown, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
     usd += l.usd;
-    asks = l.asks;
+    asks = { ...asks, ...l.asks };
     if (Object.keys(l.keys).length) reading = placeLearned(reading, l.keys);
-    if (Object.keys(l.added.cities).length) learned = l.added;
+    // A place neither the decision nor the lookup could settle: the decision's question, when it has one.
+    if (d && d.ask && isPlace && l.failed.includes(isPlace) && !asks[lower(isPlace)]) asks[lower(isPlace)] = d.ask;
+    if (Object.keys(l.added.cities).length) learned = learned ? { cities: { ...learned.cities, ...l.added.cities }, airports: { ...learned.airports, ...l.added.airports }, entry: { ...(learned.entry || {}), ...(l.added.entry || {}) } } : l.added;
   }
   try {
-    let brief = applyReading(base, reading, deps.places, today, opts);
+    let brief = applyReading(cleaned.base, reading, deps.places, today, opts);
     brief.reader = 'claude';
     askWhichPlace(brief, asks);
     // HOTEL-1: where they want to stay, when it is not one of the city's areas ("the suburbs", "near the beach"):
     // Claude places it (one short call), code checks it is in this city; the page shows it and the chat can change it.
-    brief = withStayStyle(brief, styled.style, deps.places); // RESORT-1: its areas stand for "near the beach" words
-    const words = brief.prefs && brief.prefs.area && brief.prefs.area.spread ? null : unmatchedStayWords(brief, reading);
+    // RESORT-2: one stay-location decision per trip: a resort trip's stay region is never narrowed by a second call.
+    brief = withStayStyle(brief, d, deps.places);
+    const words = d && d.intent === 'resort' ? null : unmatchedStayWords(brief, reading);
     if (words && !brief.cities) {
       const a = await resolveStayArea(words, brief.destination.value, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.places });
       usd += a.usd;

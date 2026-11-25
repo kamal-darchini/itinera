@@ -3089,6 +3089,8 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
       <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
       ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
+      ${card.transfer ? `<span class="hline ash htransfer">${esc(card.transfer)} · our estimate</span>` : ''}
+      ${card.missed && card.missed.length ? `<span class="hline hmissed">${esc(card.missed.join(' · '))}</span>` : ''}
       ${card.kinds && styleWant(S.brief) ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
       ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
       <span class="hline">${esc(card.cancel)}</span>
@@ -6786,8 +6788,8 @@ const starKnown = (v) => v !== undefined && v !== null && v !== 'missing' && v !
  * there. The chat changes it ("closer to the centre").
  */
 function styleNoneHtml() {
-  const none = S.result && Array.isArray(S.result.notes) && S.result.notes.find((x) => x.code === 'style_none');
-  return none ? `<p class="small mstylenone">${esc(noteText(none, S.brief))}</p>` : '';
+  const said = S.result && Array.isArray(S.result.notes) ? S.result.notes.filter((x) => x.code === 'style_none' || x.code === 'stays_closest') : [];
+  return said.map((x) => `<p class="small mstylenone">${esc(noteText(x, S.brief))}</p>`).join('');
 }
 function stayAreaLineHtml(brief, n) {
   const a = brief && brief.prefs && brief.prefs.area;
@@ -6799,7 +6801,7 @@ function stayAreaLineHtml(brief, n) {
   const t = styleWant(brief);
   if (a.spread && t) {
     const many = esc(stylePlural(t.kind));
-    const what = styleFirm(brief) ? `Only ${many}` : `${many.charAt(0).toUpperCase()}${many.slice(1)} first`;
+    const what = styleFirm(brief) ? t.kind === 'beach_resort' ? 'Only resorts, beachfront first' : `Only ${many}` : `${many.charAt(0).toUpperCase()}${many.slice(1)} first`;
     return `<p class="small ash mstayarea">${n ? `${what}, searched along ${where}` : `No hotels came back along ${where}; ask the chat to look elsewhere on ${esc(c.name || 'the island')}`} <span class="ash">· ${t.lean ? `our guess for ${esc(c.name || 'this place')}; say so in the chat if you want other stays` : t.mark === 'set' ? 'as you set it' : `as the AI read “${esc(t.said || a.name)}”`}</span></p>`;
   }
   return `<p class="small ash mstayarea">${n ? `Hotels searched: ${where}` : `No hotels came back for ${where}; ask the chat to widen it or stay nearer the centre`} <span class="ash">· as the AI read “${esc(a.said || a.name)}”</span></p>`;

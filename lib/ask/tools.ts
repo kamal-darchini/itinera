@@ -707,7 +707,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const kind = input.stay_style.replace(/\?$/, '');
       const was = styleWant(b);
       const text = (t: any) => (t ? styleChipText({ ...t, mark: 'read', said: '' }) : 'any kind of stay');
-      if (STYLE_KINDS.includes(kind)) {
+      if (STYLE_KINDS.includes(kind) && !(Array.isArray(b.cities) && b.cities.length > 1)) { // RESORT-2: resort search is for one destination (said by proposeBriefChange)
         const v = { on: true, kind, strength: input.stay_style.endsWith('?') ? 'soft' : 'hard' };
         if (!was || was.kind !== v.kind || was.strength !== v.strength || was.lean) { chips.push(`Stays: ${text(was)} → ${text(v)}`); apply('toggle:stay_style', v); }
       } else if (kind === 'any' && was) {
@@ -717,7 +717,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       }
     }
     // The stay areas the AI read for that kind (checked like any area); an area they named themselves stays.
-    if (input.style_area && (!b.prefs?.area || b.prefs.area.ai)) { const was = stayAreaText(b.prefs?.area); apply('pref:area', input.style_area); const at = stayAreaText(b.prefs?.area); if (at && at !== was) chips.push(`Along ${at}`); }
+    if (input.style_area && (!b.prefs?.area || b.prefs.area.ai)) { const was = stayAreaText(b.prefs?.area); apply('pref:area', input.style_area); if (input.style_gateway) apply('gateway', input.style_gateway); const at = stayAreaText(b.prefs?.area); if (at && at !== was) chips.push(`Along ${at}`); }
     if (typeof input.seats === 'string' && (ASK_SEATS as readonly string[]).includes(input.seats) && input.seats !== 'unchanged') {
       const was = b.prefs?.seats?.value || null;
       if (was !== input.seats) { chips.push(`Seats: ${was === 'choose' ? 'choose them' : was === 'any' ? 'any seat' : 'not said'} → ${input.seats === 'choose' ? 'choose them' : 'any seat'}`); apply('pref:seats', input.seats); }
@@ -904,11 +904,18 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     if (place) {
       const r = await readStayStyle(`${kind.replace('_', ' ')} stays in ${place.name}`, { settings: c.settings, budget: c.budget, fetch: c.fetch });
       const area = r.style && styleArea(r.style, c.data.places, to);
-      if (area) input = { ...input, style_area: area };
+      if (area) input = { ...input, style_area: area, style_gateway: r.style!.gateway || null }; // RESORT-2: the region (hotels) and its airport (flights), one decision
     }
   }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
+  // RESORT-2 (Kamal: "Resort can be one destination, non-resort multiple city"): a resort wish on a 2-city trip is never
+  // ignored silently: one line and the offer to plan just one place.
+  if (Array.isArray(r.brief.cities) && r.brief.cities.length > 1) {
+    const two = r.brief.cities.map((x: any) => cityName(c.data.places, x.value));
+    if (STYLE_KINDS.includes(styleIn)) return err(`Resort search works for one destination, and this trip has two (${two.join(' and ')}); nothing changed. Say that in one line and offer to plan just ${two.join(' or just ')} with resorts. On their yes, propose destination_city (that place) with city_nights [its nights] and stay_style "${input.stay_style}".`, label);
+    if (was && !was.lean) r.chips.push('Stays: resort search works for one destination, so these two are searched as cities');
+  }
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).
   const recheck = c.onePage === true && input.recheck === true;
   if (recheck && !c.result) return err('Nothing has been searched yet, so there are no prices to check again.', label);

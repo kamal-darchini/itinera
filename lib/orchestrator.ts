@@ -23,7 +23,7 @@
 // run is cut off after ITINERA_RUN_TIMEOUT_MS.
 // ============================================================================
 
-import { runCuration, configWithRelaxations, previewFlights } from '../src/curation/engine.js';
+import { runCuration, configWithRelaxations, previewFlights, stayDropsLine } from '../src/curation/engine.js';
 import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
 import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../src/curation/multi.js';
@@ -41,7 +41,7 @@ import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
 import { candidateStays } from './layout.ts';
 import { judgeStories, mergeStories, storyKey } from './hotel-stories.ts';
-import { styleWant, styleRank, kindsOfType } from '../src/curation/style.js';
+import { styleWant, styleRank } from '../src/curation/style.js';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
@@ -555,8 +555,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
         if (k && raw.near_area && j && j.areas[k]) raw.near_area = { name: j.areas[k] };
       }
       styleJudged = Boolean(j);
-      // Nothing could be judged (a cap, a failure) and the source types none: "only" can't be checked, so it orders only.
-      const known = Object.keys(kinds).length > 0 || toJudge.some((h) => kindsOfType(h.type).length);
+      // RESORT-2: "only" filters after the judging: nothing judged (a cap, a failure) orders only, by the source's own types.
+      const known = Object.keys(kinds).length > 0;
       if (!known && want.strength === 'hard') styleBrief = { ...brief, toggles: { ...brief.toggles, stay_style: { ...want, strength: 'soft' } } };
       const types: Record<string, number> = {};
       for (const h of toJudge) types[h.type] = (types[h.type] || 0) + 1;
@@ -574,6 +574,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // RESORT-2: which check dropped the stays, one line per run, counts only.
+    console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)}${(result.notes as any[]).some((n) => n.code === 'stays_closest') ? ' closest=shown' : ''} plans=${result.plans.length}`);
     // Kamal #72: the mix-and-match lists: up to 6 varied good hotels (every searched
     // window) and up to 5 good flights, as plain JSON on the result.
     result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans, brief: styleBrief });

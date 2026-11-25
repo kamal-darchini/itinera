@@ -68,6 +68,7 @@ export function missCaveat(id, o, brief, config) {
     case 'T_walkable': return Number.isFinite(o.walk_min) ? `About ${o.walk_min} min walk to ${anchor}, over the ${walkLimit(brief, config)} min you asked` : `Walk to ${anchor} unknown`;
     case 'T_free_cancel': return 'No free cancellation';
     case 'T_hotel_class': return `${Number.isFinite(o.stars) ? `${o.stars}★` : 'Class not listed'}, under the ${brief.toggles.hotel_class.min_stars}★ you asked`;
+    case 'S4': return 'Private bathroom not stated'; // RESORT-2
     case 'T_stay_style': return `Not listed as one of the ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)} you asked`;
     default: return 'Misses one of our checks'; // roadmap #19: never a raw check id
   }

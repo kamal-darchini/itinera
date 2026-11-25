@@ -8,12 +8,14 @@
 //   stay.stay_kinds = ['resort', 'beachfront', 'all_inclusive', 'villa'] the AI's stored judgment, or absent when the
 //     hotel wasn't judged: then only what the source's own property type says.
 // 2-city trips keep today's hotel step (styleWant is null there).
+// RESORT-2 (decision 114): one decision per trip (lib/stay-style.ts) gives the stay region (brief.prefs.area, spread:
+// 1-4 areas, hotels only) and the gateway airport (brief.gateway, flights only).
 
 export const STYLE_KINDS = ['resort', 'beach_resort', 'all_inclusive', 'villa'];
 /** What a hotel can be judged to be. */
 export const HOTEL_KINDS = ['resort', 'beachfront', 'all_inclusive', 'villa'];
-const STYLE_LABEL = { resort: 'Resorts', beach_resort: 'Beach resorts', all_inclusive: 'All-inclusive', villa: 'Villas and lodges' };
-const STYLE_PLURAL = { resort: 'resorts', beach_resort: 'beach resorts', all_inclusive: 'all-inclusive stays', villa: 'villas and lodges' };
+const STYLE_LABEL = { resort: 'Resorts', beach_resort: 'Resorts', all_inclusive: 'All-inclusive', villa: 'Villas and lodges' };
+const STYLE_PLURAL = { resort: 'resorts', beach_resort: 'resorts', all_inclusive: 'all-inclusive stays', villa: 'villas and lodges' };
 export const styleLabel = (kind) => STYLE_LABEL[kind] || 'Resorts';
 export const stylePlural = (kind) => STYLE_PLURAL[kind] || 'resorts';
 
@@ -44,12 +46,17 @@ export const hotelKinds = (s) => { const own = kindsOfType(s && s.type); return 
 /** Every board of the offer is all-inclusive: the rate's own data. */
 const rateAllIn = (s) => Boolean(s && s.board_all_inclusive === true);
 
-/** 2 = what they want; 1 = close to it (a resort off the beach, a resort that isn't all-inclusive); 0 = another kind. */
+/**
+ * 2 = what they want; 1 = close to it (a beachfront hotel, a resort that isn't all-inclusive); 0 = another kind.
+ * RESORT-2 (Kamal: a resort on the beach in the Bahamas returned "No plan"): a "beach resort" is a resort in the stay
+ * region (its areas are beaches). Being on the sand, as its listing says, orders it first and never drops a resort
+ * whose short text just doesn't say so (live: Baha Mar, The Reef at Atlantis).
+ */
 export function styleRank(s, kind) {
   const k = hotelKinds(s);
   const has = (x) => k.includes(x);
   if (kind === 'all_inclusive') return has('all_inclusive') || rateAllIn(s) ? 2 : has('resort') ? 1 : 0;
-  if (kind === 'beach_resort') return has('resort') && has('beachfront') ? 2 : has('resort') || has('beachfront') ? 1 : 0;
+  if (kind === 'beach_resort') return has('resort') ? 2 : has('beachfront') ? 1 : 0;
   if (kind === 'villa') return has('villa') ? 2 : 0;
   return has('resort') ? 2 : has('beachfront') || has('all_inclusive') || rateAllIn(s) ? 1 : 0;
 }
@@ -57,7 +64,8 @@ export const styleFits = (s, kind) => styleRank(s, kind) === 2;
 /** (a, b) → the stays they want first (0 when the trip wants no kind). */
 export function styleFirst(brief) {
   const t = styleWant(brief);
-  return t ? (a, b) => styleRank(b, t.kind) - styleRank(a, t.kind) : () => 0;
+  const on = (s) => styleRank(s, t.kind) + (t.kind === 'beach_resort' && hotelKinds(s).includes('beachfront') ? 0.5 : 0);
+  return t ? (a, b) => on(b) - on(a) : () => 0;
 }
 /** The pool the picks and plans come from: the stays that fit when any does, else the closest to it, else all. */
 export function stylePool(stays, brief) {
@@ -91,10 +99,16 @@ export function nearAreaText(s) {
 /** The stay is on a spread-out trip: measured to no centre. */
 export const inSpread = (s) => Boolean(s && s.near_area);
 
+/** RESORT-2: a stay shown on an "only resorts" trip that is not one, as far as its listing says: said on its card. */
+export function notKindText(s, brief) {
+  const t = styleWant(brief);
+  if (!t || t.strength !== 'hard' || styleFits(s, t.kind)) return '';
+  return { all_inclusive: 'Not listed as all-inclusive', villa: 'Not listed as a villa or lodge' }[t.kind] || 'Not listed as a resort';
+}
 /** The chip: 'Only resorts (you said "resorts")', 'Resorts first (our guess for Aruba)'. */
 export function styleChipText(t, place = '') {
   const many = stylePlural(t.kind);
-  const what = t.strength === 'hard' ? `Only ${many}` : `${many.charAt(0).toUpperCase()}${many.slice(1)} first`;
+  const what = t.kind === 'beach_resort' ? (t.strength === 'hard' ? 'Only resorts, beachfront first' : 'Beachfront resorts first') : t.strength === 'hard' ? `Only ${many}` : `${many.charAt(0).toUpperCase()}${many.slice(1)} first`;
   const why = t.mark === 'set' ? ' (you set it)' : t.lean ? ` (our guess${place ? ` for ${place}` : ''})` : t.said ? ` (you said "${t.said}")` : '';
   return `${what}${why}`;
 }
@@ -102,7 +116,7 @@ export function styleChipText(t, place = '') {
 export function styleMenu(t) {
   return [
     { label: `Only ${stylePlural(t.kind)}`, value: { on: true, kind: t.kind, strength: 'hard' }, current: t.on && t.strength === 'hard' },
-    ...STYLE_KINDS.map((k) => ({ label: `${styleLabel(k)} first`, value: { on: true, kind: k, strength: 'soft' }, current: t.on && t.kind === k && t.strength !== 'hard' })),
+    ...STYLE_KINDS.map((k) => ({ label: `${k === 'beach_resort' ? 'Beachfront resorts' : styleLabel(k)} first`, value: { on: true, kind: k, strength: 'soft' }, current: t.on && t.kind === k && t.strength !== 'hard' })),
     { label: 'Any kind of stay', value: { on: false }, current: !t.on },
   ];
 }

@@ -162,6 +162,7 @@ export function planWarnings(plan, opts = {}) {
   else w.push(...(plan.caveats || []));
   // R25: a wish the source doesn't state, let in by the traveler or the fallback.
   for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
+  for (const line of s.missed_text || []) w.push(line); // RESORT-2
   // PM-10: children searched and priced as adults (Ignav's child search is thin).
   if (f.children_as_adults) w.push(childAsAdultShort(Number.isFinite(opts.children) ? opts.children : 1));
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
@@ -925,6 +926,7 @@ export function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
+    case 'stays_closest': return `No stay for your dates passed every check (${note.checks.join(', ')}); these come closest, and each says what it misses.`; // RESORT-2
     case 'style_none': return `No ${note.many} passed our checks for your dates; these stays come closest.`; // RESORT-1
     case 'soft_aside': return softAsideText(note, brief);
     // Loop 7 (multi-city), copy from docs/design/multi-city.md §A.

@@ -33,12 +33,14 @@ const CANCUN = { name: 'Cancun', country: 'MX', airport: 'CUN', anchor: 'Downtow
 const fresh = () => { const d = structuredClone({ places: data.places, airports: data.airports }); d.places.cities.aruba = structuredClone(ARUBA); d.places.cities.cancun = structuredClone(CANCUN); return { ...data, ...d }; };
 const PALM = { name: 'Palm Beach', lat: 12.5774, lng: -70.0621, radius_km: 2.5 };
 const EAGLE = { name: 'Eagle Beach', lat: 12.5566, lng: -70.063, radius_km: 2 };
-const NONE = { kind: 'none', strength: 'lean', said: '', spread: false, areas: [] };
+const AUA = { airport: 'AUA', city: 'Aruba', country: 'AW', tz: 'America/Aruba', lat: 12.5014, lng: -70.0152 };
+const CUN = { airport: 'CUN', city: 'Cancun', country: 'MX', tz: 'America/Cancun', lat: 21.0365, lng: -86.8771 };
+const NONE = { intent: 'city', kind: 'none', strength: 'lean', said: '', covers: [], place: '', wider: [], ask: '', region: '', areas: [], gateway: { airport: '', city: '', country: '', tz: '', lat: 0, lng: 0 } };
 const STYLES: Record<string, any> = {
-  'resorts in Aruba': { kind: 'resort', strength: 'firm', said: 'resorts', covers: [], spread: true, areas: [PALM, EAGLE] },
-  'all-inclusive in Cancun': { kind: 'all_inclusive', strength: 'firm', said: 'all-inclusive', spread: true, areas: [{ name: 'Hotel Zone', lat: 21.1056, lng: -86.7636, radius_km: 9 }] },
-  'Aruba, late Feb': { kind: 'resort', strength: 'lean', said: 'Aruba', spread: true, areas: [PALM, EAGLE] },
-  'city hotel in Lisbon': { ...NONE, kind: 'city_hotel', strength: 'firm', said: 'city hotel' },
+  'resorts in Aruba': { ...NONE, intent: 'resort', kind: 'resort', strength: 'firm', said: 'resorts', place: 'Aruba', areas: [PALM, EAGLE], gateway: AUA },
+  'all-inclusive in Cancun': { ...NONE, intent: 'resort', kind: 'all_inclusive', strength: 'firm', said: 'all-inclusive', place: 'Cancun', gateway: CUN, areas: [{ name: 'Hotel Zone', lat: 21.1056, lng: -86.7636, radius_km: 9 }] },
+  'Aruba, late Feb': { ...NONE, intent: 'resort', kind: 'resort', strength: 'lean', said: 'Aruba', place: 'Aruba', areas: [PALM, EAGLE], gateway: AUA },
+  'city hotel in Lisbon': { ...NONE, place: 'Lisbon' },
 };
 async function read(words: string, reading: (r: any) => void, style: any = undefined) {
   const settings = liveSettings();
@@ -97,10 +99,10 @@ test('"city hotel in Lisbon", and a plain city trip: nothing changes', async () 
 });
 
 test('guards: words they never wrote are our guess; unknown kinds, far or bad areas are dropped; 2 cities and paid calls off change nothing', async () => {
-  assert.equal(checkStyleReading({ kind: 'resort', strength: 'firm', said: 'luxury resort', spread: true, areas: [] }, 'Aruba in February')!.strength, 'lean');
-  assert.equal(checkStyleReading({ kind: 'castle', strength: 'firm', said: 'x', spread: false, areas: [] }, 'x'), null);
+  assert.equal(checkStyleReading({ intent: 'resort', kind: 'resort', strength: 'firm', said: 'luxury resort', areas: [] }, 'Aruba in February')!.strength, 'lean');
+  assert.equal(checkStyleReading({ intent: 'resort', kind: 'castle', strength: 'firm', said: 'x', areas: [] }, 'x'), null);
   const d = fresh();
-  const st = (areas: any[]): any => ({ kind: 'resort', strength: 'soft', said: '', spread: true, areas });
+  const st = (areas: any[]): any => ({ intent: 'resort', kind: 'resort', strength: 'lean', said: '', areas });
   assert.equal(styleArea(st([{ name: 'Waikiki', lat: 21.28, lng: -157.83, radius_km: 3 }]), d.places, 'aruba'), null, 'not in Aruba');
   assert.equal(styleArea(st([{ ...PALM, lat: 95 }, EAGLE]), d.places, 'aruba').name, 'Eagle Beach', 'the one that holds');
   assert.equal(checkStayArea({ ...PALM, spread: true, more: [{ ...EAGLE, radius_km: 400 }] }, d.places, 'aruba').more, undefined);
@@ -125,7 +127,7 @@ async function arubaBrief(strength = 'hard', more = true) {
   return { d, b: withStayStyle(b, style, d.places) };
 }
 
-test('LiteAPI: both stay areas are listed (one more list call a search, shared by its windows), resorts are never cut for distance', async () => {
+test('LiteAPI: both stay areas are listed (one list call per area a search, shared by its windows), resorts are never cut for distance', async () => {
   const { d, b } = await arubaBrief();
   const base = recorded('liteapi-data-hotels.json').data[0];
   const rate = recorded('liteapi-rates-lis.json').data[0];
@@ -142,11 +144,11 @@ test('LiteAPI: both stay areas are listed (one more list call a search, shared b
   const ctx: any = { budget, fetch: f.fn as any, timeoutMs: 5000, now: NOW, data: { ...d, hotelsPerCall: 2, hotelsPerSearch: 2 } };
   const win = { check_in: '2027-10-05', check_out: '2027-10-11', nights: 6, key: 'k' };
   const stays: any[] = await liteapiStays('k', null, true).search(b, win, ctx);
-  assert.deepEqual(urls.map((u) => /latitude=([\d.-]+).*radius=(\d+)&limit=(\d+)/.exec(u)!.slice(1)), [['12.5774', '6000', '400'], ['12.5566', '6000', '400']]);
+  assert.deepEqual(urls.map((u) => /latitude=([\d.-]+).*radius=(\d+)&limit=(\d+)/.exec(u)!.slice(1)), [['12.5774', '6000', '400'], ['12.5566', '6000', '400'], ['12.5186', '4000', '400']], 'each area, and the usual search (RESORT-2: never fewer than not asking)');
   assert.deepEqual([...new Set(stays.map((s) => s.hotel_id))].sort(), ['e1', 'far'], 'the 2 priced are the resorts, though 2 others are nearer');
   assert.deepEqual(stays.find((s) => s.hotel_id === 'e1').near_area, { name: '' }, 'its area comes from its listing, never from the AI\'s point');
   await liteapiStays('k', null, true).search(b, { ...win, key: 'k2', check_in: '2027-10-06' }, ctx);
-  assert.equal(urls.length, 3, 'the second window asks its own list, the second area is shared');
+  assert.equal(urls.length, 3, 'the windows share the lists');
   assert.ok(effectiveConfig(data.config, b).stay_checks.S1_max_minutes_to_anchor >= 30);
   assert.equal((anchorPoint(d.places, b) as any).spread, true);
 });

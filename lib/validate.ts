@@ -2,7 +2,7 @@
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
 import { finishBrief, CABINS, defaultHotelClass, isMultiCity } from '../src/intake/parse.js';
-import { sanitizePrefs } from '../src/curation/prefs.js';
+import { sanitizePrefs, gatewayOf } from '../src/curation/prefs.js';
 import { checkStyle } from '../src/curation/style.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,6 +63,10 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   b.prefs = sanitizePrefs(b.prefs, places, b.destination.value);
   b.reader = b.reader === 'claude' ? 'claude' : 'keywords';
   b.anchor = b.prefs.area ? { value: b.prefs.area.name, mark: 'inferred', said: null } : { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
+  // RESORT-2: the gateway airport belongs to a stay region on a one-destination trip, checked again; an open stay question never reaches the search.
+  const gate = gatewayOf(b);
+  if (gate) b.gateway = gate; else delete b.gateway;
+  delete b.stay_ask;
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';

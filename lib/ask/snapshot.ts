@@ -8,6 +8,7 @@
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
 import { styleWant, nearAreaText } from '../../src/curation/style.js';
+import { gatewayOf, stayAreaText } from '../../src/curation/prefs.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
 export type AskScreen = (typeof ASK_SCREENS)[number];
@@ -114,6 +115,8 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark), ...(b.prefs && b.prefs.area && b.prefs.area.ai ? { radius_km: fin(b.prefs.area.radius_km), avoid_core_km: fin(b.prefs.area.avoid_core_km) || null } : {}) }) : null,
     toggles_on: toggles.filter((k: string) => k !== 'stay_style'),
     stay_style: styleWant(b) ? clean({ kind: styleWant(b).kind, only: styleWant(b).strength === 'hard', our_guess: styleWant(b).lean === true || null }) : null,
+    // RESORT-2: two separate facts of a resort trip: hotels by region, flights by its airport.
+    ...(gatewayOf(b) ? { hotels_searched_in: str(stayAreaText(b.prefs.area), 80), flights_go_to: gatewayOf(b).airport } : {}),
     // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
     other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
     cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,

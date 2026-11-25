@@ -206,6 +206,9 @@ export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
     spread: inSpread(s), // RESORT-1: the walk line is the area the AI read, not our estimate of minutes
     // RESORT-1: what the hotel is, only where it was judged for this trip (labelled AI) and only what was judged.
     kinds: Array.isArray(s.stay_kinds) ? (kindsText(s) || {}).text || '' : '',
+    // RESORT-2: what a stay let in on a resort trip misses ("Not listed as a resort"), and the ride from the airport (our estimate).
+    missed: Array.isArray(s.missed_text) ? s.missed_text : [],
+    transfer: inSpread(s) && Number.isFinite(s.airport_transfer_min) ? `About ${s.airport_transfer_min} min by road from the airport` : '',
     cancel: cancellationText(s),
     // Roadmap #20: check-in and check-out times and the meal plan, each only when the source gives it.
     facts: x.facts,

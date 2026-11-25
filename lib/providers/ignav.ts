@@ -24,6 +24,7 @@
 
 import { fetchJson, fetchJsonRetry } from '../http.ts';
 import { utcToLocal } from '../time.ts';
+import { gatewayOf } from '../../src/curation/prefs.js';
 import { BudgetRefused } from './types.ts';
 import type { FlightSource, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
 
@@ -59,12 +60,19 @@ export const ignavCode = (city: any) => city.search_code || city.airport;
  */
 export const CHILDREN_AS_ADULTS = true;
 
+/** RESORT-2: a stay region's flights go to its gateway airport (the closest to it); every other trip to the city's own code. */
+function destinationCode(brief: Brief, places: any): string {
+  const city = places.cities[brief.destination.value];
+  const gate = gatewayOf(brief);
+  return gate && gate.airport !== city.airport ? gate.airport : ignavCode(city);
+}
+
 export function ignavRequest(brief: Brief, places: any) {
   const who = ignavTravelers(brief);
   const seats = who.adults + who.children + who.infants_in_seat;
   return {
     origin: ignavCode(places.cities[brief.origin.value]),
-    destination: ignavCode(places.cities[brief.destination.value]),
+    destination: destinationCode(brief, places),
     departure_date: brief.dates.start,
     return_date: brief.dates.end,
     adults: CHILDREN_AS_ADULTS ? seats : who.adults,
@@ -81,7 +89,7 @@ export function ignavRequest(brief: Brief, places: any) {
  * are city keys; metro codes and traveler types as for a round trip.
  */
 export function ignavOneWayRequest(brief: Brief, leg: FlightLeg, places: any) {
-  const req: any = ignavRequest({ ...brief, origin: { value: leg.from }, destination: { value: leg.to }, dates: { ...brief.dates, start: leg.date } }, places);
+  const req: any = ignavRequest({ ...brief, gateway: undefined, origin: { value: leg.from }, destination: { value: leg.to }, dates: { ...brief.dates, start: leg.date } }, places);
   delete req.return_date;
   return req;
 }

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readTrip, fromWire } from '../../lib/intake/index.ts';
 import { resetStoriesForTests } from '../../lib/hotel-stories.ts';
 import { resetAreasForTests } from '../../lib/stay-area.ts';
+import { mapLiteapiHotel, liteapiOccupancies } from '../../lib/providers/liteapi.ts';
 import { runSearch } from '../../lib/orchestrator.ts';
 import { chooseSources } from '../../lib/providers/index.ts';
 import { hotelFacts } from '../../lib/ask/snapshot.ts';
@@ -76,6 +77,40 @@ test('a rating they asked for still filters, and the words say so', () => {
   assert.deepEqual(r.stays.map((s: any) => s.failures.join()), ['S2', 'S2', '']);
   assert.equal(checkLabel('S2', r.effective_config, asked, 'stay'), 'Stays: rated under the 8.5 you asked, or no score');
   assert.deepEqual([failName('S2', r.effective_config, asked), failName('S4', config, asked)], ['rated under the 8.5 you asked, or no score', 'shared bathroom or dorm bed']);
+});
+
+test('capacity not stated (Kamal: "remove rule 3"): shown, noted, ranked last, never the pre-pick while a stated one fits; a stated too-small one still goes', () => {
+  const size = (sleeps: any, rooms: any = 1) => ({ room: { type: 'Double', rooms, sleeps, beds: '1 double', bathroom: 'private' } });
+  const r: any = curate(brief(), [nonstop('f')], [S('unsaid', { ...at(50), ...rated(9.5), ...size(undefined) }), S('zero', { ...at(55), ...rated(9.4), ...size(0) }), S('stated', { ...at(200), ...rated(7.2), ...size(2, undefined) }), S('small', size(1))]);
+  assert.deepEqual(r.stays.map((s: any) => s.failures.join()), ['', '', '', 'S3']);
+  assert.ok(r.plans.every((p: any) => p.stay.id === 'stated'));
+  const hp: any = hotelPicks(r.stays, brief(), {});
+  assert.deepEqual([hp.picks.map((p: any) => p.offer.id), sortHotels(r.stays.filter((s: any) => !s.failures.length), 'rec', hp.score).map((s: any) => s.id)[0]], [['stated'], 'stated']);
+  const u = stayOf(r, 'unsaid');
+  assert.deepEqual([(hotelCard(u, 'x', 'y') as any).sleeps, (hotelFacts(u) as any).sleeps, (hotelCard(stayOf(r, 'stated'), 'x', 'y') as any).sleeps, (hotelFacts(stayOf(r, 'stated')) as any).sleeps], ['Sleeps: not stated', 'not stated', '', undefined]);
+  const three: any = curate(brief({ travelers: { adults: 3, children: [], mark: 'read' } }), [nonstop('f')], [S('crowded', size(4, 1)), S('unsaid', size(undefined, 1))]);
+  assert.deepEqual(three.stays.map((s: any) => s.failures.join()), ['S3', ''], 'over 2 adults a room, where the capacity is stated');
+  assert.equal(three.plans[0].stay.id, 'unsaid', 'nothing stated fits: shown, never a dead end');
+});
+
+test('LiteAPI: a rate with no maxOccupancy is kept as not stated (the request asks for this party), a stated one is preferred, a stated too-small one goes', async () => {
+  const b = await lisbonBrief();
+  const win = { check_in: '2027-10-05', check_out: '2027-10-11', nights: 6, key: 'k' };
+  const rate = (name: string, amount: number, maxOccupancy?: number, more: any = {}) => ({ name, ...(maxOccupancy === undefined ? {} : { maxOccupancy }), retailRate: { total: [{ amount, currency: 'USD' }] }, cancellationPolicies: { refundableTag: 'NRFN' }, ...more });
+  const map = (rates: any[], br = b) => mapLiteapiHotel({ id: 'h', name: 'H', latitude: 38.71, longitude: -9.14, rating: 9, reviewCount: 99 }, { roomTypes: [{ rates }] }, br, win as any, { lat: 38.71, lng: -9.14 }, NOW, null, true).map((s: any) => [s.room.type, s.room.sleeps]);
+  assert.deepEqual(map([rate('A', 100), rate('B', 90, 0)]), [['B', 'missing']]);
+  assert.deepEqual(map([rate('A', 100), rate('C', 150, 2)]), [['C', 2]], 'the one that states it stands for the hotel');
+  assert.deepEqual(map([rate('S', 80, 1)]), []);
+  const four = { ...b, travelers: { ...b.travelers, adults: 4 } };
+  assert.deepEqual(liteapiOccupancies(four), [{ adults: 2, children: [] }, { adults: 2, children: [] }]);
+  assert.deepEqual(map([rate('R1', 100, undefined, { occupancyNumber: 1 }), rate('R2', 100, 2, { occupancyNumber: 2 })], four), [['2 rooms · R1', 'missing']]);
+});
+
+test('resort: a resort that does not state its capacity is listed and never picked before one that does', () => {
+  const soft: any = { toggles: { stay_style: { on: true, kind: 'resort', strength: 'hard', mark: 'read', said: 'resorts' } } };
+  const s = (id: string, sleeps: any, score: any) => ({ id, type: 'Resorts', stay_kinds: ['resort'], total: 100, failures: [], review: { score10: score, count: 900 }, room: { bathroom: 'private', sleeps } });
+  assert.deepEqual(pickableStays([s('u', 'missing', 9.5), s('st', 2, 8.1)], soft).map((x: any) => x.id), ['st']);
+  assert.deepEqual(pickableStays([s('u', 'missing', 9.5)], soft).map((x: any) => x.id), ['u']);
 });
 
 // ---- Resort trips --------------------------------------------------------------------------------------------

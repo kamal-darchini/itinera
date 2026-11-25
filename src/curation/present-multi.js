@@ -13,7 +13,7 @@ import { priceLabel, viewLink, bookLink } from './labels.js';
 import { partySize } from './normalize.js';
 import { hasScore } from './checks.js';
 import {
-  stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText,
+  stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText, sleepsNote,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
   CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras, priceSource,
 } from './present.js';
@@ -267,7 +267,7 @@ export function multiStayRows(plan, brief, places, ctx) {
       area: s.area,
       to_anchor: { main: mins.replace(/^about /, '').replace(/ to .*$/, ''), sub: [`to ${cities[i].anchor} · our estimate`, terrainNote(s)].filter(Boolean).join(' · ') },
       reviews: reviewText(s),
-      room: { main: s.room.type, sub: [known(s.room.beds) ? s.room.beds : null, bathroomText(s)].filter(Boolean).join(' · ') },
+      room: { main: s.room.type, sub: [known(s.room.beds) ? s.room.beds : null, bathroomText(s), sleepsNote(s)].filter(Boolean).join(' · ') },
       cancellation: cancellationText(s),
       cancellation_sub: refundableText(refund),
       source: { main: fresh.main, sub: fresh.sub, link: viewLink(s), sample: fresh.sample, no_link: s.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },

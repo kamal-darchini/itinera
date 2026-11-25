@@ -26,7 +26,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, pickable, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, pickable, sleepsUnstated, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
 import { styleWant, styleFirm, styleFits, styleRank, stylePlural, notKindText } from './style.js';
@@ -142,7 +142,7 @@ function evaluate(input, rawFlights, suspended) {
     candidates = buildCandidates({
       cheapest, brief, config, upgrade,
       flights: { good: goodFlights, near: flights.filter((f) => isNearMiss(f, brief)) },
-      stays: (f) => { const w = staysIn(f.stay_window); return { ...w, good: w.good.filter(mayPick), near: ofKind([...w.near, ...w.good.filter((s) => lower(s) && s.rating_tier >= 2)]) }; },
+      stays: (f) => { const w = staysIn(f.stay_window); return { ...w, good: w.good.filter(mayPick), near: ofKind([...w.near, ...w.good.filter((s) => lower(s) && s.rating_tier >= 2 && !sleepsUnstated(s))]) }; },
       lower,
     });
     picked.plans = plansWithAlternatives(cheapest, candidates, brief, []);

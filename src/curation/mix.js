@@ -17,7 +17,7 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, fmtAge } from './time.js';
 import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
-import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge, bathroomNote } from './present.js';
+import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge, bathroomNote, sleepsNote } from './present.js';
 import { hasScore, pickableStays } from './checks.js';
 import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
@@ -204,6 +204,7 @@ export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
     rating: hasScore(s) ? `${s.review.score10.toFixed(1)}/10` : 'No score',
     // STAY-1: an unstated bathroom is said on the card, never a reason to hide the stay.
     bathroom: bathroomNote(s),
+    sleeps: sleepsNote(s),
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
     walk: stayDistanceText(s, anchor).replace(/^about /, 'About ').replace(/^in /, 'In '),
     spread: inSpread(s), // RESORT-1: the walk line is the area the AI read, not our estimate of minutes

@@ -182,11 +182,15 @@ export const S1 = (s, cfg) => known(s.minutes_to_anchor) && s.minutes_to_anchor 
 export const S2 = (s, cfg, brief) =>
   !(brief && brief.prefs && brief.prefs.min_review) || (known(s.review.score10) && s.review.score10 >= cfg.stay_checks.S2_min_score_out_of_10);
 
-/** S3: sleeps everyone, with ≤ 2 adults per room. */
-export const S3 = (s, cfg, brief) =>
-  known(s.room.sleeps) && known(s.room.rooms) &&
+/**
+ * S3 (STAY-1, Kamal: "remove rule 3: rooms that don't say how many"): a stated capacity must sleep everyone, with
+ * ≤ 2 adults per room. A capacity the source doesn't state is shown ("Sleeps: not stated"), ranked below the stated.
+ */
+export const S3 = (s, cfg, brief) => !known(s.room.sleeps) || (
   s.room.sleeps >= partySize(brief) &&
-  brief.travelers.adults <= cfg.stay_checks.S3_max_adults_per_room * s.room.rooms;
+  (!known(s.room.rooms) || brief.travelers.adults <= cfg.stay_checks.S3_max_adults_per_room * s.room.rooms));
+/** The source doesn't state how many the room sleeps. */
+export const sleepsUnstated = (s) => Boolean(s && s.room && s.room.sleeps === 'missing');
 
 /** "Apart-hotel", "ApartHotel", "apart hotel" → "aparthotel". */
 // Lower-case letters only, singular: "Hotels" (LiteAPI's type name) matches "hotel".
@@ -226,17 +230,17 @@ export function stayTier(s, cfg = TIER_DEFAULTS) {
 }
 const tierOf = (s) => (Number.isFinite(s.rating_tier) ? s.rating_tier : stayTier(s));
 /** Rated as well as plans ask for, or better. */
-export const wellRated = (s) => tierOf(s) === 4;
+export const wellRated = (s) => tierOf(s) === 4 && !sleepsUnstated(s);
 
 /**
  * STAY-1: which of these stays a pre-pick may come from (plans, Recommended, Best value, Top rated): never a lower rated
  * or unscored one while a well-rated one fits. Well or fairly rated first, then the kind of stay the trip is about
- * (RESORT-1), then the well rated. → (stay) => boolean, so several windows share one answer. Everything else stays listed.
+ * (RESORT-1), then the well rated; a stay that states its capacity before any that doesn't. → (stay) => boolean, so several windows share one answer. Everything else stays listed.
  */
 export function pickable(stays, brief) {
   const want = styleWant(brief);
   const kind = (s) => (want ? styleRank(s, want.kind) : 0);
-  const rank = (s) => { const t = tierOf(s); return t >= 3 ? 1000 + kind(s) * 10 + t : t * 10 + kind(s); };
+  const rank = (s) => { const t = tierOf(s); return (sleepsUnstated(s) ? 0 : 1e4) + (t >= 3 ? 1000 + kind(s) * 10 + t : t * 10 + kind(s)); };
   const top = Math.max(-1, ...stays.map(rank));
   return (s) => rank(s) === top;
 }
@@ -246,7 +250,7 @@ export const pickableStays = (stays, brief) => stays.filter(pickable(stays, brie
 export function tierCost(s, brief) {
   const want = styleWant(brief);
   const t = tierOf(s);
-  return (t >= 3 ? (4 - t) * 1e6 : (4 - t) * 1e8) - (want ? styleRank(s, want.kind) * 1e7 : 0);
+  return (sleepsUnstated(s) ? 1e9 : 0) + (t >= 3 ? (4 - t) * 1e6 : (4 - t) * 1e8) - (want ? styleRank(s, want.kind) * 1e7 : 0);
 }
 const ratedText = (s) => `Rated ${s.review.score10.toFixed(1)}/10 from ${(Number.isFinite(s.review.count) ? s.review.count : 0).toLocaleString('en-US')} reviews`;
 /** STAY-1: why a stay that passed every check ranks below the well rated ("Rated 7.6/10 from 900 reviews"), or ''. */

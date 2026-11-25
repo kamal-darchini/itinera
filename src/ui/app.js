@@ -3090,7 +3090,7 @@ function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade =
       <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
       ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
       ${card.transfer ? `<span class="hline ash htransfer">${esc(card.transfer)} · our estimate</span>` : ''}
-      ${card.bathroom ? `<span class="hline hmissed">${esc(card.bathroom)}</span>` : ''}
+      ${card.bathroom || card.sleeps ? `<span class="hline hmissed">${esc([card.bathroom, card.sleeps].filter(Boolean).join(' · '))}</span>` : ''}
       ${card.missed && card.missed.length ? `<span class="hline hmissed">${esc(card.missed.join(' · '))}</span>` : ''}
       ${card.kinds && styleWant(S.brief) ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
       ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
@@ -5627,7 +5627,7 @@ function renderHow() {
       ['Location', `At most ${sc.S1_max_minutes_to_anchor} min on foot or by transit to where you want to be`],
       ['Time to your place', TIME_TO_PLACE_TEXT], // R33 (L4-D7)
       ['Reviews', `They rank stays, they don't remove them: plans use stays rated ${sc.S2_min_score_out_of_10.toFixed(1)} / 10 or more from at least ${sc.S2_min_reviews} reviews while any fits; a lower score, few reviews or no score comes after. If you ask for a rating, it's a check`],
-      ['Fits the party', `Sleeps everyone, at most ${sc.S3_max_adults_per_room} adults per room`],
+      ['Fits the party', `Sleeps everyone, at most ${sc.S3_max_adults_per_room} adults per room, when the source states it. When it doesn't, the stay is shown after the others and says so`],
       ['Private', 'No dorm beds or shared bathrooms. When the source does not state the bathroom, the stay is shown and says so (hostels and guesthouses rank low)'],
       ['Honest price', 'Rate × nights + taxes + mandatory fees; unknown fees are labeled'],
     ])}

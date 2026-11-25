@@ -159,11 +159,12 @@ test('AC99a: Nonstop hard and no nonstop Lisbon → Porto → no plans; the sent
 test('STAY-1, 2 cities: lower rated, unscored and unstated stays are listed in each city; the plans use the well rated while one fits; the drops are counted', () => {
   const bath = (bathroom) => ({ room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom } });
   const r = run(brief2(), [OUT, BETWEEN, HOME], (city) => (city === 'lisbon'
-    ? [stay('L76', 50, { review: { score: 7.6, scale: 10, count: 900 } }), stay('L90', 60, { review: { score: 9, scale: 10, count: 900 } }), stay('L0', 20, { review: { score: 0, scale: 10, count: 0 } })]
+    ? [stay('L76', 50, { review: { score: 7.6, scale: 10, count: 900 } }), stay('L90', 60, { review: { score: 9, scale: 10, count: 900 } }), stay('L0', 20, { review: { score: 0, scale: 10, count: 0 } }), stay('Lu', 10, { room: { type: 'Double', rooms: 1, beds: '1 double', bathroom: 'private' } })]
     : [stay('Phostel', 15, { type: 'Hostels', ...bath(undefined) }), stay('Pshared', 10, { type: 'Hotels', ...bath('shared') }), stay('P1', 90)]));
   assert.deepEqual(r.plans[0].stays.map((s) => s.id), ['L90', 'P1']);
+  assert.ok(r.plans.every((p) => p.stays[0].id !== 'Lu'), 'capacity not stated: listed, never pre-picked while a stated one fits');
   for (const p of r.plans) assert.ok(p.stays.every((s) => s.rating_tier === 4) || p.caveats.some((c) => /^Lisbon stay: Rated 7\.6/.test(c)), JSON.stringify(p.caveats));
-  assert.deepEqual(r.cities.map((c) => [...new Set(c.stays.filter((s) => !s.failures.length).map((s) => s.id))].sort()), [['L0', 'L76', 'L90'], ['P1', 'Phostel']]);
+  assert.deepEqual(r.cities.map((c) => [...new Set(c.stays.filter((s) => !s.failures.length).map((s) => s.id))].sort()), [['L0', 'L76', 'L90', 'Lu'], ['P1', 'Phostel']]);
   assert.deepEqual([Object.keys(r.stay_drops.checks), Object.keys(r.stay_drops.types.S4)], [['S4'], ['Hotels']]);
 });
 

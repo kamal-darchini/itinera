@@ -6,7 +6,7 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
 import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
-import { failName, hasScore } from './checks.js';
+import { failName, hasScore, sleepsUnstated } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
@@ -649,6 +649,8 @@ export function bathroomText(offer) {
   if (offer.bathroom_assumed) return 'private bathroom (assumed, hotel)';
   return known(offer.room.bathroom) ? `${offer.room.bathroom} bathroom` : 'bathroom not stated';
 }
+/** STAY-1: "Sleeps: not stated" when the source doesn't say how many the room sleeps, or ''. Never a claim that it fits. */
+export const sleepsNote = (offer) => (sleepsUnstated(offer) ? 'Sleeps: not stated' : '');
 /** STAY-1: the card's note when the source doesn't state the bathroom (and the type isn't one we assume private), or ''. */
 export const bathroomNote = (offer) => (offer.room && offer.room.bathroom === 'missing' && !offer.bathroom_assumed ? 'Bathroom not stated' : '');
 
@@ -670,7 +672,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     // R33: our estimate, said where the minutes are (L4-D7).
     to_anchor: { main: anchorText, sub: known(shown.min) ? [transitSub, 'our estimate', terrainNote(offer), anchorAbout(ctx.brief)].filter(Boolean).join(' · ') : '' },
     reviews: reviewText(offer),
-    room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
+    room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer), sleepsNote(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
     source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
     total: {

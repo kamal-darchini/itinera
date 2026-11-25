@@ -307,7 +307,7 @@ export function normalizeStay(raw, brief, win = briefWindow(brief)) {
     room: {
       type: orMissing(raw.room && raw.room.type),
       rooms: orMissing(raw.room && raw.room.rooms),
-      sleeps: orMissing(raw.room && raw.room.sleeps),
+      sleeps: raw.room && raw.room.sleeps > 0 ? raw.room.sleeps : MISSING,
       beds: orMissing(raw.room && raw.room.beds),
       separate_beds: Boolean(raw.room && raw.room.separate_beds),
       bathroom: orMissing(raw.room && raw.room.bathroom),

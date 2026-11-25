@@ -8,7 +8,7 @@
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
 import { styleWant, nearAreaText } from '../../src/curation/style.js';
-import { hasScore, tierCost } from '../../src/curation/checks.js';
+import { hasScore, tierCost, sleepsUnstated } from '../../src/curation/checks.js';
 import { bathroomNote } from '../../src/curation/present.js';
 import { gatewayOf, stayAreaText } from '../../src/curation/prefs.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
@@ -71,7 +71,7 @@ export function hotelFacts(s: any, tags: string[] = []) {
     id: String(s.id), name: str(s.name, 60), area: known(s.area) ? str(s.area, 40) : null, stars: fin(s.stars),
     rating10: hasScore(s) ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
     // STAY-1: what the source doesn't say is said as such, never guessed.
-    ...(hasScore(s) ? {} : { rating: 'no score' }), ...(bathroomNote(s) ? { bathroom: 'not stated' } : {}),
+    ...(hasScore(s) ? {} : { rating: 'no score' }), ...(bathroomNote(s) ? { bathroom: 'not stated' } : {}), ...(sleepsUnstated(s) ? { sleeps: 'not stated' } : {}),
     walk_min: fin(s.walk_min), to_anchor_min: fin(s.minutes_to_anchor), to_anchor_by: str(s.anchor_mode, 10),
     free_cancellation: s.cancellation ? s.cancellation.free === true : null,
     // RESORT-1: what it was judged to be, and how far it is from the stay area on a spread-out trip (never minutes to a centre).

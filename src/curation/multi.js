@@ -17,7 +17,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, partySize } from './normalize.js';
-import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, sleepsUnstated, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { blockingCheck, countDrops, countStayDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
@@ -136,7 +136,7 @@ function evaluateCity(input, city, windows) {
     stays: all.flatMap((x) => x.stays),
     good: all.flatMap((x) => x.good),
     goodFor: (w) => (byWindow.get(w.key) || { good: [] }).good,
-    nearFor: (w) => { const x = byWindow.get(w.key) || { near: [], good: [] }; return [...x.near, ...x.good.filter((s) => !mayPick(s) && s.rating_tier >= 2)]; },
+    nearFor: (w) => { const x = byWindow.get(w.key) || { near: [], good: [] }; return [...x.near, ...x.good.filter((s) => !mayPick(s) && s.rating_tier >= 2 && !sleepsUnstated(s))]; },
   };
 }
 

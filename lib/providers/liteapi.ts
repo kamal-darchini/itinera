@@ -181,7 +181,11 @@ type Occ = { adults: number; children: number[] };
 type RoomOption = { rates: any[]; total: number; via: 'one_room' | 'occupancy_number' | 'counts' | 'offer_total' };
 const usableRate = (r: any) => r.retailRate && r.retailRate.total && r.retailRate.total[0];
 const rateTotal = (r: any) => Number(r.retailRate.total[0].amount);
-const sleeps = (r: any, o: Occ) => (r.maxOccupancy || 0) >= o.adults + o.children.length;
+/** STAY-1 (Kamal: "remove rule 3"): a rate that doesn't state how many it sleeps (absent or 0) is kept; a stated one too small isn't. */
+const statesSize = (r: any) => Number(r.maxOccupancy) > 0;
+const sleeps = (r: any, o: Occ) => !statesSize(r) || Number(r.maxOccupancy) >= o.adults + o.children.length;
+/** The first of `rates` that fits, one that states its capacity before one that doesn't; its index, or -1. */
+const firstFit = (rates: any[], fits: (r: any) => boolean) => { const i = rates.findIndex((r) => statesSize(r) && fits(r)); return i >= 0 ? i : rates.findIndex(fits); };
 
 /**
  * L7-T3: one room type's rates → the options with one rate per requested room.
@@ -203,7 +207,7 @@ export function multiRoomOptions(rt: any, occ: Occ[]): RoomOption[] {
   const offer = Number(rt.offerRetailRate?.amount);
   const hasOffer = Number.isFinite(offer) && offer > 0;
   if (rates.some((r: any) => r.occupancyNumber != null)) {
-    const per = occ.map((o, i) => rates.find((r: any) => (r.occupancyNumber ?? 1) === i + 1 && sleeps(r, o)));
+    const per = occ.map((o, i) => rates[firstFit(rates, (r: any) => (r.occupancyNumber ?? 1) === i + 1 && sleeps(r, o))]);
     if (per.some((r) => !r)) return []; // no offer for the full set of rooms: not shown
     return [{ rates: per, total: hasOffer ? offer : per.reduce((t: number, r: any) => t + rateTotal(r), 0), via: 'occupancy_number' }];
   }
@@ -218,7 +222,7 @@ export function multiRoomOptions(rt: any, occ: Occ[]): RoomOption[] {
     for (const group of groups.values()) {
       const left = [...group].sort((a, b) => rateTotal(a) - rateTotal(b));
       const per = occ.map((o) => {
-        const i = left.findIndex((r) => Number(r.adultCount) === o.adults && Number(r.childCount || 0) === o.children.length && sleeps(r, o));
+        const i = firstFit(left, (r) => Number(r.adultCount) === o.adults && Number(r.childCount || 0) === o.children.length && sleeps(r, o));
         return i < 0 ? null : left.splice(i, 1)[0];
       });
       if (per.every(Boolean)) out.push({ rates: per, total: per.reduce((t: number, r: any) => t + rateTotal(r), 0), via: 'counts' });
@@ -275,7 +279,10 @@ export function multiRoomCounts(byHotel: Map<string, any>, occ: Occ[]): { missin
 export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayWindow, anchor: { lat: number; lng: number }, now: number, bookingUrl: string | null, allowUnlinked = false, hotelTz: string | null = null, areas: { name: string; lat: number; lng: number }[] | null = null, gateway: any = null): RawStay[] {
   const occ = liteapiOccupancies(brief);
   const refundable = (o: any) => o.rates.every((r: any) => r.cancellationPolicies?.refundableTag === 'RFN');
-  const options = roomOptions(rates, occ).sort((a: any, b: any) => a.total - b.total);
+  const every = roomOptions(rates, occ).sort((a: any, b: any) => a.total - b.total);
+  // STAY-1: a hotel with any option that states its capacity is shown by those; else by the ones that don't say.
+  const stated = every.filter((o: any) => o.rates.every(statesSize));
+  const options = stated.length ? stated : every;
   const picks = [options[0], options.find(refundable)].filter(Boolean);
   const unique = [...new Set(picks)];
   // RESORT-1: a trip spread over an island or a coast is measured to the nearest of its stay areas (RESORT-2: never checked or ranked by it).
@@ -327,7 +334,7 @@ export function mapLiteapiHotel(hotel: any, rates: any, brief: Brief, win: StayW
         // "2 rooms · Standard Twin Room" (R26); the price below is for all of them.
         type: occ.length > 1 ? `${occ.length} rooms · ${name}` : name,
         rooms: occ.length,
-        sleeps: p.rates.reduce((t: number, r: any) => t + (r.maxOccupancy || 0), 0),
+        sleeps: p.rates.every(statesSize) ? p.rates.reduce((t: number, r: any) => t + Number(r.maxOccupancy), 0) : 'missing',
         beds: 'missing',
         separate_beds: false,
         bathroom: bathroomFrom(name),

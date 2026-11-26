@@ -64,7 +64,7 @@ test('NOPLAN-1: no flight at all still says so (no closest plans out of nothing)
 test('NOPLAN-1: the AI decides the words: layout prompt, schema field and the chat rule; the code only checks them', () => {
   assert.match(layoutSystemPrompt(), /never say there are no plans while options exist/);
   assert.match(layoutSchema().properties.closest_note.description, /Never say there are no plans/);
-  assert.match(askSystemPrompt({ onePage: true }), /all we found: say what they miss, never that there are none/);
+  assert.match(askSystemPrompt({ onePage: true }), /all we found: say what they miss, never that none exist/);
   assert.match(askSystemPrompt({ onePage: true }), /misses_checks/);
   const r = curate(makeBrief(), funchal(), manyStays());
   const input = layoutInput(r, makeBrief());

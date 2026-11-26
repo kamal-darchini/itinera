@@ -9,6 +9,7 @@
 import { STYLE_KINDS } from '../../src/curation/style.js';
 import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_REST } from '../../src/curation/arrange.js';
 import { VERSION_ROWS } from '../../src/ui/versions.js';
+import { CARD_FACT_KEYS } from '../../src/curation/card-facts.js';
 
 // The filter ids are the page's own chips (src/curation/rank.js FLIGHT_FILTERS, hotelFilters, HOTEL_SORTS).
 export const ASK_FLIGHT_FILTERS = ['nonstop', 'max1', 'morning', 'noredeye'] as const;
@@ -244,6 +245,8 @@ function onePageTools() {
           move: { type: 'string' }, before: { type: 'string' },
           fold: { type: 'array', items: { type: 'string' } }, unfold: { type: 'array', items: { type: 'string' } },
           reset: { type: 'boolean' },
+          card_facts: { type: 'array', items: { type: 'string', enum: [...CARD_FACT_KEYS] }, description: 'Hotel cards: facts to show, max 4 (board: meals; place: distance to card_place).' },
+          card_place: str('A place they named, or "".'),
         },
       },
     },

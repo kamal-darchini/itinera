@@ -577,25 +577,68 @@ export function roomBeds(room: any): string {
   return parts.join(String(room.bedRelation).toUpperCase() === 'OR' ? ' or ' : ' and ');
 }
 
-export type HotelDetails = { hotel_id: string; check_in?: string; check_out?: string; rooms?: { name: string; beds: string }[]; bed_types?: string[] };
+export type HotelImage = { url: string; caption?: string };
+export type HotelDetails = { hotel_id: string; v?: number; check_in?: string; check_out?: string; rooms?: { name: string; beds: string; size_m2?: number }[]; bed_types?: string[]; images?: HotelImage[] };
+/** HOTEL-2: the shape of a details answer; one cached in an older shape (no photos read) is fetched again once. */
+export const HOTEL_DETAILS_VERSION = 2;
+/** HOTEL-2: photos kept per hotel (a card shows up to 5, Details up to 12). */
+export const HOTEL_IMAGES_MAX = 12;
+
+/** A photo URL we may draw: https only, no quotes, spaces or angle brackets. */
+const imageUrl = (v: unknown): string => {
+  const t = typeof v === 'string' ? v.trim() : '';
+  return /^https:\/\/[^\s"'<>]{4,500}$/.test(t) ? t : '';
+};
+
+/**
+ * HOTEL-2: the hotel's photos from /data/hotel (`hotelImages`: [{ url, urlHd, caption, order, defaultImage }],
+ * docs.nuitee.com/reference/get_data-hotel): the default first, then by `order`; else `main_photo`. Same call, no extra cost.
+ */
+export function hotelImages(d: any): HotelImage[] {
+  const list: any[] = Array.isArray(d?.hotelImages) ? d.hotelImages : [];
+  const ord = (x: any) => (Number.isFinite(Number(x?.order)) && x?.order !== null ? Number(x.order) : 1e6);
+  const sorted = list.map((x, i) => ({ x, i })).sort((a, b) => Number(b.x?.defaultImage === true) - Number(a.x?.defaultImage === true) || ord(a.x) - ord(b.x) || a.i - b.i);
+  const out: HotelImage[] = [];
+  const seen = new Set<string>();
+  const add = (url: string, caption: unknown) => {
+    if (!url || seen.has(url) || out.length >= HOTEL_IMAGES_MAX) return;
+    seen.add(url);
+    const c = typeof caption === 'string' ? caption.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    out.push(c ? { url, caption: c } : { url });
+  };
+  for (const { x } of sorted) add(imageUrl(x?.urlHd) || imageUrl(x?.url), x?.caption);
+  if (!out.length) add(imageUrl(d?.main_photo), '');
+  return out;
+}
+
+/** A room's size in m², from roomSizeSquare and roomSizeUnit (m2, or square feet converted); null when not given. */
+export function roomSizeM2(r: any): number | null {
+  const n = Number(r?.roomSizeSquare);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const unit = String(r?.roomSizeUnit || 'm2').toLowerCase();
+  const m2 = /ft|feet/.test(unit) ? n * 0.0929 : /m/.test(unit) ? n : null;
+  return m2 !== null && m2 >= 5 && m2 <= 1000 ? Math.round(m2) : null;
+}
 
 /** /data/hotel → the fields we show. A field LiteAPI doesn't give is left out (never "unknown"). */
 export function mapHotelDetails(hotelId: string, body: any): HotelDetails {
   const d = body?.data || {};
   const t = d.checkinCheckoutTimes || {};
-  const out: HotelDetails = { hotel_id: hotelId };
+  const out: HotelDetails = { hotel_id: hotelId, v: HOTEL_DETAILS_VERSION };
   const checkIn = clock24(t.checkin_start) || clock24(t.checkin);
   const checkOut = clock24(t.checkout);
   if (checkIn) out.check_in = checkIn;
   if (checkOut) out.check_out = checkOut;
   const all: any[] = Array.isArray(d.rooms) ? d.rooms : [];
   const rooms = all
-    .map((r) => ({ name: typeof r?.roomName === 'string' ? r.roomName.trim().slice(0, 120) : '', beds: roomBeds(r) }))
-    .filter((r) => r.name && r.beds)
+    .map((r) => { const size = roomSizeM2(r); return { name: typeof r?.roomName === 'string' ? r.roomName.trim().slice(0, 120) : '', beds: roomBeds(r), ...(size ? { size_m2: size } : {}) }; })
+    .filter((r) => r.name && (r.beds || r.size_m2))
     .slice(0, 60);
   if (rooms.length) out.rooms = rooms;
   const types = [...new Set(all.flatMap((r) => (Array.isArray(r?.bedTypes) ? r.bedTypes : []))
     .map((b: any) => (typeof b?.bedType === 'string' ? b.bedType.trim() : '')).filter(Boolean))] as string[];
   if (types.length) out.bed_types = types.slice(0, 6);
+  const images = hotelImages(d);
+  if (images.length) out.images = images;
   return out;
 }

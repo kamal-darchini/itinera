@@ -291,8 +291,10 @@ test('Story: the chip, and on each card in that category a small "Story: …" li
   const h = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
   const panel = panelOf(h);
   assert.equal(cardIds(panel).length, chip.count);
-  assert.equal((panel.match(/<span class="hline hstory"><span class="ash">Story:<\/span> [^<]+ <span class="ash">· AI<\/span><\/span>/g) || []).length, chip.count);
-  assert.match(panel, /Story:<\/span> former convent <span class="ash">· AI<\/span>/);
+  // HOTEL-2 (decision 116): in its own tab the story is the line each card leads with, in bold, labelled AI.
+  assert.equal((panel.match(/<span class="hline hlead"><span class="strong">[^<]+<\/span> <span class="ash">· AI<\/span><\/span>/g) || []).length, chip.count);
+  assert.match(panel, /<span class="strong">Former convent<\/span> <span class="ash">· AI<\/span>/);
+  assert.doesNotMatch(panel, /class="hline hstory"/, "said once");
   assert.match(h, /Historic buildings, restored old places, former palaces and convents, UNESCO sites, one-of-a-kind stays \(as the AI reads them\)/);
   assert.doesNotMatch(h, /undefined|NaN|\[object/);
   // A late layout adds the stories in place (the chips row redraws, the reading position kept).
@@ -305,8 +307,53 @@ test('Kamal round 12 (#87) + GRID-1: the categories are fixed: Recommended, Best
   const { brief, result, data } = richLisbon();
   const h = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
   // GRID-1 (decision 105): a category with no hotel isn't drawn ("Historic & unique · 0" was a tab that showed nothing).
-  assert.deepEqual(chipsOf(h).map((c) => c.key), ['rec', 'value', 'toprated']);
+  assert.deepEqual(chipsOf(h).map((c) => c.key), ['rec', 'value', 'toprated', 'closest', 'five']); // HOTEL-2: Closest and the stars are tabs of their own
   const none = mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key: 'story', shown: 6 } } })); });
   assert.deepEqual(chipsOf(none).filter((c) => c.selected).map((c) => c.key), ['rec'], 'a kept place on an empty category opens Recommended');
-  assert.doesNotMatch(h, /Closest to [A-Z]|5★ luxury ·|Within your budget/);
+  assert.doesNotMatch(h, /5★ luxury ·|Within your budget/);
+});
+
+// ---- HOTEL-2 (decision 116): every tab leads with its own measure; photos in a strip; the facts the traveler picks ----
+
+const leadsOf = (panel) => [...panel.matchAll(/<span class="hline hlead"><span class="strong">([^<]+)<\/span>/g)].map((m) => m[1]);
+
+test('HOTEL-2: each tab\'s cards lead with that tab\'s measure in bold (Top rated: score · reviews; Best value: a night · score; Closest: the walk; 5★: class · score)', () => {
+  const { brief, result, data } = richLisbon();
+  const h0 = mixTestHtml(data, brief, result, (s) => { s.step = 'hotel'; });
+  const chips = chipsOf(h0);
+  const want = { toprated: /^\d\.\d · [\d,]+ reviews$/, value: /^\$[\d,]+\/night · \d\.\d$/, closest: /^\d+ min (walk|by transit) to Chiado$/, five: /^5★ · (\d\.\d|No score)$/ };
+  for (const [key, re] of Object.entries(want)) {
+    const chip = chips.find((c) => c.key === key);
+    assert.ok(chip, key);
+    const panel = panelOf(mixTestHtml(data, brief, result, (s, t) => { t.applyView(cleanPlace({ step: 'hotel', cats: { mixh: { key, shown: 24 } } })); }));
+    const leads = leadsOf(panel);
+    assert.equal(leads.length, cardIds(panel).length, `${key}: every card leads`);
+    assert.equal(cardIds(panel).length, chip.count, `${key}: the count is the cards it holds`);
+    for (const l of leads) assert.match(l, re, key);
+  }
+  // Recommended leads with its one-line reason, never its price (the trade-off line says that).
+  const rec = leadsOf(panelOf(h0));
+  assert.ok(rec.length >= 1);
+  for (const l of rec) assert.doesNotMatch(l, /\$/);
+});
+
+test('HOTEL-2: the facts on every card follow "Show on cards" (the trip\'s suggestion first); a card shows a strip of the hotel\'s photos with arrows and a count', () => {
+  const { brief, result, data } = richLisbon();
+  const walk = (v, d = 0) => { if (!v || typeof v !== "object" || d > 8 || typeof v === "function") return; if (v.id === "syn-0" && v.kind === "stay") v.photo = { ...(v.photo || {}), sample: false, main: 'https://img.example/0.jpg', more: [{ url: 'https://img.example/1.jpg' }, { url: 'https://img.example/2.jpg', caption: "Pool" }] }; for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, d + 1); };
+  walk(result);
+  // Sample stays carry no photo: give one hotel the photos its details would bring.
+  const h = mixTestHtml(data, brief, result, (s) => { s.step = "hotel"; const own = s.m.staysFor; s.m.staysFor = (f) => { const l = own(f); walk(l); return l; }; walk(s.m.hotels); });
+  assert.match(h, /<button type="button" class="ul hcfbtn" data-cfopen="mixh" aria-expanded="false" aria-controls="mixh_cf">Show on cards<\/button>/);
+  // A city trip starts from the walk to where they stay, then the cancellation, then meals: said once each.
+  const panel = panelOf(h);
+  assert.ok(panel.includes('data-hcf'), 'the chosen facts line');
+  assert.match(panel, /<span class="ash">To Chiado<\/span> <span class="num">about \d+ min walk<\/span>/);
+  assert.match(panel, /<span class="ash">Cancellation<\/span> <span class="num">(free|free until [A-Z][a-z]{2} \d+|non-refundable)<\/span>/);
+  assert.doesNotMatch(panel, /min walk to Chiado · our estimate/, 'the walk said once');
+  assert.match(h, /<span class="hctrk" data-hctrk><img class="pimg" src="https:\/\/img\.example\/0\.jpg" alt="Sample Stay 0, photo 1 of 3"/);
+  assert.match(h, /alt="Sample Stay 0, photo 3 of 3: Pool"/);
+  assert.match(h, /aria-label="Next photo of Sample Stay 0"/);
+  assert.match(h, /<span class="hccount num" aria-hidden="true">1 \/ 3<\/span>/);
+  assert.match(css, /\.hctrk > \.pimg\{flex:0 0 100%;min-width:100%;scroll-snap-align:start/);
+  assert.doesNotMatch(h, /undefined|NaN|\[object/);
 });

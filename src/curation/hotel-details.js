@@ -45,6 +45,34 @@ export function bedsForRoom(details, roomType) {
   return types.length ? { text: `Rooms have: ${types.join(', ')}`, matched: false } : null;
 }
 
+/** HOTEL-2: the booked room's size in m² when its name matches one of the hotel's rooms; null otherwise (never guessed). */
+export function sizeForRoom(details, roomType) {
+  const k = details && roomKey(roomType);
+  const room = k && (details.rooms || []).find((r) => roomKey(r.name) === k);
+  return room && Number.isFinite(room.size_m2) && room.size_m2 > 0 ? room.size_m2 : null;
+}
+
+/** HOTEL-2: the hotel's photos from its details ([{ url, caption? }], https only), [] when none. */
+export function photosOf(details) {
+  return (details && Array.isArray(details.images) ? details.images : [])
+    .filter((x) => x && typeof x.url === 'string' && /^https:\/\//.test(x.url))
+    .slice(0, 12)
+    .map((x) => (typeof x.caption === 'string' && x.caption ? { url: x.url, caption: x.caption } : { url: x.url }));
+}
+
+/**
+ * HOTEL-2: a card's photos: the main photo first, then the hotel's own (deduped), at most `max`.
+ * photo: { main, thumb, more? }. → [{ url, caption }]; [] when there is no photo at all.
+ */
+export function cardPhotos(photo, max = 5) {
+  const p = photo || {};
+  const out = [];
+  const add = (url, caption = '') => { if (url && typeof url === 'string' && !out.some((x) => x.url === url) && out.length < max) out.push({ url, caption }); };
+  add(p.main || p.thumb || '');
+  for (const x of Array.isArray(p.more) ? p.more : []) add(x && x.url, (x && x.caption) || '');
+  return out;
+}
+
 /** "Check-in from 3:00 pm · Check-out by 12:00 pm" (either part alone when only one is given), or ''. */
 export function timesLine(details) {
   const inAt = hotelClock(details && details.check_in);
@@ -78,6 +106,11 @@ export function applyHotelDetails(root, details) {
     if (!hotelClock(s.check_out) && hotelClock(details.check_out)) { s.check_out = details.check_out; c = true; }
     const beds = bedsForRoom(details, s.room && s.room.type);
     if (beds && s.room && !known(s.room.beds)) { s.room.beds = beds.text; c = true; }
+    // HOTEL-2: the booked room's size when its name matches one of the hotel's rooms, and the hotel's photos.
+    const size = sizeForRoom(details, s.room && s.room.type);
+    if (size && s.room && !Number.isFinite(s.room.size_m2)) { s.room.size_m2 = size; c = true; }
+    const more = photosOf(details);
+    if (more.length && !(s.photo && Array.isArray(s.photo.more) && s.photo.more.length)) { s.photo = { ...(s.photo || {}), more }; c = true; }
     if (c) changed += 1;
   });
   return changed;

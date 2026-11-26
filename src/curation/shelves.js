@@ -115,6 +115,23 @@ function shFamily(s, party) {
     || (party >= 3 && shFinite(room.sleeps) && room.sleeps >= party);
 }
 
+/** HOTEL-2: a stay's price a night (the whole stay's total over its nights), Infinity when not priced. */
+export const shNightly = (s) => (shFinite(s.total) ? s.total / (s.nights > 0 ? s.nights : 1) : Infinity);
+
+/**
+ * HOTEL-2 (decision 116): Best value is the price/rating frontier: a stay is on it when no other stay is both cheaper
+ * (or the same price) and better rated (or the same), one of the two strictly. Measured on the stays with a score,
+ * the well rated while any (STAY-1), and within what is left of the trip budget when there is one (all, if none fits).
+ */
+/** @param {any[]} stays @param {number|null} [budgetLeft] */
+export function valueFrontier(stays, budgetLeft = null) {
+  const scored = (stays || []).filter((s) => shFinite(s.total) && shRating(s) !== null);
+  const within = shFinite(budgetLeft) ? scored.filter((s) => s.total <= budgetLeft) : scored;
+  const pool = within.length ? within : scored;
+  return new Set(pool.filter((s) => !pool.some((t) => t !== s
+    && shNightly(t) <= shNightly(s) && shRating(t) >= shRating(s) && (shNightly(t) < shNightly(s) || shRating(t) > shRating(s)))));
+}
+
 /** The context every test reads: medians of the pool, the walk limit, the budget left. */
 function shContext(pool, opts) {
   const priced = pool.filter((s) => shFinite(s.total));
@@ -122,6 +139,7 @@ function shContext(pool, opts) {
   const basis = well.length ? well : priced;
   const near = priced.filter((s) => shMinutes(s) !== null && shMinutes(s) <= (opts.walkMax || 15));
   return {
+    frontier: valueFrontier(basis, shFinite(opts.budgetLeft) ? opts.budgetLeft : null),
     walkMax: opts.walkMax || 15,
     // Closest: the hotels within the traveler's walk limit; when fewer than a shelf, every hotel with a known distance, nearest first.
     closestAll: near.length < SHELF_MIN_CARDS,
@@ -142,8 +160,8 @@ function shTestOf(key, cx) {
     five: (s) => s.stars === 5,
     four: (s) => s.stars === 4,
     toprated: (s) => shRating(s) !== null && shRating(s) >= cx.topMin && shReviews(s) >= SHELF_TOP_REVIEWS,
-    // Good rating for the price: rated at or above the middle of these hotels, priced at or below the middle.
-    value: (s) => cx.valueOf.has(s) && shFinite(s.total) && shRating(s) !== null && cx.medPrice !== null && cx.medRating !== null && s.total <= cx.medPrice && shRating(s) >= cx.medRating,
+    // HOTEL-2: on the price/rating frontier (no other stay here is both cheaper and better rated).
+    value: (s) => cx.frontier.has(s),
     freecancel: (s) => Boolean(s.cancellation && s.cancellation.free === true),
     family: (s) => shFamily(s, cx.party),
     underbudget: (s) => cx.budgetLeft !== null && shFinite(s.total) && s.total <= cx.budgetLeft,
@@ -174,12 +192,44 @@ export function shelfMembers(key, pool, brief, opts = {}) {
   return ok.filter(shTestOf(key, cx)).sort((a, b) => first(a, b) || by(a, b));
 }
 
+/**
+ * HOTEL-2 (decision 116): the line a card leads with in tab `key`, the tab's own measure, so a tab shows why each hotel
+ * is in it. The same hotel may lead differently per tab. → { text, ai } (ai: a judgment, labelled AI), or null.
+ *   toprated "9.4 · 1,820 reviews"   value "$210/night · 9.1"   closest "4 min walk to Chiado" / "In the Palm Beach area"
+ *   five/four "5★ · 9.2"   story: the AI's phrase   style: what the AI read from its listing   rec: its one-line reason
+ * opts: { anchor (the walk's place name), reason (Recommended's line), stories (by hotel name), kinds(s) → text }.
+ */
+export function shelfLead(key, s, opts = {}) {
+  if (!s) return null;
+  const r = shRating(s);
+  const score = r !== null ? r.toFixed(1) : 'No score';
+  const reviews = shReviews(s) ? `${shReviews(s).toLocaleString('en-US')} review${shReviews(s) === 1 ? '' : 's'}` : '';
+  if (key === 'toprated') return { text: [score, reviews].filter(Boolean).join(' · '), ai: false };
+  if (key === 'value') return shFinite(s.total) ? { text: `${fmtMoney(shNightly(s))}/night · ${score}`, ai: false } : null;
+  if (key === 'five' || key === 'four') return { text: `${Number.isInteger(s.stars) ? `${s.stars}★` : 'Class not listed'} · ${score}`, ai: false };
+  if (key === 'closest') {
+    if (s.near_area && s.near_area.name) return { text: `In the ${s.near_area.name} area`, ai: true };
+    const m = shMinutes(s);
+    if (m === null) return { text: 'Distance not stated', ai: false };
+    const walk = s.walk_shown || s.anchor_mode === 'walk' || (!shFinite(s.minutes_to_anchor) && shFinite(s.walk_min));
+    const min = walk && shFinite(s.walk_min) ? s.walk_min : m;
+    return { text: `${min} min ${walk ? 'walk' : 'by transit'}${opts.anchor ? ` to ${opts.anchor}` : ''}`, ai: false };
+  }
+  if (key === 'story') {
+    const t = opts.stories && typeof opts.stories[s.name] === 'string' ? opts.stories[s.name] : '';
+    return t ? { text: t.charAt(0).toUpperCase() + t.slice(1), ai: true } : null;
+  }
+  if (key === 'style') { const t = typeof opts.kinds === 'function' ? opts.kinds(s) : ''; return t ? { text: t, ai: 'AI, from its listing' } : null; }
+  if (key === 'rec') { const t = String(opts.reason || '').split(' · ')[0].trim(); return t ? { text: t, ai: false } : null; }
+  return null;
+}
+
 /** The shelf's name. opts: { anchor } (the place the walk is measured to). */
 export function shelfLabel(key, opts = {}) {
   return {
     closest: opts.anchor ? `Closest to ${opts.anchor}` : 'Closest',
-    five: '5★ luxury',
-    four: '4★ comfort',
+    five: '5★',
+    four: '4★',
     toprated: 'Top rated',
     value: 'Best value',
     freecancel: 'Free cancellation',
@@ -194,7 +244,8 @@ export function shelfLabel(key, opts = {}) {
 function shSub(key, cx, opts) {
   if (key === 'closest') return cx.closestAll ? 'Nearest first, on foot or by transit' : `Within ${cx.walkMax} min, nearest first`;
   if (key === 'toprated') return `${cx.topMin.toFixed(1)}/10 or more from ${SHELF_TOP_REVIEWS}+ reviews`;
-  if (key === 'value') return `Rated ${cx.medRating.toFixed(1)}/10 or more, at ${fmtMoney(cx.medPrice)} or less: the middle of these hotels`;
+  if (key === 'value') return `No other stay here is both cheaper and better rated${cx.budgetLeft !== null ? ', within your budget' : ''}; cheapest first`;
+  if (key === 'five' || key === 'four') return `Listed as ${key === 'five' ? 5 : 4}★ by the hotel; best guest score first`;
   if (key === 'underbudget') return `Fits your ${fmtMoney(opts.budget)} with ${opts.multi ? 'your flights and other hotel' : 'this flight'}`;
   if (key === 'family') return 'Apartments, family rooms, more than one room, or a kitchen';
   if (key === 'style') return styleFirm(opts.brief) ? 'As their listings say, read by the AI' : 'As their listings say, read by the AI; the other stays are in the other tabs';
@@ -212,7 +263,8 @@ function shSorter(key, score) {
   const rec = (a, b) => (score ? score(a) - score(b) : 0) || tp(a) - tp(b) || shTie(a, b);
   if (key === 'closest') return (a, b) => shMinutes(a) - shMinutes(b) || tp(a) - tp(b) || shTie(a, b);
   if (key === 'toprated') return (a, b) => shRating(b) - shRating(a) || shReviews(b) - shReviews(a) || tp(a) - tp(b) || shTie(a, b);
-  if (key === 'value') return (a, b) => shRating(b) / b.total - shRating(a) / a.total || tp(a) - tp(b) || shTie(a, b); // rating per dollar
+  // HOTEL-2: along the frontier, cheapest a night first (each next card pays more for a better score).
+  if (key === 'value') return (a, b) => shNightly(a) - shNightly(b) || (shRating(b) || 0) - (shRating(a) || 0) || shTie(a, b);
   if (key === 'five' || key === 'four') return (a, b) => shRating(b) - shRating(a) || tp(a) - tp(b) || shTie(a, b);
   // Historic & unique: a code order, never the Recommended score (which follows earlier picks): best class, then rating.
   if (key === 'story') return (a, b) => (b.stars || 0) - (a.stars || 0) || (shRating(b) || 0) - (shRating(a) || 0) || tp(a) - tp(b) || shTie(a, b);
@@ -237,7 +289,10 @@ function shSorter(key, score) {
  * least one hotel; Historic & unique always shows, saying so when none stands out. A hotel may sit
  * in several categories. The other filters (closest, 5★, free cancellation …) live in See all.
  */
-export const FIXED_CATEGORIES = ['value', 'toprated', 'story'];
+// HOTEL-2 (decision 116): one measure per tab: Best value (the price/rating frontier), Top rated (guest score from enough
+// reviews), Closest (time to the trip's anchor or stay region), the stars as their own tab (5★; 4★ only when no hotel
+// here is 5★), Historic & unique (as the AI judged each hotel). A tab with no hotel isn't drawn (#105).
+export const FIXED_CATEGORIES = ['value', 'toprated', 'closest', 'five', 'four', 'story'];
 export function hotelShelves(pool, brief, opts = {}) {
   const ok = (pool || []).filter((s) => shFinite(s.total) && !(s.failures || []).length);
   if (!ok.length) return [];
@@ -246,6 +301,7 @@ export function hotelShelves(pool, brief, opts = {}) {
   const out = [];
   // RESORT-1: the kind of stay the trip is about leads, when it wants one.
   for (const key of cx.style ? ['style', ...FIXED_CATEGORIES] : FIXED_CATEGORIES) {
+    if (key === 'four' && out.some((x) => x.key === 'five')) continue;
     const by = shSorter(key, opts.score);
     const members = ok.filter(shTestOf(key, cx)).sort((a, b) => first(a, b) || by(a, b));
     if (key === 'story') cx.storyCount = members.length;

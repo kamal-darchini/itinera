@@ -744,7 +744,7 @@ export function stayExtras(s) {
   return {
     name: s.name,
     type: known(s.type) ? s.type : '',
-    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample) },
+    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample), ...(Array.isArray(ph.more) && ph.more.length ? { more: ph.more } : {}) },
     description: known(s.description) ? s.description : '',
     address: known(s.address) ? s.address : '',
     dates: s.check_in_date ? {

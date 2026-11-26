@@ -4,11 +4,26 @@
 import { authConfig, readCookie, verifySession } from './auth.ts';
 import type { Store } from './store/types.ts';
 import { packJson, snapshotResult } from './trip.ts';
+import { cleanFactKeys, cleanFactPlace } from '../src/curation/card-facts.js';
 
 export const THEMES = ['classic', 'coastal', 'alpine', 'desert', 'city'] as const;
 /** DEMO-1 (Kamal: "why does the AI keep asking 'From Seattle?'"): `home` is where they fly from, once confirmed or said. */
 export type Home = { city: string; name: string };
-export type Prefs = { theme?: string; home?: Home };
+/** HOTEL-2: the facts every hotel card shows, as the traveler picked them, and the place a distance is measured to, per city. */
+export type CardFacts = { keys: string[]; places?: Record<string, { name: string; lat: number; lng: number }> };
+export type Prefs = { theme?: string; home?: Home; card_facts?: CardFacts };
+
+/** Only known facts (at most 4) and checked places (at most 8 cities); null when the value isn't one. */
+export function cleanCardFacts(v: any): CardFacts | null {
+  if (!v || typeof v !== 'object' || !Array.isArray(v.keys)) return null;
+  const keys = cleanFactKeys(v.keys);
+  const places: Record<string, { name: string; lat: number; lng: number }> = {};
+  for (const [city, p] of Object.entries<any>(v.places && typeof v.places === 'object' ? v.places : {}).slice(0, 8)) {
+    const c = /^[a-z0-9_]{2,40}$/.test(city) ? cleanFactPlace(p) : null;
+    if (c) places[city] = { name: c.name, lat: c.lat, lng: c.lng };
+  }
+  return { keys, ...(Object.keys(places).length ? { places } : {}) };
+}
 
 /** Who is asking: the signed-in username; 'local' with sign-in off (local only); null otherwise. */
 export function prefsUser(cookieHeader: string | null, env: Record<string, string | undefined> = process.env, now = Date.now()): string | null {
@@ -35,7 +50,9 @@ export function cleanPrefs(p: any): Prefs | null {
   if ((THEMES as readonly string[]).includes(p.theme)) out.theme = p.theme;
   const home = cleanHome(p.home);
   if (home) out.home = home;
-  return out.theme || out.home ? out : null;
+  const cf = cleanCardFacts(p.card_facts);
+  if (cf) out.card_facts = cf;
+  return out.theme || out.home || out.card_facts ? out : null;
 }
 
 export async function readPrefs(store: Store, user: string): Promise<Prefs | null> {

@@ -1,9 +1,10 @@
 // Decision #78 (Kamal): a hotel's check-in and check-out times and bed types, from
 // LiteAPI's per-hotel details call (GET /data/hotel), fetched only on demand.
 //
-// GET /api/hotel/<run_id>/<hotel_id> → { hotel_id, check_in?, check_out?, rooms?, bed_types?, checked_at }
-// Asked for when a traveler opens "Photos and details" for a hotel, and once when the
-// Plan page opens for its stay. The page merges the answer into the stay (src/ui/app.js).
+// GET /api/hotel/<run_id>/<hotel_id> → { hotel_id, v, check_in?, check_out?, rooms?, bed_types?, images?, checked_at }
+// Asked for when a traveler opens "Photos and details" for a hotel, once when the Plan page
+// opens for its stay, and (HOTEL-2) for the hotel cards that come into view: the same answer
+// carries the hotel's photos and room sizes. The page merges it into the stay (src/ui/app.js).
 //
 // Cost (#64, #76): at most ONE LiteAPI call per hotel, and only on a miss:
 //   - kill switch        ITINERA_SEARCH_ENABLED off → refused, no read and no call
@@ -16,7 +17,7 @@
 
 import { packJson, snapshotResult } from './trip.ts';
 import { fetchJson } from './http.ts';
-import { liteapiHotelUrl, mapHotelDetails } from './providers/liteapi.ts';
+import { liteapiHotelUrl, mapHotelDetails, HOTEL_DETAILS_VERSION } from './providers/liteapi.ts';
 import type { SearchDeps } from './orchestrator.ts';
 
 export const HOTEL_DETAILS_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -58,7 +59,8 @@ export async function hotelDetails(runId: string, hotelId: string, deps: SearchD
     const age = snap ? now() - Date.parse(snap.checked_at) : NaN;
     if (snap && Number.isFinite(age) && age >= 0 && age < HOTEL_DETAILS_TTL_MS) {
       const cached = snapshotResult(snap);
-      if (cached && cached.hotel_id === hotelId) return { status: 200, body: { ...cached, cached: true } };
+      // HOTEL-2: an answer cached before photos were read is fetched again once (then kept 7 days like any other).
+      if (cached && cached.hotel_id === hotelId && (Number(cached.v) || 1) >= HOTEL_DETAILS_VERSION) return { status: 200, body: { ...cached, cached: true } };
     }
   } catch (e: any) {
     console.warn(`hotel ${hotelId} cache read failed: ${e?.message || e}`);

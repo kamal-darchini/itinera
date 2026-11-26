@@ -2179,8 +2179,8 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opsumline{min-height:3em}
 }
 .op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */
-/* Arranged audit: the first flights arrive leg by leg under the progress; the footer waits a window below them from
-   the search's start (the page re-forms then), so it is never pushed down as the next leg lands (0.015 at 1520). */
+/* Arranged audit: the footer waits a window below the progress from the search's start (the page re-forms then),
+   so it is never pushed down while the search runs (COPY-2: no flight cards before the plans). */
 .op[data-state="searching"] #opSecs{min-height:100vh}
 /* ---- Kamal, round 3 (desktop; phones unchanged) ---- */
 /* (2) finished steps as one calm row each; the row opens its step again. */
@@ -2361,11 +2361,6 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .askturn .askprog.asklive{color:var(--ash)}
 .askturn .askprog[data-stage="head"]{margin-bottom:var(--s-2)}
 .askturn .askprog.opin{opacity:.4}
-/* The first results: the Flights step's own cards, read-only (no pointer, no choice) until the plans land. */
-.opearly .mcard.opstill{cursor:default}
-.opearly .fcard .fsel{cursor:default}
-.opearlysub{margin:var(--s-1) 0 0}
-.opearly .opearlyleg{margin-top:var(--s-5)}
 /* Home joins the strip: the steps keep one line and give way first in their picks (an ellipsis; the full pick is in
    the step's label); the short summary takes only the room that is left. */
 .opprogrow .opprog{flex:0 1 auto;min-width:0;flex-wrap:nowrap}

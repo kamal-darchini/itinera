@@ -1232,13 +1232,13 @@ function startSearch(o = {}) {
   if (ONE) opSearchStarted(); else if (location.hash === '#/search') renderSearch(); else location.hash = '#/search';
   const onLayout = (ev) => { if (token === S.searchToken) applyLateLayout(ev); };
   const onNearby = (n) => { if (token === S.searchToken) applyNearby(n); };
-  // North-star #6, part 2: the flights that fit, as soon as they are in (the one page shows them, read-only).
-  const onFlights = (ev) => { if (token !== S.searchToken || !ev || !Array.isArray(ev.picks) || S.searchState !== 'running') return; S.early = { ...S.early, [String(ev.part || 'trip')]: ev }; if (ONE) opDrawEarly(); };
+  // COPY-2 (Kamal): "don't show flights unless search is complete": the server's first flights event is not
+  // listened to; while the search runs the page shows only its progress, and the Flights step comes with the plans.
   // A reload must never search again (it costs a search): the run's id goes with the tab's draft as soon as
   // the server names it, and a reload picks the run up by that id (opResumeSearch).
   const onRun = (id) => { if (token !== S.searchToken || !id) return; S.liveRun = id; if (ONE) opSaveDraft(); };
   const brief = S.brief;
-  watchSearch(token, brief, BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, onFlights, onRun, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
+  watchSearch(token, brief, BACKEND.search(S.brief, { config: S.config, relaxations: S.relaxed, onLayout, onNearby, onRun, fresh: Boolean(o.fresh), compareTo: o.compareTo || null, pick: o.pick || null }, (ev) => {
     if (token !== S.searchToken) return;
     const pk = ev.step === 'part' ? ev.part : ev.step; // Loop 8: a 2-city search reports each part (R55)
     S.progress[pk] = { ...(S.progress[pk] || {}), ...ev };
@@ -1262,7 +1262,6 @@ function searchBegins() {
   S.reopened = false;
   S.nearby = null;
   S.priceChange = null;
-  S.early = {}; // north-star #6, part 2: the first results (flights before hotels), by part
   S.liveRun = null; // the run the server named for this search (kept with the draft: a reload picks it up)
   S.lateLayout = null; // backlog 3: a layout that came before the plans were drawn (applied when they are)
   S.versionOf = null; // a new search is a trip of its own (compare plans: versions search beside it, not here)
@@ -6684,73 +6683,6 @@ function opSayOutcome(text) {
 }
 
 /**
- * North-star #6, part 2: the first results while the hotels are being checked: the Flights step's own
- * cards (the same picks, labels and prices the step will show), read-only, under a quiet line that says
- * what is still being checked. They make way for the real step when the plans land.
- */
-function opEarlyHtml() {
-  const e = S.early || {};
-  const b = S.brief;
-  if (!b || !Object.keys(e).length) return '';
-  const multi = isMultiCity(b);
-  const c = { brief: b, config: S.config || DATA.config, baseConfig: DATA.config, airports: DATA.airports, now: Date.now(), sample: BACKEND.sample, priceChanges: [], overBudget: [], staysFor: () => [], transferNotes: {} };
-  const n = partyCount(b);
-  const cards = (ev) => {
-    let trades = new Map();
-    try { trades = flightTrades(ev.picks); } catch { /* the cards still show */ }
-    return `${ev.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}<div class="mgrid mflights">${ev.picks.map((p) => {
-      try { return flightStillHtml(flightCard(p.offer, c), n, p, trades.get(p.offer.id)); } catch { return ''; }
-    }).join('')}</div>`;
-  };
-  let where = '';
-  let body = '';
-  if (multi) {
-    const mp = multiParts(null, b, DATA.places);
-    where = `in ${mp.cities.map((x) => x.name).join(' and ')}`;
-    body = mp.legs.filter((l) => e[`leg:${l.key}`]).map((l) => `<section class="msec mstep opearlyleg" aria-label="${esc(l.label)}"><h3 class="mixh">${esc(l.label)}</h3>${cards(e[`leg:${l.key}`])}</section>`).join('');
-  } else {
-    where = b.anchor && b.anchor.value ? `near ${b.anchor.value}` : `in ${cityName(b.destination.value)}`;
-    body = e.trip ? cards(e.trip) : '';
-  }
-  if (!body) return '';
-  const st = S.progress.stays || null;
-  const checking = !(st && st.status === 'done') ? `Still checking hotels ${where}. You can choose once they're in.` : "Putting your plans together. You can choose once they're in.";
-  return `<h2 class="oph opearlyh" tabindex="-1">Flights found so far</h2><p class="small ash opearlysub">${esc(checking)}</p>${body}`;
-}
-
-/** One flight card as the Flights step draws it, without its choice (nothing can be chosen before the plans). */
-function flightStillHtml(card, n, pick, trade = null) {
-  return `<div class="mcard fcard opstill" data-ref="flight:${esc(card.id)}"><div class="fsel">
-    ${pickLabels(pick)}
-    <span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
-    ${tradeLineHtml(trade)}
-    <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
-    <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span>
-    ${card.caveats.map((x) => `<small class="mcav">${esc(x)}</small>`).join('')}
-  </div></div>`;
-}
-
-/** The first results' section, drawn or refreshed in place while the search runs (never after it). */
-function opDrawEarly() {
-  if (!ONE || S.searchState !== 'running' || opState() !== 'searching') return;
-  const html = opEarlyHtml();
-  let el = opSecEl('early');
-  if (!html) { if (el) el.remove(); return; }
-  if (!el) {
-    el = document.createElement('section');
-    el.className = 'opsec opearly';
-    el.id = 'sec-early';
-    el.dataset.sec = 'early';
-    el.setAttribute('aria-label', 'Flights found so far');
-    opById('opSecs').appendChild(el);
-    el.innerHTML = html;
-    opReveal(el);
-    return;
-  }
-  el.innerHTML = html;
-}
-
-/**
  * Home or start over while a search ran: the run went on (the server keeps it either way, and its paid
  * calls were made), so when it finishes it joins Your trips, and "go back to my results" opens it.
  */
@@ -6770,11 +6702,9 @@ function opSearchEnded() {
     OP.chosen = null;
     if (S.lateLayout) { opLateLayout(S.lateLayout); S.lateLayout = null; }
     opSaveDraft(); // the trip record now holds the brief; the tab's draft is done
-    // Backlog 3: the plans land where the traveler is: a flight they were reading among the first results
-    // stays where it is on screen (the Flights step shows it too); nothing scrolls by itself. Arranged audit:
-    // only when they scrolled to it: a first card peeking at the bottom of an unscrolled window isn't being read
-    // (held, it scrolled the first view 317 px down and hid the step's title).
-    OP.landing = { anchor: window.scrollY > 0 ? calmAnchor(opById('opSecs'), '[data-ref]', opPinned()) : null };
+    // Arranged audit: the plans land in one fade where the progress was (COPY-2: no flight card is on the page
+    // before them, so there is nothing to hold in place).
+    OP.landing = {};
     if (S.runId) opReplace(plansHash(S.runId));
     opSeedSeen(S.runId); // UX-3 (H13): a search starts on Flights (a cached answer too); the carry adds the hotels it kept
     const kept = opApplyCarry(); // UX-1 (M1): the traveler's own picks, where they came back
@@ -6829,7 +6759,6 @@ function opDraw() {
     // Kamal, round 5 (2): while the search runs the page shows only the calm progress; "The plans" comes with real plans.
     const plans = opSecEl('plans');
     if (plans) plans.remove();
-    opDrawEarly(); // north-star #6, part 2: real flights, read-only, once they are in
     opWatchSlowSearch();
     return;
   }
@@ -6864,7 +6793,6 @@ function opWatchSlowSearch() {
 function opStop() {
   S.searchToken += 1; // ignore whatever the stopped search still sends
   S.searchState = 'idle';
-  S.early = {};
   OP.autoKey = '';
   OP.ready = false; // a reload after Stop doesn't search again; their go-ahead does
   opSaveDraft();
@@ -7655,8 +7583,7 @@ function opDrawResults() {
     // strip, the sections' box, the footer) re-forms in one fade from 0, so the swap is never a jump (it was
     // 0.19–0.35 of layout shift on a first live search); the new section rises in by itself (opPlansSection).
     for (const el of [opById('opProg'), opById('opSecs'), document.querySelector('.opfoot')]) calmFade(el, { from: 0, ms: MOTION.ms });
-    if (land.anchor) calmHold(land.anchor);
-    else if (window.scrollY > 0) calmScrollTo(0); // nothing of it was being read: the steps' top
+    if (window.scrollY > 0) calmScrollTo(0); // the steps from their top
     return;
   }
   if (had && sec) calmFade(sec, { from: 0.4 }); // the outline (or the steps before) fades into the steps
@@ -8583,7 +8510,6 @@ function opStartOverNow(o) {
   S.tripToken += 1;
   OP.gen += 1; // a reading still on its way belongs to the trip left
   OP.carry = null; // UX-1 (M1): picks go only with a new search of the same trip
-  S.early = {};
   clearTimers();
   if (OP.slowTimer) { clearTimeout(OP.slowTimer); OP.slowTimer = null; }
   Object.assign(S, { brief: null, result: null, runId: null, text: '', readText: null, intakeNote: '', searchState: 'idle', searchFail: null, searchMessage: '', relaxed: [], undo: [], swaps: {}, mix: null, nearby: null, priceChange: null, reopened: false, bookOpen: false, checkedAt: null });

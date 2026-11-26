@@ -1,5 +1,12 @@
 # Itinera roadmap
 
+## Next (Kamal, 2026-11-26): the traveler's side
+Approved now: **(1) Profile: "What Itinera knows about you"**, designed first (a defined set of fields and questions per user, including what matters most to them for ranking), asked, stored, editable later, then used by ranking, Discover and the first search. Spec: docs/specs/profile.md.
+Backlog, in this order:
+2. **"Why this one?" + the no-bias rule:** a one-line why on any plan or card (what it beats, what it gives up, from data); ranking never depends on commission or supplier, stated on the page; booking hands off to the airline's or hotel's own site.
+3. **"Is it doable?" and when to go:** a feasibility line before searching and season/price hints from free cached fares; the AI suggests the one trade-off worth knowing.
+Waiting on Kamal's decisions: a second price source for direct-price comparison (new cost/accounts); a subscription business model.
+
 ## Next priority (Kamal, 2026-11-22): compare across plans
 **Phase 1 done (2026-11-22, on `next` rev 00192 (itinera-00192-rif), COMPARE-1, decision #97):** versions by chat (dates; on 1 city another place), the tile strip and the side-by-side board, choosing with the picks carried, drop, one row and one thread per trip, the limits. Phase 2 (spec §6): wider AI offers from cached fares, the price calendar, sharing the board, 2-city structure as versions, "check prices again" for all versions; also the free cached-fare preview line, not built in phase 1.
 

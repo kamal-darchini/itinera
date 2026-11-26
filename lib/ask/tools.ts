@@ -1349,7 +1349,7 @@ function cityStays(c: ToolCtx, key: string): any[] {
   return [...(r.stays || []), ...Object.values(r.stays_by_window || {}).flat()];
 }
 
-const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About', profile: 'What Itinera knows about you' };
+const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About', profile: 'Your preferences' };
 
 /**
  * The one page's go_to (decision #93): one tool to move the page, checked against what this trip

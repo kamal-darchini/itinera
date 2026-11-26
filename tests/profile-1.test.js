@@ -41,7 +41,7 @@ function start(profile, hash) {
 
 test('PROFILE-1 page: one calm page, 6 sections, "Not set" in grey; Change and Save keep a tap; Forget; Download; Forget everything asks once', async () => {
   const x = start(profileOp(null, { set: { stops: 'nonstop' }, src: 'asked' }, '2026-11-25'), '#/profile');
-  await until(() => /What Itinera knows about you/.test(document.getElementById('app').textContent) && document.querySelector('[data-pfrow="stops"]'), 'the page');
+  await until(() => /Your preferences/.test(document.getElementById('app').textContent) && document.querySelector('[data-pfrow="stops"]'), 'the page');
   const app = document.getElementById('app');
   assert.match(app.textContent, /Used only to plan your trips\. A trip's own words always win\./);
   assert.equal(app.querySelectorAll('.pfgrp').length, 6);
@@ -121,22 +121,25 @@ async function searchOnce(profile) {
   return { dom, ops, asks: () => asks };
 }
 
-test('AC1 on the page: after the first plans, ≤ 3 questions in the chat, each with Skip, tap only (no model call); the next trip asks none', async () => {
+test('AC1 on the page (PROFILE-2: in a dialog): after the first plans, ≤ 3 questions, each with Skip, tap only (no model call); the next trip asks none', async () => {
   const x = await searchOnce(null);
   try {
-    await until(() => turns().some((t) => /quick ones so next time is faster\. What matters most when we rank\? Tap in order\./.test(t)), 'the first question');
+    await until(() => document.getElementById('pfDlg'), 'the dialog');
+    const w = () => document.getElementById('pfDlg');
+    assert.match(w().textContent, /A few quick questions[\s\S]*So next time is faster\. Skip any you like\./);
+    assert.match(w().querySelector('legend').textContent, /What matters most when we rank\? Tap in order\./);
     assert.ok(x.ops.some((o) => o.asked === true), 'marked asked when asked');
-    const w = () => document.querySelector('#askLog .opqw');
-    assert.ok(w().querySelector('[data-pqskip]'), 'Skip');
-    w().querySelector('[data-pqrank="rating"]').click();
-    w().querySelector('[data-pqrank="location"]').click();
+    assert.ok(w().querySelector('[data-pfd="skip"]'), 'Skip');
+    w().querySelector('[data-pfdrank="rating"]').click();
+    w().querySelector('[data-pfdrank="location"]').click();
     assert.deepEqual([...w().querySelectorAll('.pfrank.on .pfnum')].map((n) => n.textContent), ['1', '2']);
-    w().querySelector('[data-pqdone]').click();
-    assert.deepEqual(x.ops.find((o) => o.set && o.set.priorities), { set: { priorities: ['rating', 'location'] }, src: 'asked' });
-    assert.ok(turns().includes('Rating, then location'), 'their answer, as their turn');
+    w().querySelector('[data-pfd="next"]').click();
     // Skip every other one: a skip is kept (never asked again) and nothing is set for it.
-    while (w() && w().querySelector('[data-pqskip]')) { w().querySelector('[data-pqskip]').click(); await tick(2); }
-    assert.ok(turns().some((t) => /It applies from your next search/.test(t)));
+    while (w() && w().querySelector('[data-pfd="skip"]')) { w().querySelector('[data-pfd="skip"]').click(); await tick(2); }
+    const saved = x.ops.find((o) => o.set && o.set.priorities);
+    assert.deepEqual(saved.set, { priorities: ['rating', 'location'] });
+    assert.equal(saved.src, 'asked');
+    assert.ok(turns().some((t) => /Saved\. Change anytime in Preferences\./.test(t)));
     assert.equal(x.asks(), 0, 'no model call for the questions');
   } finally { x.dom.restore(); }
   const y = await searchOnce(profileOp(null, { asked: true }, '2026-11-25'));

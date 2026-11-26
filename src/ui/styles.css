@@ -2682,3 +2682,30 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 .pfask p{margin:0;color:var(--ink);flex-basis:100%}
 .static .pfpriv{margin-top:var(--s-4);font-size:var(--fs-meta)}
 .mrankfor{margin:0 0 var(--s-2)}
+
+/* PROFILE-2: a quiet "Preferences" link at the right of the header on every page (the look switch, on the start
+   page, sits after it); 44 px target, ash, ink on hover, focus and when it is the page on screen. */
+.opsite .opprefs{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-ui);color:var(--ash);text-decoration:none;transition:color var(--dur-hover) var(--ease)}
+.opsite .opprefs:hover,.opsite .opprefs:focus-visible,.opsite .opprefs[aria-current="page"]{color:var(--ink)}
+.opsite .opprefs:focus-visible{outline:2px solid var(--terra);outline-offset:2px;border-radius:var(--r-s)}
+.site:has(.opprefs){justify-content:flex-start}
+.opsite .opprefs ~ .opthsw{margin-left:var(--s-6)}
+@media print{.opprefs{display:none!important}}
+/* On Your trips, How we pick, About and Your preferences the docked chat stays beside the page: the header keeps
+   clear of it too, so the link is never under the chat. */
+@media (min-width:68.75em){body[data-op-state="page"]:has(.askp.opdocked) .opsite{max-width:none;margin:0;padding-right:calc(var(--ask-w) + var(--gutter))}}
+
+/* PROFILE-2: the first-time questions as one calm dialog: one question a step, "1 of 3", Skip and Next/Done. */
+.pfdlg{width:min(520px,calc(100vw - 32px))}
+.pfdin{padding:var(--s-6);display:flex;flex-direction:column;gap:var(--s-4)}
+.pfdhead{display:flex;justify-content:space-between;align-items:center;gap:var(--s-4)}
+.pfdstep{margin:0;font-size:var(--fs-meta);color:var(--ash);font-variant-numeric:tabular-nums}
+.pfdclose{font-size:var(--fs-ui);min-height:44px;display:inline-flex;align-items:center}
+.pfdtitle{margin:0;font-size:var(--fs-h3);font-weight:500;letter-spacing:-.01em}
+.pfdlede{margin:calc(-1 * var(--s-2)) 0 0;color:var(--ash)}
+.pfdq{margin:0;padding:0;border:0;min-width:0}
+.pfdqt{padding:0;margin:0 0 var(--s-3);font-size:var(--fs-body);color:var(--ink)}
+.pfdorder,.pfdyes{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.pfdbtns{display:flex;justify-content:flex-end;align-items:center;gap:var(--s-5)}
+.pfdbtns .ul{min-height:44px;display:inline-flex;align-items:center}
+.pfdfoot{margin:0;color:var(--ash)}

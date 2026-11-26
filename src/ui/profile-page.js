@@ -10,7 +10,14 @@ import { PROFILE_GROUPS, fieldText, sourceText, cleanFieldValue } from '../curat
 const pfEsc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const PROFILE_COPY = {
-  title: 'What Itinera knows about you',
+  // PROFILE-2 (Kamal): the page is "Your preferences" (the route stays #/profile); a quiet "Preferences" link in the header.
+  title: 'Your preferences',
+  link: 'Preferences',
+  saved: 'Saved. Change anytime in Preferences.',
+  skipped: 'No problem. You can set these anytime in Preferences.',
+  dlgTitle: 'A few quick questions',
+  dlgLede: 'So next time is faster. Skip any you like.',
+  dlgFoot: 'Kept in Your preferences. Change or forget it anytime.',
   lede: "Used only to plan your trips. A trip's own words always win.",
   notSet: 'Not set',
   privacy: "Kept for you alone: never on a shared link or in our logs. It goes to Claude only inside a planning request, and Anthropic's commercial API terms don't use API inputs for training.",
@@ -111,6 +118,36 @@ export function profileQuestionHtml(q, picked = []) {
     return `<div class="pfq" role="group" aria-label="What matters most, in order">${chips}<span class="pfqend"><button type="button" class="btn sm" data-pqdone="1"${picked.length ? '' : ' disabled'}>Done</button><button type="button" class="ul" data-pqskip="1">Skip</button></span></div>`;
   }
   return `<div class="pfq" role="group" aria-label="Your answer"><button type="button" class="btn sm" data-pqyes="1">${pfEsc(q.yes || 'Yes')}</button><button type="button" class="ul" data-pqskip="1">Skip</button></div>`;
+}
+
+/**
+ * PROFILE-2 (Kamal: "the profile question is silently in the chat. What about a pop-up?"): the first-time questions
+ * as one calm dialog, one question a step. step: { i, n, intro, q, answer } where answer is the order picked so far
+ * (order) or 'yes' / 'no' / undefined (confirm). Next (Done on the last step) is enabled once the step has an answer;
+ * Skip leaves this one; Close (or Esc) skips them all. Nothing is saved before Done.
+ */
+export function profileDialogHtml(step) {
+  const { i, n, intro, q, answer } = step;
+  const last = i === n - 1;
+  let choices = '';
+  let ready = false;
+  if (q.kind === 'order') {
+    const picked = Array.isArray(answer) ? answer : [];
+    ready = picked.length > 0;
+    choices = `<div class="pforder pfdorder">${q.options.map((o) => { const k = picked.indexOf(o.value); return `<button type="button" class="btn sm ghost pfrank${k >= 0 ? ' on' : ''}" data-pfdrank="${pfEsc(o.value)}" aria-pressed="${k >= 0}"><span class="pfnum" aria-hidden="true">${k >= 0 ? k + 1 : ''}</span>${pfEsc(o.label)}</button>`; }).join('')}</div>`;
+  } else {
+    ready = answer === 'yes' || answer === 'no';
+    const opt = (v, label) => `<label class="pfopt"><input type="radio" name="pfdyes" value="${v}" data-pfdyes="${v}"${answer === v ? ' checked' : ''}> ${pfEsc(label)}</label>`;
+    choices = `<div class="pfdyes">${opt('yes', q.yes || 'Yes')}${opt('no', 'No')}</div>`;
+  }
+  return `<div class="pfdin">
+    <div class="pfdhead"><p class="pfdstep" id="pfDlgStep">${i + 1} of ${n}</p><button type="button" class="ul pfdclose" data-pfd="close">Close</button></div>
+    <h2 class="pfdtitle" id="pfDlgTitle">${pfEsc(PROFILE_COPY.dlgTitle)}</h2>
+    ${i === 0 ? `<p class="pfdlede">${pfEsc(PROFILE_COPY.dlgLede)}</p>` : ''}
+    <fieldset class="pfdq"><legend class="pfdqt" id="pfDlgQ">${pfEsc(q.text)}</legend>${choices}</fieldset>
+    <div class="pfdbtns"><button type="button" class="ul" data-pfd="skip">Skip</button><button type="button" class="btn" data-pfd="next"${ready ? '' : ' disabled'}>${last ? 'Done' : 'Next'}</button></div>
+    <p class="small pfdfoot">${pfEsc(PROFILE_COPY.dlgFoot)}</p>
+  </div>`;
 }
 
 /** The one "Remember …?" a trip may get (AC3): saved only on Remember (or their typed yes). */

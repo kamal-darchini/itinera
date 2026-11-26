@@ -73,7 +73,7 @@ import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnch
 import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, cabinWords, VERSIONS_MAX, VERSION_COPY } from './versions.js';
 // PROFILE-1 (docs/specs/profile.md): what Itinera knows about the traveler, owner-only (lib/prefs.ts).
 import { applyProfile, profileOverrides, profileQuestions, learnProposal, rankedForText, profileRank, profileOp, PROFILE_INTRO, profileField, profileValue, fieldText, cleanProfile } from '../curation/profile.js';
-import { profilePageHtml, readEditor, profileQuestionHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
+import { profilePageHtml, readEditor, profileDialogHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
 import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -8372,6 +8372,8 @@ function opRouteNow() {
   S.prevRouteName = S.routeName;
   S.routeName = `one:${r.name}`;
   S.bookOpen = false;
+  // PROFILE-2: the header's Preferences link says when it is the page on screen.
+  for (const a of document.querySelectorAll('.opprefs')) { if (r.name === 'profile') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   if (r.name === 'trips' || r.name === 'how' || r.name === 'about' || r.name === 'profile') {
     opTeardown();
     if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else if (r.name === 'profile') renderProfile(); else renderAbout();
@@ -9263,9 +9265,10 @@ function opProfileAfterPlans() {
   const home = !opHomeKept() && b.origin && b.origin.value ? { city: b.origin.value, name: cityName(b.origin.value) } : null;
   const qs = profileQuestions(PF.profile, { party, home }, DATA.places);
   if (qs.length) {
-    PF.q = { qs, i: 0, picked: [] };
+    // PROFILE-2: a calm dialog once, right after the first plans land (never again: asked is kept at once).
+    PF.q = { qs, i: 0, answers: {}, opener: typeof document !== 'undefined' ? document.activeElement : null };
     pfSaveOp({ asked: true });
-    askSay(`${PROFILE_INTRO[qs.length]} ${qs[0].text}`, { widget: 'profileq' });
+    opProfileDialog();
     return;
   }
   const prop = learnProposal(PF.profile, S.runId);
@@ -9276,36 +9279,103 @@ function opProfileAfterPlans() {
   Promise.resolve(BACKEND.saveProfile({ offer: { key: prop.key, value: prop.value } })).catch(() => null)
     .then((r) => askSay(prop.text, { widget: 'remember', ...(r && r.confirm ? { confirm: r.confirm } : {}) }));
 }
+/** PROFILE-1's questions in the chat (a thread kept from before PROFILE-2 may still name the widget): now the dialog. */
 function opProfileQWidget(box) {
+  if (box) box.remove();
+}
+
+/**
+ * PROFILE-2 (Kamal: "the profile question is silently in the chat. What about a pop-up?"): the first-time questions
+ * (priorities, usual party, home airport) as one modal dialog: one question a step with "1 of 3", Next, Done saves
+ * (one set and one skip, after the tap), Skip leaves a question, Close or Esc skips the rest. Focus stays inside
+ * (a modal dialog, and Tab wraps), and goes back where it was. The chat says one line after.
+ */
+function opProfileDialog() {
   const st = PF.q;
-  if (!box) return;
-  if (!st || !st.qs[st.i]) { box.remove(); return; }
+  if (!st || !st.qs[st.i] || typeof document === 'undefined') return;
+  let dlg = opById('pfDlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'pfDlg';
+    dlg.className = 'pdlg pfdlg';
+    dlg.setAttribute('aria-labelledby', 'pfDlgTitle');
+    dlg.setAttribute('aria-describedby', 'pfDlgQ');
+    document.body.appendChild(dlg);
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); pfDialogEnd(false); });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); pfDialogEnd(false); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...dlg.querySelectorAll('button:not([disabled]), input:not([disabled])')].filter((x) => !(x.type === 'radio' && !x.checked && dlg.querySelector(`input[name="${x.name}"]:checked`)));
+      if (!f.length) return;
+      const first = f[0];
+      const last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    dlg.addEventListener('click', (e) => {
+      const t = e.target && e.target.closest ? e.target.closest('[data-pfd], [data-pfdrank], [data-pfdyes]') : null;
+      if (!t || !PF.q) return;
+      const s = PF.q;
+      const q = s.qs[s.i];
+      if (t.hasAttribute('data-pfdrank')) {
+        const v = t.getAttribute('data-pfdrank');
+        const now = Array.isArray(s.answers[q.key]) ? s.answers[q.key] : [];
+        s.answers[q.key] = now.includes(v) ? now.filter((x) => x !== v) : [...now, v];
+        pfDialogDraw(`[data-pfdrank="${v}"]`);
+      } else if (t.hasAttribute('data-pfdyes')) {
+        s.answers[q.key] = t.getAttribute('data-pfdyes');
+        pfDialogDraw(`[data-pfdyes="${s.answers[q.key]}"]`);
+      } else {
+        const a = t.getAttribute('data-pfd');
+        if (a === 'close') pfDialogEnd(false);
+        else if (a === 'skip') { delete s.answers[q.key]; pfDialogStep(); }
+        else if (a === 'next' && !t.disabled) pfDialogStep();
+      }
+    });
+  }
+  pfDialogDraw();
+  if (!dlg.open) dlg.showModal();
+  const first = dlg.querySelector('[data-pfdrank], [data-pfdyes]');
+  if (first) first.focus();
+}
+/** Draw the step on screen; focus back on the control just used (it is drawn again). */
+function pfDialogDraw(focusSel) {
+  const dlg = opById('pfDlg');
+  const st = PF.q;
+  if (!dlg || !st) return;
   const q = st.qs[st.i];
-  box.innerHTML = profileQuestionHtml(q, st.picked);
-  const next = (said) => {
-    askEndWidget('profileq');
-    askEcho(said);
-    st.i += 1;
-    if (st.qs[st.i]) askSay(st.qs[st.i].text, { widget: 'profileq' });
-    else { PF.q = null; askSay('Thanks. It applies from your next search; see or change it any time in What Itinera knows about you.'); }
-  };
-  box.querySelectorAll('[data-pqrank]').forEach((el) => el.addEventListener('click', () => {
-    const v = el.getAttribute('data-pqrank');
-    st.picked = st.picked.includes(v) ? st.picked.filter((x) => x !== v) : [...st.picked, v];
-    opProfileQWidget(box);
-    const again = box.querySelector(`[data-pqrank="${v}"]`);
-    if (again) again.focus();
-  }));
-  const done = box.querySelector('[data-pqdone]');
-  if (done) done.addEventListener('click', () => { if (!st.picked.length) return; pfSaveOp({ set: { priorities: st.picked }, src: 'asked' }); next(fieldText('priorities', st.picked)); });
-  const yes = box.querySelector('[data-pqyes]');
-  if (yes) yes.addEventListener('click', () => {
-    pfSaveOp({ set: { [q.key]: q.value }, src: 'asked' });
-    if (q.key === 'home' && q.value[0]) opSetHome(q.value[0], false); // the server keeps it as the stored home too
-    next(q.yes || 'Yes');
-  });
-  const skip = box.querySelector('[data-pqskip]');
-  if (skip) skip.addEventListener('click', () => { pfSaveOp({ skip: [q.key] }); next('Skip'); });
+  dlg.innerHTML = profileDialogHtml({ i: st.i, n: st.qs.length, intro: PROFILE_INTRO[st.qs.length], q, answer: st.answers[q.key] });
+  const f = focusSel && dlg.querySelector(focusSel);
+  if (f) f.focus();
+}
+/** The next question, or Done on the last. */
+function pfDialogStep() {
+  const st = PF.q;
+  if (!st) return;
+  st.i += 1;
+  if (st.qs[st.i]) { pfDialogDraw(); const f = opById('pfDlg').querySelector('[data-pfdrank], [data-pfdyes]'); if (f) f.focus(); return; }
+  pfDialogEnd(true);
+}
+/** Done (save the answers, skip the rest) or closed (skip them all): the dialog goes, the chat says one line. */
+function pfDialogEnd(done) {
+  const st = PF.q;
+  if (!st) return;
+  PF.q = null;
+  const set = {};
+  const skip = [];
+  for (const q of st.qs) {
+    const a = done ? st.answers[q.key] : undefined;
+    if (q.kind === 'order' && Array.isArray(a) && a.length) set[q.key] = a;
+    else if (q.kind !== 'order' && a === 'yes') set[q.key] = q.value;
+    else skip.push(q.key);
+  }
+  // One write (two at once could race on the server's read-modify-write).
+  pfSaveOp({ ...(Object.keys(set).length ? { set, src: 'asked' } : {}), ...(skip.length ? { skip } : {}) });
+  if (set.home && set.home[0]) opSetHome(set.home[0], false); // the server keeps it as the stored home too
+  const dlg = opById('pfDlg');
+  if (dlg) { try { dlg.close(); } catch { /* gone */ } dlg.remove(); }
+  const back = st.opener && st.opener.isConnected !== false && st.opener.focus ? st.opener : null;
+  if (back) back.focus();
+  askSay(Object.keys(set).length ? PROFILE_COPY.saved : PROFILE_COPY.skipped);
 }
 function opRememberWidget(box) {
   const p = PF.offer;
@@ -9321,7 +9391,7 @@ function opRememberWidget(box) {
     PF.offer = null;
     askEndWidget('remember');
     askEcho(said[a]);
-    if (a === 'yes') askSay('Saved. You can change it any time in What Itinera knows about you.');
+    if (a === 'yes') askSay(PROFILE_COPY.saved);
   }));
 }
 

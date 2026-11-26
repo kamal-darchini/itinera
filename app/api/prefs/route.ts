@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const { store } = await serverDeps();
   const prefs = (await readPrefs(store, user)) || {};
   if (new URL(req.url).searchParams.get('download') === 'profile') {
-    const body = JSON.stringify({ what: 'What Itinera knows about you', downloaded: new Date().toISOString(), home: prefs.home || null, profile: prefs.profile || null }, null, 2);
+    const body = JSON.stringify({ what: 'Your preferences (Itinera)', downloaded: new Date().toISOString(), home: prefs.home || null, profile: prefs.profile || null }, null, 2);
     return new Response(body, { headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="itinera-profile.json"', 'cache-control': 'no-store' } });
   }
   return Response.json(prefs, { headers: { 'cache-control': 'no-store' } });

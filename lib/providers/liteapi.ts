@@ -578,9 +578,12 @@ export function roomBeds(room: any): string {
 }
 
 export type HotelImage = { url: string; caption?: string };
-export type HotelDetails = { hotel_id: string; v?: number; check_in?: string; check_out?: string; rooms?: { name: string; beds: string; size_m2?: number }[]; bed_types?: string[]; images?: HotelImage[] };
-/** HOTEL-2: the shape of a details answer; one cached in an older shape (no photos read) is fetched again once. */
-export const HOTEL_DETAILS_VERSION = 2;
+export type HotelDetails = { hotel_id: string; v?: number; check_in?: string; check_out?: string; rooms?: { name: string; beds: string; size_m2?: number }[]; bed_types?: string[]; images?: HotelImage[]; images_sent?: number };
+/**
+ * HOTEL-2: the shape of a details answer; one cached in an older shape is fetched again once. COUNT-1 (v3): the answer
+ * keeps how many photos LiteAPI sent (images_sent), so "the supplier has one photo" can be told from a short answer.
+ */
+export const HOTEL_DETAILS_VERSION = 3;
 /** HOTEL-2: photos kept per hotel (a card shows up to 5, Details up to 12). */
 export const HOTEL_IMAGES_MAX = 12;
 
@@ -640,5 +643,6 @@ export function mapHotelDetails(hotelId: string, body: any): HotelDetails {
   if (types.length) out.bed_types = types.slice(0, 6);
   const images = hotelImages(d);
   if (images.length) out.images = images;
+  out.images_sent = Array.isArray(d.hotelImages) ? d.hotelImages.length : 0;
   return out;
 }

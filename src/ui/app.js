@@ -3100,7 +3100,10 @@ function photoStripHtml(card, size = 'main', max = 5) {
 function photoNavHtml(card, max = 5) {
   const n = cardPhotos(card.photo, max).length;
   if (n < 2) return '';
-  return `<span class="hcnav" data-hcnav="${esc(card.id)}"><button type="button" class="hcbtn hcprev" data-hcstep="-1" aria-label="${esc(`Previous photo of ${card.name}`)}" disabled><span aria-hidden="true">‹</span></button><button type="button" class="hcbtn hcnext" data-hcstep="1" aria-label="${esc(`Next photo of ${card.name}`)}"><span aria-hidden="true">›</span></button><span class="hccount num" aria-hidden="true">1 / ${n}</span></span>`;
+  // COUNT-1 (Kamal: "add … 5 dots at the bottom of images, so the user immediately understands there are multiple
+  // images"): on a card, one dot per photo (≤ 5), always shown, the one on screen filled; a tap goes to that photo.
+  const dots = max <= 5 ? `<span class="hcdots">${Array.from({ length: n }, (_, i) => `<button type="button" class="hcdot" data-hcdot="${i}" aria-label="${esc(`Photo ${i + 1} of ${n}`)}"${i ? '' : ' aria-current="true"'}></button>`).join('')}</span>` : '';
+  return `<span class="hcnav" data-hcnav="${esc(card.id)}"><button type="button" class="hcbtn hcprev" data-hcstep="-1" aria-label="${esc(`Previous photo of ${card.name}`)}" disabled><span aria-hidden="true">‹</span></button><button type="button" class="hcbtn hcnext" data-hcstep="1" aria-label="${esc(`Next photo of ${card.name}`)}"><span aria-hidden="true">›</span></button>${dots}<span class="hccount num" aria-hidden="true">1 / ${n}</span></span>`;
 }
 
 function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null, look = null, x = {}) {
@@ -3796,25 +3799,23 @@ function mixHtml() {
     const cs = catState(st, name);
     // Approved item 6: Recommended as the AI (or the traveler, through the chat) arranged it; the default draws as before.
     const drawnRec = ONE && sh.shown ? opDrawHotels(name, all, recPicks, hp, sel, so, st) : null; // only the grid on screen
-    const recCount = drawnRec ? drawnRec.groups.reduce((t, g) => t + g.count, 0) : recPicks.length;
     // STAR-1: "Your starred hotels" first, when the traveler starred any in this city: those that came back priced for
     // these dates, and the others said plainly. The AI's arrangement is Recommended's only, so it never folds or hides it.
     const starred = sh.city ? starredFor(sh.city) : [];
     const starIn = starred.length ? all.filter((s) => starred.some((x) => x.hotel_id === starKeyOf(s))) : [];
     const starOut = starred.filter((x) => !all.some((s) => starKeyOf(s) === x.hotel_id));
-    const starCat = starred.length ? [{ key: 'starred', label: 'Your starred hotels', count: starIn.length }] : [];
     // GRID-1: a category with no hotel isn't drawn ("Historic & unique · 0" was a tab that showed nothing). Starred stays:
     // its tab says which starred hotels didn't come back.
     const shelvesOn = shelves.filter((x) => x.count > 0);
-    const cats = shelvesOn.length || starCat.length ? [...starCat, { key: 'rec', label: 'Recommended', count: recCount }, ...shelvesOn.map((x) => ({ key: x.key, label: x.label, count: x.count, sub: x.sub }))] : [];
+    const catKeys = shelvesOn.length || starred.length ? [...(starred.length ? ['starred'] : []), 'rec', ...shelvesOn.map((x) => x.key)] : [];
     // Shown first, once, when they come with the search; a star given on this step never moves the traveler off the grid.
     // UX-4 (M20): a hotel the traveler chose (a reopened trip, their own tap, one a new search kept) opens on its own tab:
     // the starred tab first only when it holds their pick, or when the pick is still ours.
     const theirs = Boolean(selIn) && (S.reopened || OP.pickedRefs.has(String(selIn.id)) || OP.keepRefs.has(String(selIn.id)));
     const pickTab = theirs && !starIn.some((s) => sameHotel(s, selIn)) ? (recPicks.some((p) => sameHotel(p.offer, selIn)) ? 'rec' : (shelves.find((x) => shelfTest(x.key, all, so)(selIn)) || { key: 'rec' }).key) : '';
-    if (!cs.starSeen && (STARS.loaded || starCat.length)) { cs.starSeen = true; if (starCat.length) cs.key = pickTab || 'starred'; }
-    if (!cats.some((x) => x.key === cs.key)) cs.key = 'rec';
-    const cat = cats.find((x) => x.key === cs.key) || { key: 'rec' };
+    if (!cs.starSeen && (STARS.loaded || starred.length)) { cs.starSeen = true; if (starred.length) cs.key = pickTab || 'starred'; }
+    if (!catKeys.includes(cs.key)) cs.key = 'rec';
+    const catKey = catKeys.includes(cs.key) ? cs.key : 'rec';
     const items = [...all, ...extra.filter((h) => !all.some((s) => sameHotel(s, h)))];
     const ls = listState(st, name);
     const ok = (s) => all.includes(s) && Number.isFinite(s.total) && !(s.failures || []).length;
@@ -3829,24 +3830,48 @@ function mixHtml() {
     const leadOf = () => {
       if (!sh.shown) { LEAD_HOLD.delete(name); return null; }
       let h = LEAD_HOLD.get(name);
-      if (!h || h.key !== cat.key || h.visit !== OP.visit || h.st !== st) { h = { key: cat.key, visit: OP.visit, st, lead: ONE && sel && pickedHere(st, sel) ? sel.id : null }; LEAD_HOLD.set(name, h); }
+      if (!h || h.key !== catKey || h.visit !== OP.visit || h.st !== st) { h = { key: catKey, visit: OP.visit, st, lead: ONE && sel && pickedHere(st, sel) ? sel.id : null }; LEAD_HOLD.set(name, h); }
       const l = h.lead ? stayById(st, h.lead) : null;
       return l ? all.find((x) => sameHotel(x, l)) || null : null;
     };
     const lead = leadOf();
-    const leadIsSel = Boolean(lead && sel && sameHotel(lead, sel));
-    const leadFirst = (list) => {
-      if (!lead) return list;
-      const i = list.findIndex((p) => sameHotel(p.offer, lead));
+    // COUNT-1: the lead another tab will have when the traveler opens it (the hold is only the tab on screen's).
+    const leadThere = sh.shown && ONE && sel && pickedHere(st, sel) ? selIn || null : null;
+    const leadFor = (key) => (key === catKey ? lead : leadThere);
+    const isSelLead = (l) => Boolean(l && sel && sameHotel(l, sel));
+    const leadIsSel = isSelLead(lead);
+    const leadFirst = (list, l = lead) => {
+      if (!l) return list;
+      const i = list.findIndex((p) => sameHotel(p.offer, l));
       if (i === 0) return list;
       if (i > 0) return [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
-      const own = pickOfH(lead) || { labels: [], reason: '' };
-      return [{ offer: lead, ...own, labels: leadIsSel ? ['Your pick', ...own.labels.filter((l) => l !== 'Your pick')] : own.labels }, ...list];
+      const own = pickOfH(l) || { labels: [], reason: '' };
+      return [{ offer: l, ...own, labels: isSelLead(l) ? ['Your pick', ...own.labels.filter((x) => x !== 'Your pick')] : own.labels }, ...list];
     };
-    const drawn = cat.key === 'rec' && drawnRec ? leadGroups(drawnRec, lead, leadIsSel) : null;
-    const members = drawn ? drawn.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' })))
-      : leadFirst(cat.key === 'rec' ? recPicks : cat.key === 'starred' ? starIn.map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) }))
-        : shelfMembers(cat.key, all, S.brief, so).map((s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) })));
+    // COUNT-1 (Kamal: "Recommended shows 6 hotels, but shows 4"): each tab's members exactly as its panel draws them (the
+    // pick first, the AI's groups with folds opened as drawn), so a tab's count is the cards it holds, never a count
+    // taken before the pick joined or a fold hid some.
+    const withPick = (s) => ({ offer: s, ...(pickOfH(s) || { labels: [], reason: '' }) });
+    const tabDraw = (key) => {
+      const l = leadFor(key);
+      if (key === 'rec' && drawnRec) {
+        const d = leadGroups(drawnRec, l, isSelLead(l));
+        return { drawn: d, members: d.groups.flatMap((g) => g.cards.map((x) => ({ offer: x.offer, labels: x.labels, reason: '' }))) };
+      }
+      return { drawn: null, members: leadFirst(key === 'rec' ? recPicks : key === 'starred' ? starIn.map(withPick) : shelfMembers(key, all, S.brief, so).map(withPick), l) };
+    };
+    const draws = new Map(catKeys.map((k) => [k, tabDraw(k)]));
+    const countOf = (key) => (draws.get(key) || tabDraw(key)).members.length;
+    const cats = catKeys.map((key) => {
+      if (key === 'starred') return { key, label: 'Your starred hotels', count: countOf(key) };
+      if (key === 'rec') return { key, label: 'Recommended', count: countOf(key) };
+      const x = shelvesOn.find((y) => y.key === key);
+      return { key, label: x.label, count: countOf(key), sub: x.sub, size: x.count };
+    });
+    const cat = cats.find((x) => x.key === catKey) || { key: 'rec' };
+    const now = draws.get(cat.key) || tabDraw(cat.key);
+    const drawn = now.drawn;
+    const members = now.members;
     const shown = cat.key === 'rec' || cat.key === 'starred' ? members : members.slice(0, Math.max(CATEGORY_STEP, cs.shown));
     const more = members.length - shown.length;
     // "Stays with a story": its cards say what the story is (the AI's phrase, labelled AI).
@@ -3892,7 +3917,7 @@ function mixHtml() {
       : drawn ? opGroupsHtml(opScopeOf(name), drawn, 'hotel', gridLab, (x, g) => oneH({ offer: x.offer, labels: x.labels, reason: '' }, x, g.basis === 'story'))
         : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
     const tools = cats.length && (more > 0 || (cat.key !== 'rec' && cat.key !== 'starred'))
-      ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' && cat.key !== 'starred' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.count} in this category</button>` : ''}</p>` : '';
+      ? `<p class="mcatmore">${more > 0 ? `<button class="ul mlmore" type="button" data-catmore="${esc(name)}">Show ${Math.min(CATEGORY_STEP, more)} more</button>` : ''}${cat.key !== 'rec' && cat.key !== 'starred' ? `<button class="ul mshall" type="button" data-shelfall="${esc(`${name}|${cat.key}`)}">See all ${cat.size || cat.count} in this category</button>` : ''}</p>` : '';
     // STAR-1: a starred hotel that didn't come back for these dates: said plainly, never priced (no extra call).
     const outHtml = cat.key === 'starred' && starOut.length
       ? `<ul class="mstarout" aria-label="Starred, not in these results">${starOut.map((x) => `<li><span class="strong">${esc(x.name)}</span> <span class="ash">· ${esc(STAR_GONE_TEXT)}</span>${starBtnHtml({ city_key: x.city, hotel_key: x.hotel_id, name: x.name })}</li>`).join('')}</ul>` : '';
@@ -4811,7 +4836,10 @@ const CARD_CTX = new Map();
 /** The "Show on cards" panels open (by radio name), and each one's place choices. */
 const CF_OPEN = new Set();
 const CF_PLACES = new Map();
-export const CARD_DETAILS_MAX = 24;
+// COUNT-1 (Kamal: "some hotels still have only 1 image"): 24 left cards past the 24th hotel seen in a search (6 tabs of
+// up to 6, plus Show more) on one photo; 40 covers the tabs a traveler opens. Each is ≤ 1 LiteAPI call on a miss (none on
+// a cached hotel), inside the same LiteAPI daily cap (ITINERA_LITEAPI_CALLS_PER_DAY, 1,200; no per-call fee).
+export const CARD_DETAILS_MAX = 40;
 const CARD_DETAILS_ASKED = { run: null, n: 0 };
 
 /** One city's card facts: the traveler's (kept in prefs), else the trip's suggestion. → { keys, place, suggested, own }. */
@@ -4899,9 +4927,13 @@ function wireStrip(nav, trk) {
   const next = nav.querySelector('.hcnext');
   const count = nav.querySelector('.hccount');
   const at = () => Math.min(n - 1, Math.max(0, Math.round(trk.scrollLeft / Math.max(1, trk.clientWidth))));
-  const sync = () => { const i = at(); if (count) count.textContent = `${i + 1} / ${n}`; if (prev) prev.disabled = i === 0; if (next) next.disabled = i === n - 1; };
-  const go = (d) => { const i = Math.min(n - 1, Math.max(0, at() + d)); trk.scrollTo({ left: i * trk.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' }); };
+  const dots = [...nav.querySelectorAll('[data-hcdot]')];
+  const mark = (i) => dots.forEach((d, j) => { if (j === i) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); });
+  const sync = () => { const i = at(); if (count) count.textContent = `${i + 1} / ${n}`; if (prev) prev.disabled = i === 0; if (next) next.disabled = i === n - 1; mark(i); };
+  const to = (i) => { const k = Math.min(n - 1, Math.max(0, i)); trk.scrollTo({ left: k * trk.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' }); mark(k); };
+  const go = (d) => to(at() + d);
   nav.querySelectorAll('[data-hcstep]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); go(Number(b.dataset.hcstep)); }));
+  dots.forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); to(Number(b.dataset.hcdot)); }));
   nav.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); go(ev.key === 'ArrowLeft' ? -1 : 1); } });
   trk.addEventListener('scroll', sync, { passive: true });
 }
@@ -8106,7 +8138,10 @@ export function hotelGroupsReachable(d) {
   if (!d || !Array.isArray(d.groups)) return d;
   if (d.source === 'chat') return d; // the traveler's own arrangement ("the rest folded") is theirs
   const open = d.groups.filter((g) => !g.fold).reduce((t, g) => t + g.cards.length, 0);
-  const groups = d.groups.map((g) => ({ ...g, count: g.cards.length, ...(open < 3 && g.fold ? { fold: false } : {}) }));
+  // COUNT-1 (Kamal: "Recommended shows 6 hotels, but shows 4"): a tab that holds no more than one page of cards (6, as
+  // every other tab shows first) shows them all; a fold is kept only past that, and its row says "Show N more".
+  const total = d.groups.reduce((t, g) => t + g.cards.length, 0);
+  const groups = d.groups.map((g) => ({ ...g, count: g.cards.length, ...((open < 3 || total <= CATEGORY_STEP) && g.fold ? { fold: false } : {}) }));
   return { ...d, groups };
 }
 
@@ -8149,7 +8184,7 @@ function opGroupsHtml(scope, d, kind, hid, cardHtml) {
     const grid = `<div class="mgrid ${cls}" id="${gid}_p" role="radiogroup" aria-labelledby="${lab}"${open ? '' : ' hidden'}>${g.cards.map((x) => cardHtml(x, g)).join('')}</div>`;
     const what = `${g.count}${g.labels.length ? ` · ${g.labels.join(', ')}` : ''}`;
     const head = g.fold
-      ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : 'Show'}</span></button>`
+      ? `<button type="button" class="mgfold" id="${gid}" data-gfold="${esc(key)}" aria-expanded="${open}" aria-controls="${gid}_p"><span class="mgft">${esc(g.title || (kind === 'flight' ? 'More flights' : 'More hotels'))}</span><span class="mgfn">${esc(what)}</span><span class="mgfs ul">${open ? 'Fold' : kind === 'hotel' ? `Show ${g.count} more` : 'Show'}</span></button>`
       : g.title ? `<h4 class="mgh" id="${gid}">${esc(g.title)}</h4>` : '';
     return `<div class="mgroup${open ? '' : ' mgfolded'}" data-group="${esc(key)}" data-ref="group:${esc(scope)}:${esc(g.key)}">${head}${grid}</div>`;
   }).join('')}</div>`;

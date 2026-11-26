@@ -21,6 +21,16 @@ import { liteapiHotelUrl, mapHotelDetails, HOTEL_DETAILS_VERSION } from './provi
 import type { SearchDeps } from './orchestrator.ts';
 
 export const HOTEL_DETAILS_TTL_MS = 7 * 24 * 3600 * 1000;
+/**
+ * COUNT-1 (Kamal: "some hotels still have only 1 image"): an answer with fewer than 2 photos is kept 1 day, not 7, then
+ * asked again (LiteAPI may fill a hotel's gallery later; a short answer never sticks for a week). Same caps.
+ */
+export const HOTEL_FEW_PHOTOS_TTL_MS = 24 * 3600 * 1000;
+const photoCount = (a: any) => (Array.isArray(a?.images) ? a.images.length : 0);
+/** One log line per details answer: counts only (no hotel or room names). */
+function logAnswer(runId: string, a: any, cached: boolean) {
+  console.log(`[run ${runId}] hotel details: images=${photoCount(a)} sent=${Number.isFinite(a?.images_sent) ? a.images_sent : 'n/a'} rooms=${Array.isArray(a?.rooms) ? a.rooms.length : 0} cached=${cached ? 'yes' : 'no'}`);
+}
 /** How long a request waits for a run that is still finishing (as /api/cabin). */
 export const HOTEL_WAIT_MS = 20_000;
 
@@ -60,7 +70,12 @@ export async function hotelDetails(runId: string, hotelId: string, deps: SearchD
     if (snap && Number.isFinite(age) && age >= 0 && age < HOTEL_DETAILS_TTL_MS) {
       const cached = snapshotResult(snap);
       // HOTEL-2: an answer cached before photos were read is fetched again once (then kept 7 days like any other).
-      if (cached && cached.hotel_id === hotelId && (Number(cached.v) || 1) >= HOTEL_DETAILS_VERSION) return { status: 200, body: { ...cached, cached: true } };
+      // COUNT-1: one with fewer than 2 photos only for a day.
+      const fresh = photoCount(cached) >= 2 || age < HOTEL_FEW_PHOTOS_TTL_MS;
+      if (cached && cached.hotel_id === hotelId && (Number(cached.v) || 1) >= HOTEL_DETAILS_VERSION && fresh) {
+        logAnswer(runId, cached, true);
+        return { status: 200, body: { ...cached, cached: true } };
+      }
     }
   } catch (e: any) {
     console.warn(`hotel ${hotelId} cache read failed: ${e?.message || e}`);
@@ -100,6 +115,7 @@ export async function hotelDetails(runId: string, hotelId: string, deps: SearchD
     }
     const checkedAt = new Date(now()).toISOString();
     const answer = { ...mapHotelDetails(hotelId, body), checked_at: checkedAt };
+    logAnswer(runId, answer, false);
     await step('done');
     try {
       await deps.store.saveResult({ run_id: hotelCacheId(hotelId), checked_at: checkedAt, sample: false, relaxations: [], json: packJson(JSON.stringify(answer)) });

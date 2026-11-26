@@ -44,7 +44,7 @@ test('#78: a miss makes exactly 1 LiteAPI call, counted against the LiteAPI cap,
   assert.equal(sent[0].init.headers['X-API-Key'], 'test-la', 'the key goes in the header only');
   assert.doesNotMatch(sent[0].url, /test-la/);
   assert.equal((await budget.usage()).calls_today.liteapi, before + 1);
-  assert.deepEqual(Object.keys(r.body).sort(), ['bed_types', 'check_in', 'check_out', 'checked_at', 'hotel_id', 'rooms', 'v']); // HOTEL-2: v, the answer's shape
+  assert.deepEqual(Object.keys(r.body).sort(), ['bed_types', 'check_in', 'check_out', 'checked_at', 'hotel_id', 'images_sent', 'rooms', 'v']); // HOTEL-2: v, the answer's shape; COUNT-1: how many photos LiteAPI sent
   assert.equal(r.body.check_in, '15:00');
   assert.equal(r.body.check_out, '12:00');
   assert.doesNotMatch(JSON.stringify(r.body), /test-la|hotelFacilities|instruction/);
@@ -120,7 +120,7 @@ test('#78: a LiteAPI failure is a quiet 502 and is not cached', async () => {
 test('#78: field mapping from the /data/hotel shape', () => {
   const d = mapHotelDetails('lp1', recorded('liteapi-data-hotel-lp1.json'));
   assert.deepEqual(d, {
-    hotel_id: 'lp1', v: 2, check_in: '15:00', check_out: '12:00',
+    hotel_id: 'lp1', v: 3, images_sent: 0, check_in: '15:00', check_out: '12:00',
     rooms: [
       { name: 'Double Room with Private Bathroom', beds: 'Double bed', size_m2: 18 },
       { name: 'Twin Room', beds: '2 Single beds' },
@@ -140,8 +140,8 @@ test('#78: field mapping from the /data/hotel shape', () => {
 });
 
 test('#78: missing fields drop (never "unknown")', () => {
-  assert.deepEqual(mapHotelDetails('lp2', { data: {} }), { hotel_id: 'lp2', v: 2 });
-  assert.deepEqual(mapHotelDetails('lp2', {}), { hotel_id: 'lp2', v: 2 });
-  assert.deepEqual(mapHotelDetails('lp2', { data: { checkinCheckoutTimes: { checkin_start: '', checkout: 'Flexible' }, rooms: [{ roomName: 'Room', bedTypes: [] }, { bedTypes: [{ bedType: 'Double bed' }] }] } }), { hotel_id: 'lp2', v: 2, bed_types: ['Double bed'] });
+  assert.deepEqual(mapHotelDetails('lp2', { data: {} }), { hotel_id: 'lp2', v: 3, images_sent: 0 });
+  assert.deepEqual(mapHotelDetails('lp2', {}), { hotel_id: 'lp2', v: 3, images_sent: 0 });
+  assert.deepEqual(mapHotelDetails('lp2', { data: { checkinCheckoutTimes: { checkin_start: '', checkout: 'Flexible' }, rooms: [{ roomName: 'Room', bedTypes: [] }, { bedTypes: [{ bedType: 'Double bed' }] }] } }), { hotel_id: 'lp2', v: 3, images_sent: 0, bed_types: ['Double bed'] });
   assert.doesNotMatch(JSON.stringify(mapHotelDetails('lp2', { data: { rooms: [{ roomName: 'X', bedTypes: [{ quantity: 1 }] }] } })), /unknown|undefined|null|missing/);
 });

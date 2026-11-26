@@ -2627,6 +2627,15 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 .hcbtn:disabled{visibility:hidden}
 .hccount{position:absolute;right:var(--s-2);bottom:var(--s-2);padding:0 var(--s-2);border-radius:var(--r-pill);background:var(--chip);color:var(--chip-ink);font-size:var(--fs-micro);line-height:1.6;filter:drop-shadow(0 0 .5px var(--chip-edge))}
 @media (hover:none){.hcbtn{clip-path:none}}
+/* COUNT-1: a card with more than one photo says so at once: one dot per photo (≤ 5) at the bottom centre, always shown,
+   on a soft dark scrim (photos are not themed, so the scrim and dots read on any of them); the one on screen filled.
+   Drawn over the photo's fixed frame, so nothing moves. Each dot is a 16 × 22 px target around a 6 px mark. */
+.hcdots{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:flex-end;padding:var(--s-5) 0 0;background:linear-gradient(to top,var(--chip-shade),transparent);pointer-events:none}
+.hcdot{pointer-events:auto;position:relative;width:16px;height:22px;margin:0;padding:0;border:0;background:none;cursor:pointer}
+.hcdot::before{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:var(--r-pill);background:color-mix(in srgb,var(--chip) 55%,transparent);filter:drop-shadow(0 0 .5px var(--chip-edge));transition:background var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease)}
+.hcdot[aria-current="true"]::before{background:var(--chip);transform:translate(-50%,-50%) scale(1.15)}
+.hcdot:focus-visible{outline:2px solid var(--terra);outline-offset:-2px;border-radius:var(--r-pill)}
+.hcdots ~ .hccount{display:none}
 .hlead{min-height:1.45em}
 .hlead .strong{font-weight:600}
 .hfmiss > span:last-child{color:var(--ash)}

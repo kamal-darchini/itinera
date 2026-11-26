@@ -33,7 +33,8 @@ const LAYOUT = {
   why_lines: [{ plan: 'cheapest', line: 'The lowest total', caveat: '' }], area_notes: [], closest_note: '',
 };
 if (!(globalThis as any).CSS) (globalThis as any).CSS = { escape: (s: any) => String(s).replace(/"/g, '\\"') };
-const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const realSetTimeout = globalThis.setTimeout; // the fake DOM unrefs the page's timers
+const tick = (ms = 0) => new Promise((r) => realSetTimeout(r, ms));
 
 /** A Lisbon search at real shape (stubbed LiteAPI rates hotel by hotel, Ignav itineraries), with its AI layout. */
 async function liveLikeLisbon() {

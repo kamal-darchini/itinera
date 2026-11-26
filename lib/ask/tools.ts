@@ -20,7 +20,8 @@ import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, knownCity, lower, type Learned } from '../places-learned.ts';
 import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
-import { writePrefs } from '../prefs.ts';
+import { writePrefs, readPrefs, profileConfirm, profileYes } from '../prefs.ts';
+import { profileField, valueFromTool, fieldText, profileValue, profileBlock } from '../../src/curation/profile.js';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
 import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFactPlace } from '../../src/curation/card-facts.js';
@@ -73,7 +74,9 @@ export type AskAction =
   // DISCOVER-1: places suggested for their words, as versions on the board (free; a pick fills the brief).
   | { type: 'discover'; what: string; ideas: any }
   // DEMO-1: their home airport city, once they confirm or state it (kept per user in prefs; free).
-  | { type: 'home'; what: string; city: string; name: string };
+  | { type: 'home'; what: string; city: string; name: string }
+  /** PROFILE-1: a profile change they said yes to (the server kept it; the page reads it again). */
+  | { type: 'profile'; what: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem; retry?: boolean };
 /** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
@@ -183,7 +186,7 @@ export const TOOL_LABELS: Record<string, string> = {
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
   show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…', act: 'Doing it on the page…',
   arrange: 'Arranging the page…', versions: 'Lining up the versions…', cabin_fares: 'Checking the cabins…',
-  discover: 'Finding places that fit…',
+  discover: 'Finding places that fit…', profile: 'Checking your profile…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -1346,7 +1349,7 @@ function cityStays(c: ToolCtx, key: string): any[] {
   return [...(r.stays || []), ...Object.values(r.stays_by_window || {}).flat()];
 }
 
-const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About' };
+const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About', profile: 'What Itinera knows about you' };
 
 /**
  * The one page's go_to (decision #93): one tool to move the page, checked against what this trip
@@ -1486,6 +1489,44 @@ async function keepHome(c: ToolCtx, input: any): Promise<string | null> {
   return name;
 }
 
+/**
+ * PROFILE-1 (docs/specs/profile.md §4, #110 (3)): the chat changes the saved profile only after the traveler's yes.
+ * remember / forget keep the change waiting (askconf_<id>, with its owner) and say the question to ask; yes applies
+ * the one the previous reply asked (confirm_id = pending_confirm), or the page's own "Remember …?". The model fills
+ * the value template (#58); code checks it against the field's allowed values. Never a paid call.
+ */
+async function profileTool(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.profile;
+  if (!c.user) return err('A profile is kept only for a signed-in traveler.', label);
+  const doing = String(input.do || '');
+  if (doing === 'yes') {
+    const cid = String(input.confirm_id || '');
+    if (!cid || cid !== c.lastConfirmId) return err('Nothing is waiting for their yes: call profile remember or forget first, ask them, then yes after they agree.', label);
+    const r = await profileYes(c.store, c.user, cid, c.now ? c.now() : Date.now());
+    if ('error' in r) return err(r.error, label);
+    c.actions.push({ type: 'profile', what: r.what });
+    return { label, content: { done: r.what, note: 'Saved now (they said yes). Say so in one short sentence.' } };
+  }
+  const f = profileField(String(input.field || ''));
+  if (!f || !['remember', 'forget'].includes(doing)) return err('do is remember, forget or yes, with a profile field.', label);
+  let now: any = null;
+  try { now = (await readPrefs(c.store, c.user))?.profile || null; } catch { now = null; }
+  let change: any;
+  if (doing === 'forget') {
+    if (!profileValue(now, f.key)) return { label, content: { nothing_saved: f.label, note: `Nothing is saved for ${f.label.toLowerCase()}: say so in one sentence.` } };
+    change = { key: f.key, forget: true };
+  } else {
+    const value = valueFromTool(f.key, String(input.value || ''), (name: string) => knownCity(c.data.places, name), now);
+    if (value === null) return err(`That is not a value for ${f.label.toLowerCase()}.${f.options ? ` Use ids: ${f.options.map((o: any) => o.value).join(', ')}.` : ''}`, label);
+    change = { key: f.key, value, src: 'said' };
+  }
+  const k = await profileConfirm(c.store, c.user, change, c.now ? c.now() : Date.now());
+  if (!k) return err('That could not be prepared just now.', label);
+  c.confirm = k;
+  const q = doing === 'forget' ? `Forget ${fieldText(f.key, profileValue(now, f.key), c.data.places)}?` : `${k.what.replace(/^Remember /, 'Remember ')}?`;
+  return { label, content: { confirm_id: k.id, needs_yes: true, note: `Nothing is saved yet. Ask in one short question ("${q}"). If their next message says yes, call profile do yes with confirm_id ${k.id}.` } };
+}
+
 async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.plan_trip;
   await keepHome(c, input);
@@ -1554,7 +1595,7 @@ async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (cid !== c.lastConfirmId) return err('There is nothing waiting for their yes: ask them first (call act without confirm_id), then act on their answer.', label);
     let k: Confirm | null = null;
     try { const snap = await c.store.getResult(confId(cid)); k = snap ? snapshotResult(snap) : null; } catch { k = null; }
-    if (!k || k.id !== cid) return err('That confirmation is not known; ask them again.', label);
+    if (!k || k.id !== cid || !Array.isArray(k.steps) || (k as any).profile) return err('That confirmation is not known; ask them again.', label);
     if (k.used) return err('That was already done.', label);
     if (now - k.at > PROPOSAL_TTL_MS) return err('That question is too old; ask them again.', label);
     const gone = k.steps.filter((x) => !byRef.has(x.ref));
@@ -1680,7 +1721,10 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   // DEMO-1 (#111): a guest's discoveries (10 a day); refused, nothing is called.
   const guestCount = await guestTake(c.store, c.user, 'discover', at, c.env || process.env);
   if (!guestCount.ok) return err(GUEST_TEXT.discover, label);
-  const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10) },
+  // PROFILE-1: their saved profile, as facts for the ideas (the words win).
+  let profile = '';
+  if (c.user) { try { profile = profileBlock((await readPrefs(c.store, c.user))?.profile || null, c.data.places); } catch { profile = ''; } }
+  const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10), ...(profile ? { profile } : {}) },
     { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
   if ('error' in out) { await guestGive(c.store, guestCount.key); return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label); }
   if (out.haiku) c.log.push({ name: 'discover_read', ok: true, paid: 'anthropic' });
@@ -1724,6 +1768,7 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'versions') out = await versionsTool(c, inp);
     else if (name === 'cabin_fares') out = await cabinFaresTool(c, inp);
     else if (name === 'discover') out = await discoverTool(c, inp);
+    else if (name === 'profile') out = await profileTool(c, inp);
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

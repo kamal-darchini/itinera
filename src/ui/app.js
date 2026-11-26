@@ -71,6 +71,9 @@ import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangement
 import { MOTION, calmRise, calmFade, calmGlide, calmScrollTo, calmStop, calmAnchor, calmHold, pinnedBottom, calmRects, calmGlideKeys } from './motion.js';
 // Compare plans, phase 1 (decision #97): versions of a trip, the strip and the side-by-side board.
 import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDigest, versionFlightKey, searchFailedOf, cabinWords, VERSIONS_MAX, VERSION_COPY } from './versions.js';
+// PROFILE-1 (docs/specs/profile.md): what Itinera knows about the traveler, owner-only (lib/prefs.ts).
+import { applyProfile, profileOverrides, profileQuestions, learnProposal, rankedForText, profileRank, profileOp, PROFILE_INTRO, profileField, profileValue, fieldText, cleanProfile } from '../curation/profile.js';
+import { profilePageHtml, readEditor, profileQuestionHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
 import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -3178,7 +3181,9 @@ function cabinAll(st) {
 
 /** The fits the Recommended score reads: the trip's walk limit and minimum rating (#57: from the reading). */
 function rankOpts() {
-  return rankOptsFor(S.result, S.brief, S.config); // the server reads the same for the picks it keeps (src/curation/sticky.js)
+  const ro = rankOptsFor(S.result, S.brief, S.config); // the server reads the same for the picks it keeps (src/curation/sticky.js)
+  const prof = pfRankWith();
+  return prof ? { ...ro, profile: prof } : ro;
 }
 
 /**
@@ -3771,7 +3776,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${closestNoteHtml(name, fp)}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${ONE ? pfRankedNote('flight') : ''}${closestNoteHtml(name, fp)}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -3782,7 +3787,7 @@ function mixHtml() {
   const hotelBlock = (allOffers, extra, sel, name, hid, labels, mkCard, sh = {}) => {
     allOffers.forEach((s) => seeStay(st, s));
     const all = onePerHotel(allOffers, sel && allOffers.find((s) => s.id === sel.id)); // one row per hotel, not per room rate
-    const hp = hotelPicks(all, S.brief, { ...ro, prior: stickyPrior('hotel', sh.part) });
+    const hp = hotelPicks(all, S.brief, { ...ro, prior: stickyPrior('hotel', sh.part), anchor: sh.anchor });
     // The categories come from the same hotels (no call); which and in what order follow the reading (#57).
     const budget = S.brief.budget && Number.isFinite(S.brief.budget.amount) ? S.brief.budget.amount : null;
     const so = {
@@ -3925,7 +3930,7 @@ function mixHtml() {
     const panel = cats.length
       ? `${categoryChipsHtml(name, cats, cat.key)}<div class="mcatp" id="${esc(name)}_catp" role="tabpanel" aria-labelledby="${esc(`${name}_cat_${cat.key}`)}">${cat.sub ? `<p class="small ash mcatsub">${esc(cat.sub)}</p>` : ''}${emptyStar}${starIn.length || cat.key !== 'starred' ? grid : ''}${outHtml}${tools}</div>`
       : grid;
-    return { html: `${none}${panel}${list}`, cards: recPicks, shelves, checked: sectionChecked(all, c) };
+    return { html: `${none}${ONE && catKey === 'rec' ? pfRankedNote('hotel') : ''}${panel}${list}`, cards: recPicks, shelves, checked: sectionChecked(all, c) };
   };
   let body = '';
   let pick = null;
@@ -6092,7 +6097,7 @@ function opDrawSummary() {
 /** The summary line's items for the brief now (drawn above, and kept with the trip in Your trips: AI-6c). */
 function opSummaryItems() {
   if (!S.brief) return [];
-  return summaryItems(briefChips(S.brief), S.result ? [] : opOpenQuestions(S.brief));
+  return pfSummary(summaryItems(briefChips(S.brief), S.result ? [] : opOpenQuestions(S.brief)));
 }
 
 /** The status line's contents (one quiet line, or the search's steps while it runs). */
@@ -6229,6 +6234,8 @@ function opMountWidget(box, kind) {
   else if (kind === 'findplans') opFindPlansWidget(box);
   else if (kind === 'datesprop') opDatesPropWidget(box);
   else if (kind === 'theme') opThemeWidget(box);
+  else if (kind === 'profileq') opProfileQWidget(box);
+  else if (kind === 'remember') opRememberWidget(box);
   else if (box) box.remove();
 }
 
@@ -6340,6 +6347,7 @@ async function opLoadTheme() {
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
   if (saved && saved.home) opSetHome(saved.home, false); // DEMO-1: the stored home, whatever the theme does
+  pfTake(saved);
   // HOTEL-2: this traveler's card facts (owner-only prefs); a login with none starts from the trip's suggestion.
   if (saved) {
     const cf = saved.card_facts;
@@ -6404,6 +6412,7 @@ async function opStartTrip(text, ready = true, places = []) {
   if (home && S.brief && S.brief.origin && !S.brief.origin.value && !(S.brief.unknown_places || []).some((u) => u.role === 'origin') && DATA.places.cities[home.city]) {
     try { S.brief = setBriefField(S.brief, 'origin', home.city, DATA.places); } catch { /* the question asks */ }
   }
+  pfApplyToTrip();
   OP.reading = false;
   askWaiting('');
   S.config = DATA.config;
@@ -6756,6 +6765,7 @@ function opSearchEnded() {
     opRoute();
     OP.landing = null;
     opSayOutcome(kept || (S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine()));
+    opProfileAfterPlans();
     return;
   }
   OP.carry = null;
@@ -6948,6 +6958,7 @@ const opFiresHashchange = () => !(typeof navigator !== 'undefined' && navigator.
 function opChoose(key) {
   if (!S.result || !S.result.plans.some((p) => p.key === key)) return;
   OP.chosen = key;
+  pfNotePick(S.result.plans.find((p) => p.key === key));
   if (S.runId) {
     const h = planHash(S.runId, key);
     if (location.hash !== h) { location.hash = h; if (opFiresHashchange()) return; }
@@ -8325,9 +8336,9 @@ function opRouteNow() {
   S.prevRouteName = S.routeName;
   S.routeName = `one:${r.name}`;
   S.bookOpen = false;
-  if (r.name === 'trips' || r.name === 'how' || r.name === 'about') {
+  if (r.name === 'trips' || r.name === 'how' || r.name === 'about' || r.name === 'profile') {
     opTeardown();
-    if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else renderAbout();
+    if (r.name === 'trips') renderTrips(); else if (r.name === 'how') renderHow(); else if (r.name === 'profile') renderProfile(); else renderAbout();
     document.body.dataset.opState = 'page';
     if (opById('opThemeSw')) opById('opThemeSw').hidden = true;
     calmStop();
@@ -8682,8 +8693,8 @@ function opSavedTrips() {
 function opPlaceNow() {
   const st = opState();
   if (st === 'page') {
-    const p = { trips: 'your_trips', how: 'how_we_pick', about: 'about' }[parseRoute(location.hash || '#/').name];
-    return p ? { place: p, label: { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About' }[p] } : null;
+    const p = { trips: 'your_trips', how: 'how_we_pick', about: 'about', profile: 'profile' }[parseRoute(location.hash || '#/').name];
+    return p ? { place: p, label: { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About', profile: PROFILE_COPY.title }[p] } : null;
   }
   if (st === 'empty') return { place: 'start', label: 'the first page' };
   if ((st === 'results' || st === 'plan') && S.result && S.result.plans.length) {
@@ -8731,7 +8742,7 @@ function opViewInfo() {
   const home = dsHome();
   if (home) out.home = home;
   if (st === 'empty' && DS.ideas) out.ideas = ideasView(DS.ideas);
-  if (st === 'page') out.page = { trips: 'your_trips', how: 'how_we_pick', about: 'about' }[r.name] || r.name;
+  if (st === 'page') out.page = { trips: 'your_trips', how: 'how_we_pick', about: 'about', profile: 'profile' }[r.name] || r.name;
   if (OP.prev && OP.prev.runId !== S.runId) out.back_to = { run_id: OP.prev.runId, title: OP.prev.title };
   for (const b of document.querySelectorAll('#mixWrap [data-cat]')) {
     const key = String(b.dataset.cat || '').split('|')[1] || '';
@@ -8773,8 +8784,8 @@ function opGo(place, view, o = {}) {
     return was ? { undo: () => opGoToStep(was) } : {};
   }
   if (p === 'trip_check') { if (S.searchState === 'running') opStop(); return {}; }
-  if (p === 'your_trips' || p === 'how_we_pick' || p === 'about') {
-    location.hash = { your_trips: '#/trips', how_we_pick: '#/how', about: '#/about' }[p];
+  if (p === 'your_trips' || p === 'how_we_pick' || p === 'about' || p === 'profile') {
+    location.hash = { your_trips: '#/trips', how_we_pick: '#/how', about: '#/about', profile: '#/profile' }[p];
     opRoute();
     return away();
   }
@@ -9100,6 +9111,7 @@ export function opAskHooks() {
     plan: opPlanFromChat,
     discover: dsTake, // DISCOVER-1: ideas for their words, on the board
     home: (a) => opSetHome(a, false), // DEMO-1: the home they confirmed or said (the server kept it)
+    profile: pfReload, // PROFILE-1: a profile change they said yes to (the server kept it)
     share(as) {
       if (as === 'print') { if (OP.chosen) { try { window.print(); } catch { /* the Share menu still prints */ } } return ''; }
       if (as === 'calendar') { if (OP.chosen) takeAway({ dataset: { ics: OP.chosen } }); return ''; }
@@ -9131,6 +9143,198 @@ function opHomeKept() {
   if (OP.home) return OP.home;
   try { const h = JSON.parse(localStorage.getItem(OP_HOME_KEY) || 'null'); if (h && /^[a-z0-9_]{2,40}$/.test(String(h.city || ''))) OP.home = { city: h.city, name: String(h.name || h.city).slice(0, 60) }; } catch { /* none kept */ }
   return OP.home;
+}
+
+// ---- PROFILE-1: "What Itinera knows about you" (docs/specs/profile.md) --------------------------------
+// Owner-only, kept in prefs_<user> (lib/prefs.ts). Asked once in the chat after the first trip's plans (≤ 3 questions,
+// each with Skip); learned with a yes (≤ 1 "Remember …?" a trip); never saved without a tap or a typed yes. The trip's
+// words always win; the profile ranks Recommended (rank.js) and answers what the trip's words left open.
+const PF = { profile: null, loaded: false, settled: false, used: [], q: null, offer: null, editing: '', asking: false, note: '', rankRun: undefined, rankWith: null };
+const pfToday = () => new Date().toISOString().slice(0, 10);
+/** Is the profile page on screen (a store answer may land after the page is gone: tests restore the DOM). */
+const pfOnPage = () => typeof location !== 'undefined' && parseRoute(location.hash || '#/').name === 'profile';
+
+/** The prefs the store sent (or null when there is no signed-in traveler: no profile then). */
+function pfTake(saved) {
+  PF.settled = true;
+  PF.loaded = Boolean(saved) && Boolean(BACKEND.saveProfile);
+  PF.profile = saved ? cleanProfile(saved.profile) : null;
+  if (pfOnPage()) renderProfile();
+}
+/** After a chat change they said yes to: read it again (the server already kept it). */
+function pfReload() {
+  if (!BACKEND.prefs) return;
+  Promise.resolve(BACKEND.prefs()).then((p) => {
+    if (!p) return;
+    if (p.home) opSetHome(p.home, false); else opForgetHome();
+    pfTake(p);
+  }).catch(() => {});
+}
+/** One tap: applied here at once (the same pure code), then kept by the server (its answer wins). */
+function pfSaveOp(op) {
+  if (!PF.loaded) return;
+  PF.profile = profileOp(PF.profile, op, pfToday());
+  Promise.resolve(BACKEND.saveProfile(op)).then((r) => { if (r && r.profile !== undefined) { PF.profile = cleanProfile(r.profile); if (pfOnPage()) renderProfile(); } }).catch(() => {});
+}
+/** The profile this trip ranks with: taken when its results are first drawn, so answers given now apply from the next search. */
+function pfRankWith() {
+  // Until the store has answered (a trip link opened cold, usually slower than this one read), nothing is taken yet.
+  if (!PF.settled && BACKEND && BACKEND.saveProfile) return null;
+  if (PF.rankRun !== S.runId) { PF.rankRun = S.runId; PF.rankWith = PF.profile; }
+  return PF.rankWith && profileRank(PF.rankWith) ? PF.rankWith : null;
+}
+/** "Ranked for you: rating, then location · change", once above the step's cards. */
+function pfRankedNote(kind) {
+  const t = rankedForText(profileRank(pfRankWith()), kind);
+  return t ? `<p class="small ash mrankfor">${esc(t)} · <a class="ul" href="#/profile">change</a></p>` : '';
+}
+/** The trip's words left these open: the saved profile answers them, shown "from your profile" (AC6). */
+function pfApplyToTrip() {
+  PF.used = [];
+  if (!S.brief || !PF.profile) return;
+  const r = applyProfile(S.brief, PF.profile, { setBriefField, answerAiQuestion, places: DATA.places });
+  S.brief = r.brief;
+  PF.used = r.used;
+  if (r.used.includes('stops')) OP.aiDone.push('stops');
+  if (r.used.includes('party')) opMarkAnswered(['travelers']);
+  if (r.used.includes('home')) opMarkAnswered(['origin']);
+}
+const PF_CHIP = { home: 'route', party: 'travelers' };
+/** The summary with the profile's answers marked, and the trip's own words over the profile said once (AC5). */
+function pfSummary(items) {
+  if (!PF.profile) return items;
+  const out = items.map((x) => (PF.used.some((k) => PF_CHIP[k] === x.id) ? { ...x, text: `${x.text} · from your profile` } : x));
+  for (const k of PF.used) if (!PF_CHIP[k]) out.push({ id: `profile:${k}`, text: `${fieldText(k, profileValue(PF.profile, k), DATA.places)} · from your profile`, state: 'set' });
+  profileOverrides(S.brief, PF.profile).forEach((t, i) => out.push({ id: `profile:over${i}`, text: t, state: 'set' }));
+  return out;
+}
+/** The traveler chose a plan: its flight's stops and cabin count toward "Remember …?" (code counts the last 3 trips). */
+function pfNotePick(plan) {
+  if (!PF.loaded || !plan || !S.runId) return;
+  const fl = (Array.isArray(plan.flights) ? plan.flights : [plan.flight]).filter(Boolean);
+  if (!fl.length) return;
+  const tg = S.brief && S.brief.toggles && S.brief.toggles.nonstop_only;
+  const answeredNonstop = Boolean(tg && tg.on && tg.mark === 'set' && tg.strength !== 'soft');
+  const stops = answeredNonstop ? 0 : Math.max(...fl.map((f) => (Number.isInteger(f.stops_max) ? f.stops_max : 0)));
+  pfSaveOp({ pick: { run: S.runId, stops, cabin: fl[0].cabin || baseCabin(S.brief) } });
+}
+/** After the plans land: the first trip's ≤ 3 questions, else at most one "Remember …?". No model call (AC10). */
+function opProfileAfterPlans() {
+  if (!ONE || !PF.loaded || !S.result || !S.runId || !(S.result.plans || []).length || !S.brief) return;
+  const b = S.brief;
+  const t = b.travelers || {};
+  const party = Number.isInteger(t.adults) && !(t.children || []).some((a) => a === null) ? { adults: t.adults, children: t.children || [] } : null;
+  const home = !opHomeKept() && b.origin && b.origin.value ? { city: b.origin.value, name: cityName(b.origin.value) } : null;
+  const qs = profileQuestions(PF.profile, { party, home }, DATA.places);
+  if (qs.length) {
+    PF.q = { qs, i: 0, picked: [] };
+    pfSaveOp({ asked: true });
+    askSay(`${PROFILE_INTRO[qs.length]} ${qs[0].text}`, { widget: 'profileq' });
+    return;
+  }
+  const prop = learnProposal(PF.profile, S.runId);
+  if (!prop) return;
+  pfSaveOp({ offered: S.runId });
+  PF.offer = prop;
+  // Kept for a typed yes too: the turn carries its confirmation, so "yes" in words reaches the chat's profile tool.
+  Promise.resolve(BACKEND.saveProfile({ offer: { key: prop.key, value: prop.value } })).catch(() => null)
+    .then((r) => askSay(prop.text, { widget: 'remember', ...(r && r.confirm ? { confirm: r.confirm } : {}) }));
+}
+function opProfileQWidget(box) {
+  const st = PF.q;
+  if (!box) return;
+  if (!st || !st.qs[st.i]) { box.remove(); return; }
+  const q = st.qs[st.i];
+  box.innerHTML = profileQuestionHtml(q, st.picked);
+  const next = (said) => {
+    askEndWidget('profileq');
+    askEcho(said);
+    st.i += 1;
+    if (st.qs[st.i]) askSay(st.qs[st.i].text, { widget: 'profileq' });
+    else { PF.q = null; askSay('Thanks. It applies from your next search; see or change it any time in What Itinera knows about you.'); }
+  };
+  box.querySelectorAll('[data-pqrank]').forEach((el) => el.addEventListener('click', () => {
+    const v = el.getAttribute('data-pqrank');
+    st.picked = st.picked.includes(v) ? st.picked.filter((x) => x !== v) : [...st.picked, v];
+    opProfileQWidget(box);
+    const again = box.querySelector(`[data-pqrank="${v}"]`);
+    if (again) again.focus();
+  }));
+  const done = box.querySelector('[data-pqdone]');
+  if (done) done.addEventListener('click', () => { if (!st.picked.length) return; pfSaveOp({ set: { priorities: st.picked }, src: 'asked' }); next(fieldText('priorities', st.picked)); });
+  const yes = box.querySelector('[data-pqyes]');
+  if (yes) yes.addEventListener('click', () => {
+    pfSaveOp({ set: { [q.key]: q.value }, src: 'asked' });
+    if (q.key === 'home' && q.value[0]) opSetHome(q.value[0], false); // the server keeps it as the stored home too
+    next(q.yes || 'Yes');
+  });
+  const skip = box.querySelector('[data-pqskip]');
+  if (skip) skip.addEventListener('click', () => { pfSaveOp({ skip: [q.key] }); next('Skip'); });
+}
+function opRememberWidget(box) {
+  const p = PF.offer;
+  if (!box) return;
+  if (!p) { box.remove(); return; }
+  box.innerHTML = rememberHtml();
+  const said = { yes: 'Remember', later: 'Not now', never: "Don't ask" };
+  box.querySelectorAll('[data-pfrem]').forEach((el) => el.addEventListener('click', () => {
+    const a = el.getAttribute('data-pfrem');
+    if (a === 'yes') pfSaveOp({ set: { [p.key]: p.value }, src: 'confirmed' });
+    else if (a === 'later') pfSaveOp({ later: p.key });
+    else pfSaveOp({ no_ask: p.key });
+    PF.offer = null;
+    askEndWidget('remember');
+    askEcho(said[a]);
+    if (a === 'yes') askSay('Saved. You can change it any time in What Itinera knows about you.');
+  }));
+}
+
+/** The one calm page: see, change, forget, download, forget everything (AC7, AC9). */
+function renderProfile() {
+  const el = app();
+  if (!el) return;
+  if (!PF.loaded) { el.innerHTML = `<div class="static profile"><h2 tabindex="-1">${esc(PROFILE_COPY.title)}</h2><p class="lede">${esc(PROFILE_COPY.signedOut)}</p></div>`; return; }
+  el.innerHTML = profilePageHtml(PF.profile, { home: opHomeKept(), places: DATA.places, editing: PF.editing, asking: PF.asking, note: PF.note });
+  const on = (sel, fn) => el.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => fn(b)));
+  const again = (focus) => { renderProfile(); const f = focus && el.querySelector(focus); if (f) f.focus(); };
+  on('[data-pfchange]', (b) => { PF.editing = b.getAttribute('data-pfchange'); PF.note = ''; PF.asking = false; again(`[data-pfrow="${PF.editing}"] .pfedit input, [data-pfrow="${PF.editing}"] .pfedit select, [data-pfrow="${PF.editing}"] .pfedit textarea, [data-pfrow="${PF.editing}"] .pfedit button`); });
+  on('[data-pfcancel]', () => { const k = PF.editing; PF.editing = ''; again(`[data-pfchange="${k}"]`); });
+  on('[data-pfrank]', (b) => {
+    const box = b.closest('.pforder');
+    const v = b.getAttribute('data-pfrank');
+    const order = (box.getAttribute('data-order') || '').split(',').filter(Boolean);
+    const next = order.includes(v) ? order.filter((x) => x !== v) : [...order, v];
+    box.setAttribute('data-order', next.join(','));
+    box.querySelectorAll('[data-pfrank]').forEach((x) => { const i = next.indexOf(x.getAttribute('data-pfrank')); x.classList.toggle('on', i >= 0); x.setAttribute('aria-pressed', String(i >= 0)); x.querySelector('.pfnum').textContent = i >= 0 ? String(i + 1) : ''; });
+  });
+  on('[data-pfsave]', (b) => {
+    const key = b.getAttribute('data-pfsave');
+    const f = profileField(key);
+    const row = el.querySelector(`[data-pfrow="${key}"]`);
+    const v = f && row ? readEditor(f, row, DATA.places) : null;
+    if (v === null) { pfSaveOp({ forget: [key] }); if (key === 'home') opForgetHome(); } else {
+      pfSaveOp({ set: { [key]: v }, src: 'confirmed' });
+      if (key === 'home') opSetHome(v[0], false); // the server keeps field 1's first airport as the stored home
+    }
+    PF.editing = ''; PF.note = `${f ? f.label : 'It'} saved.`;
+    again(`[data-pfchange="${key}"]`);
+  });
+  on('[data-pfforget]', (b) => {
+    const key = b.getAttribute('data-pfforget');
+    pfSaveOp({ forget: [key] });
+    if (key === 'home') opForgetHome();
+    PF.note = `${(profileField(key) || {}).label || 'It'}: forgotten.`;
+    again(`[data-pfchange="${key}"]`);
+  });
+  on('[data-pfall]', (b) => {
+    const a = b.getAttribute('data-pfall');
+    if (a === 'ask') { PF.asking = true; again('[data-pfall="keep"]'); return; }
+    if (a === 'keep') { PF.asking = false; again('[data-pfall="ask"]'); return; }
+    Promise.resolve(BACKEND.saveProfile({ forget_all: true })).catch(() => null);
+    PF.profile = null; PF.asking = false; PF.note = PROFILE_COPY.forgotten;
+    opForgetHome();
+    again('h2');
+  });
 }
 
 /** Where they fly from: their stored home (never asked), else their last trip's (the next discovery assumes it, and asks "From Seattle?"). */
@@ -9271,6 +9475,7 @@ export function onePageTestStart(env, hash, state = {}) {
   Object.assign(TRIPS_UI, { sel: [], token: 0, confirmClear: false });
   vsReset(null); Object.assign(VS, { running: 0, asked: new Set(), flips: 0 }); // compare plans: a fresh page has no versions
   Object.assign(STARS, { list: [], loaded: false }); // STAR-1: a fresh page reads the traveler's stars again
+  Object.assign(PF, { profile: null, loaded: false, settled: false, used: [], q: null, offer: null, editing: '', asking: false, note: '', rankRun: undefined, rankWith: null }); // PROFILE-1: read again
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null, result: null, brief: null, runId: null, searchState: 'idle', text: '', relaxed: [], undo: [], progress: {} }, state);
   location.hash = hash;
   startOnePage();
@@ -10039,6 +10244,7 @@ function route(e) {
   else if (r.name === 'trip') renderTrip();
   else if (r.name === 'how') renderHow();
   else if (r.name === 'about') renderAbout();
+  else if (r.name === 'profile') renderProfile();
   else if (r.name === 'trips') renderTrips();
   else renderHome();
   window.scrollTo(0, 0);

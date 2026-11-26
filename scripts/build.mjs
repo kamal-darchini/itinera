@@ -44,6 +44,7 @@ const MODULES = [
   'src/curation/minimap.js',
   'src/curation/mix.js',
   'src/curation/price-watch.js',
+  'src/curation/profile.js',
   'src/curation/rank.js',
   'src/curation/sticky.js',
   'src/curation/shelves.js',
@@ -65,6 +66,7 @@ const MODULES = [
   'src/ui/act.js',
   'src/ui/motion.js',
   'src/ui/versions.js',
+  'src/ui/profile-page.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

@@ -10,6 +10,7 @@ import { STYLE_KINDS } from '../../src/curation/style.js';
 import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_REST } from '../../src/curation/arrange.js';
 import { VERSION_ROWS } from '../../src/ui/versions.js';
 import { CARD_FACT_KEYS } from '../../src/curation/card-facts.js';
+import { PROFILE_KEYS } from '../../src/curation/profile.js';
 
 // The filter ids are the page's own chips (src/curation/rank.js FLIGHT_FILTERS, hotelFilters, HOTEL_SORTS).
 export const ASK_FLIGHT_FILTERS = ['nonstop', 'max1', 'morning', 'noredeye'] as const;
@@ -31,7 +32,9 @@ export const ASK_VERSION_DO = ['add', 'place', 'board', 'close', 'choose', 'remo
 /** One page: what the traveler's latest message is, as the model reads it (the page never re-reads a question as a trip answer). */
 export const ASK_HEARD = ['question', 'trip', 'change', 'other'] as const;
 /** One page: the places go_to always knows (steps, options and saved trips are named per trip: hotel_<city>, hotel:<id>, trip_<run id>). */
-export const ASK_GO_FIXED = ['start', 'results', 'trip_check', 'flights', 'plan', 'your_trips', 'how_we_pick', 'about', 'theme', 'sign_out'] as const;
+export const ASK_GO_FIXED = ['start', 'results', 'trip_check', 'flights', 'plan', 'your_trips', 'how_we_pick', 'about', 'profile', 'theme', 'sign_out'] as const;
+/** PROFILE-1: what the profile tool does (remember / forget ask first; yes applies the change they agreed to). */
+export const ASK_PROFILE_DO = ['remember', 'forget', 'yes'] as const;
 export const ASK_SHARE_AS = ['link', 'calendar', 'print'] as const;
 export const ASK_SEATS = ['unchanged', 'any', 'choose'] as const;
 
@@ -185,7 +188,7 @@ function onePageTools() {
     },
     {
       name: 'go_to',
-      description: 'Move the page (now.you_can lists the places open now). Free, undone by undo_last_change. start = the first page, an empty box (start over, a new trip; the trip stays kept and results brings it back); results = back to the picks or the trip they left; back = where they were before (view: how many steps back, e.g. "2"); trip_check = stop a running search; flights, hotel_<city>, plan = a step; flight:<id>, hotel:<id> = that option; your_trips, trip_<run id> (then go_to a step of that trip in the same turn), how_we_pick, about; theme; sign_out (asks them first).',
+      description: 'Move the page (now.you_can lists the places open now). Free, undone by undo_last_change. start = the first page, an empty box (start over, a new trip; the trip stays kept and results brings it back); results = back to the picks or the trip they left; back = where they were before (view: how many steps back, e.g. "2"); trip_check = stop a running search; flights, hotel_<city>, plan = a step; flight:<id>, hotel:<id> = that option; your_trips, trip_<run id> (then go_to a step of that trip in the same turn), how_we_pick, about, profile; theme; sign_out (asks them first).',
       input_schema: obj({
         place: str('e.g. start, results, hotel_porto, hotel:<id>.'),
         view: str('hotel_<city>: map, grid or a category key; hotel:<id>: details; theme: a theme id; back: how many steps; else "".'),
@@ -286,6 +289,20 @@ function onePageTools() {
       }),
     },
     {
+      // PROFILE-1 (docs/specs/profile.md): what Itinera keeps about them, changed only after their yes.
+      name: 'profile',
+      description: 'Their saved profile: remember / forget only from words about themselves ("we always fly nonstop"), not this trip. Asks first; their yes = do yes.',
+      input_schema: {
+        type: 'object', additionalProperties: false, required: ['do', 'field'],
+        properties: {
+          do: { type: 'string', enum: [...ASK_PROFILE_DO] },
+          field: { type: 'string', enum: [...PROFILE_KEYS] },
+          value: str('remember: its id(s), commas between (a wrong one returns the list); party "2,7" (adults, then children\'s ages); airlines "prefer:…;avoid:…;programmes:…" (names only); else their words.'),
+          confirm_id: str('yes: pending_confirm'),
+        },
+      },
+    },
+    {
       // Compare plans (decision #97): versions of the trip, side by side.
       name: 'versions',
       description: 'The trip\'s versions (versions). add: new ones beside it, other dates or another place: a proposal, searched after their yes (up to 3 per yes, 4 in all). place: another place, compare or replace unclear: looks it up, gives the question to ask (call it first when another place is named). board: side by side; close; choose: carry on with one; remove: drop one (free).',
@@ -379,7 +396,8 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '14. Only this trip counts. Say nights as shown (brief.dates.nights, brief.cities[].nights), not asked_nights.',
       '15. A wish with no place ("somewhere warm, quiet") = discover; ask first only what you judge missing; a stored home is used as is (never asked); else home_from_last_trip is assumed, checked ("From Seattle?"). Then the trade-off in 1-2 sentences. A pick = plan_trip, places [it], agreed: when, length, who, from.',
       `16. ${TRIP_LIMITS} Facts: a trip outside them (brief.cant_plan_yet) is explained in your words, never searched.`,
-      '17. Plans with misses_checks are all we found: say what they miss, never that none exist.');
+      '17. Plans with misses_checks are all we found: say what they miss, never that none exist.',
+      '18. profile: saved facts; this trip\'s words win; never call it their words.');
   }
   return lines.join('\n');
 }

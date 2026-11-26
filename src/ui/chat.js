@@ -747,6 +747,8 @@ async function askApply(actions, c) {
     else if (a.type === 'discover' && a.ideas && ASK.hooks.discover) ASK.hooks.discover(a.ideas);
     // DEMO-1: the home they confirmed or said, kept per user (the server already saved it).
     else if (a.type === 'home' && ASK.hooks.home) ASK.hooks.home({ city: a.city, name: a.name });
+    // PROFILE-1: a profile change they said yes to (the server already saved it): the page reads it again.
+    else if (a.type === 'profile' && ASK.hooks.profile) ASK.hooks.profile();
     // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).
     else if (a.type === 'versions' && ASK.hooks.versions) {
       let r = ASK.hooks.versions(a) || {};
@@ -968,7 +970,7 @@ export function askSay(text, o = {}) {
   // The same line again (a reload of a draft): no second copy.
   if (last && last.role === 'itinera' && (last.parts || []).length === 1 && last.parts[0].text === String(text)) {
     if (o.widget) last.widget = o.widget;
-  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(Array.isArray(o.choices) && o.choices.length ? { choices: o.choices.slice(0, 3) } : {}), ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}), ...(o.opener ? { opener: true } : {}) });
+  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(Array.isArray(o.choices) && o.choices.length ? { choices: o.choices.slice(0, 3) } : {}), ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}), ...(o.opener ? { opener: true } : {}), ...(o.confirm && o.confirm.id ? { confirm: { id: String(o.confirm.id), what: String(o.confirm.what || '') } } : {}) });
   askSaveNow();
   askDraw();
 }

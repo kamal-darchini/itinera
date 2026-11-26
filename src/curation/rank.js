@@ -29,6 +29,7 @@ import { isNearMiss, usableOffer } from './options.js';
 import { pwFlightSig } from './price-watch.js';
 import { walkLimit, pickableStays, tierCost, hasScore } from './checks.js';
 import { inSpread, styleSpread } from './style.js';
+import { profileRank } from './profile.js';
 
 /** Defaults the reading moves (see rankWeights). Per traveler for flights; hotels in shares of the pool's median price. */
 export const RANK_DEFAULTS = {
@@ -151,14 +152,28 @@ export function rankWeights(brief, opts = {}) {
   if (p.min_review) h.rating *= 1.5;
   if (budgetTrip) h.fit_share *= 0.5;
   if (luxury) h.fit_share *= 1.5;
-  return { flight: f, hotel: h, walkStressed, party: partyOf(b) };
+  // PROFILE-1 (spec §3): the traveler's saved priorities scale the components (1st ×2.0, 2nd ×1.6, 3rd ×1.3) and the
+  // budget style scales price. Hard filters stay the trip's; only Recommended (and its order) moves.
+  const rank = opts.profile ? profileRank(opts.profile) : null;
+  let price = 1;
+  if (rank) {
+    const m = rank.mult;
+    price = rank.price;
+    f.hour_usd *= m.comfort;
+    f.stop_usd *= m.nonstop;
+    h.rating *= m.rating;
+    h.walk *= m.location;
+    h.cls *= m.comfort;
+    h.cancel = rank.order.includes('flexibility') ? 0.5 * m.flexibility : 0;
+  }
+  return { flight: f, hotel: h, walkStressed, party: partyOf(b), price, ...(rank ? { rank } : {}) };
 }
 
 // ---- Flights -----------------------------------------------------------------------------
 
 /** Lower is better: the total, plus the time over the fastest, plus the stops, in dollars. */
 export function flightScore(f, w, fastest) {
-  return f.total + w.flight.hour_usd * w.party * Math.max(0, journeyOf(f) - fastest) / 60 + w.flight.stop_usd * w.party * stopsOf(f);
+  return (w.price || 1) * f.total + w.flight.hour_usd * w.party * Math.max(0, journeyOf(f) - fastest) / 60 + w.flight.stop_usd * w.party * stopsOf(f);
 }
 
 export const isRedEye = (d) => { const h = hourOf(d.dep); return h >= RANK_DEFAULTS.red_eye_from || h < RANK_DEFAULTS.red_eye_to; };
@@ -220,7 +235,8 @@ export function flightPicks(flights, brief, opts = {}) {
   const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total || tie(a, b));
   const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b) || tie(a, b))[0];
   const fast = [...pool].sort((a, b) => journeyOf(a) - journeyOf(b) || a.total - b.total || tie(a, b))[0];
-  const sticky = stickyBest(byScore, sc, flightKey, opts.prior, opts.margin);
+  // PROFILE-1: a profile's ranking isn't held to the last search's default pick (same profile, same answer).
+  const sticky = stickyBest(byScore, sc, flightKey, w.rank ? undefined : opts.prior, opts.margin);
   const rec = sticky.offer;
   const cards = [];
   const add = (f, label) => {
@@ -258,6 +274,8 @@ export function firstFlights(pv, brief, config) {
 function flightReason(c, cheap, fast, w) {
   const f = c.offer;
   const L = c.labels;
+  const why = L.includes('Recommended') && w.rank ? firstForYou(w.rank, flightFits(f)) : '';
+  if (why) return `${why} · ${f.id === cheap.id ? 'Lowest total' : moreThan(f, cheap, 'Cheapest')}`;
   if (L.includes('Recommended') && f.id !== cheap.id) return recFlightReason(f, cheap, w);
   if (L.includes('Cheapest') && L.includes('Fastest')) return `Lowest total and the shortest journey · ${rkStopsWord(f)}`;
   if (L.includes('Cheapest')) return `Lowest total · ${rkStopsWord(f)}`;
@@ -290,7 +308,8 @@ export function hotelScore(s, w, opts) {
   const r = rkRating(s);
   const min = finite(opts.minReview) ? opts.minReview : 8;
   fit += r === null ? -h.rating : clamp((r - min) / Math.max(0.5, 10 - min)) * h.rating;
-  return s.total - opts.unit * fit;
+  if (h.cancel) fit += s.cancellation && s.cancellation.free === true ? h.cancel : -h.cancel / 2; // PROFILE-1: flexibility ranked
+  return (w.price || 1) * s.total - opts.unit * fit;
 }
 
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : 0; };
@@ -314,7 +333,7 @@ export function hotelPicks(stays, brief, opts = {}) {
   const value = [...pool].sort((a, b) => a.total - b.total || (rkRating(b) || 0) - (rkRating(a) || 0) || tie(a, b))[0];
   const rated = pool.filter((s) => rkRating(s) !== null && s.review.count >= w.hotel.min_reviews_top).sort((a, b) => rkRating(b) - rkRating(a) || a.total - b.total || tie(a, b))[0];
   const close = pool.filter((s) => walkOf(s) !== null).sort((a, b) => walkOf(a) - walkOf(b) || a.total - b.total || tie(a, b))[0];
-  const sticky = stickyBest(byScore, sc, hotelKey, opts.prior, opts.margin);
+  const sticky = stickyBest(byScore, sc, hotelKey, w.rank ? undefined : opts.prior, opts.margin);
   const cards = [];
   const add = (s, label) => {
     if (!s) return;
@@ -341,6 +360,8 @@ function hotelReason(c, value, w, o) {
   const s = c.offer;
   const L = c.labels;
   const price = moreThan(s, value, 'Best value');
+  const why = L.includes('Recommended') && w.rank ? firstForYou(w.rank, hotelFits(s, o)) : '';
+  if (why) return `${why} · ${s.id === value.id ? 'Lowest price among the best fits' : price}`;
   if (L.includes('Recommended') && s.id !== value.id) {
     const h = w.hotel;
     const hc = (o.brief && o.brief.toggles && o.brief.toggles.hotel_class) || {};
@@ -360,6 +381,34 @@ function hotelReason(c, value, w, o) {
   if (L.includes('Best value')) return o.ranked ? 'Lowest price among the best fits' : 'Lowest price that passes every check';
   if (L.includes('Top rated')) return `Highest rated · ${price}`;
   return `Closest · ${price}`;
+}
+
+// ---- PROFILE-1: "First for you: rating 9.3, 6 min to Chiado (your top two)" -------------------------
+
+/** What a flight's own facts say for each priority it can answer (numbers from the offer only). */
+function flightFits(f) {
+  return { price: `${fmtMoney(f.total)} in all`, comfort: journeyPerDirection(f), nonstop: stopsOf(f) === 0 ? rkStopsWord(f) : '' };
+}
+/** What a hotel's own facts say for each priority it can answer. */
+function hotelFits(s, o) {
+  const r = rkRating(s);
+  const wk = walkOf(s);
+  const st = rkStars(s);
+  const walk = finite(s.walk_min) && (s.walk_shown || !finite(s.minutes_to_anchor));
+  return {
+    price: `${fmtMoney(s.total)} in all`,
+    rating: r !== null ? `rating ${r.toFixed(1)}` : '',
+    location: wk !== null && !inSpread(s) ? `${wk} min${walk ? ' walk' : ''}${o && o.anchor ? ` to ${o.anchor}` : ''}` : '',
+    comfort: st !== null ? `${st}★` : '',
+    flexibility: s.cancellation && s.cancellation.free === true ? 'free cancellation' : '',
+  };
+}
+/** The code-built line naming the priorities that put this card first: the top two the card has a fact for. */
+function firstForYou(rank, fits) {
+  const named = rank.order.map((k, i) => ({ k, i, t: fits[k] || '' })).filter((x) => x.t).slice(0, 2);
+  if (!named.length) return '';
+  const whose = named.length === 2 && named[0].i === 0 && named[1].i === 1 ? 'your top two' : named.length === 1 && named[0].i === 0 ? 'your top priority' : 'your priorities';
+  return `First for you: ${named.map((x) => x.t).join(', ')} (${whose})`;
 }
 
 // ---- "See all N": sort, filter, show more, the bottom group --------------------------------

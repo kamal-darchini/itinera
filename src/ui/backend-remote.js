@@ -312,6 +312,13 @@ export function remoteBackend({ sample, data, timing = null }) {
     async saveStar(change) {
       try { const res = await fetch('/api/stars', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change) }); const b = res.ok ? await res.json() : null; return b && Array.isArray(b.stars) ? b.stars : null; } catch { return null; }
     },
+    /**
+     * PROFILE-1: one profile change from a tap (POST /api/prefs { profile: op }) → the profile now, or null. Never throws.
+     * op: { set, src } | { forget } | { skip } | { asked } | { later } | { no_ask } | { pick } | { offered } | { forget_all } | { offer }.
+     */
+    async saveProfile(op) {
+      try { const res = await fetch('/api/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile: op }) }); return res.ok ? await res.json() : null; } catch { return null; }
+    },
     /** Keep the traveler's settings (POST /api/prefs). Never throws. */
     async savePrefs(p) {
       try { await fetch('/api/prefs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p) }); } catch { /* the tab keeps it */ }

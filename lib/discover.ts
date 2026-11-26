@@ -50,6 +50,8 @@ const KIND_WORDS: Record<string, string> = { town: 'Town', island: 'Island', par
 export type DiscoverQuery = {
   words: string; from: string; fromSaid: boolean; month: string; start: string; end: string; nights: number;
   adults: number; children: number[]; driveLimitH: number | null; driveSaid: string; n: number; exclude: string[]; today: string;
+  /** PROFILE-1: their saved profile (≤ 400 characters), facts their words override. */
+  profile?: string;
 };
 export type Idea = { name: string; area: string; country: string; kind: string; why: string; best_time: string; month: string };
 export type Card = {
@@ -100,6 +102,7 @@ export function buildDiscoverRequest(q: DiscoverQuery, s: Settings) {
     words: q.words.slice(0, 600), from: q.from, month: q.month, start: q.start, end: q.end, nights: q.nights,
     travelers: { adults: q.adults, children_ages: q.children }, drive_limit_h: q.driveLimitH ?? -1, drive_said: q.driveSaid.slice(0, 120),
     today: q.today, n: q.n, exclude: q.exclude.slice(0, 12),
+    ...(q.profile ? { saved_profile: q.profile.slice(0, 400) } : {}),
   };
   return {
     model: s.llm.model,

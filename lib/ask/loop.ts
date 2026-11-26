@@ -42,6 +42,8 @@ import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_C
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure, tripClaimGap } from './guard.ts';
+import { readPrefs } from '../prefs.ts';
+import { profileBlock } from '../../src/curation/profile.js';
 
 export const ASK_MAX_ROUNDS = 4;
 export const ASK_MAX_TOKENS = 1200;
@@ -255,7 +257,10 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const searching = onePage && !result && input.searching === true;
   const controls = onePage && page && page.controls ? page.controls : null;
   const pageAt = onePage ? pageNow({ screen, view, brief, result, picked, arrangement: page && page.arrangement ? page.arrangement : null, tripCheck, searching, pendingProposal: lastProposalId, changes, places: deps.data.places, controls: Boolean(controls && controls.length), pendingConfirm: lastConfirmId }) : null;
-  const snapshot = askSnapshot({ screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}), ...(onePage && view && view.starred ? { starred: view.starred } : {}), ...(onePage && view && view.total ? { total: view.total } : {}) });
+  // PROFILE-1: the signed-in traveler's saved profile, read as facts (owner-only; never logged).
+  let profile = '';
+  if (onePage && deps.user) { try { profile = profileBlock((await readPrefs(deps.store, deps.user))?.profile || null, deps.data.places); } catch { profile = ''; } }
+  const snapshot = askSnapshot({ ...(profile ? { profile } : {}), screen, today, searchesLeft, brief, result, places: deps.data.places, picked, subject, changes, turns: cleanTurns(input.turns), earlier: cleanEarlier(input.earlier), runId: result ? runId : null, page, pendingProposal: lastProposalId, ...(onePage ? { pendingConfirm: lastConfirmId } : {}), ...(onePage && !result ? { tripCheck, searching } : {}), ...(pageAt ? { now: pageAt } : {}), ...(onePage && view && view.versions ? { versions: view.versions, versionsLeft: versionsLeftToday } : {}), ...(waiting ? { waiting: waiting.map((w) => ({ label: w.label, sub: w.sub, start: w.start, end: w.end })) } : {}), ...(onePage && view && view.stays ? { stays: view.stays } : {}), ...(onePage && view && view.starred ? { starred: view.starred } : {}), ...(onePage && view && view.total ? { total: view.total } : {}) });
 
   const ctx: ToolCtx = {
     screen, runId: result ? runId : null, result, brief, picked, sample: Boolean(result?.sample || run?.sample),

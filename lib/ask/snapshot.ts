@@ -351,7 +351,7 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
   }
   if (state !== 'results' && state !== 'plan' && v && v.trail && v.trail.length > 1) can.push(`go_to back (view: how many steps, default 1): where they were before (${v.trail.slice(0, -1).slice(-4).map((x) => x.label).join(' ← ').slice(0, 160)})`);
   if (o.controls) can.push('act: anything else on the page by its ref in controls (click, tick, pick, type, open), when no tool above does it');
-  if (o.pendingConfirm) can.push('act with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
+  if (o.pendingConfirm) can.push('act (or profile do yes) with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
   const last = [...o.changes].reverse().find((x) => x.kind);
   if (last) can.push(`undo_last_change: put back "${last.what}"`);
   if (o.pendingProposal) can.push('run_search: only if their message says yes to the search you proposed in your last reply');
@@ -495,7 +495,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { total?: BarTotal | null; starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
+export function askSnapshot(o: { profile?: string; total?: BarTotal | null; starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -528,6 +528,8 @@ export function askSnapshot(o: { total?: BarTotal | null; starred?: Starred[] | 
       starred_hotels: o.starred && o.starred.length ? o.starred : null,
       // UX-4: "what's the total?" = this, the pinned bar's figure for the picks on screen (per person, what it covers, each part).
       your_total: o.total || null,
+      // PROFILE-1: their saved profile (≤ 400 characters, owner-only), facts this trip's words override.
+      profile: o.profile || null,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
       brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,

@@ -40,7 +40,7 @@ export default async function Page() {
       {onePage ? (
         <footer className="foot opfoot">
           <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
-          <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a>{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></nav>
+          <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a><a href="#/profile">What Itinera knows about you</a>{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></nav>
         </footer>
       ) : (
         <footer className="foot">

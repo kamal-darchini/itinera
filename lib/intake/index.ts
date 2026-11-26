@@ -528,7 +528,7 @@ export function dropWider(base: any, r: any, wider: string[], places: any): { ba
   };
 }
 
-export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null }): Promise<IntakeResult> {
+export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null; profile?: string }): Promise<IntakeResult> {
   const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
   base.reader = 'keywords'; // Loop 10 (R67): replaced by 'claude' when the AI reading is used

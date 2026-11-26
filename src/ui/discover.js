@@ -10,8 +10,6 @@
 /** The board's version limit (versions.js VERSIONS_MAX; no import, so Your trips can keep a discovery). */
 export const IDEAS_MAX = 4;
 export const IDEAS_COPY = {
-  hint: 'Not sure where? Describe it.',
-  hintPlaceholder: 'Somewhere warm with forests, quiet, 5 nights in March…',
   title: 'Ideas',
   board: 'Side by side',
   close: 'Close',

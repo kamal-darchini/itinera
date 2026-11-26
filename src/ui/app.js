@@ -5750,7 +5750,6 @@ function opShell() {
     <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
-    <p class="ophint" id="opIdeasHint" hidden><button type="button" class="ul" id="dsHint">${esc(IDEAS_COPY.hint)}</button></p>
     <div class="opsecs" id="opSecs"></div>
     <div class="opbook" id="opBook" hidden></div>
     <div id="opmain" hidden></div>
@@ -5798,7 +5797,7 @@ function opSetState(st) {
     note.innerHTML = OP.homeNote ? `Your ${esc(OP.homeNote)} is saved in <a href="#/trips">Your trips</a>.` : '';
   }
   opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
-  dsDraw(); // DISCOVER-1: the ideas board and the "Not sure where?" line belong to the first page
+  dsDraw(); // DISCOVER-1: the ideas board belongs to the first page (a wish in the main box starts it)
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
   if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
 }
@@ -8946,8 +8945,6 @@ function dsDraw() {
   const box = opById('sec-ideas');
   if (!box) return;
   const empty = opState() === 'empty';
-  const hint = opById('opIdeasHint');
-  if (hint) hint.hidden = !empty || Boolean(DS.ideas);
   if (!empty || !DS.ideas) { box.hidden = true; box.innerHTML = ''; document.body.classList.remove('opideas'); return; }
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
   box.hidden = false;
@@ -8987,7 +8984,7 @@ function dsPick(id, o = {}) {
 }
 
 function dsOnClick(e) {
-  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, #dsHint, [data-dopen], #dsSample') : null;
+  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, [data-dopen], #dsSample') : null;
   if (!el) return;
   e.preventDefault();
   // DEMO-1: the sample board (a recorded discovery), side by side, 0 calls.
@@ -8997,10 +8994,8 @@ function dsOnClick(e) {
   if (el.dataset.dpick) { dsPick(el.dataset.dpick); return; }
   if (el.id === 'dsBoard' || el.id === 'dsClose') { DS.board = el.id === 'dsBoard'; dsDraw(); return; }
   const box = opById('askIn');
-  if (!box) return;
-  if (el.id === 'dsFrom') { box.value = IDEAS_COPY.changeWords; box.focus(); try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ } return; }
-  box.setAttribute('placeholder', IDEAS_COPY.hintPlaceholder); // "Not sure where? Describe it."
-  box.focus();
+  if (!box || el.id !== 'dsFrom') return;
+  box.value = IDEAS_COPY.changeWords; box.focus(); try { box.setSelectionRange(box.value.length, box.value.length); } catch { /* not a text box */ }
 }
 
 function startOnePage() {

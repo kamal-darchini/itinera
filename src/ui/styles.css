@@ -2474,11 +2474,11 @@ body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
 .vclosed{margin:var(--s-2) 0 0;color:var(--ash)}
 .vclosed .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer}
 .vclosed .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
-/* DISCOVER-1: ideas on the first page, on the board's own parts (tiles, then Side by side), and the quiet line under the box. */
+/* DISCOVER-1: ideas on the first page, on the board's own parts (tiles, then Side by side). */
 .opideas{margin-top:var(--s-6)}
 .dshead .dsfrom{margin:0;flex:none;color:var(--ash);white-space:nowrap}
-.dshead .ul,.ophint .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
-.dshead .ul:focus-visible,.ophint .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.dshead .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.dshead .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opideas .vtw{max-width:15rem}
 .dstile{height:6.5rem}
 .vgrid.vc1{grid-template-columns:minmax(0,1fr)}
@@ -2486,16 +2486,13 @@ body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
 .dshd:hover{box-shadow:var(--ring)}
 .vc.dswhy{font-weight:400}
 .vc.dsgo{padding-top:var(--s-2)}
-.ophint{margin:var(--s-3) 0 0;font-size:var(--fs-ui);color:var(--ash)}
-/* DEMO-1: "Not sure where? Describe it." reads as an invitation (UI size, ink), still a plain link; a guest's samples sit quietly under the welcome. */
-.ophint .ul{color:var(--ink);text-decoration-color:var(--op-accent,var(--terra))}
+/* DEMO-1: a guest's samples sit quietly under the welcome. */
 .opsample{margin:var(--s-4) 0 0;font-size:var(--fs-meta);line-height:var(--lh-snug);color:var(--ash)}
 .opsample .ul{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px;border:0;background:none;padding:0;font:inherit;cursor:pointer}
 .opsample .ul:hover{text-decoration-color:currentColor}
 .opsample .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opsamplec{white-space:nowrap}
 .opsamplec::before{content:"· "}
-.ophint[hidden]{display:none}
 .trow.tideas .tpick{visibility:hidden}
 
 /* ---- Arranged audit (docs/design/arranged-audit.md): the AI's arrangement, calm at every size ---- */

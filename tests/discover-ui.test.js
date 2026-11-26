@@ -58,17 +58,17 @@ function send(text) {
 const ideasBox = () => document.getElementById('sec-ideas');
 const state = () => document.getElementById('op').dataset.state;
 
-test('the first page: the quiet line, then the ideas as tiles and side by side; home assumed and asked', async () => {
+test('the first page: a wish in the main box starts Discover, the ideas as tiles and side by side; home assumed and asked', async () => {
   const { asks } = start();
-  assert.equal(document.getElementById('opIdeasHint').hidden, false, '"Not sure where? Describe it." under the box');
-  document.getElementById('dsHint').click();
-  assert.match(document.getElementById('askIn').getAttribute('placeholder'), /Somewhere warm/);
+  // COPY-1 (Kamal): no extra "Not sure where? Describe it." link under the box; the title already says it.
+  assert.equal(document.getElementById('opIdeasHint'), null);
+  assert.equal(document.getElementById('dsHint'), null);
+  assert.doesNotMatch(document.getElementById('op').textContent, /Not sure where/);
   send('somewhere mild and quiet, 5 nights in March');
   await until(() => !ideasBox().hidden, 'the ideas');
   assert.deepEqual(asks[0].view.home, { city: 'seattle', name: 'Seattle' }, 'the last trip\'s home goes with the message');
   assert.equal(ideasBox().querySelectorAll('[data-dpick]').length, 2);
   assert.match(ideasBox().textContent, /From Seattle\?/);
-  assert.equal(document.getElementById('opIdeasHint').hidden, true);
   document.getElementById('dsBoard').click();
   const rows = [...ideasBox().querySelectorAll('.vrl')].map((x) => x.textContent).filter(Boolean);
   assert.deepEqual(rows, ['Place', 'Why it fits', 'Best time', 'Getting there', 'Door to door', 'Flights', 'Stay']);

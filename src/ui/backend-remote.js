@@ -364,6 +364,16 @@ export function remoteBackend({ sample, data, timing = null }) {
      * asked for only when "Photos and details" or the Plan page opens. At most 1 LiteAPI call, none
      * on a 7-day cache hit. → { ok: true, details } | { ok: false }. Never throws.
      */
+    /**
+     * PLAN-1: a part of the page that threw, for the server log (POST /api/client-error): where, the error's own
+     * message and its top frames. No trip, traveler or price. Fire and forget; never throws.
+     */
+    async clientError(report) {
+      try {
+        await fetch('/api/client-error', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report), keepalive: true });
+      } catch { /* the log is a nicety */ }
+    },
+
     async hotelDetails(runId, hotelId) {
       try {
         const res = await fetch(`/api/hotel/${encodeURIComponent(runId)}/${encodeURIComponent(hotelId)}`, { cache: 'no-store' });

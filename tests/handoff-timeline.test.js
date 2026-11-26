@@ -200,7 +200,7 @@ test('#16: the calendar agrees with the days: Day 1 is its first day, the landin
 });
 
 test('#16: the page: a list with headings, the AI layout\'s "journey" slot (after the summary), tokens only, prints on one page', () => {
-  assert.match(app, /journey: tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)/);
+  assert.match(app, /journey: planPart\('journey', \(\) => tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)\)/);
   assert.match(app, /tripDaysHtml\(multiTripDays\(/);
   assert.match(app, /<ol class="tdays"/);
   assert.match(app, /<h5 class="tdh5">/);

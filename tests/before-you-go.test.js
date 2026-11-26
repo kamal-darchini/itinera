@@ -128,8 +128,9 @@ test('#28: 2 cities in one country: one entry line', () => {
 
 test('#28 (page): the card sits under Day by day on both plan pages, can be hidden (remembered, storage in try/catch), prints with Day by day', () => {
   // Kamal round 11: Before you go sits at the bottom of both plan pages.
-  assert.match(app, /planParts\[id\]\)\.join\('\\n\\n        '\)\}\n        \$\{beforeGoHtml\(byg\)\}\n      <\/div>/);
-  assert.match(app, /<\/details>\n        \$\{beforeGoHtml\(byg\)\}\n      <\/div>/);
+  // PLAN-1: each part drawn on its own (planPart / planTry), in the same place.
+  assert.match(app, /planParts\[id\]\)\.join\('\\n\\n        '\)\}\n        \$\{byg \? planPart\('before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
+  assert.match(app, /<\/details>`\)\}\n        \$\{byg \? planPart\('multi:before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
   assert.equal((app.match(/wireBeforeGo\(byg\)/g) || []).length, 2);
   assert.match(app, /try \{ return localStorage\.getItem\(BYG_KEY\) === '1'; \} catch \{ return false; \}/);
   assert.match(app, /try \{ if \(hide\) localStorage\.setItem\(BYG_KEY, '1'\); else localStorage\.removeItem\(BYG_KEY\); \} catch/);
@@ -137,7 +138,7 @@ test('#28 (page): the card sits under Day by day on both plan pages, can be hidd
   assert.match(app, /data-byg="show"/);
   assert.match(app, /target="_blank" rel="noopener">\$\{esc\(x\.link\.text\)\}/);
   // #24 on the stay sheets (1 city and each 2-city stay).
-  assert.match(app, /\$\{transferHtml\(planTransfers\(plan, \{ \.\.\.c, places: DATA\.places \}\)\[0\]\)\}/);
+  assert.match(app, /\$\{planPart\('transfer', \(\) => transferHtml\(planTransfers\(plan, \{ \.\.\.c, places: DATA\.places \}\)\[0\]\)\)\}/);
   assert.match(app, /\$\{transferHtml\(xfers\[i\]\)\}/);
   const block = css.slice(css.indexOf('/* ===== Roadmap #24 (airport to hotel) and #28'));
   assert.ok(block.length > 100);

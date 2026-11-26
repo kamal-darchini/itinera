@@ -230,10 +230,14 @@ export function closestWhy(plan) {
 export function whyText(plan, brief, airports) {
   // Roadmap #2: an alternative says its trade-off against Lowest price, built from the data.
   if (plan.tradeoff && !plan.closest) return plan.tradeoff.line;
+  // PLAN-1 (Kamal: "The Plan page is blank"): a plan with one part swapped (the traveler's own picks, swapPart) keeps
+  // its key but none of the named plan's facts (comfort, saving_min, closer_min): it is their own pairing. Reading
+  // plan.comfort.stars on a swapped "more_comfort" threw and left Your plan blank.
+  if (plan.swapped && !plan.closest) return plan.delta ? `${signedDelta(plan.delta)}: your own pairing` : 'Your own pairing';
   // R30: the saving is out plus back, which travelers read as one way unless told.
-  if (plan.key === 'fastest') return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
-  if (plan.key === 'best_located') return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
-  if (plan.key === 'more_comfort') {
+  if (plan.key === 'fastest' && Number.isFinite(plan.saving_min)) return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
+  if (plan.key === 'best_located' && Number.isFinite(plan.closer_min)) return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
+  if (plan.key === 'more_comfort' && plan.comfort) {
     // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
     const c = plan.comfort;
     const sameClass = shortClass(c.stars) === shortClass(c.base_stars);

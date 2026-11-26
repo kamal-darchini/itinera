@@ -24,7 +24,7 @@ test('AC56: pets hard and not stated by any stay → no plans, the honest count,
   const stays = [stay('L1', 200, { pets: 'unknown' }, { source: 'LiteAPI' }), stay('L2', 240, { pets: 'unknown' }, { source: 'LiteAPI' })];
   const flights = [nonstop('F1'), nonstop('F2', '2027-03-12T11:00', '2027-03-12T19:30', { fare: { adult: 350 } })];
   const r = curate(b, flights, stays);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.deepEqual(howWePicked(r, b).rows.find((x) => /pets/.test(x.check)), { check: "Stays: LiteAPI doesn't say if they allow pets", dropped: 2 });
   const rows = relaxationRows(r.relaxations);
   const inc = rows.find((x) => x.try === "Include stays that don't say if they allow pets");
@@ -77,7 +77,7 @@ test('AC58: Separate beds hard; twin (yes) $700, double (no) $500, not stated $4
   assert.ok(first.plans.length >= 1 && first.plans.every((p) => p.stay.id === 'twin'));
 
   const second = curate(b, [nonstop('F1')], [dbl, ns]);
-  assert.equal(second.plans.length, 0);
+  assert.ok(second.closest && second.only_found && second.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const rows = relaxationRows(second.relaxations);
   assert.deepEqual(rows.find((x) => x.try === "Include stays that don't say if there are separate beds"), { id: 'unstated:separate_beds', try: "Include stays that don't say if there are separate beds", plans: '1', from: '$1,050', apply: { set_toggle: 'separate_beds', value: { unstated_ok: ['separate_beds'] } } });
   assert.ok(rows.some((x) => x.try === 'Any bed setup'));
@@ -90,7 +90,7 @@ test('AC59: every stay is under the rating asked (S2) → the R23 line ends "Try
   const low = { review: { score: 6.5, scale: 10, count: 300 } };
   assert.ok(curate(makeBrief(), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]).plans.length > 0, 'STAY-1: no rating asked, none cut');
   const r = curate(makeBrief({ prefs: { min_review: { value: 9, said: 'rated 9 or more', source: 'claude' } } }), [nonstop('F1')], [rawStay('a', low), rawStay('b', low)]);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const line = deadEndLine(r);
   assert.match(line, /Change the dates or a stay wish and we'll search again\.$/); // Polish 1 (P1-3)
   assert.doesNotMatch(line, /airport/);

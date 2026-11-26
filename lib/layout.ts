@@ -40,7 +40,7 @@ const list = (ids: string[], description: string) => ({ type: 'array', descripti
 export function layoutSchema() {
   return {
     type: 'object', additionalProperties: false,
-    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines', 'area_notes'],
+    required: ['plans_page', 'compare_rows', 'plan_page', 'emphasis', 'alternatives', 'why_lines', 'area_notes', 'closest_note'],
     properties: {
       plans_page: list(LAYOUT_LIBRARY.plans_page, 'Sections of the Plans page, most useful to this traveler first. lead = one line on the best fit for them; compare_table = the side-by-side table; notes = notes about the search; how_we_picked = how the plans were chosen.'),
       compare_rows: list(LAYOUT_LIBRARY.compare_rows, 'Rows of the comparison table, in the order this traveler should read them, leading with what they care about most (a stay-led trip: stay, class, reviews; a trip where the flights matter: flight, bags; a budget trip: total, bags). Rows left out move under "More details". total and prices are always shown.'),
@@ -56,6 +56,8 @@ export function layoutSchema() {
           caveat: { type: 'string', description: 'For a plan with caveats: one short plain line (under 100 characters) saying what it misses, from its caveats only. "" when it has none.' },
         } },
       },
+      // NOPLAN-1 (Kamal: "put it in the AI prompt so it can manage dynamically"): the words above plans none of which passes.
+      closest_note: { type: 'string', description: 'Only when "none_pass" is in the input, else "": 1 or 2 calm sentences above the plans (under 240 characters): these are the best of what was found, they don\'t meet the trip\'s checks (say which, from the plans\' caveats), they are the only options found, and what could help (other dates, another airport). Never say there are no plans.' },
       // Roadmap #9 (area words), #24 (transfer) and "Stays with a story" share one item per hotel (schema cap, AP5).
       area_notes: {
         type: 'array', description: 'One item per hotel in "hotels" with something to add; leave the others out. No numbers, no prices.',
@@ -77,6 +79,7 @@ export function layoutSystemPrompt() {
     'Keep the full order when nothing stands out. Write each why line in the traveler\'s words, plainly, with no exclamation marks.',
     'Copy prices, durations and distances exactly as they are written in the input (e.g. "$7,630", "2 h 25 m", "9 min walk"); never compute, round or convert them.',
     'Use the "between" row only when the trip has two cities.',
+    'When none_pass is set, no option meets every check: never say there are no plans while options exist. Present the best of them honestly, as the only ones found, and invent nothing.',
   ].join('\n');
 }
 
@@ -119,7 +122,8 @@ export function layoutInput(result: any, brief: any) {
     return { trip, plans, multi: true, hotels };
   }
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
-  const all = Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options.filter((o: any) => !o.runner_up)] : (result.plans || []);
+  // NOPLAN-1: closest plans have no options of their own; the model sees every one shown.
+  const all = !result.closest && Array.isArray(result.options) && result.plans?.length ? [result.plans[0], ...result.options.filter((o: any) => !o.runner_up)] : (result.plans || []);
   const plans = all.map((p: any) => {
     const f = p.flight;
     const s = p.stay;
@@ -146,7 +150,9 @@ export function layoutInput(result: any, brief: any) {
     };
   });
   const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], candidateStays(result), null);
-  return { trip, plans, multi: Boolean(result.multi), hotels };
+  // NOPLAN-1: nothing passes every check: the facts the closest note is written from (counts, never a decision).
+  const none = result.closest ? { none_pass: { only_found: Boolean(result.only_found), flights_found: (result.flights || []).length, flights_passed: (result.flights || []).filter((f: any) => !(f.failures || []).length).length } } : {};
+  return { trip, plans, multi: Boolean(result.multi), hotels, ...none };
 }
 
 /** 2 cities: each hotel's own city, from the city it was searched in (plan stays carry no city of their own). */

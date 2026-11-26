@@ -35,7 +35,7 @@ test('L7-D5: every stay wish has a noun, confirm and if form (the §E1 table)', 
 test('AC101 (a): pets not stated → "No stay we found confirms pets are allowed."; R8 "…if they allow pets"; How we picked "…if they allow pets (2)"', () => {
   const b = makeBrief({ toggles: { must_haves: pets } });
   const r = curate(b, flights(), [stay('L1', 200, { pets: 'unknown' }, { source: 'LiteAPI' }), stay('L2', 240, { pets: 'unknown' }, { source: 'LiteAPI' })]);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.equal(blockingSentence(r.blocking), 'No stay we found confirms pets are allowed.');
   const rows = relaxationRows(r.relaxations).map((x) => x.try);
   assert.ok(rows.includes("Include stays that don't say if they allow pets"), JSON.stringify(rows));

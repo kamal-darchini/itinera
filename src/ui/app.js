@@ -3651,6 +3651,19 @@ function padForBar(bar) {
 }
 
 /** The mix section and its sticky bar, as HTML (1 or 2 cities). */
+/** NOPLAN-1: the code's neutral line when every flight found misses a check beyond the usual closest set. */
+export const ONLY_FOUND_TEXT = 'None of the flights found meets every check. These are the only ones available; each says what it misses.';
+/**
+ * NOPLAN-1 (Kamal: "show whatever is available, with a note"): above the first flight step of closest plans, the
+ * AI's note (layout.closest_note, its prompt decides the words); until it lands, or if it never does, a neutral line.
+ */
+export function closestNoteHtml(name, fp, r = S.result) {
+  const first = name === 'mixf' || name === 'mixf0';
+  const ai = first && r && r.closest && r.layout && typeof r.layout.closest_note === 'string' ? r.layout.closest_note : '';
+  const text = ai || (fp && fp.closest ? (fp.only || (first && r && r.only_found) ? ONLY_FOUND_TEXT : 'No flight meets every check; these come closest.') : '');
+  return text ? `<p class="small ash${first ? ' mclosest' : ''}">${esc(text)}</p>` : '';
+}
+
 function mixHtml() {
   const st = mixState();
   const r = S.result;
@@ -3715,7 +3728,7 @@ function mixHtml() {
     // Kamal (seat choice): said once per flight step, never a guessed seat price.
     const seatNote = name === 'mixf' || name === 'mixf0' ? seatStepNote(all, S.brief) : null;
     const seatP = seatNote ? `<p class="small ash mseatnote">${esc(seatNote)}</p>` : '';
-    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${fp.closest ? '<p class="small ash">No flight meets every check; these come closest.</p>' : ''}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
+    return `${name === 'mixf' || name === 'mixf0' ? seatsAskHtml() : ''}${closestNoteHtml(name, fp)}${noNonstop ? `<p class="small ash mnonstop">${esc(noNonstop)}.</p>` : ''}${grid}${goneHtml(part)}${list}${checked}${seatP}`;
   };
   /**
    * One city's hotel step (decisions #75, #80): the category chips, then one grid of the chosen
@@ -7167,6 +7180,9 @@ function opLateLayout(ev) {
   const forSame = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => same(k)));
   r.layout = { ...(r.layout || {}), ...L, why_lines: forSame(L.why_lines), caveat_lines: forSame(L.caveat_lines), alternatives: [] };
   for (const p of r.plans) { const line = r.layout.caveat_lines[p.key]; if (line && p.caveats && p.caveats.length) p.caveat_line = line; }
+  // NOPLAN-1: the AI's note above closest plans replaces the code line in place (words only; nothing moves).
+  const noteEl = r.closest && r.layout.closest_note && typeof document !== 'undefined' ? document.querySelector('.mclosest') : null;
+  if (noteEl) noteEl.textContent = r.layout.closest_note;
   return true;
 }
 

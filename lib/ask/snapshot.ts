@@ -432,6 +432,8 @@ export function planFacts(result: any) {
     key: String(p.key), label: str(p.label, 40), total: fin(p.total), per_person: fin(p.per_person), delta: fin(p.delta),
     tradeoff: p.tradeoff && !p.closest ? str(p.tradeoff.line, 140) : '', // against Lowest price (roadmap #2, backlog 5)
     flight_ids: planFlights(p).map((f: any) => String(f.id)), hotel_ids: planStays(p).map((s: any) => String(s.id)),
+    // NOPLAN-1: a plan none of whose checks all pass says so, with what it misses in plain words (its caveats).
+    misses_checks: p.closest ? (Array.isArray(p.caveats) ? p.caveats : []).slice(0, 4).map((c: any) => str(c, 100)) : null,
   }));
 }
 

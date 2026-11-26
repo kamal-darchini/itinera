@@ -122,7 +122,7 @@ test('AC92: T3-like data → one working row "Allow journeys up to 2× the faste
 test('AC92 pair: F2 and F3 both failing on every slow flight → one pair row "Allow journeys up to 2× the fastest and connections up to 6 h"', () => {
   const b = t3Brief();
   const r = curate(b, t3Flights({ pairShape: true }), t3Stays());
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const rows = relaxationRows(r.relaxations);
   assert.deepEqual(rows.map((x) => x.try), ['Allow journeys up to 2× the fastest and connections up to 6 h']);
   assert.deepEqual(r.relaxations[0].ids, ['f2_200', 'f3_360']);

@@ -23,7 +23,7 @@
 // run is cut off after ITINERA_RUN_TIMEOUT_MS.
 // ============================================================================
 
-import { runCuration, configWithRelaxations, previewFlights, stayDropsLine } from '../src/curation/engine.js';
+import { runCuration, configWithRelaxations, previewFlights, stayDropsLine, flightDropsLine } from '../src/curation/engine.js';
 import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
 import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../src/curation/multi.js';
@@ -578,6 +578,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     });
     // RESORT-2: which check dropped the stays, one line per run, counts only.
     console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)}${(result.notes as any[]).some((n) => n.code === 'stays_closest') ? ' closest=shown' : ''} plans=${result.plans.length}`);
+    console.log(`[run ${runId}] ${flightDropsLine(result.flights)}${result.closest ? ` closest=${result.only_found ? 'only_found' : 'near'}` : ''}`); // NOPLAN-1
     // Kamal #72: the mix-and-match lists: up to 6 varied good hotels (every searched
     // window) and up to 5 good flights, as plain JSON on the result.
     result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans, brief: styleBrief });
@@ -643,6 +644,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, store: deps.store, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await nearbyDone;
     await done;
+    // NOPLAN-1: closest plans carry the AI's note; when it didn't come, the page's neutral code line stands, and the log says why.
+    if (result.closest) console.log(`[run ${runId}] closest note: ${result.layout && result.layout.closest_note ? 'ai' : `code line (${layoutLog ? (layoutLog as any).reason || 'ai_no_note' : 'layout_off'})`}`);
     // The share link keeps the result with the layout, when one was applied (and the run log its layout line).
     if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {

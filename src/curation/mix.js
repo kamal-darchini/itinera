@@ -143,7 +143,7 @@ export function flightCard(f, ctx) {
     price: fmtMoney(f.total),
     badge: priceBadge(f, ctx),
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
-    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
+    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' && f.f3_mixed_only !== false ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),
     // Kamal round 6: the cabin, one quiet label ("Economy", "Business", the fare brand when the source names one).
     cabin: flightCabinLabel(f, ctx.brief),

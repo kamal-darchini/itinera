@@ -283,11 +283,11 @@ test('every stay fails another check: it is named, the closest are shown and eac
   assert.ok(shown.every((s: any) => s.missed_text.some((t: string) => /^Rated \d\.\d\/10|^No review score$/.test(t))), JSON.stringify(shown[0]?.missed_text));
   assert.ok(shown.every((s: any) => KINDS(s.name).includes('resort')), 'the kind they want first');
   assert.ok(low.lines.some((l) => /passed=0 .*S2=\d+.* closest=shown plans=/.test(l)), 'the drops are counted before anything is set aside');
-  // The same on a city trip: no plan, as before (its own "Try this" rows).
+  // The same on a city trip: NOPLAN-1, the only stays found are shown as plans (and its own "Try this" rows).
   resetStoriesForTests();
   const { plain } = nassauBrief();
   const city = await search(asked(plain), d, KINDS, lowRated);
-  assert.equal(city.result.plans.length, 0);
+  assert.ok(city.result.closest && city.result.only_found && city.result.plans.length > 0);
   assert.equal(city.result.notes.some((x: any) => x.code === 'stays_closest'), false);
 });
 

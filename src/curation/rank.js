@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { fmtMoney, fmtDuration, fmtTime } from './time.js';
-import { isNearMiss } from './options.js';
+import { isNearMiss, usableOffer } from './options.js';
 import { pwFlightSig } from './price-watch.js';
 import { walkLimit, pickableStays, tierCost, hasScore } from './checks.js';
 import { inSpread, styleSpread } from './style.js';
@@ -184,7 +184,9 @@ function flightPool(flights, brief) {
   const list = (flights || []).filter(priced);
   const pass = list.filter(passes);
   if (pass.length) return { pool: pass, closest: false };
-  return { pool: list.filter((f) => isNearMiss(f, brief)), closest: true };
+  const near = list.filter((f) => isNearMiss(f, brief));
+  // NOPLAN-1: no near miss either: the only flights found (each card says what it misses), never an empty step.
+  return { pool: near.length ? near : list.filter(usableOffer), closest: true, only: !near.length };
 }
 
 /** "$118 more than Cheapest · 5 h 00 m faster": the price trade, then the bigger of the time and stops differences. */
@@ -209,8 +211,8 @@ function recFlightReason(rec, cheap, w) {
  */
 export function flightPicks(flights, brief, opts = {}) {
   const w = opts.weights || rankWeights(brief, opts);
-  const { pool, closest } = flightPool(flights, brief);
-  if (!pool.length) return { picks: [], closest, weights: w };
+  const { pool, closest, only = false } = flightPool(flights, brief);
+  if (!pool.length) return { picks: [], closest, only, weights: w };
   const fastestJ = Math.min(...pool.map(journeyOf));
   const sc = (f) => flightScore(f, w, fastestJ);
   // Ties broken by the flight's identity (airline and times), never by the order the source sent.
@@ -239,7 +241,7 @@ export function flightPicks(flights, brief, opts = {}) {
     if (best) add(best, 'Best times');
   }
   for (const c of cards) c.reason = flightReason(c, cheap, fast, w);
-  return { picks: cards, closest, weights: w, score: sc, held: sticky.held, key: flightKey(rec) };
+  return { picks: cards, closest, only, weights: w, score: sc, held: sticky.held, key: flightKey(rec) };
 }
 
 /**

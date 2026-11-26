@@ -207,6 +207,21 @@ const mostFirst = (o) => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].lo
 /** The one log line: "stay checks: looked=8 passed=0 S4=5(Hostels:3,Guesthouses:2) S3=1(Hotels:1)". Types and counts only. */
 export const stayDropsLine = (d) => `stay checks: looked=${d.looked} passed=${d.passed}${mostFirst(d.checks).map(([id, n]) => ` ${id}=${n}${d.types && d.types[id] ? `(${mostFirst(d.types[id]).map(([t, k]) => `${t}:${k}`).join(',')})` : ''}`).join('')}`;
 
+/**
+ * NOPLAN-1: the one log line for flights, counts only: "flight checks: looked=2 passed=0 F1=2 F3=1(too_short:1)".
+ * A flight that fails two checks counts under both; F3 by its cause.
+ */
+export function flightDropsLine(flights) {
+  const checks = {};
+  const causes = {};
+  for (const f of flights || []) for (const id of f.failures || []) {
+    checks[id] = (checks[id] || 0) + 1;
+    if (id === 'F3' && f.f3_cause) causes[f.f3_cause] = (causes[f.f3_cause] || 0) + 1;
+  }
+  const passed = (flights || []).filter((f) => !(f.failures || []).length).length;
+  return `flight checks: looked=${(flights || []).length} passed=${passed}${mostFirst(checks).map(([id, n]) => ` ${id}=${n}${id === 'F3' && Object.keys(causes).length ? `(${mostFirst(causes).map(([c, k]) => `${c}:${k}`).join(',')})` : ''}`).join('')}`;
+}
+
 /** Count each dropped offer under its first failing check (R9). */
 export function countDrops(offers, kind, config, brief) {
   const counts = new Map();
@@ -555,6 +570,8 @@ export function runCuration(input) {
     notes,
     // Decision #65: the plans come closest but none passes every check (the page says so above them).
     closest,
+    // NOPLAN-1: they are the only offers found and miss more than the usual closest set (the AI says so, from their caveats).
+    only_found: closest && plans.some((p) => p.only_found),
     // R20: every plan type not shown and why (empty with 3 plans or none).
     fewer,
     qualified,
@@ -599,7 +616,7 @@ export function runCuration(input) {
     if (!input.skipRelaxations) {
       result.relaxations = findRelaxations(input, result.blocking, state.suspended);
       // R23: no change finds a plan → say what the offers fail, never a silent dead end.
-      if (result.relaxations.length === 0 && result.blocking && !closest) {
+      if (result.relaxations.length === 0 && result.blocking && (!closest || result.only_found)) { // NOPLAN-1: what could help, for the AI's note
         result.dead_end = deadEnd(result.blocking.kind === 'flight' ? state.flights : state.stays, result.blocking.kind, config, brief);
       }
     }

@@ -62,7 +62,7 @@ test('Boston → Osaka: "nonstop only" leaves no plan; allowing 1 stop gives thr
   const { brief, result } = runSample(OSAKA_TEXT);
   assert.deepEqual([brief.travelers.adults, brief.travelers.children], [2, [8, 11]]);
   assert.equal(brief.toggles.nonstop_only.mark, 'read');
-  assert.equal(result.plans.length, 0);
+  assert.ok(result.closest && result.only_found && result.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const relaxed = runSample(OSAKA_TEXT, null, [['toggle:nonstop_only', { on: false }]]).result;
   assert.deepEqual(plansOf(relaxed), [
     ['Lowest price', 'kix-ke', 'kix-shinsaibashi', 4610],

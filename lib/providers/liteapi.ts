@@ -19,7 +19,8 @@
 //     test-only switch ITINERA_ALLOW_UNLINKED_STAYS=true keeps it, marked
 //     `unlinked_test_mode` so its row says "No booking link (test mode)".
 
-import { fetchJson, HttpError } from '../http.ts';
+import { fetchJson, fetchJsonItems, HttpError } from '../http.ts';
+import { heapTight, HEAP_GUARD } from '../mem.ts';
 // @ts-ignore: plain JS module
 import { anchorPoint, gatewayOf } from '../../src/curation/prefs.js';
 import { styleWant, styleRank } from '../../src/curation/style.js';
@@ -260,18 +261,26 @@ export function roomOptions(rates: any, occ: Occ[]): RoomOption[] {
  * fallbacks (b) or (c) above. Logged per stay window.
  */
 export function multiRoomCounts(byHotel: Map<string, any>, occ: Occ[]): { missing: number; fallback: number } {
-  let missing = 0;
-  let fallback = 0;
-  if (occ.length < 2) return { missing, fallback };
-  for (const d of byHotel.values()) {
-    const anyRate = (d.roomTypes || []).some((rt: any) => (rt.rates || []).some(usableRate));
-    if (!anyRate) continue;
-    const opts = roomOptions(d, occ);
-    if (!opts.length) missing += 1;
-    else if (!opts.some((o) => o.via === 'occupancy_number')) fallback += 1;
-  }
-  return { missing, fallback };
+  const n = { missing: 0, fallback: 0 };
+  for (const d of byHotel.values()) { const k = multiRoomState(d, occ); if (k) n[k] += 1; }
+  return n;
 }
+
+/** One hotel's part of multiRoomCounts (MEM-1: counted as each hotel's rates arrive, then the rates are let go). */
+export function multiRoomState(d: any, occ: Occ[]): 'missing' | 'fallback' | null {
+  if (occ.length < 2) return null;
+  if (!(d.roomTypes || []).some((rt: any) => (rt.rates || []).some(usableRate))) return null;
+  const opts = roomOptions(d, occ);
+  if (!opts.length) return 'missing';
+  return opts.some((o) => o.via === 'occupancy_number') ? null : 'fallback';
+}
+
+/**
+ * MEM-1: the guards on reading a rates answer (item by item, lib/json-items.ts). maxBytes: past it the rest of that
+ * answer is not read; maxHotelBytes: one hotel's rates bigger than this are skipped (counted), never parsed; heapFrac:
+ * the heap past this share of its limit stops the read (lib/mem.ts). What was read is always kept. Tests shrink them.
+ */
+export const RATES_LIMITS = { maxBytes: 96 * 1048576, maxHotelBytes: 8 * 1048576, heapFrac: HEAP_GUARD };
 
 /** One hotel's rates → up to two raw stays: the cheapest option, and the cheapest refundable one. */
 // hotelTz: the hotel's IANA zone (the city's airport zone; LiteAPI's content gives none),
@@ -394,10 +403,10 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // error is not retried (it would fail the same way).
     const windowStarted = Date.now();
     const windowBudgetMs = 2 * ctx.timeoutMs;
-    const call = async (url: string, init: any, what: string) => {
+    const call = async <T = any>(url: string, init: any, what: string, read: (ms: number) => Promise<T> = (ms) => fetchJson(ctx.fetch, url, init, ms)): Promise<T> => {
       await ask();
       try {
-        return await fetchJson(ctx.fetch, url, init, ctx.timeoutMs);
+        return await read(ctx.timeoutMs);
       } catch (e: any) {
         const busy = e instanceof HttpError && e.status === 429;
         const pause = busy ? LITEAPI_BUSY_PAUSE_MS : 0;
@@ -407,14 +416,14 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
         if (pause) await new Promise((r) => setTimeout(r, pause));
         await ask();
         try {
-          return await fetchJson(ctx.fetch, url, init, Math.min(ctx.timeoutMs, left));
+          return await read(Math.min(ctx.timeoutMs, left));
         } catch (e2: any) {
           if (e2 instanceof HttpError && e2.status === 0) throw new Error(`LiteAPI timed out twice (${what})`);
           throw e2;
         }
       }
     };
-    const report = () => ctx.onStats?.(stats);
+    const report = () => { ctx.onStats?.(stats); ctx.tally?.(stats); };
     const usable = (body: any) => (body?.data || []).filter((h: any) => Number.isFinite(h.latitude) && Number.isFinite(h.longitude));
 
     // 1. Hotels within 4 km of the anchor (radius in meters; S1 allows ≤ 30 min, so 4 km covers every stay that could pass).
@@ -492,45 +501,69 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // searches made the LiteAPI sandbox fail, #66; SPEED-1: a run keeps at most
     // ITINERA_STAYS_CONCURRENCY windows in flight, so at most that many calls). Every batch goes through the cost
     // guard; if the daily cap refuses a later batch, the batches already priced are kept.
-    const byHotel = new Map<string, any>();
     // Roadmap #20: the hotel's zone, from the city's airport (fixtures/airports.json `tz`).
     // RESORT-2: the gateway airport is for the flights; of the hotels it only gives the transfer estimate (and the zone the stays share).
     const gate = gatewayOf(brief);
     const gateway = areas ? (gate && ctx.data.airports && ctx.data.airports[gate.airport]) || gate || (ctx.data.airports && ctx.data.airports[city.airport]) || null : null;
     const hotelTz: string | null = (gate && gate.tz) || (city.airport && ctx.data.airports && ctx.data.airports[city.airport] && ctx.data.airports[city.airport].tz) || null;
+    // MEM-1: each hotel's rates are mapped to its (at most 2) stays as they arrive and then let go: the answers are
+    // read item by item (lib/json-items.ts), never held whole, so a big answer can't exhaust the heap (rev 00232–00241
+    // died parsing them). Same stays as before: the same rates reach mapLiteapiHotel, one hotel at a time.
+    const occ = liteapiOccupancies(brief);
+    const byId = new Map<string, any>(hotels.map((h) => [h.id, h]));
+    const staysOf = new Map<string, RawStay[]>();
+    const mr = { missing: 0, fallback: 0 };
+    let rateBytes = 0;
+    const take = (d: any) => {
+      const h = d && byId.get(d.hotelId);
+      if (!h || staysOf.has(d.hotelId)) return; // each hotel once (a retried answer repeats the first ones)
+      stats.rate_entries += (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0);
+      const k = multiRoomState(d, occ);
+      if (k) mr[k] += 1;
+      staysOf.set(d.hotelId, mapLiteapiHotel(h, d, brief, win, anchor, ctx.now, bookingUrl, allowUnlinked, hotelTz, areas, gateway));
+    };
+    const limits = { maxBytes: RATES_LIMITS.maxBytes, maxItemBytes: RATES_LIMITS.maxHotelBytes, stop: () => heapTight(RATES_LIMITS.heapFrac) };
     for (let i = 0; i < hotels.length; i += batch) {
-      let rates;
+      let got;
+      const url = `${BASE}/hotels/rates`;
+      const init = {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          hotelIds: hotels.slice(i, i + batch).map((h) => h.id),
+          occupancies: occ, // R26: one per room, ceil(adults ÷ 2) rooms
+          currency: 'USD',
+          guestNationality: 'US',
+          checkin: win.check_in,
+          checkout: win.check_out,
+          timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
+        }),
+      };
       try {
-        rates = await call(`${BASE}/hotels/rates`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            hotelIds: hotels.slice(i, i + batch).map((h) => h.id),
-            occupancies: liteapiOccupancies(brief), // R26: one per room, ceil(adults ÷ 2) rooms
-            currency: 'USD',
-            guestNationality: 'US',
-            checkin: win.check_in,
-            checkout: win.check_out,
-            timeout: Math.floor(ctx.timeoutMs / 1000) - 1,
-          }),
-        }, 'rates');
-      } catch (e) {
+        got = await call(url, init, 'rates', (ms) => fetchJsonItems(ctx.fetch, url, init, ms, 'data', take, limits));
+      } catch (e: any) {
         if (i > 0 && e instanceof BudgetRefused) { stats.rates_capped = true; break; }
+        // MEM-1: a slow answer (timed out, after its one retry) keeps the hotels already priced, when there are any.
+        const slow = (e instanceof HttpError && e.status === 0) || /timed out twice/.test(String(e?.message || ''));
+        if (slow && staysOf.size) { stats.rates_cut = 'time'; console.warn(`LiteAPI rates ${win.check_in}→${win.check_out}: a rates answer timed out; kept the ${staysOf.size} hotels already priced`); break; }
         throw e;
       }
       stats.rate_calls = (stats.rate_calls || 0) + 1;
-      for (const d of rates?.data || []) if (!byHotel.has(d.hotelId)) byHotel.set(d.hotelId, d);
+      rateBytes += got.bytes;
+      if (got.skipped) stats.rates_skipped = (stats.rates_skipped || 0) + got.skipped;
+      if (got.cut) {
+        // Keep what was read and finish the search; the later batches are not asked for (the heap or the answer is at its limit).
+        stats.rates_cut = got.cut;
+        console.warn(`LiteAPI rates ${win.check_in}→${win.check_out}: answer cut (${got.cut}) after ${got.items} hotels, ${Math.round(got.bytes / 1048576)} MB; kept what was read`);
+        break;
+      }
     }
-    stats.rate_hotels = byHotel.size;
-    stats.rate_entries = [...byHotel.values()].reduce((n, d: any) => n + (d.roomTypes || []).reduce((m: number, rt: any) => m + (rt.rates || []).length, 0), 0);
-    const stays = hotels.flatMap((h) => (byHotel.has(h.id) ? mapLiteapiHotel(h, byHotel.get(h.id), brief, win, anchor, ctx.now, bookingUrl, allowUnlinked, hotelTz, areas, gateway) : []));
+    if (rateBytes) stats.rates_mb = Math.round(rateBytes / 104857.6) / 10;
+    stats.rate_hotels = staysOf.size;
+    const stays = hotels.flatMap((h) => staysOf.get(h.id) || []);
     stats.stays = stays.length;
     // L7-T3: several rooms never fail silently: count hotels with rates but none for all the rooms.
-    const occ = liteapiOccupancies(brief);
-    if (occ.length > 1) {
-      const mr = multiRoomCounts(byHotel, occ);
-      Object.assign(stats, { rooms: occ.length, multi_room_missing: mr.missing, multi_room_fallback: mr.fallback });
-    }
+    if (occ.length > 1) Object.assign(stats, { rooms: occ.length, multi_room_missing: mr.missing, multi_room_fallback: mr.fallback });
     report();
     return stays;
   },

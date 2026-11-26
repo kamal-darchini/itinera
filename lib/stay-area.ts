@@ -49,6 +49,8 @@ export function buildAreaRequest(words: string, city: any, areas: string[], s: S
   };
 }
 
+/** MEM-1: the stay areas read in this process, at most SEEN_MAX (each is a few hundred bytes). */
+const SEEN_MAX = 500;
 const seen = new Map<string, any>();
 export function resetAreasForTests() { seen.clear(); }
 
@@ -81,6 +83,7 @@ export async function resolveStayArea(words: string, cityKey: string, deps: Area
   try { raw = text ? JSON.parse(text.text) : null; } catch { raw = null; }
   const area = raw && raw.found === true ? checkStayArea({ ...raw, said: w, source: 'claude' }, deps.places, cityKey) : null;
   seen.set(key, area);
+  if (seen.size > SEEN_MAX) seen.delete(seen.keys().next().value!); // MEM-1: bounded (oldest out first)
   console.log(llmLogLine('stay_area', cityKey, Date.now() - started, tokensOf(u), usd, area ? 'ok' : raw ? 'not_found' : 'invalid_output'));
   return { area, usd: Math.round(usd * 1e6) / 1e6, ...(area ? {} : { reason: raw ? 'not_found' : 'invalid_output' }) };
 }

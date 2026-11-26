@@ -1,8 +1,10 @@
 // JSON over HTTP with a hard timeout. The fetch function is injected so tests
 // replay recorded responses and never touch the network.
 
+import { readItems, itemsOf, type ItemsRead, type ItemsLimits } from './json-items.ts';
+
 export type HeadersLike = { get(name: string): string | null };
-export type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: number; headers?: HeadersLike; json(): Promise<any>; text(): Promise<string> }>;
+export type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: number; headers?: HeadersLike; json(): Promise<any>; text(): Promise<string>; body?: ReadableStream<Uint8Array> | null }>;
 
 /**
  * HF-403: facts about a failed response that say where it came from, for the server log: its content type,
@@ -112,6 +114,31 @@ export async function fetchJson(fetchFn: FetchLike, url: string, init: any, time
     return await res.json();
   } catch (e: any) {
     if (e && e.name === 'AbortError') throw new HttpError(`timeout after ${timeoutMs} ms (${new URL(url).host})`, 0);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * MEM-1: fetchJson for a big answer whose `key` array is read element by element as it arrives (lib/json-items.ts):
+ * `onItem` gets each element and keeps what it needs, so the whole answer is never in memory. Same timeout (it
+ * covers the body too), same errors. A stub with only json() is read the same way from its parsed body.
+ */
+export async function fetchJsonItems(fetchFn: FetchLike, url: string, init: any, timeoutMs: number, key: string, onItem: (v: any) => void, lim: ItemsLimits = {}): Promise<ItemsRead & { streamed: boolean }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(url, { ...init, signal: ctrl.signal });
+    if (!res.ok) {
+      const { detail, info } = await readError(res);
+      throw new HttpError(`HTTP ${res.status} from ${new URL(url).host}`, res.status, detail, info);
+    }
+    const body = res.body;
+    if (body && typeof (body as any).getReader === 'function') return { ...(await readItems(body, key, onItem, lim)), streamed: true };
+    return { ...itemsOf(await res.json(), key, onItem, lim), streamed: false };
+  } catch (e: any) {
+    if (e && (e.name === 'AbortError' || ctrl.signal.aborted)) throw new HttpError(`timeout after ${timeoutMs} ms (${new URL(url).host})`, 0);
     throw e;
   } finally {
     clearTimeout(timer);

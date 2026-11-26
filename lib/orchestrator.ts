@@ -56,6 +56,8 @@ import { recheckMissing, recheckMayAdd, withRecheckLinks } from './flight-rechec
 import { limiter } from './concurrency.ts';
 import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './versions.ts';
 import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
+import { memWatch } from './mem.ts';
+import { runHome } from './run-alive.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -356,11 +358,23 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const meter = meterBudget(budget);
   const intake = await linkedIntake(store, opts.intakeId);
   store = withRunCost(deps.store, meter, intake, () => now() - started);
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...versionFields(opts), ...runLogStart(rl, config, brief, opts.relaxations, intake) });
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...runHome(), ...cacheLog, ...versionFields(opts), ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   try { opts.onRun?.(runId); } catch { /* the stream is only told; the run goes on */ }
+  // MEM-1: one memory line per search: the heap's peak, and what the stay windows read (counts only, no trip details).
+  const mw = memWatch();
+  const tally = { windows: 0, hotels: 0, rate_entries: 0, stays: 0, rates_mb: 0, cut: 0 };
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall, hotelsPerSearch: settings.limits.hotelsPerSearch } as any,
+    tally: (st) => {
+      tally.windows += 1; tally.hotels += st.rate_hotels; tally.rate_entries += st.rate_entries; tally.stays += st.stays;
+      tally.rates_mb += st.rates_mb || 0; if (st.rates_cut) tally.cut += 1;
+      mw.mark();
+    },
+  };
+  const memLine = () => {
+    const m = mw.done();
+    console.log(`[run ${runId}] memory: peak_heap_mb=${m.peak_heap_mb} heap_mb=${m.heap_mb} heap_limit_mb=${m.heap_limit_mb} rss_mb=${m.rss_mb} windows=${tally.windows} rate_hotels=${tally.hotels} rate_entries=${tally.rate_entries} rates_mb=${Math.round(tally.rates_mb * 10) / 10} stays=${tally.stays}${tally.cut ? ` rates_cut=${tally.cut}` : ''} ms=${now() - started}`);
   };
 
   // Loop 10 (R68): the trip's own limits and the thresholds this run uses, for later evaluation (RL log, #54).
@@ -387,7 +401,9 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   // Approved item 6: the Flights step's arrangement, started once the flights are judged.
   let earlyArr: EarlyArrange | null = null;
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks });
+  if (isMultiCity(brief)) {
+    try { return await runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks }); } finally { memLine(); }
+  }
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -510,7 +526,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const stayCache = new Map<string, any[]>();
     // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
     const windowStats: any[] = [];
-    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0} pool=${st.pool ?? '-'} rate_calls=${st.rate_calls ?? '-'}${st.rates_capped ? ' rates_capped' : ''}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0} pool=${st.pool ?? '-'} rate_calls=${st.rate_calls ?? '-'}${st.rates_capped ? ' rates_capped' : ''}${st.rates_mb ? ` rates_mb=${st.rates_mb}` : ''}${st.rates_cut ? ` rates_cut=${st.rates_cut}` : ''}${st.rates_skipped ? ` rates_skipped=${st.rates_skipped}` : ''}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => {
@@ -651,6 +667,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
+  } finally {
+    memLine();
   }
 }
 

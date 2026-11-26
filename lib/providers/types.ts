@@ -18,6 +18,8 @@ export type SourceContext = {
   data: { places: any; airports: any; offers: any; hotelsPerCall?: number; hotelsPerSearch?: number };
   /** Sources report what they got (per stay window) so a run never ends with an unexplained 0. */
   onStats?: (stats: StayStats) => void;
+  /** MEM-1: the run's own tally of every window's stats (kept through the ctx copies a run makes), for its memory line. */
+  tally?: (stats: StayStats) => void;
 };
 
 /** What a stay search got back for one window: logged and saved in the run trace. */
@@ -40,6 +42,9 @@ export type StayStats = {
   multi_room_fallback?: number; // L7-T3: hotels kept by matching rooms without occupancyNumber
   areas?: number; radius_m?: number; // HOTEL-1: the hotel list's radius around the stay area (4 km around the centre by default)
   area_empty?: boolean; // HOTEL-1: the source listed no hotel in the area the traveler asked for
+  rates_mb?: number; // MEM-1: the rates answers' size, read item by item (never held whole)
+  rates_cut?: 'bytes' | 'memory' | 'time'; // MEM-1: a rates answer stopped early (too big, the heap past its guard, or too slow); what was read is kept
+  rates_skipped?: number; // MEM-1: hotels whose own rates were too big to read (or unreadable)
 };
 
 export interface FlightSource {

@@ -14,8 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { onePageTestStart } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
-import { runCuration, previewFlights } from '../src/curation/engine.js';
-import { firstFlights } from '../src/curation/rank.js';
+import { runCuration } from '../src/curation/engine.js';
 import { searchSample } from '../src/search/sample-adapter.js';
 import { checkContrast } from '../scripts/contrast.mjs';
 import { normStep, drawStep, flightTest, stepSchema } from '../src/curation/arrange.js';
@@ -109,16 +108,14 @@ const fadedIn = (log, el) => log.some((a) => a.el === el && a.frames[0].opacity 
 function sampleRun(brief) {
   const found = searchSample(brief, offers, airports, NOW);
   const result = runCuration({ brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config, airports, now: NOW });
-  const early = firstFlights(previewFlights({ brief, config, airports, now: NOW, flights: found.flights }), brief, config);
-  return { result, early };
+  return { result };
 }
 async function searching(x) {
   send(TRIP);
   await until(() => x.searches.length === 1, 'the search');
   const c = x.ctl();
   const run = sampleRun(c.brief);
-  c.opts.onFlights({ type: 'flights', part: 'trip', ...run.early });
-  await until(() => document.querySelector('#sec-early [data-ref]'), 'the first flights');
+  await until(() => state() === 'searching', 'the progress'); // COPY-2: no flight card before the plans
   return { c, run };
 }
 
@@ -142,8 +139,7 @@ test('First search: the plans land where the progress was in one fade from 0; wi
   try {
     const { c, run } = await searching(x);
     const anim = spyAnimations();
-    // The first flights peek at the bottom of an unscrolled window (live: the hold scrolled the first view 317 px).
-    const lay = withLayout([['#sec-early [data-ref]', 770], ['#sec-plans [data-ref]', 560]]);
+    const lay = withLayout([['#sec-plans [data-ref]', 560]]);
     try {
       window.scrollY = 0;
       c.resolve({ result: run.result, sample: true, now: NOW, runId: RUN });
@@ -153,29 +149,13 @@ test('First search: the plans land where the progress was in one fade from 0; wi
       assert.equal(window.scrollY, 0, 'the steps from their top');
       for (const id of ['opProg', 'opSecs']) assert.ok(fadedIn(anim.log, document.getElementById(id)), `${id} fades in at its new place`);
       assert.ok(fadedIn(anim.log, document.querySelector('.opfoot')), 'the footer too');
+      assert.equal(document.querySelectorAll('#sec-early, .opstill').length, 0, 'COPY-2: no first flights to give way');
     } finally { lay.restore(); }
     anim.restore();
   } finally { x.dom.restore(); }
 });
 
-test('First search: scrolled down to the first flights, the card being read is held in place and the rest re-forms around it in the same fade', async () => {
-  const x = start('#/');
-  try {
-    const { c, run } = await searching(x);
-    const ref = [...document.querySelectorAll('#sec-early [data-ref]')].map((e) => e.dataset.ref).find((r) => run.result.flights.some((f) => `flight:${f.id}` === r));
-    const anim = spyAnimations();
-    const lay = withLayout([[`#sec-early [data-ref="${ref}"]`, 600], [`#sec-plans [data-ref="${ref}"]`, 750]]);
-    try {
-      window.scrollY = 400;
-      c.resolve({ result: run.result, sample: true, now: NOW, runId: RUN });
-      await until(() => state() === 'results', 'the plans');
-      assert.deepEqual(lay.scrolls, [{ by: 150 }], 'held');
-      assert.ok(fadedIn(anim.log, document.getElementById('opSecs')));
-    } finally { lay.restore(); anim.restore(); }
-  } finally { x.dom.restore(); }
-});
-
-test('First search: while the search runs the footer waits a window below the first flights (it is never pushed as the next leg lands)', () => {
+test('First search: while the search runs the footer waits a window below the progress (it is never pushed as the search goes on)', () => {
   assert.ok(css.includes('.op[data-state="searching"] #opSecs{min-height:100vh}'));
 });
 
@@ -277,7 +257,7 @@ test('#99: no arrangement makes a card bigger or slimmer: any size the AI, the s
 function oneSize() {
   const cls = (el) => String(el.className || '').split(/\s+/).filter(Boolean);
   const groupsOk = [...document.querySelectorAll('#mixWrap .mgroup')].every((g) => cls(g).every((c) => c === 'mgroup' || c === 'mgfolded'));
-  const cardsOk = [...document.querySelectorAll('#mixWrap .mcard')].every((c) => cls(c).every((k) => ['mcard', 'fcard', 'hcard', 'sel', 'off', 'mfeat', 'opstill'].includes(k)));
+  const cardsOk = [...document.querySelectorAll('#mixWrap .mcard')].every((c) => cls(c).every((k) => ['mcard', 'fcard', 'hcard', 'sel', 'off', 'mfeat'].includes(k)));
   return groupsOk && cardsOk;
 }
 const BIG = (scope) => ({ group_by: 'none', groups: [{ title: 'First', basis: 'any', cards: [], fold: false, size: 'big' }, { title: 'Rest', basis: 'pick', cards: [], fold: true, size: 'compact' }], featured: [], rest: 'show', scope });

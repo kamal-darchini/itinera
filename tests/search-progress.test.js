@@ -44,7 +44,7 @@ function sampleRun(brief, cfg = config) {
 
 /**
  * The local backend (sample data, runs kept in the tab) with a search the test drives: each search
- * waits; `ctl()` gives its onProgress, onFlights and how to end it. ask(): the model's plan_trip for the
+ * waits; `ctl()` gives its onProgress, its options and how to end it. ask(): the model's plan_trip for the
  * first words, then the script.
  */
 function backend(script = () => ({ text: 'Noted.' }), o = {}) {
@@ -231,43 +231,41 @@ test('Stubbed stream events → one progress turn, one line per stage, updated i
     const before = JSON.stringify(turns());
     // Nothing after the run ends: a late event from the same search changes nothing in the chat.
     c.onProgress({ step: 'stays', status: 'running' });
-    c.opts.onFlights({ type: 'flights', part: 'trip', looked: 1, passed: 1, closest: false, picks: [] });
     assert.equal(JSON.stringify(turns()), before);
-    assert.equal(document.getElementById('sec-early'), null);
   } finally { dom.restore(); }
 });
 
-test('First results: the flights that fit show on the page as they land (read-only, the step\'s own cards), marked as still checking hotels; the Flights step replaces them', async () => {
-  const { dom, S, searches, ctl } = start('#/');
+/** Every flight card on the page (the Flights step's own, or any other drawn from a flight). */
+const flightCards = () => [...document.querySelectorAll('#op [data-ref^="flight:"], #op .fcard')];
+
+test('COPY-2: no flight card before the search is complete; the progress keeps its counts; the Flights step comes with its Choose buttons', async () => {
+  const { dom, searches, ctl } = start('#/');
   try {
     send(TRIP);
     await until(() => searches.length === 1, 'the search');
     const c = ctl();
     const { result, early } = sampleRun(c.brief, c.opts.config);
-    assert.equal(document.getElementById('sec-early'), null, 'nothing before there are flights');
+    assert.ok(early.picks.length, 'the server would have first flights');
+    assert.equal(c.opts.onFlights, undefined, 'the page does not listen for first flights');
     c.onProgress({ step: 'flights', status: 'done', looked: early.looked, passed: early.passed });
-    c.opts.onFlights({ type: 'flights', run_id: RUN, part: 'trip', ...early });
-    const sec = document.getElementById('sec-early');
-    assert.ok(sec, 'the first results');
-    assert.match(sec.textContent, /Flights found so far/);
-    assert.match(sec.textContent, new RegExp(`Still checking hotels near ${S.brief.anchor.value}\\. You can choose once they're in\\.`));
-    const cards = [...sec.querySelectorAll('.mcard')];
-    assert.equal(cards.length, early.picks.length);
-    early.picks.forEach((p, i) => assert.equal(cards[i].getAttribute('data-ref'), `flight:${p.offer.id}`));
-    assert.match(cards[0].textContent, /Recommended/, 'the step\'s own labels');
-    assert.equal(countControls(sec).count, 0, 'read-only: nothing to choose before the plans');
-    assert.equal(countControls(document.getElementById('opSecs')).count, 0, 'the searching page keeps its controls: mark, composer, Stop, Home');
+    c.onProgress({ step: 'stays', status: 'running' });
+    await tick(20);
+    assert.equal(state(), 'searching');
+    assert.equal(flightCards().length, 0, 'no flight card while the search runs');
+    assert.doesNotMatch(document.getElementById('op').textContent, /Flights found so far|Still checking hotels/);
+    assert.equal(document.getElementById('sec-early'), null);
     assert.equal(document.getElementById('sec-plans'), null, 'no plans yet');
+    assert.equal(line('flights').text, `Found ${early.looked} flights; ${early.passed} fit your trip.`, 'the chat keeps the count');
     c.resolve({ result, sample: true, now: NOW, runId: RUN });
     await until(() => state() === 'results', 'results');
-    assert.equal(document.getElementById('sec-early'), null, 'they make way for the step');
     const step = document.querySelector('#mixWrap .mflights');
     assert.ok(step, 'the Flights step');
-    for (const p of early.picks) assert.ok(step.querySelector(`[data-ref="flight:${p.offer.id}"]`), `${p.offer.id} is on the step too`);
+    assert.ok(step.querySelectorAll('[data-ref^="flight:"]').length > 0, 'its cards');
+    assert.match(step.textContent, /Choose/, 'each with its choice');
   } finally { dom.restore(); }
 });
 
-test('First results, 2 cities: each leg\'s flights as it lands, under its own head', async () => {
+test('COPY-2, 2 cities: no flight card as the legs land; the chat\'s line for the legs still runs', async () => {
   // A 2-city trip with nothing left to settle, kept in the tab (a reload): the search starts by itself.
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', places, TODAY, { multiCity: true });
   b = { ...setBriefField(setBriefField(b, 'city_nights', [4, 3], places), 'between', 'flight', places), questions: [] };
@@ -276,43 +274,31 @@ test('First results, 2 cities: each leg\'s flights as it lands, under its own he
   try {
     await until(() => searches.length === 1, 'the 2-city search');
     const c = ctl();
-    const { result } = sampleRun(runSample(LISBON_TEXT, LISBON_DATES).brief, c.opts.config);
-    c.opts.onFlights({ type: 'flights', part: 'leg:out', looked: 9, passed: 4, closest: false, picks: [{ offer: result.flights[0], labels: ['Recommended'], reason: '' }] });
-    const sec = document.getElementById('sec-early');
-    assert.ok(sec && /Flight to Lisbon/.test(sec.textContent));
-    assert.match(sec.textContent, /Still checking hotels in Lisbon and Porto/);
-    assert.equal(sec.querySelectorAll('.opearlyleg').length, 1);
-    c.opts.onFlights({ type: 'flights', part: 'leg:between', looked: 4, passed: 2, closest: false, picks: [{ offer: result.flights[1], labels: ['Cheapest'], reason: '' }] });
-    assert.equal(document.querySelectorAll('#sec-early .opearlyleg').length, 2, 'the next leg joins in place');
-    assert.match(document.getElementById('sec-early').textContent, /Flight to Porto/);
-    // The chat's line for the legs, from the same rows the page's steps draw.
+    assert.equal(c.opts.onFlights, undefined);
     c.onProgress({ step: 'part', part: 'leg:out', status: 'done', looked: 9, passed: 4 });
     c.onProgress({ step: 'flights', status: 'running' });
     c.onProgress({ step: 'part', part: 'leg:between', status: 'running' });
     assert.equal(line('flights').text, 'Looking at flights from Lisbon to Porto…');
+    assert.equal(flightCards().length, 0, 'no flight card before the plans');
+    assert.equal(document.getElementById('sec-early'), null);
   } finally { dom.restore(); }
 });
 
-test('Stop: the working lines go, the finished ones stay, "Stopped" follows; the first results go; later events are ignored', async () => {
+test('Stop: the working lines go, the finished ones stay, "Stopped" follows; later events are ignored', async () => {
   const { dom, searches, ctl } = start('#/');
   try {
     send(TRIP);
     await until(() => searches.length === 1, 'the search');
     const c = ctl();
-    const { early } = sampleRun(c.brief, c.opts.config);
     c.onProgress({ step: 'flights', status: 'done', looked: 12, passed: 5 });
-    c.opts.onFlights({ type: 'flights', part: 'trip', ...early });
     c.onProgress({ step: 'stays', status: 'running' });
     click(document.getElementById('stop'));
     assert.equal(state(), 'asking');
-    assert.equal(document.getElementById('sec-early'), null);
     assert.match(lastTurn(), /Found 12 flights; 5 fit your trip\. Stopped\. Nothing was booked or charged\./);
     assert.doesNotMatch(turns().join(' '), /Checking hotels|Searching now/);
     const before = JSON.stringify(turns());
     c.onProgress({ step: 'stays', status: 'done', looked: 3, passed: 1 });
-    c.opts.onFlights({ type: 'flights', part: 'trip', ...early });
     assert.equal(JSON.stringify(turns()), before);
-    assert.equal(document.getElementById('sec-early'), null);
   } finally { dom.restore(); }
 });
 

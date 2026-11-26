@@ -23,6 +23,7 @@ import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
 import { writePrefs } from '../prefs.ts';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
+import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFactPlace } from '../../src/curation/card-facts.js';
 import { readStayStyle, styleArea } from '../stay-style.ts';
 import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
@@ -62,7 +63,7 @@ export type AskAction =
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
   | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string }
   // Approved item 6: a card grid arranged as the traveler asked (checked here and again on the page), or the plan's parts.
-  | { type: 'arrange'; what: string; scope: string; arrange?: any; reset?: boolean; plan?: { move: string; before: string; fold: string[]; unfold: string[] } }
+  | { type: 'arrange'; what: string; scope: string; arrange?: any; reset?: boolean; plan?: { move: string; before: string; fold: string[]; unfold: string[] }; card_facts?: { keys: string[]; place: any } }
   // Compare plans (#97): versions of the trip. add (after the typed yes: run_search) searches each version's brief;
   // board, close, choose and remove only change what the page shows (free).
   | { type: 'versions'; what: string; do: 'add' | 'board' | 'close' | 'choose' | 'remove'; version?: string; rows?: string[]; add?: VersionAdd[]; proposal_id?: string }
@@ -1245,11 +1246,41 @@ function showTool(c: ToolCtx, input: any): ToolOut {
  * Checked here against the results (the grid exists, its basis and cards fit: src/curation/arrange.js, the same
  * code the page draws with, and checks again), then the page draws it. View only: no data, price or pick changes.
  */
-function arrangeTool(c: ToolCtx, input: any): ToolOut {
+/**
+ * HOTEL-2 (decision 116): "show breakfast and distance to the beach on cards": the facts every hotel card shows (max 4).
+ * A place they name is the city's own area when it is one (free), else placed by one short Haiku call and checked like a
+ * stay area (lib/stay-area.ts: within 30 km of the city's centre). The page draws it and saves it for them (prefs).
+ */
+async function cardFactsTool(c: ToolCtx, input: any, scope: string): Promise<ToolOut> {
+  const label = TOOL_LABELS.arrange;
+  if (!/^hotels-[a-z0-9_]+$/.test(scope)) return err('Card facts are for a hotel step: use its scope (hotels-<city>).', label);
+  const keys = cleanFactKeys(input.card_facts);
+  if (!keys.length) return err(`Name the facts to show (up to ${CARD_FACTS_MAX}): ${CARD_FACT_KEYS.join(', ')}.`, label);
+  const city = scope.replace(/^hotels-/, '');
+  const words = typeof input.card_place === 'string' ? input.card_place.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  let place: any = null;
+  if (keys.includes('place') && words) {
+    const own = findArea(c.data.places, city, words);
+    if (own) place = cleanFactPlace({ ...own, city });
+    else if (c.settings && c.budget && c.fetch) {
+      const r = await resolveStayArea(words, city, { settings: c.settings, budget: c.budget, fetch: c.fetch, places: c.data.places });
+      if (r.usd) c.log.push({ name: 'card_place', ok: Boolean(r.area), paid: 'anthropic' });
+      if (r.area) place = cleanFactPlace({ name: r.area.name, lat: r.area.lat, lng: r.area.lng, city });
+    }
+    if (!place) return err(`We can't place "${words}" in ${cityOf(c, city)}. Say so plainly, and ask which part of town or landmark they mean.`, label);
+  }
+  const names = keys.map((k) => (k === 'place' ? `distance to ${place ? place.name : 'where you stay near'}` : CARD_FACT_NAMES[k as keyof typeof CARD_FACT_NAMES].toLowerCase()));
+  const what = `Hotel cards now show ${names.join(', ')}`;
+  c.actions.push({ type: 'arrange', what, scope, card_facts: { keys, place } });
+  return { label, content: { applied: true, done: what, note: 'Shown on every hotel card now and kept for next time (free). A hotel that does not say reads "not stated". Say it in one sentence.' } };
+}
+
+async function arrangeTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.arrange;
   const a = c.arrangement;
   if (!a || !c.result) return err('There are no results on the page to arrange yet.', label);
   const scope = String(input.scope || '').trim();
+  if (Array.isArray(input.card_facts) && input.card_facts.length) return cardFactsTool(c, input, scope);
   const s = (v: any) => (typeof v === 'string' ? v.trim() : '');
   const list = (v: any) => (Array.isArray(v) ? v.map(s).filter(Boolean).slice(0, 6) : []);
   if (scope === 'plan') {
@@ -1689,7 +1720,7 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'go_to') out = await goTo(c, inp);
     else if (name === 'plan_trip') out = await planTrip(c, inp);
     else if (name === 'act') out = await actTool(c, inp);
-    else if (name === 'arrange') out = arrangeTool(c, inp);
+    else if (name === 'arrange') out = await arrangeTool(c, inp);
     else if (name === 'versions') out = await versionsTool(c, inp);
     else if (name === 'cabin_fares') out = await cabinFaresTool(c, inp);
     else if (name === 'discover') out = await discoverTool(c, inp);

@@ -2609,3 +2609,33 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
   .op .mgrid .fvarr{order:1}
   .op .mgrid .fvmid{order:2;flex:1 0 100%;min-width:0;padding-bottom:var(--s-4)}
 }
+
+/* HOTEL-2 (decision 116): a card's photos in one fixed frame (a strip that snaps one photo at a time), its arrows and
+   count over the photo; the tab's lead line; the facts the traveler chose; the quiet "Show on cards" control. */
+.hctrk{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.hctrk::-webkit-scrollbar{display:none}
+.hctrk > .pimg{flex:0 0 100%;min-width:100%;scroll-snap-align:start;scroll-snap-stop:always}
+.hcnav{display:none;position:absolute;top:0;left:0;right:0;aspect-ratio:16 / 9;pointer-events:none;z-index:1}
+@media (min-width:40.0625rem){.op .mhotels .hcnav{display:block}}
+.pdph{display:block}
+.pdfig{position:relative}
+.pdfig .hcnav{display:block;aspect-ratio:3 / 2}
+.hcbtn{pointer-events:auto;position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:var(--chip);color:var(--chip-ink);font-size:var(--fs-title);line-height:1;cursor:pointer;clip-path:circle(0);transition:clip-path var(--dur-hover) var(--ease);filter:drop-shadow(0 0 .5px var(--chip-edge)) drop-shadow(0 1px 2px var(--chip-shade))}
+.hcprev{left:var(--s-2)}
+.hcnext{right:var(--s-2)}
+.hcard:hover .hcbtn,.pdfig:hover .hcbtn,.hcnav:focus-within .hcbtn,.hcbtn:focus-visible{clip-path:circle(50%)}
+.hcbtn:disabled{visibility:hidden}
+.hccount{position:absolute;right:var(--s-2);bottom:var(--s-2);padding:0 var(--s-2);border-radius:var(--r-pill);background:var(--chip);color:var(--chip-ink);font-size:var(--fs-micro);line-height:1.6;filter:drop-shadow(0 0 .5px var(--chip-edge))}
+@media (hover:none){.hcbtn{clip-path:none}}
+.hlead{min-height:1.45em}
+.hlead .strong{font-weight:600}
+.hfmiss > span:last-child{color:var(--ash)}
+.hctl{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-3) 0 0}
+.hctl .hmseg{margin:0}
+.hcf{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.hcfbtn{font-size:var(--fs-meta)}
+.hcfp{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-2) 0 0;padding:var(--s-3) var(--s-4);border:1px solid var(--mist);border-radius:var(--r-m);font-size:var(--fs-meta)}
+.hcfp legend{flex-basis:100%;padding:0 var(--s-1)}
+.hcfo{display:inline-flex;align-items:center;gap:var(--s-1)}
+.hcfo label{display:inline-flex;align-items:center;gap:var(--s-1);cursor:pointer}
+.hcfsel{font:inherit;padding:0 var(--s-1);border-radius:var(--r-s)}

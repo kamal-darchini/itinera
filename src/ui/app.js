@@ -17,8 +17,8 @@
 // (Designer loop-1 §3.2), and the answer to its last question starts the search.
 
 import { parseTrip, setBriefField, weekQuestion, unsupportedText, CABINS, CABIN_LABELS, briefGuesses, tripNeedsCheck, checkedBagsSwitch, isMultiCity, betweenOptions, finishBrief, multiCityDates, splitOptions, answerAiQuestion } from '../intake/parse.js';
-import { styleWant, styleFirm, styleSpread, styleChipText, styleMenu, stylePlural } from '../curation/style.js';
-import { prefChips, prefMenuItems, anchorPoint, reasonText, stayAreaText } from '../curation/prefs.js';
+import { styleWant, styleFirm, styleSpread, styleChipText, styleMenu, stylePlural, kindsText } from '../curation/style.js';
+import { prefChips, prefMenuItems, anchorPoint, reasonText, stayAreaText, cityAreas } from '../curation/prefs.js';
 import { swapOptions, swapPart } from '../curation/pick.js';
 import { dateWindow, panelNights, weekOptions, weeksHeader, calendarTap, calendarEnd, calendarStatus, shiftMonth, firstMonth, monthGrid, moveDay, proposalWeeks, proposalLegend } from './dates.js';
 import {
@@ -42,7 +42,8 @@ import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS, seatStepNote } from '../curation/mix.js';
 import { flightPicks, hotelPicks, listView, sameHotel, onePerHotel, journeyPerDirection, FLIGHT_SORTS, FLIGHT_FILTERS, HOTEL_SORTS, hotelFilters, LIST_STEP, rankOptsFor, filterFlights, sortFlights, filterHotels, sortHotels } from '../curation/rank.js';
 import { goneText, goneLink } from '../curation/sticky.js';
-import { hotelShelves, shelfTest, shelfLabel, shelfMembers, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
+import { hotelShelves, shelfTest, shelfLabel, shelfMembers, shelfLead, SHELF_KEYS, SHELF_TABLE, CATEGORY_STEP } from '../curation/shelves.js';
+import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, DETAIL_FACTS, cleanFactKeys, cleanFactPlace, suggestFacts, cardFactItems } from '../curation/card-facts.js';
 import { configWithRelaxations } from '../curation/engine.js';
 import { compareFlights, compareHotels, COMPARE_MAX } from '../curation/compare.js';
 import { pwHeadline, pwAgesLine, pwTrackedLine, pwHistoryRows, pwHistoryCols, pwNextStep, pwIsPlanOf, pwMove } from '../curation/price-watch.js';
@@ -53,7 +54,7 @@ import { tripsStore, readTrips, recordTrip, updateTrip, removeTrip, clearTrips, 
 import { planIcs, icsFileName, planSummaryText, downloadIcs, sendSummary, sendFeedback } from './takeaway.js';
 import { rateStart, rateVisible, rateTap, rateSaved, rateCardHtml } from './rating.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_LINK_TEXT, planTransfers, transferText, beforeYouGo, entryItem, LATE_ARRIVAL_TEXT } from '../curation/handoff.js';
-import { findStay, detailsHotelId, detailsLines, applyHotelDetails } from '../curation/hotel-details.js';
+import { findStay, detailsHotelId, detailsLines, applyHotelDetails, cardPhotos } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel } from '../curation/cabin-label.js';
@@ -3071,32 +3072,70 @@ function hotelFactsHtml(facts, cls, tag = 'span') {
  * the small facts, the price); the reason names only the trade-off; a smaller map; one line of actions,
  * "Details · Compare" (Google Maps is the map itself and sits in the pop-up too).
  */
-function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null, look = null) {
+/**
+ * HOTEL-2 (decision 116): the line a card leads with in its tab (the tab's own measure, in bold; "· AI" where it is a
+ * judgment). A tab that leads draws the line on every card, empty when a card has none, so the rows line up.
+ */
+const leadLineHtml = (lead) => (lead === undefined ? '' : lead && lead.text
+  ? `<span class="hline hlead"><span class="strong">${esc(lead.text)}</span>${lead.ai ? ` <span class="ash">· ${lead.ai === true ? "AI" : esc(lead.ai)}</span>` : ""}</span>`
+  : '<span class="hline hlead hlead0" aria-hidden="true"></span>');
+
+/** HOTEL-2: the facts the traveler chose for every card, in their order ("Meals Breakfast included · To Palm Beach about 6 min walk"). */
+function chosenFactsInner(items) {
+  return items.map((f) => `<span class="hfact${f.missing ? ' hfmiss' : ''}"><span class="ash">${esc(f.label)}</span> <span${f.key === 'board' || f.key === 'beds' ? '' : ' class="num"'}>${esc(f.text)}</span></span>`).join('<span class="ash" aria-hidden="true"> · </span>');
+}
+
+/**
+ * HOTEL-2: a card's photos in one fixed frame (the card's own 16:9 / 3:2, so nothing moves as more arrive): a strip that
+ * snaps one photo at a time (swipe or trackpad), each lazy, each with its own alt text. One photo: the photo alone.
+ */
+function photoStripHtml(card, size = 'main', max = 5) {
+  const list = cardPhotos(card.photo, max);
+  if (list.length < 2) return photoHtml(card, size);
+  const n = list.length;
+  return `<span class="hctrk" data-hctrk>${list.map((p, i) => `<img class="pimg" src="${esc(p.url)}" alt="${esc(`${card.name}, photo ${i + 1} of ${n}${p.caption ? `: ${p.caption}` : ''}`)}" loading="lazy" decoding="async" width="720" height="480"${i ? ' draggable="false"' : ''}>`).join('')}</span>`;
+}
+
+/** HOTEL-2: the strip's controls, over the photo and outside the card's label (a tap on them never chooses the hotel). */
+function photoNavHtml(card, max = 5) {
+  const n = cardPhotos(card.photo, max).length;
+  if (n < 2) return '';
+  return `<span class="hcnav" data-hcnav="${esc(card.id)}"><button type="button" class="hcbtn hcprev" data-hcstep="-1" aria-label="${esc(`Previous photo of ${card.name}`)}" disabled><span aria-hidden="true">‹</span></button><button type="button" class="hcbtn hcnext" data-hcstep="1" aria-label="${esc(`Next photo of ${card.name}`)}"><span aria-hidden="true">›</span></button><span class="hccount num" aria-hidden="true">1 / ${n}</span></span>`;
+}
+
+function hotelCardHtml(card, name, checked, rec, priced, pick, cmp = '', trade = null, look = null, x = {}) {
   const off = Boolean(priced.unpriced);
   // Backlog 5: an AI line on the card (the area, the story) stays only when it agrees with the trade-off line.
   const fits = (l) => Boolean(l) && (!trade || aiFits(l, trade));
-  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}${lookClass(look)}" data-ref="hotel:${esc(card.id)}">
+  // HOTEL-2: the chosen facts replace the small facts line; the cancellation line goes into them when chosen, and the
+  // walk to the anchor when the chosen distance is to that same place (each fact once).
+  const chosen = Array.isArray(x.facts) ? x.facts : null;
+  const has = (k) => Boolean(chosen && chosen.some((f) => f.key === k));
+  const walkSaid = has('place') && x.placeAnchor && !card.spread; // a resort area the AI read ("In the Cascais area") stays
+  return `<div class="mcard hcard${checked ? ' sel' : ''}${off ? ' off' : ''}${lookClass(look)}" data-ref="hotel:${esc(card.id)}"${card.hid ? ` data-hid="${esc(card.hid)}"` : ''}>
     <label class="hsel">
       <span class="mrw"><input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}></span>
-      <span class="hph">${photoHtml(card, 'main')}</span>
+      <span class="hph" data-hph>${photoStripHtml(card)}</span>
       ${pickLabels(pick, true)}
       <span class="mtop"><span class="mhead"><span class="strong hname">${esc(card.name)}</span></span>
       ${off ? `<span class="mprice"><small class="hoff">${esc(UNPRICED_TEXT[priced.unpriced])}</small></span>`
         : `<span class="mprice"><span class="strong num">${esc(priced.price)}</span><small>${esc(`${priced.nights} night${priced.nights === 1 ? '' : 's'}, incl. taxes`)}</small>${priced.fees ? `<small>${esc(priced.fees)}</small>` : ''}</span>`}</span>
+      ${leadLineHtml(x.lead)}
       ${off ? '' : lookWhyHtml(look, trade)}
       ${tradeLineHtml(off ? null : trade)}
       <span class="hline">${esc(card.stars)} · <span class="num">${esc(card.rating)}</span>${card.reviews ? ` <span class="ash">${esc(card.reviews)}</span>` : ''}</span>
-      <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
+      <span class="hline ash">${[card.district ? esc(card.district) : '', card.walk && !walkSaid ? `${esc(card.walk)} · ${card.spread ? 'AI, from its listing' : 'our estimate'}` : ''].filter(Boolean).join(' · ')}</span>
       ${fits(card.area_note) ? `<span class="hline hnote">${esc(card.area_note)} <span class="ash">· AI summary</span></span>` : ''}
       ${card.transfer ? `<span class="hline ash htransfer">${esc(card.transfer)} · our estimate</span>` : ''}
       ${card.bathroom || card.sleeps ? `<span class="hline hmissed">${esc([card.bathroom, card.sleeps].filter(Boolean).join(' · '))}</span>` : ''}
       ${card.missed && card.missed.length ? `<span class="hline hmissed">${esc(card.missed.join(' · '))}</span>` : ''}
-      ${card.kinds && styleWant(S.brief) ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
-      ${card.story_on && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
-      <span class="hline">${esc(card.cancel)}</span>
-      ${hotelFactsHtml(card.facts, 'hline hfacts')}
+      ${card.kinds && styleWant(S.brief) && x.cat !== 'style' ? `<span class="hline hkinds">${esc(card.kinds)} <span class="ash">· AI, from its listing</span></span>` : ''}
+      ${card.story_on && x.cat !== 'story' && fits(card.story) ? `<span class="hline hstory"><span class="ash">Story:</span> ${esc(card.story)} <span class="ash">· AI</span></span>` : ''}
+      ${has('cancel') ? '' : `<span class="hline">${esc(card.cancel)}</span>`}
+      ${chosen ? `<span class="hline hfacts hcfacts" data-hcf>${chosenFactsInner(chosen)}</span>` : hotelFactsHtml(card.facts, 'hline hfacts')}
       ${inPlansHtml(rec)}
     </label>
+    ${photoNavHtml(card)}
     ${mapSnapHtml(card, 'card')}
     <p class="hlinks"><button class="ul" type="button" data-photo="${esc(card.id)}" aria-haspopup="dialog" aria-label="${esc(`Details: ${card.name}`)}">Details</button>${cmp ? `<span class="ash mcmpdot" aria-hidden="true">·</span>${cmp}` : ''}${ONE ? '' : starBtnHtml(card)}</p>
     ${ONE ? starBtnHtml(card, 'corner') : ''}
@@ -3686,6 +3725,7 @@ function mixHtml() {
     card.hotel_key = starKeyOf(h);
     card.stars_n = Number.isInteger(h.stars) ? h.stars : null;
     card.area_text = starKnown(h.area) ? String(h.area).slice(0, 60) : '';
+    card.hid = detailsHotelId(h); // HOTEL-2: its photos and room facts arrive with the hotel's details, by this id
     PHOTO_ROWS.set(card.id, card);
     return card;
   };
@@ -3813,7 +3853,19 @@ function mixHtml() {
     const catCard = (o) => (cat.key === 'story' ? { ...mkCard(o), story_on: true } : mkCard(o));
     // Backlog 5: each card against the cheapest card shown with it, at the prices for these dates.
     const trades = groupTrades(shown.map((p) => { const pr = hotelPrice(p.offer, all, c); return { offer: p.offer, total: pr.unpriced ? null : pr.total, ok: !pr.unpriced }; }), 'stay', { baseId: labelled(shown, 'Best value') });
-    const oneH = (p, look = null, story = false) => hotelCardHtml(story ? { ...mkCard(p.offer), story_on: true } : catCard(p.offer), name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look);
+    // HOTEL-2 (decision 116): every card of a tab leads with that tab's measure (Recommended: its one-line reason), and
+    // shows the facts the traveler chose ("Show on cards"), the same on every card.
+    const cf = cardFactsFor(sh.city || S.brief.destination.value);
+    const leadOpts = { anchor: sh.anchor, stories: so.stories, kinds: (s) => (kindsText(s) || {}).text || '' };
+    const cardLead = (p) => (cat.key === 'starred' ? undefined
+      : shelfLead(cat.key, p.offer, { ...leadOpts, reason: cat.key === 'rec' ? (hp.picks.find((x) => sameHotel(x.offer, p.offer)) || {}).reason : '' }));
+    const oneH = (p, look = null, story = false) => {
+      const card = story ? { ...mkCard(p.offer), story_on: true } : catCard(p.offer);
+      const ctx = { place: cf.place, lead: cat.key, loading: cfLoading(p.offer) };
+      CARD_CTX.set(card.id, { keys: cf.keys, ...ctx });
+      return hotelCardHtml(card, name, sameHotel(p.offer, sel), labels(p.offer), hotelPrice(p.offer, all, c), p, cmpBtn(p.offer, 'card'), trades.get(p.offer.id), look,
+        { lead: cardLead(p), facts: cf.keys.length ? cardFactItems(p.offer, cf.keys, ctx) : null, placeAnchor: Boolean(cf.place && cf.place.anchor), cat: cat.key });
+    };
     const cards = drawn ? '' : shown.map((p) => oneH(p)).join('');
     // "See all" opened from a category: that category's hotels (a chip says so and clears it).
     const shelfOn = ls.shelf && SHELF_KEYS.includes(ls.shelf) ? ls.shelf : null;
@@ -3834,7 +3886,8 @@ function mixHtml() {
     const mapped = shown.some((p) => Number.isFinite(p.offer.lat) && Number.isFinite(p.offer.lng));
     const asMap = mapped && hotelView(st, name) === 'map';
     const toggle = mapped ? hotelViewToggleHtml(name, asMap ? 'map' : 'grid') : '';
-    const grid = toggle + (asMap
+    const factsCtl = shown.length && !asMap ? cardFactsCtlHtml(name, sh.city || S.brief.destination.value, cf) : '';
+    const grid = (toggle || factsCtl ? `<div class="hctl">${toggle}${factsCtl}</div>` : '') + (asMap
       ? hotelMapViewHtml(name, gridLab, shown.map((p) => ({ card: mkCard(p.offer), priced: hotelPrice(p.offer, all, c), sel: sameHotel(p.offer, sel) })))
       : drawn ? opGroupsHtml(opScopeOf(name), drawn, 'hotel', gridLab, (x, g) => oneH({ offer: x.offer, labels: x.labels, reason: '' }, x, g.basis === 'story'))
         : `<div class="mgrid mhotels" role="radiogroup" aria-labelledby="${gridLab}">${cards}</div>`);
@@ -4489,6 +4542,9 @@ function wireMix() {
   if (st.step === 'flight') wireCabins(box, st); // CABIN-2: 2-city trips have one cabin control per flight
   if (S.result.multi) wireSplit(box, st);
   wirePhotos(box);
+  wireCardFacts(box); // HOTEL-2
+  wireStrips(box);
+  watchCardDetails(box);
 }
 
 /**
@@ -4743,6 +4799,162 @@ function mergeHotelInfo(details) {
   return details && S.result ? applyHotelDetails({ result: S.result, swaps: S.swaps }, details) : 0;
 }
 
+// ---- HOTEL-2 (decision 116): more photos on every card, and the facts the traveler picks -------------------
+// The photos and the room facts (size, beds, check-in) come with the hotel's details (GET /api/hotel, the same
+// LiteAPI /data/hotel call as Details, cached per hotel 7 days across searches). Asked for only for the cards that
+// come into view, at most CARD_DETAILS_MAX hotels per search; a hotel already asked for in this tab is not asked again.
+
+/** The traveler's card facts: keys (null: not picked yet, so the trip's suggestion shows) and a named place per city. */
+const CF = { keys: null, places: {} };
+/** card id → how its facts were drawn ({ keys, place, lead, loading }), so a card redraws its facts in place. */
+const CARD_CTX = new Map();
+/** The "Show on cards" panels open (by radio name), and each one's place choices. */
+const CF_OPEN = new Set();
+const CF_PLACES = new Map();
+export const CARD_DETAILS_MAX = 24;
+const CARD_DETAILS_ASKED = { run: null, n: 0 };
+
+/** One city's card facts: the traveler's (kept in prefs), else the trip's suggestion. → { keys, place, suggested, own }. */
+function cardFactsFor(city) {
+  const pt = city && DATA.places && DATA.places.cities && DATA.places.cities[city] ? anchorPoint(DATA.places, S.brief, city) : null;
+  const own = cleanFactPlace(pt ? { name: pt.name, lat: pt.lat, lng: pt.lng, anchor: true } : null);
+  const place = cleanFactPlace(CF.places[city]) || own;
+  if (Array.isArray(CF.keys)) return { keys: cleanFactKeys(CF.keys), place, suggested: false, own };
+  const sg = suggestFacts(S.brief, { place: own });
+  return { keys: sg.keys, place: sg.place || place, suggested: true, own };
+}
+
+/** Are this stay's details on their way (its room facts read "…" until they come)? */
+function cfLoading(s) {
+  if (!s || !canLoadHotelInfo(s) || typeof IntersectionObserver !== 'function') return false;
+  const had = HOTEL_INFO.get(detailsHotelId(s));
+  if (had) return had.status === 'loading';
+  return CARD_DETAILS_ASKED.run !== S.runId || CARD_DETAILS_ASKED.n < CARD_DETAILS_MAX;
+}
+
+/** Keep the card facts for this traveler (prefs, owner-only); the tab keeps them when the store can't. */
+function cfKeep() {
+  if (BACKEND && BACKEND.savePrefs) Promise.resolve().then(() => BACKEND.savePrefs({ card_facts: { keys: CF.keys || [], places: CF.places } })).catch(() => {});
+}
+
+/** Set the card facts (and a city's place: an object, or null for the trip's own); → undo. */
+function cfApply(keys, place, city) {
+  const was = { keys: CF.keys, places: { ...CF.places } };
+  CF.keys = cleanFactKeys(keys);
+  if (city && place !== undefined) { if (place) CF.places[city] = cleanFactPlace(place); else delete CF.places[city]; }
+  cfKeep();
+  return () => { CF.keys = was.keys; CF.places = was.places; cfKeep(); if (document.getElementById('mixWrap')) redrawMix(); };
+}
+
+/** The quiet "Show on cards" control of one hotel step: a button, and when open the facts to tick (up to 4) and the place. */
+function cardFactsCtlHtml(name, city, cf) {
+  const open = CF_OPEN.has(name);
+  const id = `${name}_cf`;
+  const btn = `<button type="button" class="ul hcfbtn" data-cfopen="${esc(name)}" aria-expanded="${open}" aria-controls="${esc(id)}">Show on cards</button>`;
+  if (!open) return `<div class="hcf" data-cfcity="${esc(city)}">${btn}</div>`;
+  const areas = city && DATA.places && DATA.places.cities && DATA.places.cities[city] ? cityAreas(DATA.places, city) : [];
+  const opts = [cf.own, ...areas.map((a) => cleanFactPlace({ name: a.name, lat: a.lat, lng: a.lng }))].filter(Boolean);
+  if (cf.place && !opts.some((p) => p.name === cf.place.name)) opts.push(cf.place);
+  const list = opts.filter((p, i) => opts.findIndex((q) => q.name === p.name) === i);
+  CF_PLACES.set(name, list);
+  const on = new Set(cf.keys);
+  const full = on.size >= CARD_FACTS_MAX;
+  const sel = Math.max(0, list.findIndex((p) => cf.place && p.name === cf.place.name));
+  const select = list.length ? ` <select class="hcfsel" data-cfplace="${esc(name)}" aria-label="Distance to">${list.map((p, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>to ${esc(p.name)}</option>`).join('')}</select>` : '';
+  return `<div class="hcf" data-cfcity="${esc(city)}">${btn}<fieldset class="hcfp" id="${esc(id)}"><legend class="small ash">${cf.suggested ? `Suggested for this trip. Pick up to ${CARD_FACTS_MAX}; the tab's own measure always leads.` : `Kept for you. Up to ${CARD_FACTS_MAX}; the tab's own measure always leads.`}</legend>${CARD_FACT_KEYS.map((k) => `<span class="hcfo"><label><input type="checkbox" data-cfkey="${esc(`${name}|${k}`)}"${on.has(k) ? ' checked' : ''}${!on.has(k) && full ? ' disabled' : ''}> ${esc(CARD_FACT_NAMES[k])}</label>${k === 'place' ? select : ''}</span>`).join('')}</fieldset></div>`;
+}
+
+function wireCardFacts(box) {
+  box.querySelectorAll('[data-cfopen]').forEach((b) => b.addEventListener('click', () => {
+    const n = b.dataset.cfopen;
+    if (CF_OPEN.has(n)) CF_OPEN.delete(n); else CF_OPEN.add(n);
+    redrawMix(`[data-cfopen="${CSS.escape(n)}"]`);
+  }));
+  box.querySelectorAll('[data-cfkey]').forEach((i) => i.addEventListener('change', () => {
+    const [, k] = i.dataset.cfkey.split('|');
+    const city = (i.closest('[data-cfcity]') || { dataset: {} }).dataset.cfcity || '';
+    const cf = cardFactsFor(city);
+    const keys = i.checked ? [...cf.keys.filter((x) => x !== k), k] : cf.keys.filter((x) => x !== k);
+    cfApply(keys, undefined, city);
+    redrawMix(`[data-cfkey="${CSS.escape(i.dataset.cfkey)}"]`);
+    announce(`${CARD_FACT_NAMES[k]} ${i.checked ? 'shown' : 'hidden'} on hotel cards.`);
+  }));
+  box.querySelectorAll('[data-cfplace]').forEach((sel) => sel.addEventListener('change', () => {
+    const n = sel.dataset.cfplace;
+    const city = (sel.closest('[data-cfcity]') || { dataset: {} }).dataset.cfcity || '';
+    const p = (CF_PLACES.get(n) || [])[Number(sel.value)];
+    if (!p) return;
+    const cf = cardFactsFor(city);
+    const keys = cf.keys.includes('place') || cf.keys.length >= CARD_FACTS_MAX ? cf.keys : [...cf.keys, 'place'];
+    cfApply(keys, p.anchor ? null : p, city);
+    redrawMix(`[data-cfplace="${CSS.escape(n)}"]`);
+    announce(`Hotel cards show the distance to ${p.name}.`);
+  }));
+}
+
+/** The photo strip's arrows, keys and count (a strip on a card, or in Details). */
+function wireStrip(nav, trk) {
+  const n = trk.children.length;
+  const prev = nav.querySelector('.hcprev');
+  const next = nav.querySelector('.hcnext');
+  const count = nav.querySelector('.hccount');
+  const at = () => Math.min(n - 1, Math.max(0, Math.round(trk.scrollLeft / Math.max(1, trk.clientWidth))));
+  const sync = () => { const i = at(); if (count) count.textContent = `${i + 1} / ${n}`; if (prev) prev.disabled = i === 0; if (next) next.disabled = i === n - 1; };
+  const go = (d) => { const i = Math.min(n - 1, Math.max(0, at() + d)); trk.scrollTo({ left: i * trk.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' }); };
+  nav.querySelectorAll('[data-hcstep]').forEach((b) => b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); go(Number(b.dataset.hcstep)); }));
+  nav.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); go(ev.key === 'ArrowLeft' ? -1 : 1); } });
+  trk.addEventListener('scroll', sync, { passive: true });
+}
+function wireStrips(root) {
+  root.querySelectorAll('[data-hcnav]').forEach((nav) => {
+    const host = nav.closest('.hcard, .pdfig');
+    const trk = host && host.querySelector('[data-hctrk]');
+    if (trk && !nav.dataset.wired) { nav.dataset.wired = '1'; wireStrip(nav, trk); }
+  });
+}
+
+/** A card's photos and chosen facts redrawn in place when its hotel's details arrive (nothing else moves). */
+function patchHotelCards(hid) {
+  const st = S.result ? mixState() : null;
+  if (!st) return;
+  document.querySelectorAll(`#mixWrap .hcard[data-hid="${CSS.escape(hid)}"]`).forEach((el) => {
+    const id = String(el.dataset.ref || '').replace(/^hotel:/, '');
+    const card = PHOTO_ROWS.get(id);
+    const s = stayById(st, id);
+    if (!card || !s) return;
+    if (s.photo && Array.isArray(s.photo.more)) card.photo = { ...card.photo, more: s.photo.more };
+    const ph = el.querySelector('[data-hph]');
+    if (ph && !el.querySelector('[data-hcnav]') && cardPhotos(card.photo).length > 1) {
+      ph.innerHTML = photoStripHtml(card);
+      const label = el.querySelector('.hsel');
+      if (label) { label.insertAdjacentHTML('afterend', photoNavHtml(card)); wireStrips(el); }
+    }
+    const ctx = CARD_CTX.get(id);
+    const f = el.querySelector('[data-hcf]');
+    if (ctx && f) f.innerHTML = chosenFactsInner(cardFactItems(s, ctx.keys, { ...ctx, loading: false }));
+  });
+}
+
+let CARD_IO = null;
+/** Ask for the details of the hotel cards that come into view (lazy; at most CARD_DETAILS_MAX hotels a search). */
+function watchCardDetails(root) {
+  if (CARD_IO) { CARD_IO.disconnect(); CARD_IO = null; }
+  if (!S.runId || S.sample || typeof IntersectionObserver !== 'function') return;
+  if (CARD_DETAILS_ASKED.run !== S.runId) { CARD_DETAILS_ASKED.run = S.runId; CARD_DETAILS_ASKED.n = 0; }
+  const st = mixState();
+  const want = (el) => {
+    const s = stayById(st, String(el.dataset.ref || '').replace(/^hotel:/, ''));
+    const hid = el.dataset.hid;
+    if (!s || !hid || !canLoadHotelInfo(s)) return;
+    const had = HOTEL_INFO.get(hid);
+    if (had && had.status !== 'loading') { patchHotelCards(hid); return; }
+    if (!had) { if (CARD_DETAILS_ASKED.n >= CARD_DETAILS_MAX) { patchHotelCards(hid); return; } CARD_DETAILS_ASKED.n += 1; }
+    loadHotelInfo(s).then(() => patchHotelCards(hid));
+  };
+  CARD_IO = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { CARD_IO.unobserve(e.target); want(e.target); } }), { rootMargin: '160px 0px' });
+  root.querySelectorAll('.mgrid .hcard[data-hid]').forEach((el) => CARD_IO.observe(el));
+}
+
 /** The pop-up's quiet details block: the times, then the beds. Empty when the hotel gave none. */
 function hotelInfoHtml(details, s) {
   const lines = detailsLines(details, s && s.room && s.room.type);
@@ -4763,7 +4975,23 @@ function fillPhotoInfo(dlg, s) {
     box.removeAttribute('aria-busy');
     const html = details ? hotelInfoHtml(details, s) : '';
     if (html) box.innerHTML = html; else box.remove(); // a failure shows nothing extra
+    if (details) fillGallery(dlg, s); // HOTEL-2: the hotel's own photos came with them
   });
+}
+
+/** HOTEL-2: Details shows every photo the hotel gives (up to 12) in one strip, in the same frame as the main photo. */
+function galleryHtml(row, offer) {
+  const card = { ...row, photo: { ...row.photo, ...(offer && offer.photo && Array.isArray(offer.photo.more) ? { more: offer.photo.more } : {}) } };
+  return `${photoStripHtml(card, 'main', 12)}${photoNavHtml(card, 12)}`;
+}
+function fillGallery(dlg, offer) {
+  const fig = dlg && dlg.isConnected && dlg.querySelector('[data-pdgal]');
+  const row = fig && PHOTO_ROWS.get(fig.dataset.pdgal);
+  if (!row || fig.querySelector('[data-hcnav]')) return;
+  const html = galleryHtml(row, offer);
+  if (!/data-hcnav/.test(html)) return;
+  fig.querySelector('[data-pdph]').innerHTML = html;
+  wireStrips(fig);
 }
 
 /**
@@ -4808,7 +5036,7 @@ function openPhotos(id, opener) {
   dlg.setAttribute('aria-labelledby', 'pdTitle');
   dlg.innerHTML = `<div class="pdin">
     <div class="pdhead"><h3 id="pdTitle">${esc(row.name)}</h3>${starBtnHtml(row)}<button class="ul pdclose" type="button" data-close>Close</button></div>
-    <figure class="pdfig">${photoHtml(row, 'main')}${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
+    <figure class="pdfig" data-pdgal="${esc(id)}"><span class="pdph" data-pdph>${galleryHtml(row, offer)}</span>${credit ? `<figcaption class="fine">${esc(credit)}</figcaption>` : ''}</figure>
     ${withInfo ? '<section class="pdinfo" id="pdInfo" aria-live="polite" aria-label="Check-in, check-out and beds"></section>' : ''}
     ${row.lat !== undefined ? mapSnapHtml(row, 'dialog') : ''}
     ${row.area_note ? `<p class="small">${esc(row.area_note)} <span class="ash">· AI summary</span></p>` : ''}
@@ -4819,6 +5047,7 @@ function openPhotos(id, opener) {
     </section>` : '<p class="small ash">The hotel gives no description.</p>'}
   </div>`;
   document.body.appendChild(dlg);
+  wireStrips(dlg);
   if (withInfo) fillPhotoInfo(dlg, offer);
   const close = () => dlg.close();
   dlg.querySelector('[data-close]').addEventListener('click', close);
@@ -6079,6 +6308,14 @@ async function opLoadTheme() {
   let saved = null;
   if (BACKEND.prefs) { try { saved = await BACKEND.prefs(); } catch { saved = null; } }
   if (saved && saved.home) opSetHome(saved.home, false); // DEMO-1: the stored home, whatever the theme does
+  // HOTEL-2: this traveler's card facts (owner-only prefs); a login with none starts from the trip's suggestion.
+  if (saved) {
+    const cf = saved.card_facts;
+    CF.keys = cf && Array.isArray(cf.keys) ? cleanFactKeys(cf.keys) : null;
+    CF.places = {};
+    for (const [k, p] of Object.entries(cf && cf.places && typeof cf.places === 'object' ? cf.places : {})) { const c = cleanFactPlace(p); if (c) CF.places[k] = c; }
+    if (cf && S.result && document.getElementById('mixWrap')) redrawMix();
+  }
   else if (saved) opForgetHome(); // this login has none: never another login's on the same browser
   if (OP.themePicked) return; // round 6: a look picked while the store answered wins (nothing stale applied or saved)
   if (saved && saved.theme) {
@@ -7923,7 +8160,19 @@ function opGroupsHtml(scope, d, kind, hid, cardHtml) {
  * or the plan's parts moved or folded. View only: no data, price or pick changes. Drawn at once, the cards gliding
  * to their new places (220 ms; none with reduced motion). Returns its undo.
  */
+/** HOTEL-2: the chat set the facts every hotel card shows ("show breakfast and distance to the beach on cards"); → undo. */
+function opCardFacts(a) {
+  const keys = cleanFactKeys(a.card_facts && a.card_facts.keys);
+  const city = String(a.scope || '').replace(/^hotels-/, '');
+  if (!S.result || !keys.length || !/^[a-z0-9_]{2,40}$/.test(city)) return () => {};
+  const place = cleanFactPlace(a.card_facts.place);
+  const undo = cfApply(keys, place ? { ...place, city } : undefined, city);
+  if (opStepNow() !== `hotel:${city}` && !OP.chosen) opGoToStep(`hotel:${city}`); else if (document.getElementById('mixWrap')) redrawMix();
+  return undo;
+}
+
 function opArrange(a) {
+  if (a && a.card_facts) return opCardFacts(a);
   if (!S.result || !a || !isScope(a.scope)) return () => {};
   if (a.scope === 'plan') return opArrangePlan(a.plan || {});
   const scope = a.scope;

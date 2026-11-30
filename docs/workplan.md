@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-11-29: rev 00245 is STABLE and on the MAIN URL (100%)**, Cloud Run tag `stable` (Kamal: "roll out the latest version as stable, it looks good"). Includes MEM-1, PLAN-1, PROFILE-1/2, COUNT-1, HOTEL-2, NOPLAN-1, COPY-1/2, STAY-1, RESORT-2. Rollback: `--to-revisions itinera-00232-gic=100`. Next: guest login (Kamal types the password; docs/demo.md), the public-beta checklist (docs/beta-checklist.md).
+
 - **2026-11-25: rev 00232 is on the MAIN URL**: RESORT-2 (#114: one decision; airport drives flights, region drives hotels; resorts are one destination). Rollback: `--to-revisions itinera-00230-gup=100`. Demo waits on Kamal testing Bahamas + Aruba. Waiting on Kamal: review floor for resorts (8.0), mixed-airline rule F3 (1 of 21 flights passed), yes/no on the 8 old sample documents, guest login.
 
 - **2026-11-24: rev 00230 is on the MAIN URL**: RESORT-1 (#113: kind of stay, resort areas, Resorts tab; resorts no longer dropped for an unstated bathroom). Rollback: `--to-revisions itinera-00228-xaz=100`. Not checked: a fresh live Aruba search with the fix. Waiting on Kamal: Aruba retest, final test, guest login, yes/no on the 8 old sample documents.

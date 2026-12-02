@@ -107,7 +107,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // HOTEL-2 adds arrange card_facts and card_place, the facts every hotel card shows (~95 tokens, cached: ≈ $0.00001 a message).
   // PROFILE-1 adds profile (remember / forget after a yes; ~280 tokens) and line 18 (~25), cached: ≈ $0.00003 a message.
   // PROFILE-2 adds line 18's words for the preferences page (go_to profile; ~30 tokens, cached).
-  assert.ok(extra <= 6095, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // CABIN-3 adds line 17's cabin_fallback words (economy shown when their cabin had no flights; ~65 tokens, cached).
+  assert.ok(extra <= 6165, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

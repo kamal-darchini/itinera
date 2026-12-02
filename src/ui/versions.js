@@ -170,7 +170,8 @@ const VR_CABIN_RANK = { economy: 0, premium_economy: 1, business: 2, first: 3 };
 const vrBaseCabin = (b) => (b && b.cabin && b.cabin.value) || 'economy';
 /** The cabin each flight of a plan flies in (a flight that doesn't say is in the trip's own cabin). */
 export function planCabins(plan, brief) {
-  return ((plan && plan.flights) || []).map((f) => (f && typeof f.cabin === 'string' && VR_CABIN[f.cabin] ? f.cabin : vrBaseCabin(brief)));
+  // CABIN-3: a fare the source states in another cabin (economy, when the asked cabin came back short) is said as it is.
+  return ((plan && plan.flights) || []).map((f) => (f && typeof f.cabin === 'string' && VR_CABIN[f.cabin] ? f.cabin : f && typeof f.provider_cabin === 'string' && VR_CABIN[f.provider_cabin] ? f.provider_cabin : vrBaseCabin(brief)));
 }
 /** Each flight of a plan by its route ("Seattle → Lisbon"); 1 city: [''] (one round trip). */
 function vrLegNames(brief, places, n) {

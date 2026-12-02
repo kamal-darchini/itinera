@@ -26,7 +26,7 @@ import { fetchJson, fetchJsonRetry } from '../http.ts';
 import { utcToLocal } from '../time.ts';
 import { gatewayOf } from '../../src/curation/prefs.js';
 import { BudgetRefused } from './types.ts';
-import type { FlightSource, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
+import type { FlightSource, FlightSearchOpts, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
 
 const BASE = 'https://ignav.com/api/fares';
 
@@ -159,13 +159,14 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
 // Roadmap #6: a timeout or a 5xx gets one more try, within two provider
 // timeouts. Each try goes through the cost guard, so the retry is counted and
 // refused at the cap like any other call. A second failure throws.
-async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}) {
+async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}, once = false) {
   const path = leg ? 'one-way' : 'round-trip';
   const body = await fetchJsonRetry(ctx.fetch, `${BASE}/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)), ...over }),
   }, ctx.timeoutMs, {
+    ...(once ? { budgetMs: 0 } : {}), // CABIN-3: the cabin fallback is one request, never retried
     beforeTry: async () => {
       const ok = await ctx.budget.allowCall('ignav');
       if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
@@ -197,25 +198,55 @@ async function withNonstops(apiKey: string, brief: Brief, ctx: SourceContext, bo
   return { ...body, itineraries: [...body.itineraries, ...add] };
 }
 
+/**
+ * CABIN-3 (Kamal, live: Big Island from Seattle in premium economy → Ignav had 0 fares SEA→KOA, so no stay was searched
+ * and the trip had no plan, though economy flies the route nonstop): when the asked cabin brings back fewer than
+ * CABIN_FALLBACK_MIN fares, ONE more request in economy (the round trip, or that one leg), never retried, through the
+ * cost guard like any call. The economy fares join the search marked economy (their cards say so), and the run is told
+ * (onCabinFallback) so the plans carry the fact and the AI's note says it. Only when the caller asks (the main search):
+ * never for the better-cabin search, a cabin tap or a fare check; never when economy was asked.
+ */
+export const CABIN_FALLBACK_MIN = 3;
+async function withCabinFallback(apiKey: string, brief: Brief, ctx: SourceContext, flights: RawFlight[], opts: FlightSearchOpts | undefined, leg?: FlightLeg): Promise<RawFlight[]> {
+  const asked = brief.cabin?.value || 'economy';
+  if (!opts?.onCabinFallback || asked === 'economy' || flights.length >= CABIN_FALLBACK_MIN) return flights;
+  const eco: Brief = { ...brief, cabin: { value: 'economy', mark: 'read' } };
+  const req = leg ? ignavOneWayRequest(eco, leg, ctx.data.places) : ignavRequest(eco, ctx.data.places);
+  const route = `${req.origin}→${req.destination}`;
+  let body: any;
+  try { body = await roundTrip(apiKey, eco, ctx, leg, {}, true); } catch (e: any) {
+    console.log(`[ignav] cabin fallback ${route}: ${asked}=${flights.length} economy call failed: ${e?.message || e}`);
+    return flights;
+  }
+  const observed = body.observed_at || new Date(ctx.now).toISOString();
+  const have = new Set(flights.map((f) => f.id));
+  const more = body.itineraries.filter((it: any) => sameCabin(it, eco))
+    .map((it: any) => mapIgnavItinerary({ ...it, cabin_class: 'economy' }, eco, observed))
+    .filter((f: RawFlight) => !have.has(f.id));
+  console.log(`[ignav] cabin fallback ${route}${leg ? ` ${leg.date}` : ''}: ${asked}=${flights.length} economy=${more.length} (1 extra call)`);
+  opts.onCabinFallback({ asked_cabin: asked, found: flights.length, fallback: 'economy', fallback_found: more.length, ...(leg ? { leg: { from: leg.from, to: leg.to } } : {}) });
+  return [...flights, ...more];
+}
+
 export const ignavFlights = (apiKey: string): FlightSource => ({
   name: 'Ignav',
   sample: false,
-  async search(brief: Brief, ctx: SourceContext) {
+  async search(brief: Brief, ctx: SourceContext, opts?: FlightSearchOpts) {
     const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx));
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
     const req = ignavRequest(brief, ctx.data.places);
     console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date} adults=${req.adults} children=${req.children ?? 0}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
-    return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
+    return withCabinFallback(apiKey, brief, ctx, kept.map((it: any) => mapIgnavItinerary(it, brief, observed)), opts);
   },
   // Loop 7: one call per leg; the response has the same itineraries, outbound only (VERIFY on the first live run).
-  async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext) {
+  async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext, opts?: FlightSearchOpts) {
     const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx, leg), leg);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     console.log(`[ignav] one-way ${leg.from}→${leg.to} ${leg.date}: itineraries=${body.itineraries.length} kept=${kept.length}`);
-    return kept.map((it: any) => mapIgnavItinerary(it, brief, observed));
+    return withCabinFallback(apiKey, brief, ctx, kept.map((it: any) => mapIgnavItinerary(it, brief, observed)), opts, leg);
   },
 });
 

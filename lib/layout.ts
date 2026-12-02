@@ -57,7 +57,7 @@ export function layoutSchema() {
         } },
       },
       // NOPLAN-1 (Kamal: "put it in the AI prompt so it can manage dynamically"): the words above plans none of which passes.
-      closest_note: { type: 'string', description: 'Only when "none_pass" is in the input, else "": 1 or 2 calm sentences above the plans (under 240 characters): these are the best of what was found, they don\'t meet the trip\'s checks (say which, from the plans\' caveats), they are the only options found, and what could help (other dates, another airport). Never say there are no plans.' },
+      closest_note: { type: 'string', description: 'Only when "none_pass" or "cabin_fallback" is in the input, else "": 1 or 2 calm sentences above the plans (under 240 characters). none_pass: these are the best of what was found, they don\'t meet the trip\'s checks (say which, from the plans\' caveats), they are the only options found, and what could help (other dates, another airport). Never say there are no plans. cabin_fallback: as the system prompt says.' },
       // Roadmap #9 (area words), #24 (transfer) and "Stays with a story" share one item per hotel (schema cap, AP5).
       area_notes: {
         type: 'array', description: 'One item per hotel in "hotels" with something to add; leave the others out. No numbers, no prices.',
@@ -80,6 +80,7 @@ export function layoutSystemPrompt() {
     'Copy prices, durations and distances exactly as they are written in the input (e.g. "$7,630", "2 h 25 m", "9 min walk"); never compute, round or convert them.',
     'Use the "between" row only when the trip has two cities.',
     'When none_pass is set, no option meets every check: never say there are no plans while options exist. Present the best of them honestly, as the only ones found, and invent nothing.',
+    'When cabin_fallback is set, the cabin they asked for (asked_cabin) had no flights, or too few (found), so economy fares were searched too (fallback_found) and plans with cabin economy fly economy. Say so honestly in closest_note; why, if the data or general knowledge (said as general, e.g. on some routes the extra-legroom seats are sold as economy) explains it; and the next step: the cabin choice on the flights checks other cabins\' fares on tap, or other dates. Never invent a fare.',
   ].join('\n');
 }
 
@@ -108,6 +109,7 @@ export function layoutInput(result: any, brief: any) {
         airline: offerAirline(f), stops: f.stops_max,
         time: f.directions?.[0] ? fmtDuration(f.directions[0].journey_min) : null,
         overnight: (f.directions || []).some((d: any) => d.overnight),
+        ...(result.cabin_fallback && (f.cabin || f.provider_cabin) ? { cabin: f.cabin || f.provider_cabin } : {}),
       })),
       stays: (p.stays || []).map((st: any) => ({
         name: st.name, city: cityOf.get(st.name) || null, stars: typeof st.stars === 'number' && st.stars > 0 ? `${st.stars}★` : null,
@@ -119,7 +121,7 @@ export function layoutInput(result: any, brief: any) {
       caveats: p.caveats || [],
     }));
     const hotels = hotelList([...(result.plans || []).flatMap((p: any) => p.stays || []), ...(result.cities || []).flatMap((c: any) => c.hotels || [])], candidateStays(result), cityOf);
-    return { trip, plans, multi: true, hotels };
+    return { trip, plans, multi: true, hotels, ...cabinFallbackInput(result) };
   }
   // Decision #65: Lowest price plus every candidate alternative, so the model can choose 2.
   // NOPLAN-1: closest plans have no options of their own; the model sees every one shown.
@@ -145,14 +147,22 @@ export function layoutInput(result: any, brief: any) {
         nights: typeof s.nights === 'number' ? `${s.nights} nights` : null,
         free_cancellation: Boolean(s.cancellation && s.cancellation.free),
       },
-      ...(f.cabin ? { cabin: f.cabin } : {}),
+      ...(f.cabin || (result.cabin_fallback && f.provider_cabin) ? { cabin: f.cabin || f.provider_cabin } : {}),
       caveats: p.caveats || [],
     };
   });
   const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], candidateStays(result), null);
   // NOPLAN-1: nothing passes every check: the facts the closest note is written from (counts, never a decision).
   const none = result.closest ? { none_pass: { only_found: Boolean(result.only_found), flights_found: (result.flights || []).length, flights_passed: (result.flights || []).filter((f: any) => !(f.failures || []).length).length } } : {};
-  return { trip, plans, multi: Boolean(result.multi), hotels, ...none };
+  return { trip, plans, multi: Boolean(result.multi), hotels, ...none, ...cabinFallbackInput(result) };
+}
+
+/** CABIN-3: the asked cabin came back short and economy was searched too: the counts the note is written from (facts, never words). */
+function cabinFallbackInput(result: any) {
+  const fb = result && result.cabin_fallback;
+  if (!fb || typeof fb !== 'object') return {};
+  const legs = Array.isArray(fb.legs) ? fb.legs.map((l: any) => ({ from: l.leg?.from || null, to: l.leg?.to || null, found: l.found, fallback_found: l.fallback_found })) : null;
+  return { cabin_fallback: { asked_cabin: fb.asked_cabin, found: fb.found, fallback: fb.fallback, fallback_found: fb.fallback_found, ...(legs ? { legs } : {}) } };
 }
 
 /** 2 cities: each hotel's own city, from the city it was searched in (plan stays carry no city of their own). */

@@ -57,7 +57,7 @@ import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, HANDOFF_NO_
 import { findStay, detailsHotelId, detailsLines, applyHotelDetails, cardPhotos } from '../curation/hotel-details.js';
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
-import { flightCabinLabel } from '../curation/cabin-label.js';
+import { flightCabinLabel, cabinFallbackText } from '../curation/cabin-label.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
 import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights, stayWindowLine, shortWords, leaveEarlierBrief, landDate } from '../curation/nights.js';
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, flightsFirst, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
@@ -3706,8 +3706,11 @@ export const ONLY_FOUND_TEXT = 'None of the flights found meets every check. The
  */
 export function closestNoteHtml(name, fp, r = S.result) {
   const first = name === 'mixf' || name === 'mixf0';
-  const ai = first && r && r.closest && r.layout && typeof r.layout.closest_note === 'string' ? r.layout.closest_note : '';
-  const text = ai || (fp && fp.closest ? (fp.only || (first && r && r.only_found) ? ONLY_FOUND_TEXT : 'No flight meets every check; these come closest.') : '');
+  // CABIN-3: the asked cabin came back short and economy is shown: the AI's note says it, else the code's neutral line.
+  const fb = first && r && r.cabin_fallback ? r.cabin_fallback : null;
+  const ai = first && r && (r.closest || fb) && r.layout && typeof r.layout.closest_note === 'string' ? r.layout.closest_note : '';
+  const closest = fp && fp.closest ? (fp.only || (first && r && r.only_found) ? ONLY_FOUND_TEXT : 'No flight meets every check; these come closest.') : '';
+  const text = ai || [cabinFallbackText(fb), closest].filter(Boolean).join(' ');
   return text ? `<p class="small ash${first ? ' mclosest' : ''}">${esc(text)}</p>` : '';
 }
 
@@ -7495,7 +7498,7 @@ function opLateLayout(ev) {
   r.layout = { ...(r.layout || {}), ...L, why_lines: forSame(L.why_lines), caveat_lines: forSame(L.caveat_lines), alternatives: [] };
   for (const p of r.plans) { const line = r.layout.caveat_lines[p.key]; if (line && p.caveats && p.caveats.length) p.caveat_line = line; }
   // NOPLAN-1: the AI's note above closest plans replaces the code line in place (words only; nothing moves).
-  const noteEl = r.closest && r.layout.closest_note && typeof document !== 'undefined' ? document.querySelector('.mclosest') : null;
+  const noteEl = (r.closest || r.cabin_fallback) && r.layout.closest_note && typeof document !== 'undefined' ? document.querySelector('.mclosest') : null;
   if (noteEl) noteEl.textContent = r.layout.closest_note;
   return true;
 }

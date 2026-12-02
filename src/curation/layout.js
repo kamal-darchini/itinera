@@ -160,10 +160,11 @@ export function checkLayout(raw, summary) {
       else stories[name] = story;
     }
   }
-  // NOPLAN-1: the AI's note above closest plans; only when nothing passes, short, and no number the summary lacks.
+  // NOPLAN-1: the AI's note above closest plans; only when nothing passes (or, CABIN-3, the asked cabin came back
+  // short and economy is shown), short, and no number the summary lacks.
   const note = typeof raw.closest_note === 'string' ? raw.closest_note.trim().replace(/\s+/g, ' ') : '';
   let closestNote = '';
-  if (note && summary && summary.none_pass) {
+  if (note && summary && (summary.none_pass || summary.cabin_fallback)) {
     if (note.length > CLOSEST_NOTE_MAX_CHARS || numbersIn(note).some((n) => !allowed.has(n))) dropped.push('closest_note');
     else closestNote = note;
   }

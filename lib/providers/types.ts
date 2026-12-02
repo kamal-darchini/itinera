@@ -51,10 +51,15 @@ export interface FlightSource {
   name: string;
   /** true when results are sample data, not a provider's. */
   sample: boolean;
-  search(brief: Brief, ctx: SourceContext): Promise<RawFlight[]>;
+  search(brief: Brief, ctx: SourceContext, opts?: FlightSearchOpts): Promise<RawFlight[]>;
   /** Loop 7 (multi-city): one one-way search for one leg (city keys and the leg's date). */
-  searchOneWay?(brief: Brief, leg: FlightLeg, ctx: SourceContext): Promise<RawFlight[]>;
+  searchOneWay?(brief: Brief, leg: FlightLeg, ctx: SourceContext, opts?: FlightSearchOpts): Promise<RawFlight[]>;
 }
+
+/** CABIN-3: what a cabin fallback found (the asked cabin's count, then economy's), per search or per leg. */
+export type CabinFallbackFact = { asked_cabin: string; found: number; fallback: 'economy'; fallback_found: number; leg?: { from: string; to: string } };
+/** CABIN-3: the main search opts in to the economy fallback by passing onCabinFallback (sources without cabins ignore it). */
+export type FlightSearchOpts = { onCabinFallback?: (fact: CabinFallbackFact) => void };
 
 /** One flight leg of a 2-city trip (R49). */
 export type FlightLeg = { key: string; from: string; to: string; date: string };

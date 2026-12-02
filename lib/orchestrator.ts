@@ -35,7 +35,7 @@ import type { Budget } from './cost.ts';
 import type { Store, RunStep, RunRecord } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
-import type { SourceContext, StayWindow } from './providers/types.ts';
+import type { SourceContext, StayWindow, CabinFallbackFact } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
@@ -432,8 +432,10 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     let liveFailed: string | null = null;
     let flightSource = sources.flights.name;
     let fallbackNote: string | null = null;
+    // CABIN-3: the asked cabin with too few fares → one economy request inside the source; the fact rides on the result.
+    let cabinFallback = null as CabinFallbackFact | null;
     try {
-      rawFlights = await sources.flights.search(brief, ctx);
+      rawFlights = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; } });
     } catch (e: any) {
       noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
@@ -466,7 +468,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       rawFlights = fbRaws;
       fallbackNote = `Cached fare, up to 48 h old; live check failed (${sources.flights.name} didn't respond).`;
     }
-    if (flightSource === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : 1 });
+    if (flightSource === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : cabinFallback ? 2 : 1, ...(cabinFallback ? { details: { cabin_fallback: cabinFallback } } : {}) });
 
     // 2. Live check on the cached fares.
     if (sources.liveCheck && rawFlights.length) {
@@ -599,6 +601,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     // window) and up to 5 good flights, as plain JSON on the result.
     result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans, brief: styleBrief });
     if (styleJudged) (result as any).style_judged = true;
+    if (cabinFallback) (result as any).cabin_fallback = cabinFallback; // CABIN-3: {asked_cabin, found, fallback, fallback_found}
     result.flight_choices = flightChoices(result.flights);
     // Roadmap #6: the engine adds "Built from saved prices" only to plans that pass
     // every check; closest plans (#65) built on cached fares say it too.
@@ -732,6 +735,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     // 1. Flights, one search per leg (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
     const legRaws: any[][] = legs.map(() => []);
+    const legFallback: (CabinFallbackFact | null)[] = legs.map(() => null); // CABIN-3: per leg that came back short
     // Per-part events for the Searching rows (agreed with Engineer B, loop 8): part = 'leg:<key>' | 'city:<cityKey>'.
     const part = (p: string, status: 'running' | 'done' | 'failed', extra: any = {}) => say({ type: 'step', step: 'part', part: p, status, ...extra });
     // North-star #6, part 2: each leg's first flights, sent in trip order (a later leg that lands first waits for
@@ -752,7 +756,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       const t = now();
       let raws: any[];
       try {
-        raws = await sources.flights.searchOneWay!(brief, leg, pctx);
+        raws = await sources.flights.searchOneWay!(brief, leg, pctx, { onCabinFallback: (f) => { legFallback[i] = f; } });
       } catch (e: any) {
         noteFailure(sources.flights.name, e, now());
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
@@ -895,11 +899,15 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
     // UX-2 follow-up: no plan because a city's stay window didn't load is "couldn't search", never "No plans fit".
     if (!result.plans.length && failed.size) result.search_failed = { what: 'stays', source: sources.stays.name };
+    // CABIN-3: the legs whose asked cabin came back short, each with its counts (economy joined those legs).
+    const fbLegs = legFallback.filter(Boolean) as CabinFallbackFact[];
+    if (fbLegs.length) result.cabin_fallback = { asked_cabin: fbLegs[0].asked_cabin, found: fbLegs.reduce((n, f) => n + f.found, 0), fallback: 'economy', fallback_found: fbLegs.reduce((n, f) => n + f.fallback_found, 0), legs: fbLegs };
     (result.legs || []).forEach((l: any) => { l.flight_choices = flightChoices(l.flights); });
     // R52: each flight leg and each city's stay windows in the run record; and each part's final row.
     for (const pt of result.parts) {
       if (pt.type === 'leg') {
-        await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : 1, details: { from: pt.from, to: pt.to, date: pt.date } });
+        const fb = fbLegs.find((f) => f.leg && f.leg.from === pt.from && f.leg.to === pt.to);
+        await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : fb ? 2 : 1, details: { from: pt.from, to: pt.to, date: pt.date, ...(fb ? { cabin_fallback: fb } : {}) } });
         part(`leg:${pt.key}`, 'done', { looked: pt.looked, passed: pt.passed });
       } else {
         const wins = plan.find((p) => p.city === pt.city)!.windows;

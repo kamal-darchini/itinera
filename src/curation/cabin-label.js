@@ -48,3 +48,17 @@ export function flightCabinLabel(f, brief) {
   // A brand that names a cabin says it all ("Basic Economy", "Business Saver"); else it stands beside the cabin.
   return /\b(economy|premium|business|first|coach)\b/i.test(brand) ? brand : `${cabin} · ${brand}`;
 }
+
+/**
+ * CABIN-3: the code's neutral line when the asked cabin came back short and economy was searched too (the AI's
+ * note, layout.closest_note, replaces it when it lands). fb: the result's cabin_fallback. '' when there is none.
+ */
+export function cabinFallbackText(fb) {
+  if (!fb || typeof fb !== 'object') return '';
+  const asked = (CABIN_WORDS[fb.asked_cabin] || 'That cabin').toLowerCase();
+  const legs = Array.isArray(fb.legs) && fb.legs.length ? fb.legs : null;
+  const none = legs ? legs.every((l) => !l.found) : !fb.found;
+  const where = legs ? ` for ${legs.length === 1 ? 'one flight' : 'some flights'} of this trip` : ' for these dates';
+  return none ? `No ${asked} fares came back${where}, so economy fares are shown; each flight says its cabin.`
+    : `Few ${asked} fares came back${where}, so economy fares are shown too; each flight says its cabin.`;
+}

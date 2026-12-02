@@ -61,7 +61,7 @@ export function flightFacts(f: any, tags: string[] = []) {
   return clean({
     id: String(f.id), airline: str(f.airline, 40), out: dirs[0] || null, back: dirs[1] || null,
     price: fin(f.total), bags: f.bags ? clean({ status: str(f.bags.status, 20), checked_included: f.bags.checked_included === true }) : null,
-    cabin: str(f.cabin_found || f.cabin, 20), checks_missed: (f.failures || []).map(String), tags,
+    cabin: str(f.cabin_found || f.cabin || f.provider_cabin, 20), checks_missed: (f.failures || []).map(String), tags,
   });
 }
 
@@ -426,6 +426,15 @@ export function cleanPage(p: any): Page | null {
 const planFlights = (p: any) => (Array.isArray(p.flights) ? p.flights : p.flight ? [p.flight] : []).filter(Boolean);
 const planStays = (p: any) => (Array.isArray(p.stays) ? p.stays : p.stay ? [p.stay] : []).filter(Boolean);
 
+/** CABIN-3: the result's cabin fallback, short (the asked cabin, how many came back in it, how many in economy, per leg on 2 cities). */
+function cabinFallbackFacts(fb: any) {
+  const n = (v: any) => (Number.isFinite(v) ? v : 0);
+  return clean({
+    asked_cabin: str(fb.asked_cabin, 20), found: n(fb.found), fallback: 'economy', fallback_found: n(fb.fallback_found),
+    legs: Array.isArray(fb.legs) ? fb.legs.slice(0, 3).map((l: any) => clean({ from: str(l.leg?.from, 30), to: str(l.leg?.to, 30), found: n(l.found), fallback_found: n(l.fallback_found) })) : null,
+  });
+}
+
 /** Every plan, short: the ids point into facts. */
 export function planFacts(result: any) {
   return (result?.plans || []).slice(0, 6).map((p: any) => clean({
@@ -533,6 +542,8 @@ export function askSnapshot(o: { profile?: string; total?: BarTotal | null; star
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
       brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,
+      // CABIN-3: the asked cabin came back short, so economy fares were searched too (counts; flights say their cabin).
+      cabin_fallback: o.result && o.result.cabin_fallback ? cabinFallbackFacts(o.result.cabin_fallback) : null,
       in_view: page && page.in_view && (page.in_view.section || page.in_view.ids.length) ? clean(page.in_view) : null,
       page: page ? page.sections : null,
       page_sections: page && page.arrangement ? page.arrangement.sections : null,

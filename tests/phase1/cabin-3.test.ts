@@ -162,14 +162,14 @@ test('CABIN-3 · the layout and chat prompts carry the rule; the note is kept wi
   assert.match(sys, /Never invent a fare/);
   assert.match(layoutSchema().properties.closest_note.description, /cabin_fallback/);
   const note = 'No premium economy fares came back for these dates, so these plans fly economy. Tap the cabin on the flights to check other cabins, or try other dates.';
-  assert.equal(checkLayout({ closest_note: note }, input).layout.closest_note, note);
-  assert.equal(checkLayout({ closest_note: note }, { ...input, cabin_fallback: undefined }).layout.closest_note, undefined, 'only with the fact');
-  assert.equal(checkLayout({ closest_note: 'Premium economy from $1,234 elsewhere.' }, input).layout.closest_note, undefined, 'never an invented fare');
+  assert.equal((checkLayout as any)({ closest_note: note }, input).layout.closest_note, note);
+  assert.equal((checkLayout as any)({ closest_note: note }, { ...input, cabin_fallback: undefined }).layout.closest_note, undefined, 'only with the fact');
+  assert.equal((checkLayout as any)({ closest_note: 'Premium economy from $1,234 elsewhere.' }, input).layout.closest_note, undefined, 'never an invented fare');
   assert.match(cabinFallbackText(h.result.cabin_fallback), /^No premium economy fares came back for these dates, so economy fares are shown/);
   assert.match(cabinFallbackText({ asked_cabin: 'business', found: 2, fallback: 'economy', fallback_found: 5 }), /^Few business fares came back/);
   assert.equal(cabinFallbackText(null), '');
   // The page: above the first flight step, the AI's note when it landed, else the neutral line.
-  const { closestNoteHtml } = await import('../../src/ui/app.js');
+  const { closestNoteHtml }: any = await import('../../src/ui/app.js');
   assert.match(closestNoteHtml('mixf', null, { cabin_fallback: h.result.cabin_fallback, layout: {} }), /No premium economy fares came back/);
   assert.match(closestNoteHtml('mixf', null, { cabin_fallback: h.result.cabin_fallback, layout: { closest_note: note } }), /Tap the cabin on the flights/);
   assert.equal(closestNoteHtml('mixf', null, { layout: { closest_note: note } }), '', 'no fact, no note');

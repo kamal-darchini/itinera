@@ -74,7 +74,7 @@ import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDig
 // PROFILE-1 (docs/specs/profile.md): what Itinera knows about the traveler, owner-only (lib/prefs.ts).
 import { applyProfile, profileOverrides, profileQuestions, learnProposal, rankedForText, profileRank, profileOp, PROFILE_INTRO, profileField, profileValue, fieldText, cleanProfile } from '../curation/profile.js';
 import { profilePageHtml, readEditor, profileDialogHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
-import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, pickText, IDEAS_COPY } from './discover.js';
+import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, ideasClosedHtml, closeIdea, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
 let DATA = null;
@@ -9167,7 +9167,7 @@ export function opAskHooks() {
 // The chat's discover tool sends ideas (places checked by code, every number code's). They sit on the first page
 // as versions: tiles, then Side by side. A tile or "Plan this →" is the pick: the page reads the trip with that
 // place, and today's flow goes on (the trip check, then one yes before the paid search). Kept in Your trips.
-const DS = { ideas: null, board: false };
+const DS = { ideas: null, board: false, closed: null }; // closed (COMPARE-2): the idea a × let go, for Undo
 const DS_TAB_KEY = 'itinera.ideas.on';
 
 /** DEMO-1: their home, from the store or the chat (home_city); kept in this browser too. keep: also saved (the server already did for the chat). */
@@ -9462,7 +9462,7 @@ function dsHome() {
   return null;
 }
 function dsTabSet(id) { try { if (id) sessionStorage.setItem(DS_TAB_KEY, id); else sessionStorage.removeItem(DS_TAB_KEY); } catch { /* blocked storage */ } }
-function dsClear() { DS.ideas = null; DS.board = false; dsTabSet(''); }
+function dsClear() { DS.ideas = null; DS.board = false; DS.closed = null; dsTabSet(''); }
 function dsKeep() {
   if (!DS.ideas) return;
   try { recordTrip(myTripsStore(), ideasEntry(DS.ideas)); } catch { /* a convenience */ }
@@ -9488,9 +9488,37 @@ function dsDraw() {
   const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
   box.hidden = false;
   box.className = DS.board ? 'opvers opideas vsboard' : 'opvers opideas';
-  box.innerHTML = DS.board ? ideasBoardHtml(DS.ideas, esc) : ideasStripHtml(DS.ideas, esc);
+  box.innerHTML = (DS.board ? ideasBoardHtml(DS.ideas, esc) : ideasStripHtml(DS.ideas, esc)) + ideasClosedHtml(DS.closed, esc);
   document.body.classList.add('opideas');
   if (focus) { const el = opById(focus === 'dsBoard' ? 'dsClose' : focus === 'dsClose' ? 'dsBoard' : focus); if (el) el.focus({ preventScroll: true }); }
+}
+
+/** COMPARE-2: an idea's × (free, 0 calls): it leaves the board, the board folds at one, focus lands on Undo. */
+function dsCloseOne(id) {
+  const r = closeIdea(DS.ideas, id);
+  if (!r) return;
+  DS.ideas = r.ideas;
+  if (DS.ideas.cards.length < 2) DS.board = false;
+  DS.closed = { name: r.card.name, card: r.card, i: r.i, id: DS.ideas.id };
+  dsKeep();
+  dsDraw();
+  announce(`${IDEAS_COPY.closed(r.card.name)}. ${IDEAS_COPY.undo} is next to it.`);
+  const u = opById('dsUndo');
+  if (u) u.focus({ preventScroll: true });
+}
+/** Undo: the idea back in its place (its tile focused). */
+function dsUndoClose() {
+  const c = DS.closed;
+  DS.closed = null;
+  if (!c || !DS.ideas || DS.ideas.id !== c.id || DS.ideas.cards.some((x) => x.id === c.card.id)) { dsDraw(); return; }
+  const cards = [...DS.ideas.cards];
+  cards.splice(Math.min(c.i, cards.length), 0, c.card);
+  DS.ideas = { ...DS.ideas, cards };
+  dsKeep();
+  dsDraw();
+  announce(`${c.name} is back.`);
+  const t = document.querySelector(`#sec-ideas [data-dpick="${CSS.escape(c.card.id)}"]`);
+  if (t) t.focus({ preventScroll: true });
 }
 
 /** The tool's ideas: a first round replaces what was shown, "others?" joins it (the dropped ones go). */
@@ -9501,8 +9529,9 @@ function dsTake(raw) {
   if (!next) return {};
   const ideas = raw.more ? mergeIdeas(DS.ideas, { ...next, drop: Array.isArray(raw.drop) ? raw.drop : [] }) : next;
   const was = DS.ideas;
-  if (opState() !== 'empty') opStartOver({ quiet: true }); // a trip on the page stays in Your trips
+  if (opState() !== 'empty') opStartOver({ quiet: true }); // a trip on the page stays in Your trips (COMPARE-2: only a new trip they asked for comes here)
   DS.ideas = ideas;
+  DS.closed = null;
   if (ideas.cards.length < 2) DS.board = false;
   dsKeep();
   dsDraw();
@@ -9523,9 +9552,13 @@ function dsPick(id, o = {}) {
 }
 
 function dsOnClick(e) {
-  const el = e.target && e.target.closest ? e.target.closest('[data-dpick], #dsBoard, #dsClose, #dsFrom, [data-dopen], #dsSample') : null;
+  const el = e.target && e.target.closest ? e.target.closest('[data-dclose], #dsUndo, [data-dpick], #dsBoard, #dsClose, #dsFrom, [data-dopen], #dsSample') : null;
   if (!el) return;
   e.preventDefault();
+  // COMPARE-2: an idea's × and its Undo (free).
+  if (el.dataset.dclose) { dsCloseOne(el.dataset.dclose); return; }
+  if (el.id === 'dsUndo') { dsUndoClose(); return; }
+  if (DS.closed) DS.closed = null; // anything else on the board: the close is behind them
   // DEMO-1: the sample board (a recorded discovery), side by side, 0 calls.
   if (el.id === 'dsSample') { const d = guestDemo(); const ideas = d && d.ideas ? cleanIdeas(d.ideas) : null; if (!ideas) return; opStartOver({ quiet: true }); DS.ideas = ideas; DS.board = ideas.cards.length > 1; dsKeep(); dsDraw(); announce(`Sample ideas: ${ideas.cards.map((c) => c.name).join(', ')}.`); return; }
   // Your trips: the ideas open on a fresh first page (a trip being planned stays in Your trips), 0 calls.
@@ -9792,8 +9825,11 @@ function vsBoardHtml(models) {
  * SMALL-1 (Kamal: "a close (×) on each compared version to drop it, free, undoable"): one quiet × on each tile and
  * board column, a button of its own (Tab reaches it, Enter or Space presses it). The last version has none.
  */
+// COMPARE-2: the last real version has none (a tile reserved at their yes is not one: it becomes a search a moment
+// later, and has no × of its own while it waits).
+const vsReal = () => VS.list.filter((v) => v.state !== 'proposed');
 function vsCloseBtn(m, label) {
-  if (VS.list.length < 2) return '';
+  if (vsReal().length < 2 || m.state === 'proposed') return '';
   const what = `${VERSION_COPY.closeOne}: ${label}${m.sub ? `, ${m.sub}` : ''}`;
   return `<button type="button" class="vx" data-vclose="${esc(m.id)}" aria-label="${esc(what)}" title="${esc(VERSION_COPY.closeOne)}"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`;
 }
@@ -9804,7 +9840,7 @@ function vsClosedHtml() {
 /** The × pressed: the version goes (vsDrop, free); the board folds when one is left; focus lands on Undo. */
 function vsCloseOne(id) {
   const v = vsById(id);
-  if (!v || VS.list.length < 2) return null;
+  if (!v || v.state === 'proposed' || vsReal().length < 2) return null;
   const wasBoard = VS.board;
   const r = vsDrop([id]);
   if (!r) return null;

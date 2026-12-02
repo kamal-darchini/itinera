@@ -286,6 +286,8 @@ function onePageTools() {
         more: { type: 'boolean', description: '"Others?": up to 2 fresh ones.' },
         drop: { type: 'array', items: { type: 'string' }, description: 'With more: shown ideas they let go.' },
         from_only: { type: 'boolean', description: 'Ideas shown, they confirm or change where from: only updates them.' },
+        // COMPARE-2: with a trip open, ideas join its board as versions (after their yes); only a new trip asked for leaves it.
+        new_trip: { type: 'boolean', description: 'A trip is open and they ask for a new trip; false = the ideas join its board as versions.' },
       }),
     },
     {
@@ -397,7 +399,9 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '15. A wish with no place ("somewhere warm, quiet") = discover; ask first only what you judge missing; a stored home is used as is (never asked); else home_from_last_trip is assumed, checked ("From Seattle?"). Then the trade-off in 1-2 sentences. A pick = plan_trip, places [it], agreed: when, length, who, from.',
       `16. ${TRIP_LIMITS} Facts: a trip outside them (brief.cant_plan_yet) is explained in your words, never searched.`,
       '17. Plans with misses_checks are all we found: say what they miss, never that none exist. cabin_fallback: their cabin had no (or few) flights, so economy is shown: say so, why if known (data, or general, e.g. extra-legroom seats sold as economy), next step (cabin_fares, other dates); never invent a fare.',
-      '18. profile: saved facts; this trip\'s words win; never call it their words. "Change my preferences", "what do you know about me" = go_to profile; one named change = the profile tool.');
+      '18. profile: saved facts; this trip\'s words win; never call it their words. "Change my preferences", "what do you know about me" = go_to profile; one named change = the profile tool.',
+      // COMPARE-2 (Kamal, live 2026-12-02): ideas on the trip page opened a separate board and the comparison went.
+      '19. When a trip is open, treat any new suggestion (another place, dates, cabin, or ideas) as a compare: add it as a version on this trip\'s board; never start a new trip or a new board unless the traveler asks for a new trip.');
   }
   return lines.join('\n');
 }

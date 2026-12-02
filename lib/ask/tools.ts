@@ -1684,26 +1684,33 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   await keepHome(c, input);
   const words = plainText(input.words, 600);
   if (!words && input.from_only !== true) return err('Copy what they want (their words) into words.', label);
+  // COMPARE-2 (Kamal, live 2026-12-02: ideas asked on the trip page opened a separate board, and the comparison on
+  // screen went): with a trip open, the ideas join this trip's board as versions, a proposal searched after their yes.
+  const onTrip = Boolean(c.result && c.brief) && input.new_trip !== true && input.from_only !== true;
+  const room = onTrip ? ideasRoom(c) : 0;
+  if (onTrip && room <= 0) return err(`This trip's board is full (${VERSIONS_MAX} versions side by side${(c.waitingVersions || []).length ? ', counting the ones waiting for their yes' : ''}). Nothing was suggested. Ask which version to drop first, then suggest again.`, label);
+  const trip = onTrip ? tripQuery(c) : null;
   const home = c.view && c.view.home ? c.view.home : null;
-  const from = plainText(input.from_city, 60) || (home ? home.name : '');
+  const from = plainText(input.from_city, 60) || (trip ? trip.from : '') || (home ? home.name : '');
   if (!from) return err('Ask where they fly from, in one short question; nothing is suggested yet.', label);
   // DEMO-1: a stored home is theirs (said once): never asked again.
-  const fromSaid = input.from_said === true || !home || home.saved === true || from.toLowerCase() !== home.name.toLowerCase();
-  const shown = c.view && c.view.ideas ? c.view.ideas.names : [];
-  const more = input.more === true && shown.length > 0;
+  const fromSaid = Boolean(trip) || input.from_said === true || !home || home.saved === true || from.toLowerCase() !== home.name.toLowerCase();
+  const shown = trip ? trip.places : c.view && c.view.ideas ? c.view.ideas.names : [];
+  const more = !trip && input.more === true && shown.length > 0;
   const drop = more && Array.isArray(input.drop) ? input.drop.filter((x: any) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()) : [];
   const kept = shown.filter((x) => !drop.includes(x.toLowerCase()));
-  const n = more ? Math.min(DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX - kept.length) : DISCOVER_PER_ROUND;
+  const n = trip ? Math.min(DISCOVER_PER_ROUND, room) : more ? Math.min(DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX - kept.length) : DISCOVER_PER_ROUND;
   if (n <= 0) return err(`The board holds ${DISCOVER_SHOWN_MAX}: ask which of ${shown.join(', ')} to let go, then call discover more with drop.`, label);
-  const start = typeof input.start === 'string' && DAY_RE.test(input.start) ? input.start : '';
-  const end = start && typeof input.end === 'string' && DAY_RE.test(input.end) && input.end > start ? input.end : '';
+  // COMPARE-2: on a trip, the versions keep its dates (the same dates in another place).
+  const start = trip ? trip.start : typeof input.start === 'string' && DAY_RE.test(input.start) ? input.start : '';
+  const end = trip ? trip.end : start && typeof input.end === 'string' && DAY_RE.test(input.end) && input.end > start ? input.end : '';
   // Code checks the month is possible: live, "in March" (read in November) came as last March; it is the next one.
   const thisMonth = new Date(c.now ? c.now() : Date.now()).toISOString().slice(0, 7);
   let month = typeof input.month === 'string' && MONTH_RE.test(input.month) ? input.month : start ? start.slice(0, 7) : '';
   while (month && month < thisMonth) month = `${Number(month.slice(0, 4)) + 1}${month.slice(4)}`;
   const nights = Number.isInteger(input.nights) && input.nights > 0 && input.nights <= 60 ? input.nights : end ? Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) : -1;
-  const adults = Number.isInteger(input.adults) && input.adults > 0 && input.adults <= 9 ? input.adults : -1;
-  const children = Array.isArray(input.children_ages) ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : [];
+  const adults = Number.isInteger(input.adults) && input.adults > 0 && input.adults <= 9 ? input.adults : trip ? trip.adults : -1;
+  const children = Array.isArray(input.children_ages) && input.children_ages.length ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : trip ? trip.children : [];
   const drive = typeof input.drive_limit_h === 'number' && input.drive_limit_h > 0 && input.drive_limit_h <= 12 ? input.drive_limit_h : null;
   const driveSaid = plainText(input.drive_said, 120);
   // Live fix (rev 00218): "yes, from seattle" with ideas on the page only updates them: no reading, no plan.
@@ -1733,6 +1740,7 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     c.learned = { cities: { ...was.cities, ...out.learned.cities }, airports: { ...was.airports, ...out.learned.airports }, ...(out.learned.entry || was.entry ? { entry: { ...(was.entry || {}), ...(out.learned.entry || {}) } } : {}) };
   }
   if (!out.cards.length) return err('None of the places we thought of passed our checks (a real place with an airport within their drive). Say so plainly, and ask whether a longer drive is fine or how else to describe it.', label);
+  if (trip) return ideasAsVersions(c, out, label);
   c.placeTool = true;
   const id = more && c.view && c.view.ideas ? c.view.ideas.id : randomUUID();
   c.actions.push({ type: 'discover', what: more ? 'More ideas' : 'Ideas for your trip', ideas: {
@@ -1742,6 +1750,51 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     ideas: out.cards.map((x) => ({ name: x.name, area: x.area, country: x.country_name, kind: x.kind, why: x.why })),
     dropped_by_checks: out.dropped, from: out.from.name, home_assumed: !fromSaid,
     note: `The page shows each place, its why and code's travel and flight numbers. Reply in 1-2 short sentences with only the main trade-off between them (don't describe them one by one), no prices, times or distances.${!fromSaid ? ` End by checking the home: "From ${out.from.name}?"` : ''} Nothing is searched until they pick one and say yes.`,
+  } };
+}
+
+/** COMPARE-2: how many ideas still fit beside the trip (one yes covers 3; 4 in all, the ones waiting for a yes counted). */
+function ideasRoom(c: ToolCtx): number {
+  const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
+  const waiting = (c.waitingVersions || []).length;
+  return Math.min(VERSION_BATCH_MAX - waiting, VERSIONS_MAX - Math.max(1, list.length) - waiting);
+}
+
+/** COMPARE-2: the open trip as the discovery's facts: where from, its dates, who goes, and the places already on its board. */
+function tripQuery(c: ToolCtx): { from: string; start: string; end: string; adults: number; children: number[]; places: string[] } {
+  const b = c.brief || {};
+  const d = b.dates || {};
+  const t = b.travelers || {};
+  const dest: string[] = Array.isArray(b.cities) && b.cities.length > 1 ? b.cities.map((x: any) => x.value) : [b.destination?.value].filter(Boolean);
+  const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
+  const places = [...dest.map((k) => cityName(c.data.places, k)), ...list.map((x: any) => String(x.place || '')).filter(Boolean)];
+  return {
+    from: b.origin?.value ? cityName(c.data.places, b.origin.value) : '', start: DAY_RE.test(String(d.start || '')) ? d.start : '', end: DAY_RE.test(String(d.end || '')) ? d.end : '',
+    adults: Number.isInteger(t.adults) && t.adults > 0 ? t.adults : -1, children: Array.isArray(t.children) ? t.children.filter((a: any) => Number.isInteger(a)) : [], places: [...new Set(places)],
+  };
+}
+
+/**
+ * COMPARE-2: the ideas for an open trip become versions on its board (the same dates in each place), through the
+ * versions tool's own add: one proposal, labelled and checked by code, searched only after their yes (#97, #102).
+ * No ideas board and no new trip: the trip and its versions stay on screen.
+ */
+async function ideasAsVersions(c: ToolCtx, out: { cards: any[] }, label: string): Promise<ToolOut> {
+  const d = (c.brief && c.brief.dates) || {};
+  const fit: any[] = [];
+  const left: string[] = [];
+  for (const card of out.cards) {
+    const it = { start: String(d.start || ''), end: String(d.end || ''), destination_city: card.key, cities: [], origin_city: '' };
+    if (typeof versionFromItem(c, it) === 'string') left.push(card.name); else fit.push({ card, it });
+  }
+  if (!fit.length) return err(`None of the ideas (${out.cards.map((x) => x.name).join(', ')}) could sit beside this trip on its dates. Say so plainly; nothing was searched.`, label);
+  const r = await versionsTool(c, { do: 'add', add: fit.map((x) => x.it), keep_waiting: true });
+  if (r.is_error) return { ...r, label };
+  return { label, content: {
+    ...r.content,
+    ideas: fit.map((x) => ({ name: x.card.name, area: x.card.area, country: x.card.country_name, kind: x.card.kind, why: x.card.why })),
+    ...(left.length ? { not_added: left } : {}),
+    note: `These ideas join this trip's board as versions (the same dates, each place); the trip on screen and its versions stay. ${r.content.note} Add the main trade-off between the places in a few words (from why), no figures.`,
   } };
 }
 

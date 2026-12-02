@@ -491,6 +491,7 @@ test('AC-V2 · the tiles are drawn at the typed answer to a versions proposal (i
       assert.deepEqual(tiles().map((t) => t.querySelector('.vlab').textContent), ['Oct 4 – 11', 'Oct 1 – 8', 'Oct 11 – 18']);
       assert.deepEqual(tiles().slice(1).map((t) => t.querySelector('.vsub').textContent), ['3 days earlier', 'The week after']);
       assert.equal(x.searches.length, 0);
+      assert.equal(document.querySelectorAll('#sec-versions [data-vclose]').length, 0, 'COMPARE-2: a tile reserved at the answer has no × (it becomes a search a moment later), and the one real version is the last');
       assert.deepEqual(asks[1].view.versions || null, null, 'the chat never sees the tiles drawn for the answer');
       release();
       await tick(20);
@@ -499,6 +500,7 @@ test('AC-V2 · the tiles are drawn at the typed answer to a versions proposal (i
         await until(() => landed(x), 'both land');
         assert.equal(x.searches.length, 2);
         assert.deepEqual(x.VS.list.map((v) => v.id), ['v0', 'v1', 'v2']);
+        assert.equal(document.querySelectorAll('#sec-versions [data-vclose]').length, 3, 'COMPARE-2: every version added by the yes has its ×');
       } else {
         assert.equal(tiles().length, 0, 'not a yes: the tiles go');
         assert.equal(strip().hidden, true);

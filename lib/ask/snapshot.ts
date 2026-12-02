@@ -335,6 +335,8 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     const legsLine = o.result && o.result.multi ? ` (flights: ${(o.result.legs || []).map((l: any) => { const f = (l.flights || [])[0]; const h = f && f.directions && f.directions[0] ? Math.round(f.directions[0].journey_min / 60) : null; return `${l.key} ${l.from}→${l.to}${h !== null ? ` ~${h} h` : ''}`; }).join(', ')})` : '';
     can.push(`cabin_fares: these flights in another cabin (premium economy, business…): switch, compare prices, or a version beside the trip; never a new search${legsLine}`);
     can.push('propose_brief_change: change the trip (dates, people, cities, nights per city, wishes) or recheck true to check the prices again: a new search after their yes');
+    // COMPARE-2: ideas asked on a trip join its board (versions, after their yes), never a separate one.
+    can.push('discover: ideas for other places join this trip\'s board as versions (searched after their yes)');
     // Compare plans (#97): versions of this trip, side by side.
     const vl = v && v.versions ? v.versions.list : [];
     const room = Math.max(0, 4 - Math.max(1, vl.length));

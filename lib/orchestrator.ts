@@ -502,7 +502,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     // North-star #6, part 2: the flights that fit go to the page now, while the hotels are searched (no call).
     let judged: any = null;
     const early = fallbackNote ? null : earlyFlights(() => (judged = previewFlights({ brief, config, airports: data.airports, now: started, flights: rawFlights })), brief, config);
-    emit({ type: 'step', step: 'flights', status: 'done', looked: rawFlights.length, ...(early ? { passed: early.passed } : {}), source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
+    emit({ type: 'step', step: 'flights', status: 'done', looked: early ? early.looked : rawFlights.length, ...(early ? { passed: early.passed } : {}), source: flightSource, ...(fallbackNote ? { note: fallbackNote } : {}) });
     if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: 'trip', ...early });
     // Approved item 6: the AI arranges the Flights step (and Your plan's parts) now, while the hotels are
     // searched, so the step is drawn arranged when the plans land. One short call; the plans never wait for it.

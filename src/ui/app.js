@@ -63,7 +63,7 @@ import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, flightsFirst, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
 import { artHtml, searchMarkSvg } from './art.js';
 // Ask Itinera (docs/specs/ask-itinera.md): the chat panel, wired by askHooks() below.
-import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes, askNotNow } from './chat.js';
+import { startAsk, startAskOnePage, askSay, askUnsay, askRouteOne, askWaiting, askEcho, askEndWidget, askAvatar, askFreshThread, askThreadFor, askTravelerWords, askWidgetOnLast, askProgress, askProgressEnd, askPull, askOpenThread, askKeepThread, askProposalNow, askAmend, askTapYes, askNotNow, askSendWords } from './chat.js';
 import { findControl, actPerform, actEffect, actKind } from './act.js';
 // One page, one conversation (docs/design/one-page.md), behind ITINERA_ONE_PAGE: see "One page" below.
 import { OP_COPY, OP_THEMES, themeOf, showApply, defaultArrangement, arrangementDigest, sectionBase, sectionName, isOnDemand, summaryItems, summaryHtml, opRedirect } from './onepage.js';
@@ -114,7 +114,82 @@ const S = {
   nearby: null, // roadmap #3: cheaper dates ±2 days for this search (cached fares), from its {type:"nearby"} event
 };
 
+// Roadmap Now #2: the fixed set is only for when nothing else is known (and the sample data's routes in sample mode).
 const SAMPLE_ROUTES = [['seattle', 'lisbon'], ['denver', 'mexico_city'], ['boston', 'osaka']];
+const CHIPS_MAX = 3;
+/** Roadmap Now #2: the AI's places for this month (GET /api/home-picks), loaded once per page; null until then. */
+const HP = { places: null, loading: null };
+const HP_KEY = 'itinera.homePicks';
+/** Load the month's AI picks once (this browser keeps them for the month, so a reload asks nothing). Never throws. */
+export function hpLoad() {
+  if (HP.places) return Promise.resolve(HP.places);
+  if (HP.loading) return HP.loading;
+  const month = todayLocal().slice(0, 7);
+  try { const k = JSON.parse(localStorage.getItem(HP_KEY) || 'null'); if (k && k.month === month && Array.isArray(k.places) && k.places.length) { HP.places = k.places; return Promise.resolve(HP.places); } } catch { /* none kept */ }
+  if (!BACKEND || typeof BACKEND.homePicks !== 'function' || BACKEND.sample) { HP.places = []; return Promise.resolve(HP.places); }
+  HP.loading = Promise.resolve().then(() => BACKEND.homePicks()).catch(() => []).then((list) => {
+    HP.places = Array.isArray(list) ? list.slice(0, 6) : [];
+    HP.loading = null;
+    if (HP.places.length) { try { localStorage.setItem(HP_KEY, JSON.stringify({ month, places: HP.places })); } catch { /* the page keeps them */ } }
+    return HP.places;
+  });
+  return HP.loading;
+}
+/** A city's key in the page's places by its name (or alias), else null. */
+function cityKeyByName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n || !DATA || !DATA.places) return null;
+  const hit = Object.entries(DATA.places.cities).find(([, c]) => String(c.name || '').toLowerCase() === n || (Array.isArray(c.aliases) && c.aliases.includes(n)));
+  return hit ? hit[0] : null;
+}
+/** Recent trips, newest first ([] when the browser keeps none). */
+function recentTrips() { try { return readTrips(myTripsStore()).filter((t) => !t.ideas); } catch { return []; } }
+/** A trip row's ends from its key, else from its title ("Seattle → Lisbon 4 → Porto 3"): [from, to] keys or null. */
+function tripEnds(t) {
+  const parts = String(t.title || '').split(' → ').map((x) => x.replace(/\s+\d+$/, '').trim());
+  const key = (k, i) => (k && DATA.places.cities[k] ? k : parts.length > 1 ? cityKeyByName(parts[i]) : null);
+  return [key(t.from, 0), key(t.to, 1)];
+}
+/**
+ * Roadmap Now #2: Home's example places for a "where from" / "where to" question: [{ key, name }] (key null for a
+ * place the page doesn't know yet; its chip sends the name as the traveler's words). Where from: their remembered
+ * home, then their recent trips' starting points. Where to: their recent trips' places, topped up by the AI's
+ * picks for this month. The fixed set only when none of that is there. Never the other end of the trip.
+ */
+export function homeCityChips(kind, b = S.brief) {
+  const out = [];
+  const add = (key, name) => {
+    const k = key || cityKeyByName(name);
+    const n = k ? cityName(k) : String(name || '').trim();
+    if (!n || out.length >= CHIPS_MAX || out.some((x) => x.name.toLowerCase() === n.toLowerCase())) return;
+    const other = kind === 'origin' ? b && b.destination && b.destination.value : b && b.origin && b.origin.value;
+    if (k && other && k === other) return;
+    out.push({ key: k, name: n });
+  };
+  const trips = recentTrips().map(tripEnds);
+  if (kind === 'origin') {
+    const home = opHomeKept();
+    if (home) add(DATA.places.cities[home.city] ? home.city : null, home.name);
+    for (const [from] of trips) if (from) add(from);
+  } else {
+    for (const [, to] of trips) if (to) add(to);
+    for (const p of HP.places || []) add(null, p.name);
+  }
+  if (!out.length) for (const k of kind === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka']) add(k);
+  return ONE ? out : out.filter((x) => x.key); // the old flow (rollback only) sets keys only
+}
+/** The route chip's menu: recent trips' routes, else the sample routes (always those with sample data). */
+function routeChoices() {
+  if (S.sample) return SAMPLE_ROUTES;
+  const seen = new Set();
+  const out = [];
+  for (const [o, d] of recentTrips().map(tripEnds)) {
+    if (!o || !d || o === d || seen.has(`${o}>${d}`) || out.length >= CHIPS_MAX) continue;
+    seen.add(`${o}>${d}`);
+    out.push([o, d]);
+  }
+  return out.length ? out : SAMPLE_ROUTES;
+}
 const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -403,7 +478,7 @@ function chipMenu(id, b) {
   const items = [];
   const places = DATA.places;
   if (id === 'route') {
-    for (const [o, d] of SAMPLE_ROUTES) {
+    for (const [o, d] of routeChoices()) {
       items.push({ label: `${cityName(o)} → ${cityName(d)}`, current: b.origin.value === o && b.destination.value === d,
         apply: (x) => setBriefField(setBriefField(x, 'origin', o, places), 'destination', d, places) });
     }
@@ -833,8 +908,9 @@ function questionHtml(q, i, last) {
   if (q.kind === 'city') {
     // Live fix (rev 00218): with a discovery open, where to is one of its ideas (a pick), never the sample cities.
     if (q.id === 'destination' && DS.ideas) return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${DS.ideas.cards.map((c) => `<button type="button" aria-pressed="false" data-dpick="${esc(c.id)}">${esc(c.name)}${arrow}</button>`).join('')}</div></div>`;
-    const keys = q.id === 'origin' ? ['seattle', 'denver', 'boston'] : ['lisbon', 'mexico_city', 'osaka'];
-    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${keys.map((k) => `<button type="button" aria-pressed="false" data-q="${i}" data-city="${k}">${esc(cityName(k))}${arrow}</button>`).join('')}</div></div>`;
+    // Roadmap Now #2: their home and recent trips, the AI's picks for the month; the fixed set only when none.
+    const chips = homeCityChips(q.id === 'origin' ? 'origin' : 'destination');
+    return `<div class="q"><p>${esc(q.text)}</p>${lead}<div class="seg" role="group" aria-label="${esc(q.text)}">${chips.map((c) => `<button type="button" aria-pressed="false" data-q="${i}" ${c.key ? `data-city="${esc(c.key)}"` : `data-cityname="${esc(c.name)}"`}>${esc(c.name)}${arrow}</button>`).join('')}</div></div>`;
   }
   if (q.kind === 'dates') {
     // Dates fix (decision #55): no window → the calendar, inline; no native date inputs.
@@ -3045,11 +3121,14 @@ const labelled = (picks, label) => { const p = picks.find((x) => (x.labels || []
 const lookClass = (look) => (look && look.size === 'featured' ? ' mfeat' : '');
 const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(look.reason, trade, { numbers: false })) ? `<small class="mwhy">${esc(look.reason)} <span class="ash">· AI</span></small>` : '');
 
+/** Roadmap Now #1: a codeshare twin's other airlines, quiet after the airline name. */
+const alsoSoldHtml = (card) => (card && card.also ? `<span class="ash also"> · ${esc(card.also)}</span>` : '');
+
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick, true)}
-    <span class="mtop"><span class="mhead"><span class="strong">${esc(card.airline)}</span><span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
+    <span class="mtop"><span class="mhead"><span class="strong">${esc(card.airline)}</span>${alsoSoldHtml(card)}<span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span></span>
     ${lookWhyHtml(look, trade)}
     ${tradeLineHtml(trade)}
@@ -3230,7 +3309,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
   const ok = flightChoosable(f);
   return `<div class="mrow frow${checked ? ' sel' : ''}${ok ? '' : ' off'}" data-i="${i}" data-ref="flight:${esc(f.id)}"><label class="frl">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(f.id)}"${checked ? ' checked' : ''}${ok ? '' : ' disabled'}>
-    <span class="mra"><span class="strong">${esc(card.airline)}</span>${pickLabels(pick)}${inPlansHtml(rec)}</span>
+    <span class="mra"><span class="strong">${esc(card.airline)}</span>${alsoSoldHtml(card)}${pickLabels(pick)}${inPlansHtml(rec)}</span>
     <span class="mrd">${card.dirs.map((d) => `<span class="mrdl">${flightLineHtml(d, true)}<small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
     <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}${card.cabin ? `<small class="mcab">${esc(card.cabin)}</small>` : ''}</span>
@@ -6230,6 +6309,8 @@ function opQuestionWidget(box) {
   const i = b.questions.indexOf(b.questions.find((x) => x.id === q.id && x.text === q.text));
   if (i < 0) { box.remove(); return; }
   const last = opOpenQuestions(b).length === 1 && BACKEND.canSearch(b).ok;
+  // Roadmap Now #2: the AI's places for the month, once; the chips are drawn again when they land.
+  if (b.questions[i].kind === 'city' && !HP.places) hpLoad().then(() => { if (OP.asking === q && box.isConnected) opQuestionWidget(box); });
   let html = questionHtml(b.questions[i], i, last);
   // The words are the turn above; the component keeps only its choices.
   html = html.replace(/^<div class="q"><p>[\s\S]*?<\/p>/, '<div class="q opq">');
@@ -6240,6 +6321,7 @@ function opQuestionWidget(box) {
   box.querySelectorAll('[data-q]:not(.datepanel)').forEach((el) => el.addEventListener('click', () => {
     if (el.dataset.opt !== undefined) opPick(q, { opt: Number(el.dataset.opt) }, el.textContent.replace(/\s*→\s*$/, ''));
     else if (el.dataset.city) opPick(q, { city: el.dataset.city }, el.textContent.replace(/\s*→\s*$/, ''));
+    else if (el.dataset.cityname) askSendWords(el.dataset.cityname); // a place the page doesn't know yet: their words, read as typed
     else if (el.dataset.ages) {
       const ages = [...box.querySelectorAll('[data-age]')].map((x) => Number(x.value));
       if (ages.some((a) => !(a >= 0 && a <= 17) || Number.isNaN(a))) return;
@@ -7840,7 +7922,7 @@ const opOk = (o) => Number.isFinite(o.total) && !(o.failures || []).length;
 
 function opFlightRows(list) {
   const c = ctx();
-  return `<ul class="oplist">${list.map((f) => { const card = flightCard(f, c); return `<li class="oprow"><span class="strong">${esc(card.airline)}</span> <span class="ash">· ${esc(card.stops)}</span><span class="opdirs">${card.dirs.map((d) => `<span class="num">${esc(d.label ? `${d.label} ` : '')}${esc(d.times)}${d.arrPlus ? ` +${d.arrPlus}` : ''} · ${esc(d.journey)}</span>`).join('')}</span><span class="opprice num">${esc(card.price)}</span></li>`; }).join('')}</ul>`;
+  return `<ul class="oplist">${list.map((f) => { const card = flightCard(f, c); return `<li class="oprow"><span class="strong">${esc(card.airline)}</span>${alsoSoldHtml(card)} <span class="ash">· ${esc(card.stops)}</span><span class="opdirs">${card.dirs.map((d) => `<span class="num">${esc(d.label ? `${d.label} ` : '')}${esc(d.times)}${d.arrPlus ? ` +${d.arrPlus}` : ''} · ${esc(d.journey)}</span>`).join('')}</span><span class="opprice num">${esc(card.price)}</span></li>`; }).join('')}</ul>`;
 }
 
 function opHotelRows(list) {
@@ -9613,6 +9695,7 @@ function startOnePage() {
   const draft = (h === '#/' || h === '#/trip' || h === '') && !S.brief && opLoadDraft();
   opLoadPrev(); // a trip "start over" left: "go back to my results" still works after a reload (from the store)
   opGateBackend(); // the chat's presses never start a paid call without the traveler's yes
+  hpLoad(); // Roadmap Now #2: Home's "where to" picks for the month (cached on the server: no call per page load)
   startAskOnePage({ backend: BACKEND, hooks: opAskHooks() });
   route();
   if (draft && draft.searching) opAfterReload(draft.run);
@@ -9631,6 +9714,7 @@ export function onePageTestStart(env, hash, state = {}) {
   DATA = env.data;
   BACKEND = env.backend;
   ONE = true;
+  Object.assign(HP, { places: null, loading: null });
   S.config = DATA.config;
   S.sample = BACKEND.sample;
   Object.assign(OP, { harvesting: false, reading: false, asking: null, asked: [], aiDone: [], answers: [], autoKey: '', chosen: null, arr: null, arrKey: '', present: [], filters: null, lastShown: null, answered: [], theme: 'classic', ready: false, offered: '', prev: null, left: null, trail: [], opening: null, landing: null, was: '', routed: null, carry: null, keepRefs: new Set(), promise: false, seenBy: new Map(), seenSeed: null, homeNote: '' });

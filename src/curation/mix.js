@@ -23,6 +23,7 @@ import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
 import { kindsText, inSpread } from './style.js';
 import { flightCabinLabel } from './cabin-label.js';
+import { alsoSoldText } from './codeshare.js';
 
 export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
 
@@ -137,6 +138,8 @@ export function flightCard(f, ctx) {
   return {
     id: f.id,
     airline: air.charAt(0).toUpperCase() + air.slice(1),
+    // Roadmap Now #1: the same plane sold under other airlines, one card ("also sold as United").
+    also: alsoSoldText(f),
     stops: f.stops_max === 0 ? 'Nonstop' : `${f.stops_max} stop${f.stops_max === 1 ? '' : 's'}`,
     dirs,
     total: f.total,

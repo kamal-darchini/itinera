@@ -70,6 +70,8 @@ export function cleanTrip(raw) {
   }
   // DISCOVER-1: where the trip flew from (the next discovery assumes it, and asks), and a discovery kept whole.
   if (typeof raw.from === 'string' && /^[a-z0-9_]{2,40}$/.test(raw.from)) t.from = raw.from;
+  // Roadmap Now #2: where it went (the destination's key), for Home's "where to" chips.
+  if (typeof raw.to === 'string' && /^[a-z0-9_]{2,40}$/.test(raw.to)) t.to = raw.to;
   const ideas = raw.ideas ? cleanIdeas(raw.ideas) : null;
   if (ideas && ideas.id === t.run_id) t.ideas = ideas;
   return t;
@@ -242,6 +244,7 @@ export function resolvePick(result, chosen) {
 export function tripEntry({ runId, brief, result, checkedAt, chosen, places, now, change, summary }) {
   const e = { run_id: runId, title: tripTitle(brief, places), checked_at: checkedAt, seen_at: new Date(tpFinite(now) ? now : Date.now()).toISOString() };
   if (brief && brief.origin && typeof brief.origin.value === 'string') e.from = brief.origin.value;
+  if (brief && brief.destination && typeof brief.destination.value === 'string') e.to = brief.destination.value;
   const sum = cleanSummary((summary || []).map((x) => ({ t: x && x.text, s: x && x.state })));
   if (sum) e.sum = sum;
   if (change && tpFinite(change.delta)) e.change = { delta: change.delta };

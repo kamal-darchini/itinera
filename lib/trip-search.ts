@@ -28,7 +28,7 @@ import type { Budget } from './cost.ts';
 import type { Store, RunStep } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
-import type { SourceContext, StayWindow, CabinFallbackFact } from './providers/types.ts';
+import type { SourceContext, StayWindow, CabinFallbackFact, FlightTrouble } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import type { SearchEvent } from './orchestrator.ts';
 import type { PriorPicks } from './sticky.ts';
@@ -36,7 +36,8 @@ import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { judgeStories, storyKey } from './hotel-stories.ts';
 import { styleWant, styleRank } from '../src/curation/style.js';
 import { upgradeCabin, usableOffer } from '../src/curation/options.js';
-import { noFlightsFact, arrivalOf, groundText } from '../src/curation/airport.js';
+import { arrivalOf, groundText } from '../src/curation/airport.js';
+import { settleNoFlights } from './no-flights.ts';
 import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { recheckMissing, recheckMayAdd } from './flight-recheck.ts';
@@ -93,6 +94,7 @@ type FareUnit = {
   liveFailed: string | null;
   fallbackNote: string | null;
   cabinFallback: CabinFallbackFact | null;
+  trouble: FlightTrouble[];
   upgrade: Promise<any[]>;
   upCabin: string | null;
 };
@@ -124,8 +126,9 @@ async function runFareUnit(brief: any, p: TripPipelineDeps): Promise<FareUnit> {
   let source = sources.flights.name;
   let fallbackNote: string | null = null;
   let cabinFallback = null as CabinFallbackFact | null; // CABIN-3
+  const trouble: FlightTrouble[] = []; // NOAIR-3: a timed-out or failed flight call, so an empty answer isn't "no flights"
   try {
-    raws = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; } });
+    raws = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; }, onTrouble: (x) => { trouble.push(x); } });
   } catch (e: any) {
     noteFailure(sources.flights.name, e, now());
     const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
@@ -190,7 +193,7 @@ async function runFareUnit(brief: any, p: TripPipelineDeps): Promise<FareUnit> {
   emit({ type: 'step', step: 'flights', status: 'done', looked: early ? early.looked : raws.length, ...(early ? { passed: early.passed } : {}), source, ...(fallbackNote ? { note: fallbackNote } : {}) });
   if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: 'trip', ...early });
   if (judged) p.onFlightsJudged(judged);
-  return { raws, source, liveFailed, fallbackNote, cabinFallback, upgrade, upCabin };
+  return { raws, source, liveFailed, fallbackNote, cabinFallback, upgrade, upCabin, trouble };
 }
 
 type StayUnit = { windows: StayWindow[]; byWindow: Map<string, any[]>; settled: PromiseSettledResult<any>[]; roomsNote: string | null; count: number };
@@ -310,13 +313,8 @@ export async function runTripPipeline(brief: any, trip: any, plan: any, p: TripP
     console.log(`[run ${runId}] airport switch: tried=${brief.no_flights.join(',')} flights_to=${arr.airport} plans=${result.plans.length}`);
   }
   // NOAIR-2: no usable flight to the trip's airport is never a bare "no plan": the page asks first.
-  if (!result.plans.length && !result.search_failed && !(result.flights as any[]).some(usableOffer)) {
-    const nf = noFlightsFact(brief, data.places, data.airports);
-    if (nf) {
-      result.no_flights = nf;
-      console.log(`[run ${runId}] no usable flights: tried=${nf.tried.map((x: any) => x.airport).join(',')} offered=${nf.options.map((o: any) => o.airport).join(',') || '-'} flights=${(result.flights as any[]).length}`);
-    }
-  }
+  // NOAIR-3: a failed search is not "no flights"; the other airports are fact-checked (cached fares, free) first.
+  await settleNoFlights(result, brief, { runId, trouble: fare.trouble, flightSource: fare.source, liveSource: sources.flights.name, nearby: sources.nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data });
   await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
   emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
   return result;

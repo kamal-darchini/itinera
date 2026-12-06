@@ -198,7 +198,7 @@ test('Stubbed stream events → one progress turn, one line per stage, updated i
     assert.deepEqual(lines().map((l) => l.stage), ['head']);
     assert.match(line('head').text, /while the tide comes in/, 'the theme\'s own searching line');
     c.onProgress({ step: 'flights', status: 'running', source: 'Ignav' });
-    assert.deepEqual(line('flights'), { stage: 'flights', text: 'Looking at flights from Seattle to Lisbon…', live: true });
+    assert.deepEqual(line('flights'), { stage: 'flights', text: 'Searching flights to Lisbon (LIS)…', live: true });
     const el = progTurn().querySelector('[data-stage="flights"]');
     c.onProgress({ step: 'flights', status: 'done', looked: 29, passed: 7, source: 'Ignav' });
     assert.equal(progTurn().querySelector('[data-stage="flights"]'), el, 'the same line, updated in place');

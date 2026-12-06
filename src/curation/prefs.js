@@ -156,9 +156,11 @@ export function placeGateway(raw, places, key) {
   const city = places && places.cities && key ? places.cities[key] : null;
   // NOAIR-2: also a place with an airport of its own, when the traveler picked one of the bigger airports near it.
   const alt = city && raw && Array.isArray(city.alt_airports) && city.alt_airports.some((o) => o && o.airport === raw.airport);
-  if (!raw || !city || !(city.no_airport || alt) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
+  // NOAIR-3 (Kamal: "traveler may suggest another airport"): an airport they named themselves (named), within reach.
+  const named = Boolean(raw && raw.named === true);
+  if (!raw || !city || !(city.no_airport || alt || named) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
   const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
-  return g ? { ...g, ...groundOf(raw), for: key } : null;
+  return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}) } : null;
 }
 
 /** HOTEL-1: the stay area in words, as the page shows its interpretation ("Suburbs of Barcelona · 4–15 km from the centre"). */

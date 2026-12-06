@@ -28,7 +28,8 @@ import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFa
 import { readStayStyle, styleArea } from '../stay-style.ts';
 import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
 import { findArea, stayAreaText, gatewayOf } from '../../src/curation/prefs.js';
-import { findAirport, airportChoice, placeAirportsOf, noFlightsOf } from '../../src/curation/airport.js';
+import { findAirport, airportChoice, airportChoicesOf, flightAirportOf } from '../../src/curation/airport.js';
+import { rankAirports } from '../no-flights.ts';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
@@ -924,16 +925,27 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   // NOAIR-1: an airport named for a place with none of its own: one the AI offered, one we know within reach, or a place
   // looked up for it (its airport); briefOps checks it again. Another place in the same change is settled first.
   const airWords = typeof input.flights_to_airport === 'string' ? input.flights_to_airport.trim().slice(0, 60) : '';
+  let airCaveat = '';
   if (airWords && !keyOf(input.destination_city) && !Array.isArray(c.brief.cities)) {
-    const p = placeAirportsOf(c.brief, c.data.places) || noFlightsOf(c.brief, c.data.places, c.data.airports); // NOAIR-2: or after no flights
-    if (!p) return err(`${cityName(c.data.places, c.brief.destination?.value)} has its own airport, so flights already go there; nothing changed. Say so in one line.`, label);
+    // NOAIR-3 (Kamal: "If AI suggests a big airport, traveler may suggest another airport"): the AI offers big-ish airports,
+    // but one the traveler names is honored (searched as asked); at most one short caveat when it shows no sign of service.
+    const p = airportChoicesOf(c.brief, c.data.places, c.data.airports);
+    if (!p) return err(`We don't know ${cityName(c.data.places, c.brief.destination?.value)} well enough to pick another airport; nothing changed. Say so in one line.`, label);
     let g = findAirport(c.brief, c.data.places, c.data.airports, airWords);
     if (!g) {
       await learnPlaces(c, [airWords]);
       const k = cityKey(c.data.places, airWords).key;
       const pc = k ? c.data.places.cities[k] : null;
       const ap = pc && !pc.no_airport ? c.data.airports[pc.airport] : null;
-      if (ap) g = airportChoice(c.brief, c.data.places, { airport: pc.airport, city: ap.city, country: ap.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '' });
+      if (ap) g = airportChoice(c.brief, c.data.places, { airport: pc.airport, city: ap.city, country: ap.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '', named: true });
+    }
+    const cur = flightAirportOf(c.brief, c.data.places, c.data.airports);
+    if (g && cur && g.airport === cur.airport && (cur.own || gatewayOf(c.brief, c.data.places))) return err(`Flights already go to ${cur.city} (${cur.airport}); nothing changed. Say so in one line (they can say "try again" to search it once more).`, label);
+    // Their own pick (not one the AI offered): a free cached-fare check from their origin; none found = one caveat line.
+    if (g && g.named && c.budget && c.fetch) {
+      const r = await rankAirports([g], c.brief, { nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, budget: c.budget, fetch: c.fetch, now: c.now ? c.now() : Date.now(), data: c.data });
+      if (r.checked && r.options[0] && r.options[0].fares === 0) airCaveat = `${g.city} (${g.airport}) shows few or no flights from ${cityName(c.data.places, c.brief.origin?.value)}; searching it anyway, as they asked.`;
+      console.log(`[ask] airport named by the traveler: ${g.airport} check=${r.line}`);
     }
     const offered = p.options.map((o: any) => `${o.city} (${o.airport})`).join(', ');
     if (!g) return err(`"${airWords}" isn't an airport we can use for ${p.city.name} (it must be a real airport within 150 km of it); nothing changed. Say so in one line and offer ${offered}, or ask them for another.`, label);
@@ -962,7 +974,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     c.actions.push({ type: 'brief', what: r.chips.join('; '), ops: r.ops, ...(c.onePage && input.guessed === true ? { guessed: true } : {}) });
     // Hotfix: what a search would still need (the page asks it); never offer a search the server would refuse.
     const open = c.onePage && !free ? searchBlocker(c, r.brief) : '';
-    return { label, content: { changes: r.chips, applied: true, ...(open ? { still_needed_before_a_search: open } : {}), note: open ? 'Applied to the trip on the page now (free), but it can\'t be searched yet: say the change, then ask only for what is still needed.' : 'Applied to the trip on the page now (free). Say so in one sentence.' } };
+    return { label, content: { changes: r.chips, applied: true, ...(airCaveat ? { airport_caveat: airCaveat, caveat_note: 'Say this caveat in one short line at most; never refuse their airport.' } : {}), ...(open ? { still_needed_before_a_search: open } : {}), note: open ? 'Applied to the trip on the page now (free), but it can\'t be searched yet: say the change, then ask only for what is still needed.' : 'Applied to the trip on the page now (free). Say so in one sentence.' } };
   }
   // Hotfix: the trip this search would run must pass the server's own check, before the search is offered.
   const why = searchBlocker(c, r.brief);
@@ -985,6 +997,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     label,
     content: {
       proposal_id: id, changes: chips, needs_search: true, searches_left_today: c.searchesLeft,
+      ...(airCaveat ? { airport_caveat: airCaveat, caveat_note: 'Say this caveat in one short line at most; never refuse their airport.' } : {}), // NOAIR-3
       ...(placeLine ? { asks: placeLine } : {}),
       note: placeLine
         ? `Nothing has changed yet. In one sentence say the new place by name and that the trip on screen stays until their yes; don't ask the question yourself: the page adds its own ("${placeLine}") with a Yes button. If their next message says yes, call run_search with this proposal_id.`

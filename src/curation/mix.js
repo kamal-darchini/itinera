@@ -115,6 +115,11 @@ export function seatStepNote(flights, brief) {
 /** Decision #86: the quiet line on a flight that a re-check by its id brought back (lib/flight-recheck.ts). */
 export const RECHECKED_TEXT = "Re-checked: offered in your last search; the search didn't list it this time.";
 
+const apCity = (ctx, code) => {
+  const a = ctx && ctx.airports && code ? ctx.airports[code] : null;
+  return a && typeof a.city === 'string' && a.city !== code ? a.city : '';
+};
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 export function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -132,6 +137,9 @@ export function flightCard(f, ctx) {
     journey: fmtDuration(d.journey_min),
     from: d.from,
     to: d.to,
+    // Kamal: the city under each airport code ("NCE", then "Nice"), from the airports we know (no call); '' when unknown.
+    fromCity: apCity(ctx, d.from),
+    toCity: apCity(ctx, d.to),
     track: flightTrack(d),
   }));
   const air = offerAirline(f);

@@ -146,7 +146,8 @@ export function askTools(o: { onePage?: boolean } = {}) {
           // UX-4 (H15): another place keeps the trip's dates and nights unless their words move them too (code drops them).
           dates_asked: { type: 'boolean', description: 'With another place: true only if their words also move the dates.' },
           // NOAIR-1: a place with no airport of its own (the trip has place_has_no_airport): the airport its flights go to.
-          flights_to_airport: str('If place_has_no_airport or no_flights_to: the airport to fly into, code or city; a yes to the one offered = it. "" = unchanged.'),
+          // NOAIR-3: or any airport the traveler names for this one place (theirs is honored, never refused).
+          flights_to_airport: str('The airport to fly into, code or city: a yes to one offered (place_has_no_airport, no_flights_to), or one they name. "" = unchanged.'),
         } : {}),
       }),
     },

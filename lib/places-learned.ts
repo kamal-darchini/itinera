@@ -47,6 +47,8 @@ export type Learned = { cities: Record<string, any>; airports: Record<string, an
 export const GROUND_MODES = ['train', 'bus', 'car', 'ferry'];
 /** NOAIR-1: at most this many other airports the traveler may pick instead. */
 export const OTHER_AIRPORTS_MAX = 2;
+/** NOAIR-3: the version of the bigger-airports template a learned place was looked up with. */
+export const AIR_V = 3;
 
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
@@ -64,7 +66,7 @@ export function citySchema() {
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
       own_airport: { type: 'boolean', description: 'true when the place itself has a commercial airport with scheduled flights that its visitors fly into (Istanbul, Aruba, Maui, Madeira). false when visitors fly into an airport elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
-      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA". When the place has no airport of its own: the closest practical one, judged by flights as well as distance (a bigger airport a little farther away when it clearly has more flights).' },
+      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA". When the place has no airport of its own: the closest practical one, judged by flights as well as distance (an airport with substantial scheduled service a little farther away beats a small regional one).' },
       airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
@@ -73,11 +75,12 @@ export function citySchema() {
       ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the usual time in minutes from that airport to the place by the usual way visitors go (ground_mode), door to door. 0 when own_airport is true.' },
       ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
       other_airports: {
-        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): 1 or ${OTHER_AIRPORTS_MAX} bigger airports nearby that visitors also fly into, with their ground time (for Toulon: Nice NCE, Marseille MRS). [] when the place's airport has wide service (Istanbul, Lisbon).`,
+        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): the 1 or ${OTHER_AIRPORTS_MAX} nearest airports with substantial scheduled service (many routes, international or hub connections), with their ground time (for Toulon: Nice NCE, Marseille MRS); never another small or regional airport. [] when the place's airport has wide service (Istanbul, Lisbon).`,
         items: {
-          type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode'],
+          type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why'],
           properties: {
             airport: { type: 'string', description: 'Its IATA code.' },
+            why: { type: 'string', description: 'NOAIR-3: a few words on why it is a good pick, e.g. "big international airport, many routes".' },
             city: { type: 'string', description: 'What travelers call where it is: "Genoa".' },
             country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of its country.' },
             tz: { type: 'string', description: 'Its IANA time zone.' },
@@ -188,6 +191,7 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   // NOAIR-2: a place whose own airport has limited service keeps the AI's bigger airports nearby (asked about only when
   // its own airport has no flights on the dates). Always an array once looked up with this template ([] = none).
   city.alt_airports = city.own_airport ? others : [];
+  if (city.alt_airports.length) city.air_v = AIR_V; // NOAIR-3: picked with the "substantial scheduled service" template
   return { key, city, airport };
 }
 
@@ -203,7 +207,8 @@ function checkOtherAirport(o: any, country: string, city: any): any | null {
   const name = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim() : '';
   if (!name || name.length > 60 || /[<>{}]/.test(name)) return null;
   if (km(o.lat, o.lng, city.anchor_lat, city.anchor_lng) > 150) return null;
-  return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode) };
+  const why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : ''; // NOAIR-3: the AI's reason, shown as its words
+  return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode), ...(why ? { why } : {}) };
 }
 
 /** NOAIR-1: the airports a place with none of its own offers, in the shape of fixtures/airports.json (to merge). */
@@ -405,7 +410,8 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     // NOAIR-1: a place learned before we asked whether it has an airport of its own is looked up once more (its key stays).
     // NOAIR-2: so is one learned before we asked for bigger airports nearby (no alt_airports yet).
     const kc = known ? deps.data.places.cities[known] : null;
-    const stale = kc && kc.learned && (kc.own_airport === undefined || !Array.isArray(kc.alt_airports));
+    // NOAIR-3: and one whose bigger airports were picked before the "substantial scheduled service" template (once).
+    const stale = kc && kc.learned && (kc.own_airport === undefined || !Array.isArray(kc.alt_airports) || (kc.alt_airports.length > 0 && kc.air_v !== AIR_V));
     if (known && !(stale && s.searchEnabled && s.keys.anthropic && looked < (deps.maxNew ?? MAX_NEW_CITIES))) { keys[lower(name)] = known; continue; }
     if (!s.searchEnabled || !s.keys.anthropic || looked >= (deps.maxNew ?? MAX_NEW_CITIES)) { failed.push(name); continue; }
     looked++;

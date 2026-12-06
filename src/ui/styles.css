@@ -580,6 +580,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fvarr{align-items:flex-end;text-align:right;margin-left:auto}
 .fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
 .fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
+.fvcity{font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:7.5rem /* the airport's city, under its code */}
 .fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
 .fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis /* G4: never runs under a time */}
 .fvtrack{position:relative;display:flex;align-items:center;height:var(--s-6);padding-right:var(--s-4)}

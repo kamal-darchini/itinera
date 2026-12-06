@@ -72,6 +72,9 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   // NOAIR-2: the airports a search of this trip found no flights to (IATA codes only).
   const nf = Array.isArray(b.no_flights) ? [...new Set(b.no_flights.filter((c: any) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)))].slice(0, 4) : [];
   if (nf.length) b.no_flights = nf; else delete b.no_flights;
+  // NOAIR-3: the other airports the server's fact check kept, in its order (IATA codes only).
+  const offer = Array.isArray(b.airport_offer) ? [...new Set(b.airport_offer.filter((c: any) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)))].slice(0, 3) : [];
+  if (offer.length) b.airport_offer = offer; else delete b.airport_offer;
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';

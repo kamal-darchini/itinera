@@ -40,7 +40,7 @@ test('the lookup template asks whether the place has its own airport, the ground
   const p: any = citySchema().properties;
   assert.match(p.own_airport.description, /Cinque Terre, Hallstatt, Banff/);
   assert.match(p.airport.description, /closest practical one/);
-  assert.deepEqual(p.other_airports.items.required, ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode']);
+  assert.deepEqual(p.other_airports.items.required, ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why']); // NOAIR-3: why
   const c: any = checkCity(CINQUE, 'Cinque Terre');
   assert.equal(c.city.own_airport, false);
   assert.deepEqual(c.city.no_airport.options.map((o: any) => [o.airport, o.city, o.minutes, o.mode]), [['PSA', 'Pisa', 75, 'train'], ['GOA', 'Genoa', 90, 'train']], 'a far "other" airport is dropped');

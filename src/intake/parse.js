@@ -1163,6 +1163,10 @@ export function setBriefField(brief, field, value, places) {
     const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
     if (codes.length) b.no_flights = [...new Set(codes)].slice(0, 4); else delete b.no_flights;
     delete b.airport_nf_other;
+  } else if (field === 'airport_offer') {
+    // NOAIR-3: the other airports the server's fact check kept (cached fares from the origin), in its order.
+    const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
+    if (codes.length) b.airport_offer = [...new Set(codes)].slice(0, 3); else delete b.airport_offer;
   } else if (field === 'airport_nf_other') {
     // NOAIR-2: "Another airport": the second step names the AI's others (or the traveler types one).
     b.airport_nf_other = true;
@@ -1195,7 +1199,7 @@ export function setBriefField(brief, field, value, places) {
     b.extra_destinations = [];
     // RESORT-1: the kind of stay guessed from the old place goes with it (the traveler's own words stay).
     // RESORT-2: the same place picked again, or the town of its stay region (the chat's "just Nassau"), keeps the decision made for it.
-    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_nf_other; }
+    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; }
     if (!samePlace && b.toggles.stay_style && b.toggles.stay_style.lean) delete b.toggles.stay_style;
     if (!samePlace && b.prefs && b.prefs.area && b.prefs.area.spread) { delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     // RESORT-2: just the place of a 2-place trip their resort wish was about (said in words): the wish applies there.
@@ -1207,7 +1211,7 @@ export function setBriefField(brief, field, value, places) {
   } else if (field === 'dates') {
     // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
     b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
-    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
+    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
   } else if (field === 'travelers') {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: (value.children || []).some((a) => a === null) }; // null = age still to ask (AQ1)
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };

@@ -26,7 +26,7 @@ import { fetchJson, fetchJsonRetry } from '../http.ts';
 import { utcToLocal } from '../time.ts';
 import { gatewayOf } from '../../src/curation/prefs.js';
 import { BudgetRefused } from './types.ts';
-import type { FlightSource, FlightSearchOpts, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
+import type { FlightSource, FlightSearchOpts, FlightTrouble, LiveCheck, FlightRecheck, RecheckResult, Brief, SourceContext, RawFlight, FlightLeg } from './types.ts';
 
 const BASE = 'https://ignav.com/api/fares';
 
@@ -161,7 +161,7 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
 // Roadmap #6: a timeout or a 5xx gets one more try, within two provider
 // timeouts. Each try goes through the cost guard, so the retry is counted and
 // refused at the cap like any other call. A second failure throws.
-async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}, once = false) {
+async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}, once = false, opts?: FlightSearchOpts) {
   const path = leg ? 'one-way' : 'round-trip';
   const body = await fetchJsonRetry(ctx.fetch, `${BASE}/${path}`, {
     method: 'POST',
@@ -173,11 +173,17 @@ async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?:
       const ok = await ctx.budget.allowCall('ignav');
       if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
     },
-    onRetry: (e) => console.log(`[ignav] ${path}: ${e.message}; retrying once`),
+    onRetry: (e) => { console.log(`[ignav] ${path}: ${e.message}; retrying once`); opts?.onTrouble?.(troubleOf(path, e)); },
   });
   if (!body || !Array.isArray(body.itineraries)) throw new Error('Ignav: unexpected response');
   if (body.itineraries.some((i: any) => i.price && i.price.currency && i.price.currency !== 'USD')) throw new Error('Ignav: prices not in USD');
   return body;
+}
+
+/** NOAIR-3: a failed or timed-out call in words for the run's log and its outcome ("timeout", else "error"). */
+export function troubleOf(where: string, e: any): FlightTrouble {
+  const message = String(e?.message || e || '').slice(0, 120);
+  return { kind: /timeout|timed out|abort/i.test(message) ? 'timeout' : 'error', where, message };
 }
 
 /**
@@ -190,10 +196,10 @@ async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?:
 export const wantsNonstop = (brief: Brief) => Boolean((brief as any)?.toggles?.nonstop_only?.on || (brief as any)?.prefs?.max_stops?.value === 0);
 const nonstopIt = (it: any) => [it.outbound, it.inbound].filter(Boolean).every((l: any) => Array.isArray(l.segments) && l.segments.length === 1);
 const itKey = (it: any) => [it.outbound, it.inbound].filter(Boolean).map((l: any) => (l.segments || []).map((s: any) => `${s.marketing_carrier_code}${s.flight_number}@${s.departure_time_utc || s.departure_time_local || ''}`).join('>')).join('|');
-async function withNonstops(apiKey: string, brief: Brief, ctx: SourceContext, body: any, leg?: FlightLeg): Promise<any> {
+async function withNonstops(apiKey: string, brief: Brief, ctx: SourceContext, body: any, leg?: FlightLeg, opts?: FlightSearchOpts): Promise<any> {
   if (!wantsNonstop(brief) || body.itineraries.some(nonstopIt)) return body;
   let more: any = null;
-  try { more = await roundTrip(apiKey, brief, ctx, leg, { max_stops: 0 }); } catch (e: any) { console.log(`[ignav] nonstop call: ${e?.message || e}`); return body; }
+  try { more = await roundTrip(apiKey, brief, ctx, leg, { max_stops: 0 }, false, opts); } catch (e: any) { console.log(`[ignav] nonstop call: ${e?.message || e}`); opts?.onTrouble?.(troubleOf('nonstop call', e)); return body; }
   const seen = new Set(body.itineraries.map(itKey));
   const add = more.itineraries.filter((it: any) => !seen.has(itKey(it)));
   console.log(`[ignav] nonstop call${leg ? ` ${leg.from}→${leg.to}` : ''}: itineraries=${more.itineraries.length} added=${add.length}`);
@@ -216,8 +222,9 @@ async function withCabinFallback(apiKey: string, brief: Brief, ctx: SourceContex
   const req = leg ? ignavOneWayRequest(eco, leg, ctx.data.places) : ignavRequest(eco, ctx.data.places);
   const route = `${req.origin}→${req.destination}`;
   let body: any;
-  try { body = await roundTrip(apiKey, eco, ctx, leg, {}, true); } catch (e: any) {
+  try { body = await roundTrip(apiKey, eco, ctx, leg, {}, true, opts); } catch (e: any) {
     console.log(`[ignav] cabin fallback ${route}: ${asked}=${flights.length} economy call failed: ${e?.message || e}`);
+    opts.onTrouble?.(troubleOf('economy call', e));
     return flights;
   }
   const observed = body.observed_at || new Date(ctx.now).toISOString();
@@ -240,9 +247,9 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
     // NOAIR-2: the search the traveler asked for after "no flights" (another airport) is ONE request, never retried,
     // with no extra nonstop or economy call.
     const once = noFlightsRetry(brief);
-    if (once) console.log(`[ignav] airport after no flights (tried ${(brief as any).no_flights.join(',')}): one request`);
-    const first = await roundTrip(apiKey, brief, ctx, undefined, {}, once);
-    const body = once ? first : await withNonstops(apiKey, brief, ctx, first);
+    if (once) console.log(`[ignav] airport after no flights: tried=${(brief as any).no_flights.join(',')} searching=${ignavRequest(brief, ctx.data.places).destination} (one request)`); // NOAIR-3: the airport searched
+    const first = await roundTrip(apiKey, brief, ctx, undefined, {}, once, opts);
+    const body = once ? first : await withNonstops(apiKey, brief, ctx, first, undefined, opts);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
@@ -252,7 +259,7 @@ export const ignavFlights = (apiKey: string): FlightSource => ({
   },
   // Loop 7: one call per leg; the response has the same itineraries, outbound only (VERIFY on the first live run).
   async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext, opts?: FlightSearchOpts) {
-    const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx, leg), leg);
+    const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx, leg, {}, false, opts), leg, opts);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     console.log(`[ignav] one-way ${leg.from}→${leg.to} ${leg.date}: itineraries=${body.itineraries.length} kept=${kept.length}`);

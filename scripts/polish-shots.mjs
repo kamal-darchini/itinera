@@ -328,7 +328,7 @@ function audit(o) {
   }
   out.prices = out.prices.slice(0, 20);
 
-  // 10 · Emoji (no emoji as markers, agents/product-designer.md).
+  // 10 · Emoji (no emoji as markers, .claude/skills/designer/SKILL.md).
   out.emoji = [...textEls].filter((el) => /\p{Extended_Pictographic}/u.test([...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(''))).slice(0, 10).map((el) => ({ el: sel(el), text: txt(el) }));
 
   // 11 · Alignment: distinct content-left lines of the page column's blocks, and of the chat.

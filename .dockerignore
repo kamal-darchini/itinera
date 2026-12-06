@@ -7,3 +7,4 @@ dist
 !.env.example
 docs
 agents
+.claude

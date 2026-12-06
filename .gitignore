@@ -7,3 +7,5 @@ next-env.d.ts
 .env.local
 .env.*.local
 .idea/
+.claude/worktrees/
+.claude/settings.local.json

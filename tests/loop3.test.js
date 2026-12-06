@@ -15,7 +15,7 @@ import { config, places, airports, NOW, TODAY, makeBrief, rawStay, nonstop, cura
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-// The loop's test trips (agents/improvement-loop.md).
+// The loop's test trips (test trips: .claude/skills/swe/SKILL.md).
 const T1 = 'From Seattle, a week in Lisbon in late february with my wife. Around $4k all in. Hotel should be luxury and very walkable.';
 const T2 = 'Seattle to Lisbon, Feb 24 to Feb 27 2027, 1 adult, premium economy flight';
 const T3 = 'Boston to Osaka in April, 2 adults and a 9 year old, 10 nights, nonstop if possible';

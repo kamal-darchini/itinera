@@ -1,7 +1,7 @@
 // Ask Itinera (docs/specs/ask-itinera.md, roadmap #29): what the model is given every message.
 //   (b) the tools we run, (c) one principles prompt, (d) one reply template.
 // Templates, not rules (#57, #58): the meaning sits in the descriptions; code only checks.
-// No unions anywhere; "not said" is "" or -1 (agents/software-engineer.md). The tool list and
+// No unions anywhere; "not said" is "" or -1 (.claude/skills/swe/SKILL.md). The tool list and
 // the prompt never change between messages, so they are the cached prefix.
 // Kamal: the chat stays plain and typed: no buttons. Free changes apply when asked; a new search
 // runs only when the traveler says yes in words to the change proposed in the previous reply.

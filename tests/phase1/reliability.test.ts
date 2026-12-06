@@ -101,7 +101,7 @@ test('UX-2 follow-up: no plan because Ignav failed (saved fares with no times) i
   // Live (UX-2): a version's Ignav timed out twice, the saved fares gave no stay window, and the tile said "No plans fit".
   const r = await search({ ITINERA_FLIGHT_SOURCE: 'ignav' }, withRoute(providerRoutes(), IGNAV_RT, () => ({ status: 500, body: {} })));
   assert.equal(r.result.plans.length, 0);
-  assert.deepEqual(r.result.search_failed, { what: 'flights', source: 'Ignav' });
+  assert.deepEqual(r.result.search_failed, { what: 'flights', source: 'Ignav', reason: 'error', airport: { airport: 'LIS', city: 'Lisbon' }, options: [] }); // NOAIR-3: the airport and why
   const { searchFailedOf } = await import('../../src/ui/versions.js');
   assert.equal(searchFailedOf(r.result), "Ignav didn't respond");
   // A search that worked carries no such flag.

@@ -59,7 +59,7 @@ import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { planBlocks, blockIds } from '../trip/blocks.js';
 import { flightCabinLabel, cabinFallbackText } from '../curation/cabin-label.js';
-import { arrivalOf, noFlightsText, airportSwitchText } from '../curation/airport.js';
+import { arrivalOf, noFlightsText, airportSwitchText, flightAirportOf, flightSearchFailedText } from '../curation/airport.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
 import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights, stayWindowLine, shortWords, leaveEarlierBrief, landDate } from '../curation/nights.js';
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, flightsFirst, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
@@ -1502,6 +1502,11 @@ function tripLengthWord(b) {
 }
 
 /** Progress rows: read the brief, flights, (live check), stays, build plans. */
+/** NOAIR-3: the airport a one-destination trip's flights are searched to, "Toulon (TLN)", or ''. */
+function opFlightsTo(b) {
+  try { const a = flightAirportOf(b, DATA.places, DATA.airports); return a ? `${a.city} (${a.airport})` : ''; } catch { return ''; }
+}
+
 function progressRows() {
   const b = S.brief;
   const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
@@ -1521,7 +1526,7 @@ function progressRows() {
   }
   const rows = [
     { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
-    { key: 'flights', name: 'Flights' },
+    { key: 'flights', name: opFlightsTo(b) ? `Flights to ${opFlightsTo(b)}` : 'Flights' }, // NOAIR-3: the airport searched
     // Polish 3: on a live search the row is there from the start, so nothing jumps when it begins.
     p.live_check || (!BACKEND.sample && S.searchState === 'running') ? { key: 'live_check', name: 'Live price check on flights' } : null,
     { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
@@ -2640,15 +2645,15 @@ function mapSnapHtml(card, size) {
  */
 function flightLineHtml(d, compact = false) {
   const stops = d.track.filter((p) => p.kind === 'wait');
-  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}, ${d.journey}, ${d.stops}`;
+  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}${d.fromCity ? ` (${d.fromCity})` : ''}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}${d.toCity ? ` (${d.toCity})` : ''}, ${d.journey}, ${d.stops}`;
   const track = d.track.map((p) => (p.kind === 'fly'
     ? `<span class="fvfly" style="flex-grow:${Math.max(p.pct, 6).toFixed(1)}"></span>`
     : `<span class="fvwait" style="flex-grow:${Math.max(p.pct, 3).toFixed(1)}"><span class="fvdot"></span>${compact ? '' : `<span class="fvstop"><span class="strong">${esc(p.code)}</span>${p.wait ? ` ${esc(p.wait)}` : ''}</span>`}</span>`)).join('');
   return `<span class="fvl${compact ? ' fvc' : ''}" role="img" aria-label="${esc(sr)}">
     ${d.label ? `<span class="fvlab ash">${esc(d.label)}</span>` : ''}
-    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span><span class="fvdate">${esc(d.day)}</span></span>
+    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span>${d.fromCity ? `<span class="fvcity" title="${esc(d.fromCity)}">${esc(d.fromCity)}</span>` : ''}<span class="fvdate">${esc(d.day)}</span></span>
     <span class="fvmid"><span class="fvdur num">${esc(d.journey)}${stops.length ? '' : ' · nonstop'}</span><span class="fvtrack">${track}<span class="fvplane" aria-hidden="true">✈</span></span></span>
-    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span><span class="fvdate">${esc(d.arrDate)}</span></span>
+    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span>${d.toCity ? `<span class="fvcity" title="${esc(d.toCity)}">${esc(d.toCity)}</span>` : ''}<span class="fvdate">${esc(d.arrDate)}</span></span>
   </span>`;
 }
 
@@ -7080,7 +7085,7 @@ function opProgressChat() {
       const origin = cityName(b.origin.value);
       const [c1, c2] = mp.cities;
       words = { legs: { out: { from: origin, to: c1.name }, between: { from: c1.name, to: c2.name }, home: { from: c2.name, to: origin } }, cities: Object.fromEntries(mp.cities.map((c) => [c.key, { name: c.name, anchor: c.anchor }])) };
-    } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value };
+    } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value, toAirport: opFlightsTo(b) };
   } catch { words = {}; }
   let lines = [];
   try { lines = searchChatLines(progressRows(), words); } catch { lines = []; }
@@ -7147,19 +7152,35 @@ function opNoFlightsAsk() {
   const nf = S.result && S.result.no_flights;
   if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
   S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
+  // NOAIR-3: the server's fact-checked order (cached fares from the origin); unchecked, the AI's order stands.
+  if (nf.checked) S.brief = setBriefField(S.brief, 'airport_offer', nf.options.map((o) => o.airport), DATA.places);
   const q = opOpenQuestions(S.brief).find((x) => String(x.ai || '').startsWith('airport_nf'));
   if (!q) return false;
   OP.asking = q;
   opSaveDraft();
+  askProgressEnd(''); // NOAIR-3: the search's finished lines stay ("No flights came back to Toulon (TLN)…"), then the question
   askEndWidget('question');
   askSay(q.text, { widget: 'question', ctx: opQuestionText(q) });
   return true;
+}
+
+/** NOAIR-3: the other airport offered after a failed flight search, searched once (the traveler's own tap). */
+function opSearchAltAirport(code) {
+  const sf = S.result && S.result.search_failed;
+  const o = sf && Array.isArray(sf.options) ? sf.options.find((x) => x.airport === code) : null;
+  if (!o || !S.brief || !S.brief.destination) return;
+  const value = { ...o, for: S.brief.destination.value };
+  if (!setBriefField(S.brief, 'flight_airport', value, DATA.places).gateway) return;
+  askEcho(`Search flights to ${o.city} (${o.airport})`);
+  opAskHooks().searchWith([{ field: 'flight_airport', value }], `Flights to ${o.city}`, false);
 }
 
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
 function opTradeoffLine() {
   const r = S.result;
   const failed = r && !r.plans.length ? searchFailedOf(r) : '';
+  const fx = failed ? flightSearchFailedText(r.search_failed, S.brief) : ''; // NOAIR-3: never "found none" after a timeout
+  if (fx) return `${fx} Tap a button, or tell me.`;
   if (failed) return `This search couldn't finish: ${failed}. Tap Try again, or say "try again".`;
   if (r && !r.plans.length && r.no_flights) return `${noFlightsText(r.no_flights)} Say what to change.`; // NOAIR-2: the airports tried, named
   if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
@@ -7273,9 +7294,12 @@ function opPlansTableHtml(chosen) {
   // UX-2 follow-up: a provider failed and there is no plan: the search couldn't run as asked (never "nothing fits").
   const failed = !r.plans.length ? searchFailedOf(r) : '';
   if (failed) {
+    // NOAIR-3: a flight search that timed out names the airport, and offers the nearest big one beside Try again.
+    const fx = flightSearchFailedText(r.search_failed, S.brief);
+    const alt = fx && Array.isArray(r.search_failed.options) ? r.search_failed.options[0] : null;
     return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>
-      <p class="ash opsub">${esc(`${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
-      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button></p>`;
+      <p class="ash opsub">${esc(fx || `${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
+      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button>${alt ? ` <button class="btn sm ghost" type="button" data-opalt="${esc(alt.airport)}" data-paid="the search">Search flights to ${esc(alt.city)} →</button>` : ''}</p>`;
   }
   if (!r.plans.length) {
     const rows = relaxationRows(r.relaxations);
@@ -9928,6 +9952,8 @@ function startOnePage() {
   dsRestore(); // a reload on the first page: the ideas on it come back from the tab (0 calls)
   // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
+  // NOAIR-3: after a flight search that failed, the nearest big airport instead (flights only; hotels stay in the place).
+  document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opalt]') : null; if (b && S.result && S.brief) { e.preventDefault(); opSearchAltAirport(b.getAttribute('data-opalt')); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VS.board && !e.defaultPrevented && !(e.target && e.target.closest && e.target.closest('#askPanel, .opcompose'))) { e.preventDefault(); vsCloseBoard(); } });
   wireShareMenu();

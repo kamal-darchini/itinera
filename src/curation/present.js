@@ -1193,10 +1193,11 @@ export function searchChatLines(rows, words = {}) {
     const f = by('flights');
     const lc = by('live_check');
     if (f && f.state === 'now') {
-      out.push({ key: 'flights', live: true, text: lc && lc.state === 'now' ? 'Checking live prices on the flights we found…' : `Looking at flights from ${words.from} to ${words.to}…` });
+      // NOAIR-3 (Kamal: "search the flight first"): the airport searched is named, so the search is seen to happen.
+      out.push({ key: 'flights', live: true, text: lc && lc.state === 'now' ? 'Checking live prices on the flights we found…' : words.toAirport ? `Searching flights to ${words.toAirport}…` : `Looking at flights from ${words.from} to ${words.to}…` });
     } else if (f && f.state === 'done' && num(f.looked) !== null) {
       const k = num(f.looked);
-      out.push({ key: 'flights', live: false, text: k === 0 ? 'No flights came back for these dates.' : `Found ${n(k, 'flight', 'flights')}${fit(num(f.passed))}.` });
+      out.push({ key: 'flights', live: false, text: k === 0 ? `No flights came back${words.toAirport ? ` to ${words.toAirport}` : ''} for these dates.` : `Found ${n(k, 'flight', 'flights')}${fit(num(f.passed))}.` });
     }
     const s = by('stays');
     const near = words.anchor ? ` near ${words.anchor}` : words.to ? ` in ${words.to}` : '';

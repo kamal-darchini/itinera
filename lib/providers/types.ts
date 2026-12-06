@@ -59,7 +59,10 @@ export interface FlightSource {
 /** CABIN-3: what a cabin fallback found (the asked cabin's count, then economy's), per search or per leg. */
 export type CabinFallbackFact = { asked_cabin: string; found: number; fallback: 'economy'; fallback_found: number; leg?: { from: string; to: string } };
 /** CABIN-3: the main search opts in to the economy fallback by passing onCabinFallback (sources without cabins ignore it). */
-export type FlightSearchOpts = { onCabinFallback?: (fact: CabinFallbackFact) => void };
+/** NOAIR-3: a flight call that timed out or failed during the search (a retry, the economy or nonstop call), so an empty
+ * answer is never read as "no flights" (Kamal: Seattle to Toulon timed out and was told "found none"). */
+export type FlightTrouble = { kind: 'timeout' | 'error'; where: string; message: string };
+export type FlightSearchOpts = { onCabinFallback?: (fact: CabinFallbackFact) => void; onTrouble?: (t: FlightTrouble) => void };
 
 /** One flight leg of a 2-city trip (R49). */
 export type FlightLeg = { key: string; from: string; to: string; date: string };

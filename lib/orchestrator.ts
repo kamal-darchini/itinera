@@ -35,7 +35,7 @@ import type { Budget } from './cost.ts';
 import type { Store, RunStep, RunRecord } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
-import type { SourceContext, StayWindow, CabinFallbackFact } from './providers/types.ts';
+import type { SourceContext, StayWindow, CabinFallbackFact, FlightTrouble } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
@@ -46,7 +46,8 @@ import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../sr
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
 import { upgradeCabin, applyLayoutChoice, usableOffer } from '../src/curation/options.js';
-import { noFlightsFact, arrivalOf, groundText } from '../src/curation/airport.js';
+import { arrivalOf, groundText } from '../src/curation/airport.js';
+import { settleNoFlights } from './no-flights.ts';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
@@ -441,8 +442,9 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     let fallbackNote: string | null = null;
     // CABIN-3: the asked cabin with too few fares → one economy request inside the source; the fact rides on the result.
     let cabinFallback = null as CabinFallbackFact | null;
+    const trouble: FlightTrouble[] = []; // NOAIR-3: a timed-out or failed flight call, so an empty answer isn't "no flights"
     try {
-      rawFlights = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; } });
+      rawFlights = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; }, onTrouble: (x) => { trouble.push(x); } });
     } catch (e: any) {
       noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
@@ -644,13 +646,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       (result as any).airport_switch = { place: arr.place, tried, flights_to: { airport: arr.airport, city: arr.city, minutes: arr.minutes, mode: arr.mode }, ...(groundText(arr) ? { ride: `${groundText(arr)} (AI estimate)` } : {}) };
       console.log(`[run ${runId}] airport switch: tried=${(brief as any).no_flights.join(',')} flights_to=${arr.airport} plans=${result.plans.length}`);
     }
-    if (!result.plans.length && !(result as any).search_failed && !(result.flights as any[]).some(usableOffer)) {
-      const nf = noFlightsFact(brief, data.places, data.airports);
-      if (nf) {
-        (result as any).no_flights = nf;
-        console.log(`[run ${runId}] no usable flights: tried=${nf.tried.map((t: any) => t.airport).join(',')} offered=${nf.options.map((o: any) => o.airport).join(',') || '-'} flights=${(result.flights as any[]).length}`);
-      }
-    }
+    // NOAIR-3: a failed search is not "no flights"; the other airports are fact-checked (cached fares, free) first.
+    await settleNoFlights(result, brief, { runId, trouble, flightSource, liveSource: sources.flights.name, nearby: sources.nearby || null, budget: meter.budget, fetch: deps.fetch, now: now(), data });
     await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;

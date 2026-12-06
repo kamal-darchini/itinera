@@ -590,6 +590,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fvarr{align-items:flex-end;text-align:right;margin-left:auto}
 .fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
 .fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
+.fvcity{font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:7.5rem /* the airport's city, under its code */}
 .fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
 .fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis /* G4: never runs under a time */}
 .fvtrack{position:relative;display:flex;align-items:center;height:var(--s-6);padding-right:var(--s-4)}
@@ -4674,9 +4675,11 @@ function placeGateway(raw, places, key) {
   const city = places && places.cities && key ? places.cities[key] : null;
   // NOAIR-2: also a place with an airport of its own, when the traveler picked one of the bigger airports near it.
   const alt = city && raw && Array.isArray(city.alt_airports) && city.alt_airports.some((o) => o && o.airport === raw.airport);
-  if (!raw || !city || !(city.no_airport || alt) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
+  // NOAIR-3 (Kamal: "traveler may suggest another airport"): an airport they named themselves (named), within reach.
+  const named = Boolean(raw && raw.named === true);
+  if (!raw || !city || !(city.no_airport || alt || named) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
   const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
-  return g ? { ...g, ...groundOf(raw), for: key } : null;
+  return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}) } : null;
 }
 
 /** HOTEL-1: the stay area in words, as the page shows its interpretation ("Suburbs of Barcelona · 4–15 km from the centre"). */
@@ -4950,8 +4953,9 @@ function placeAirportsOf(brief, places) {
 
 /** The gateway for one of the place's airports (or an airport found by words): flights go there, hotels stay put. */
 function airportChoice(brief, places, o) {
-  const nf = brief && Array.isArray(brief.no_flights) && brief.no_flights.length && brief.destination && !(Array.isArray(brief.cities) && brief.cities.length > 1);
-  const p = placeAirportsOf(brief, places) || (nf ? { key: brief.destination.value } : null);
+  // NOAIR-3: any one-destination place (after a failed search too, or an airport the traveler named themselves).
+  const one = brief && brief.destination && brief.destination.value && !(Array.isArray(brief.cities) && brief.cities.length > 1);
+  const p = placeAirportsOf(brief, places) || (one ? { key: brief.destination.value } : null);
   if (!p || !o) return null;
   // NOAIR-2: a resort trip's flights may go to another airport within reach of its stay region (hotels stay there).
   const a = brief.prefs && brief.prefs.area;
@@ -4995,7 +4999,7 @@ const apNorm = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
  * then any airport we know within reach of the place (GATEWAY_MAX_KM). null when none matches (the chat asks again).
  */
 function findAirport(brief, places, airports, words) {
-  const p = placeAirportsOf(brief, places) || noFlightsOf(brief, places, airports);
+  const p = airportChoicesOf(brief, places, airports);
   const w = apNorm(words);
   if (!p || !w) return null;
   const code = /^[a-z]{3}$/.test(w) ? w.toUpperCase() : '';
@@ -5005,7 +5009,20 @@ function findAirport(brief, places, airports, words) {
   const known = Object.entries(airports || {}).filter(([c, a]) => /^[A-Z]{3}$/.test(c) && near(a) && (c === code || apNorm(a.city) === w));
   if (known.length !== 1) return null; // none, or a city with several airports: the chat asks which
   const [c, a] = known[0];
-  return airportChoice(brief, places, { airport: c, city: a.city, country: a.country, tz: a.tz, lat: a.lat, lng: a.lng, minutes: 0, mode: '' });
+  // NOAIR-3 (Kamal: "traveler may suggest another airport"): one they named is honored (named), checked within reach.
+  return airportChoice(brief, places, { airport: c, city: a.city, country: a.country, tz: a.tz, lat: a.lat, lng: a.lng, minutes: 0, mode: '', named: true });
+}
+
+/**
+ * NOAIR-3: the airports the traveler may fly into for this one-destination trip: the AI's for a place with none, the
+ * ones left after "no flights", else (a failed search, or an airport they name) the place's bigger ones nearby. null for
+ * a 2-city trip or a place we don't know.
+ */
+function airportChoicesOf(brief, places, airports = null) {
+  const p = placeAirportsOf(brief, places) || noFlightsOf(brief, places, airports);
+  if (p) return p;
+  const now = flightAirportOf(brief, places, airports);
+  return now ? { key: now.key, city: places.cities[now.key], now, options: altAirportsOf(brief, places, airports, []), tried: [] } : null;
 }
 
 /**
@@ -5041,6 +5058,11 @@ function placeTransfer(brief, places, code, cityKey = null) {
 //   arrivalOf(brief, places, airports)          { airport, city, place, minutes, mode, tag, summary, book } or null
 
 const fmtCode = (o) => `${o.city} (${o.airport})`;
+/** " for May 13 – 22" (the trip's dates), or '' when it has none. */
+const datesWords = (brief) => {
+  const d = brief && brief.dates;
+  try { return d && d.start && d.end ? ` for ${fmtDateRange(d.start, d.end)}` : ''; } catch { return ''; }
+};
 
 /** The airport this one-destination trip's flights go to: the chosen gateway, the AI's pick for a place with none, or its own. */
 function flightAirportOf(brief, places, airports = null) {
@@ -5066,7 +5088,13 @@ function altAirportsOf(brief, places, airports = null, tried = []) {
   const own = ap ? [{ airport: city.airport, city: ap.city || city.name, country: ap.country || city.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '' }] : [];
   const all = [...own, ...(city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(Array.isArray(city.alt_airports) ? city.alt_airports : [])];
   const skip = new Set([now.airport, ...tried]);
-  return all.filter((o, i) => o && !skip.has(o.airport) && all.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
+  const left = all.filter((o, i) => o && !skip.has(o.airport) && all.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
+  // NOAIR-3: the server's fact check (cached fares from the traveler's origin) ordered them and dropped the ones with no
+  // sign of service (brief.airport_offer, codes); unchecked, the AI's order stands.
+  const offer = brief && Array.isArray(brief.airport_offer) ? brief.airport_offer : [];
+  if (!offer.length) return left;
+  const kept = offer.map((c) => left.find((o) => o.airport === c)).filter(Boolean);
+  return kept.length ? kept : left;
 }
 
 /** The airports a trip that found no flights may fly to (its question's options), or null. */
@@ -5112,9 +5140,10 @@ function noFlightsQuestion(brief, places, airports = null) {
   const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key }]] } });
   if (!brief.airport_nf_other && !done.includes(`airport_nf${n}`)) {
     const g = groundText(first);
+    // NOAIR-3 (Kamal: "search the flight first, if no flight found, then ask"): the question says the search happened.
     return {
       id: `ai:airport_nf${n}`, ai: `airport_nf${n}`, kind: 'choice',
-      text: `No flights reach ${fmtCode(p.now)} on these dates. The closest airport with more flights is ${fmtCode(first)}${g ? `, ${g}` : ''}. Search flights to ${first.city}?`,
+      text: `I searched flights to ${fmtCode(p.now)}${datesWords(brief)} and found none. ${fmtCode(first)} is ${n > 1 ? 'another big airport nearby' : 'the nearest big airport'}${g ? `, ${g}` : ''}. Search flights to ${first.city}?`,
       options: [pick(first, 'Yes'), { label: 'Another airport', value: { set: [['airport_nf_other', true]] } }],
     };
   }
@@ -5155,6 +5184,20 @@ function airportSwitchText(sw) {
   const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
   const g = groundText(sw.flights_to);
   return `No flights reach ${list} on these dates; these fly to ${fmtCode(sw.flights_to)}${g ? `, ${g} (AI estimate)` : ''}.`;
+}
+
+/**
+ * NOAIR-3 (Kamal: a timeout is not "no flights"): the words when the flight search to the trip's airport failed (timed
+ * out or errored) and nothing usable came back: never "found none". result.search_failed { airport, reason, options }.
+ * "The flight search to Toulon (TLN) for May 13 – 22 timed out, so I can't tell yet whether flights go there. Try again,
+ * or search flights to Nice (NCE), the nearest big airport, about 1h 30m by car." '' when it isn't that case.
+ */
+function flightSearchFailedText(sf, brief) {
+  if (!sf || sf.what !== 'flights' || !sf.airport || !sf.airport.airport) return '';
+  const how = sf.reason === 'timeout' ? 'timed out' : "didn't finish";
+  const o = Array.isArray(sf.options) && sf.options[0];
+  const g = o ? groundText(o) : '';
+  return `The flight search to ${fmtCode(sf.airport)}${datesWords(brief)} ${how}, so I can't tell yet whether flights go there. ${o ? `Try again, or search flights to ${fmtCode(o)}, the nearest big airport${g ? `, ${g}` : ''}.` : 'Try again in a moment.'}`;
 }
 
 // ---- src/curation/pick.js --------------------------------------------------
@@ -6979,10 +7022,11 @@ function searchChatLines(rows, words = {}) {
     const f = by('flights');
     const lc = by('live_check');
     if (f && f.state === 'now') {
-      out.push({ key: 'flights', live: true, text: lc && lc.state === 'now' ? 'Checking live prices on the flights we found…' : `Looking at flights from ${words.from} to ${words.to}…` });
+      // NOAIR-3 (Kamal: "search the flight first"): the airport searched is named, so the search is seen to happen.
+      out.push({ key: 'flights', live: true, text: lc && lc.state === 'now' ? 'Checking live prices on the flights we found…' : words.toAirport ? `Searching flights to ${words.toAirport}…` : `Looking at flights from ${words.from} to ${words.to}…` });
     } else if (f && f.state === 'done' && num(f.looked) !== null) {
       const k = num(f.looked);
-      out.push({ key: 'flights', live: false, text: k === 0 ? 'No flights came back for these dates.' : `Found ${n(k, 'flight', 'flights')}${fit(num(f.passed))}.` });
+      out.push({ key: 'flights', live: false, text: k === 0 ? `No flights came back${words.toAirport ? ` to ${words.toAirport}` : ''} for these dates.` : `Found ${n(k, 'flight', 'flights')}${fit(num(f.passed))}.` });
     }
     const s = by('stays');
     const near = words.anchor ? ` near ${words.anchor}` : words.to ? ` in ${words.to}` : '';
@@ -10603,6 +10647,9 @@ function composePlans(plan, input) {
  * flight_id / hotel_id map to f1 / s1; on 2 cities the plan's flights in order to the fare units, its stays to s1,
  * s2), its total and its parts. Saved trips keep their stored result; this view is derived from it, never stored.
  * null for a result that isn't one of the pipeline's shapes.
+ * @param {any} result
+ * @param {any} trip
+ * @param {any} [plan]
  */
 function toPlanResult(result, trip, plan = null) {
   const p = plan || planUnits(trip);
@@ -11014,6 +11061,11 @@ function seatStepNote(flights, brief) {
 /** Decision #86: the quiet line on a flight that a re-check by its id brought back (lib/flight-recheck.ts). */
 const RECHECKED_TEXT = "Re-checked: offered in your last search; the search didn't list it this time.";
 
+const apCity = (ctx, code) => {
+  const a = ctx && ctx.airports && code ? ctx.airports[code] : null;
+  return a && typeof a.city === 'string' && a.city !== code ? a.city : '';
+};
+
 /** One flight as a card: airline, stops, out and back times, journey, fare for the party, price tag, caveats. */
 function flightCard(f, ctx) {
   const dirs = f.directions.map((d, i) => ({
@@ -11031,6 +11083,9 @@ function flightCard(f, ctx) {
     journey: fmtDuration(d.journey_min),
     from: d.from,
     to: d.to,
+    // Kamal: the city under each airport code ("NCE", then "Nice"), from the airports we know (no call); '' when unknown.
+    fromCity: apCity(ctx, d.from),
+    toCity: apCity(ctx, d.to),
     track: flightTrack(d),
   }));
   const air = offerAirline(f);
@@ -14844,6 +14899,10 @@ function setBriefField(brief, field, value, places) {
     const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
     if (codes.length) b.no_flights = [...new Set(codes)].slice(0, 4); else delete b.no_flights;
     delete b.airport_nf_other;
+  } else if (field === 'airport_offer') {
+    // NOAIR-3: the other airports the server's fact check kept (cached fares from the origin), in its order.
+    const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
+    if (codes.length) b.airport_offer = [...new Set(codes)].slice(0, 3); else delete b.airport_offer;
   } else if (field === 'airport_nf_other') {
     // NOAIR-2: "Another airport": the second step names the AI's others (or the traveler types one).
     b.airport_nf_other = true;
@@ -14876,7 +14935,7 @@ function setBriefField(brief, field, value, places) {
     b.extra_destinations = [];
     // RESORT-1: the kind of stay guessed from the old place goes with it (the traveler's own words stay).
     // RESORT-2: the same place picked again, or the town of its stay region (the chat's "just Nassau"), keeps the decision made for it.
-    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_nf_other; }
+    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; }
     if (!samePlace && b.toggles.stay_style && b.toggles.stay_style.lean) delete b.toggles.stay_style;
     if (!samePlace && b.prefs && b.prefs.area && b.prefs.area.spread) { delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     // RESORT-2: just the place of a 2-place trip their resort wish was about (said in words): the wish applies there.
@@ -14888,7 +14947,7 @@ function setBriefField(brief, field, value, places) {
   } else if (field === 'dates') {
     // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
     b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
-    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
+    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
   } else if (field === 'travelers') {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: (value.children || []).some((a) => a === null) }; // null = age still to ask (AQ1)
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };
@@ -21663,6 +21722,11 @@ function tripLengthWord(b) {
 }
 
 /** Progress rows: read the brief, flights, (live check), stays, build plans. */
+/** NOAIR-3: the airport a one-destination trip's flights are searched to, "Toulon (TLN)", or ''. */
+function opFlightsTo(b) {
+  try { const a = flightAirportOf(b, DATA.places, DATA.airports); return a ? `${a.city} (${a.airport})` : ''; } catch { return ''; }
+}
+
 function progressRows() {
   const b = S.brief;
   const facts = [b.origin, b.destination, b.dates, b.travelers, b.budget, b.anchor].filter((f) => f.mark === 'read' || f.mark === 'set').length;
@@ -21682,7 +21746,7 @@ function progressRows() {
   }
   const rows = [
     { name: 'Read your trip', state: 'done', looked: '—', passed: `${facts} from your words, ${guesses} guess${guesses === 1 ? '' : 'es'}` },
-    { key: 'flights', name: 'Flights' },
+    { key: 'flights', name: opFlightsTo(b) ? `Flights to ${opFlightsTo(b)}` : 'Flights' }, // NOAIR-3: the airport searched
     // Polish 3: on a live search the row is there from the start, so nothing jumps when it begins.
     p.live_check || (!BACKEND.sample && S.searchState === 'running') ? { key: 'live_check', name: 'Live price check on flights' } : null,
     { key: 'stays', name: `Places to stay near ${b.anchor.value}` },
@@ -22801,15 +22865,15 @@ function mapSnapHtml(card, size) {
  */
 function flightLineHtml(d, compact = false) {
   const stops = d.track.filter((p) => p.kind === 'wait');
-  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}, ${d.journey}, ${d.stops}`;
+  const sr = `${d.label ? `${d.label}: ` : ''}departs ${d.dep} from ${d.from}${d.fromCity ? ` (${d.fromCity})` : ''}, arrives ${d.arr}${d.arrPlus ? ' the next day' : ''} in ${d.to}${d.toCity ? ` (${d.toCity})` : ''}, ${d.journey}, ${d.stops}`;
   const track = d.track.map((p) => (p.kind === 'fly'
     ? `<span class="fvfly" style="flex-grow:${Math.max(p.pct, 6).toFixed(1)}"></span>`
     : `<span class="fvwait" style="flex-grow:${Math.max(p.pct, 3).toFixed(1)}"><span class="fvdot"></span>${compact ? '' : `<span class="fvstop"><span class="strong">${esc(p.code)}</span>${p.wait ? ` ${esc(p.wait)}` : ''}</span>`}</span>`)).join('');
   return `<span class="fvl${compact ? ' fvc' : ''}" role="img" aria-label="${esc(sr)}">
     ${d.label ? `<span class="fvlab ash">${esc(d.label)}</span>` : ''}
-    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span><span class="fvdate">${esc(d.day)}</span></span>
+    <span class="fvend"><span class="fvt num">${esc(d.dep)}</span><span class="fvap">${esc(d.from)}</span>${d.fromCity ? `<span class="fvcity" title="${esc(d.fromCity)}">${esc(d.fromCity)}</span>` : ''}<span class="fvdate">${esc(d.day)}</span></span>
     <span class="fvmid"><span class="fvdur num">${esc(d.journey)}${stops.length ? '' : ' · nonstop'}</span><span class="fvtrack">${track}<span class="fvplane" aria-hidden="true">✈</span></span></span>
-    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span><span class="fvdate">${esc(d.arrDate)}</span></span>
+    <span class="fvend fvarr"><span class="fvt num">${esc(d.arr)}${plusMark(d.arrPlus)}</span><span class="fvap">${esc(d.to)}</span>${d.toCity ? `<span class="fvcity" title="${esc(d.toCity)}">${esc(d.toCity)}</span>` : ''}<span class="fvdate">${esc(d.arrDate)}</span></span>
   </span>`;
 }
 
@@ -27241,7 +27305,7 @@ function opProgressChat() {
       const origin = cityName(b.origin.value);
       const [c1, c2] = mp.cities;
       words = { legs: { out: { from: origin, to: c1.name }, between: { from: c1.name, to: c2.name }, home: { from: c2.name, to: origin } }, cities: Object.fromEntries(mp.cities.map((c) => [c.key, { name: c.name, anchor: c.anchor }])) };
-    } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value };
+    } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value, toAirport: opFlightsTo(b) };
   } catch { words = {}; }
   let lines = [];
   try { lines = searchChatLines(progressRows(), words); } catch { lines = []; }
@@ -27308,19 +27372,35 @@ function opNoFlightsAsk() {
   const nf = S.result && S.result.no_flights;
   if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
   S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
+  // NOAIR-3: the server's fact-checked order (cached fares from the origin); unchecked, the AI's order stands.
+  if (nf.checked) S.brief = setBriefField(S.brief, 'airport_offer', nf.options.map((o) => o.airport), DATA.places);
   const q = opOpenQuestions(S.brief).find((x) => String(x.ai || '').startsWith('airport_nf'));
   if (!q) return false;
   OP.asking = q;
   opSaveDraft();
+  askProgressEnd(''); // NOAIR-3: the search's finished lines stay ("No flights came back to Toulon (TLN)…"), then the question
   askEndWidget('question');
   askSay(q.text, { widget: 'question', ctx: opQuestionText(q) });
   return true;
+}
+
+/** NOAIR-3: the other airport offered after a failed flight search, searched once (the traveler's own tap). */
+function opSearchAltAirport(code) {
+  const sf = S.result && S.result.search_failed;
+  const o = sf && Array.isArray(sf.options) ? sf.options.find((x) => x.airport === code) : null;
+  if (!o || !S.brief || !S.brief.destination) return;
+  const value = { ...o, for: S.brief.destination.value };
+  if (!setBriefField(S.brief, 'flight_airport', value, DATA.places).gateway) return;
+  askEcho(`Search flights to ${o.city} (${o.airport})`);
+  opAskHooks().searchWith([{ field: 'flight_airport', value }], `Flights to ${o.city}`, false);
 }
 
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
 function opTradeoffLine() {
   const r = S.result;
   const failed = r && !r.plans.length ? searchFailedOf(r) : '';
+  const fx = failed ? flightSearchFailedText(r.search_failed, S.brief) : ''; // NOAIR-3: never "found none" after a timeout
+  if (fx) return `${fx} Tap a button, or tell me.`;
   if (failed) return `This search couldn't finish: ${failed}. Tap Try again, or say "try again".`;
   if (r && !r.plans.length && r.no_flights) return `${noFlightsText(r.no_flights)} Say what to change.`; // NOAIR-2: the airports tried, named
   if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
@@ -27434,9 +27514,12 @@ function opPlansTableHtml(chosen) {
   // UX-2 follow-up: a provider failed and there is no plan: the search couldn't run as asked (never "nothing fits").
   const failed = !r.plans.length ? searchFailedOf(r) : '';
   if (failed) {
+    // NOAIR-3: a flight search that timed out names the airport, and offers the nearest big one beside Try again.
+    const fx = flightSearchFailedText(r.search_failed, S.brief);
+    const alt = fx && Array.isArray(r.search_failed.options) ? r.search_failed.options[0] : null;
     return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>
-      <p class="ash opsub">${esc(`${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
-      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button></p>`;
+      <p class="ash opsub">${esc(fx || `${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
+      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button>${alt ? ` <button class="btn sm ghost" type="button" data-opalt="${esc(alt.airport)}" data-paid="the search">Search flights to ${esc(alt.city)} →</button>` : ''}</p>`;
   }
   if (!r.plans.length) {
     const rows = relaxationRows(r.relaxations);
@@ -30089,6 +30172,8 @@ function startOnePage() {
   dsRestore(); // a reload on the first page: the ideas on it come back from the tab (0 calls)
   // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
+  // NOAIR-3: after a flight search that failed, the nearest big airport instead (flights only; hotels stay in the place).
+  document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opalt]') : null; if (b && S.result && S.brief) { e.preventDefault(); opSearchAltAirport(b.getAttribute('data-opalt')); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && VS.board && !e.defaultPrevented && !(e.target && e.target.closest && e.target.closest('#askPanel, .opcompose'))) { e.preventDefault(); vsCloseBoard(); } });
   wireShareMenu();

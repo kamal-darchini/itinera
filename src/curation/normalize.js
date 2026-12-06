@@ -77,6 +77,8 @@ function normalizeDirection(dir, airports) {
     carrier: orMissing(s.carrier),
     airline: orMissing(s.airline),
     flight_no: orMissing(s.flight_no),
+    // Roadmap Now #1: the operating airline, only when the source names it (codeshare twins, codeshare.js).
+    ...(typeof s.operating === 'string' && s.operating.trim() ? { operating: s.operating.trim() } : {}),
     from: s.from,
     to: s.to,
     dep: s.dep,

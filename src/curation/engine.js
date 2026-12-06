@@ -26,6 +26,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
+import { mergeCodeshares } from './codeshare.js';
 import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, pickable, sleepsUnstated, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
@@ -39,7 +40,7 @@ import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest, missC
  * window and cabin. Plain code, no call.
  */
 export function judgeCabinFlights(raws, { brief, config, airports, now, fastest, suspended, cabin }) {
-  const flights = raws.map((r) => normalizeFlight(r, brief, config, airports));
+  const flights = mergeCodeshares(raws.map((r) => normalizeFlight(r, brief, config, airports)));
   const fast = fastest || fastestPerDirection(flights);
   const ctx = { config, brief, now, fastest: fast, suspended: suspended || new Set() };
   for (const f of flights) { f.failures = flightFailures(f, ctx); f.fastest_journey_min = fast; f.stay_window = stayWindow(f, brief); f.cabin = cabin; }
@@ -55,7 +56,7 @@ export function judgeCabinFlights(raws, { brief, config, airports, now, fastest,
 export function previewFlights(input) {
   const config = effectiveConfig(input.config, input.brief);
   const { brief, airports, now } = input;
-  const flights = input.flights.map((r) => normalizeFlight(r, brief, config, airports));
+  const flights = mergeCodeshares(input.flights.map((r) => normalizeFlight(r, brief, config, airports)));
   const fastest = fastestPerDirection(flights);
   for (const f of flights) f.fastest_journey_min = fastest;
   const judge = (susp) => {
@@ -76,7 +77,7 @@ export function previewFlights(input) {
 /** Steps 1–3 for one set of raw offers. Returns the intermediate state. */
 function evaluate(input, rawFlights, suspended) {
   const { brief, config, airports, now } = input;
-  const flights = rawFlights.map((r) => normalizeFlight(r, brief, config, airports));
+  const flights = mergeCodeshares(rawFlights.map((r) => normalizeFlight(r, brief, config, airports)));
   const fastest = fastestPerDirection(flights);
   // R45: each flight keeps the fastest journey per direction, so a plan built
   // with "Allow journeys up to 2× the fastest" can say how far over the usual limit it is.

@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, partySize } from './normalize.js';
+import { mergeCodeshares } from './codeshare.js';
 import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, sleepsUnstated, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { blockingCheck, countDrops, countStayDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
 import { localDate, nightsBetween } from './time.js';
@@ -76,7 +77,7 @@ function setAsideFor(brief, names, base, works) {
 function evaluateLeg(input, leg) {
   const { brief, config, airports, now } = input;
   // Roadmap #27: a leg kept from an earlier result comes already normalized (its checks run again here).
-  const flights = leg.normalized ? leg.normalized.map((f) => ({ ...f, failures: [] })) : leg.raws.map((r) => normalizeFlight(r, brief, config, airports));
+  const flights = mergeCodeshares(leg.normalized ? leg.normalized.map((f) => ({ ...f, failures: [] })) : leg.raws.map((r) => normalizeFlight(r, brief, config, airports)));
   const fastest = flights.length ? fastestPerDirection(flights) : [];
   const judge = (susp) => {
     for (const f of flights) f.failures = flightFailures(f, { config, brief, now, fastest, suspended: susp });

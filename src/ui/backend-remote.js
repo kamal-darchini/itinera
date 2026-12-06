@@ -300,6 +300,17 @@ export function remoteBackend({ sample, data, timing = null }) {
       }
     },
 
+    /**
+     * Roadmap Now #2: a few places good to visit this month, for Home's "where to" chips (GET /api/home-picks).
+     * One Haiku call per month for everyone on the server, none per page load. → [{ name, country }] ([] when none). Never throws.
+     */
+    async homePicks() {
+      try {
+        const res = await fetch('/api/home-picks', { cache: 'no-store' });
+        const b = res.ok ? await res.json() : null;
+        return b && Array.isArray(b.places) ? b.places.filter((p) => p && typeof p.name === 'string' && p.name).map((p) => ({ name: p.name, country: typeof p.country === 'string' ? p.country : '' })) : [];
+      } catch { return []; }
+    },
     /** The signed-in traveler's settings (GET /api/prefs): { theme } or null. Never throws. */
     async prefs() {
       try { const res = await fetch('/api/prefs', { cache: 'no-store' }); return res.ok ? await res.json() : null; } catch { return null; }

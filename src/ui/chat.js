@@ -1348,6 +1348,12 @@ export function askNotNow() {
   askDraw();
 }
 
+/** One page: the traveler's tap sends these words as if typed (Home's "where to" chip for a place the page doesn't know yet). */
+export function askSendWords(words) {
+  const w = String(words || '').trim();
+  if (w) askSend(w);
+}
+
 export function askTapYes(words = 'Yes') {
   if (!askProposalNow()) return;
   askSend(words, { tap_yes: true });

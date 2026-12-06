@@ -23,7 +23,7 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
-- **2026-12-05: DEMO-4 rev 00249 is on `next` (no traffic)**: guest review 5 fixes (hotel Book links, the sample's own sentence and its reading, the 4:30 am check-out re-picked, flight card overlap, tap-to-ask chips, clearer paused line, smaller polish). Main is still rev 00245. Outreach kit for OpenAI's head of travel: docs/outreach.md. Left from review 5: chosen flight group first (G6), codeshare twins (G7), G8 needs a paid recapture, G13 truncations. Waiting on Kamal: test 00249 signed in (agents can't sign in), say release; guest login; LiteAPI terms; yes/no on the 8 old samples.
+- **2026-12-05: rev 00249 (DEMO-4) is STABLE and on the MAIN URL** (Kamal tested and said release). Rollback: `--to-revisions itinera-00245-qog=100`. Was: **DEMO-4 rev 00249 on `next`**: guest review 5 fixes (hotel Book links, the sample's own sentence and its reading, the 4:30 am check-out re-picked, flight card overlap, tap-to-ask chips, clearer paused line, smaller polish). Main is still rev 00245. Outreach kit for OpenAI's head of travel: docs/outreach.md. Left from review 5: chosen flight group first (G6), codeshare twins (G7), G8 needs a paid recapture, G13 truncations. Waiting on Kamal: guest login; LiteAPI terms; yes/no on the 8 old samples.
 
 - **2026-11-29: rev 00245 is STABLE and on the MAIN URL (100%)**, Cloud Run tag `stable` (Kamal: "roll out the latest version as stable, it looks good"). Includes MEM-1, PLAN-1, PROFILE-1/2, COUNT-1, HOTEL-2, NOPLAN-1, COPY-1/2, STAY-1, RESORT-2. Rollback: `--to-revisions itinera-00232-gic=100`. Next: guest login (Kamal types the password; docs/demo.md), the public-beta checklist (docs/beta-checklist.md).
 

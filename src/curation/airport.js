@@ -13,7 +13,7 @@
 //
 // One destination for now: a 2-city trip keeps each city's closest airport (said on the plan's transfer line).
 
-import { placeGateway, groundOf, GATEWAY_MAX_KM, kmApart } from './prefs.js';
+import { placeGateway, groundOf, gatewayOf, checkGateway, GATEWAY_MAX_KM, kmApart } from './prefs.js';
 
 const AP_MODE_WORDS = { train: 'by train', bus: 'by bus', car: 'by car', ferry: 'by ferry' };
 
@@ -41,8 +41,12 @@ export function placeAirportsOf(brief, places) {
 
 /** The gateway for one of the place's airports (or an airport found by words): flights go there, hotels stay put. */
 export function airportChoice(brief, places, o) {
-  const p = placeAirportsOf(brief, places);
+  const nf = brief && Array.isArray(brief.no_flights) && brief.no_flights.length && brief.destination && !(Array.isArray(brief.cities) && brief.cities.length > 1);
+  const p = placeAirportsOf(brief, places) || (nf ? { key: brief.destination.value } : null);
   if (!p || !o) return null;
+  // NOAIR-2: a resort trip's flights may go to another airport within reach of its stay region (hotels stay there).
+  const a = brief.prefs && brief.prefs.area;
+  if (a && a.ai && a.spread) return checkGateway({ ...o }, [a]);
   return placeGateway({ ...o, for: p.key }, places, p.key);
 }
 
@@ -82,7 +86,7 @@ const apNorm = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
  * then any airport we know within reach of the place (GATEWAY_MAX_KM). null when none matches (the chat asks again).
  */
 export function findAirport(brief, places, airports, words) {
-  const p = placeAirportsOf(brief, places);
+  const p = placeAirportsOf(brief, places) || noFlightsOf(brief, places, airports);
   const w = apNorm(words);
   if (!p || !w) return null;
   const code = /^[a-z]{3}$/.test(w) ? w.toUpperCase() : '';
@@ -103,10 +107,143 @@ export function findAirport(brief, places, airports, words) {
 export function placeTransfer(brief, places, code, cityKey = null) {
   const key = cityKey || (brief && brief.destination && brief.destination.value);
   const city = key && places && places.cities ? places.cities[key] : null;
-  if (!city || !city.no_airport || !Array.isArray(city.no_airport.options)) return null;
+  if (!city) return null;
+  // NOAIR-2: flights to another airport than the place's own (picked after "no flights", with the AI's ride estimate).
+  const gate = !cityKey ? gatewayOf(brief, places) : null;
+  if (!city.no_airport && gate && gate.airport === code && code !== city.airport && gate.minutes) return { line: `${apLabel(gate)} → ${city.name}, ${groundText(gate)}`, est: true };
+  if (!city.no_airport || !Array.isArray(city.no_airport.options)) return null;
   const chosen = !cityKey ? placeGateway(brief && brief.gateway, places, key) : null;
   const o = (chosen && chosen.airport === code ? chosen : null) || city.no_airport.options.find((x) => x.airport === code);
   if (!o) return null;
   const g = groundText(o);
   return { line: `${apLabel(o)} → ${city.name}${g ? `, ${g}` : ''}`, est: Boolean(g) };
+}
+
+// ---- NOAIR-2 (Kamal, live: "could not find any plan for Seattle to Toulon, France. should have told me there are flights
+// to Nice, France") ----------------------------------------------------------------------------------------------------
+// The place lookup also keeps, for a place whose own airport has limited service, 1–2 bigger airports nearby
+// (city.alt_airports, the AI's, checked). When a search finds no usable flight to the airport the trip flies to, the
+// result says so (result.no_flights: the airports tried, the ones left) and the trip remembers the airports tried
+// (brief.no_flights). The traveler is then asked, as in NOAIR-1, with code-answered buttons:
+//   noFlightsQuestion(brief, places, airports)  "No flights reach Toulon (TLN) on these dates. The closest airport with
+//                                               more flights is Nice (NCE), about 1h 30m by car. Search flights to Nice?"
+// Yes sets the flights' airport (brief.gateway; hotels stay in the place asked) and the trip is searched again, once.
+// Wherever flights land elsewhere than the place asked (this, NOAIR-1, a resort gateway), it is said plainly:
+//   arrivalOf(brief, places, airports)          { airport, city, place, minutes, mode, tag, summary, book } or null
+
+const fmtCode = (o) => `${o.city} (${o.airport})`;
+
+/** The airport this one-destination trip's flights go to: the chosen gateway, the AI's pick for a place with none, or its own. */
+export function flightAirportOf(brief, places, airports = null) {
+  if (!brief || !brief.destination || (Array.isArray(brief.cities) && brief.cities.length > 1)) return null;
+  const key = brief.destination.value;
+  const city = key && places && places.cities ? places.cities[key] : null;
+  if (!city) return null;
+  const gate = gatewayOf(brief, places);
+  if (gate) return { ...gate, key, place: city.name, own: gate.airport === city.airport };
+  if (city.no_airport && Array.isArray(city.no_airport.options) && city.no_airport.options[0]) return { ...city.no_airport.options[0], key, place: city.name, own: false };
+  const ap = airports && airports[city.airport];
+  return { airport: city.airport, city: (ap && ap.city) || city.name, country: city.country, tz: ap && ap.tz, lat: ap ? ap.lat : city.anchor_lat, lng: ap ? ap.lng : city.anchor_lng, minutes: 0, mode: '', key, place: city.name, own: true };
+}
+
+const fmtOpt = (o) => ({ airport: o.airport, city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng, minutes: groundOf(o).minutes, mode: groundOf(o).mode });
+
+/** The airports this trip could fly to instead, the most useful first, less every airport already tried. */
+export function altAirportsOf(brief, places, airports = null, tried = []) {
+  const now = flightAirportOf(brief, places, airports);
+  if (!now) return [];
+  const city = places.cities[now.key];
+  const ap = !city.no_airport && airports ? airports[city.airport] : null;
+  const own = ap ? [{ airport: city.airport, city: ap.city || city.name, country: ap.country || city.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '' }] : [];
+  const all = [...own, ...(city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(Array.isArray(city.alt_airports) ? city.alt_airports : [])];
+  const skip = new Set([now.airport, ...tried]);
+  return all.filter((o, i) => o && !skip.has(o.airport) && all.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
+}
+
+/** The airports a trip that found no flights may fly to (its question's options), or null. */
+export function noFlightsOf(brief, places, airports = null) {
+  const tried = brief && Array.isArray(brief.no_flights) ? brief.no_flights : [];
+  const now = tried.length ? flightAirportOf(brief, places, airports) : null;
+  if (!now || !tried.includes(now.airport)) return null;
+  const options = altAirportsOf(brief, places, airports, tried);
+  return options.length ? { key: now.key, city: places.cities[now.key], now, options, tried } : null;
+}
+
+/** The search's fact when no usable flight came back: the place, the airports tried and the ones left to ask about. */
+export function noFlightsFact(brief, places, airports = null) {
+  const now = flightAirportOf(brief, places, airports);
+  if (!now) return null;
+  const before = Array.isArray(brief.no_flights) ? brief.no_flights : [];
+  const tried = [...new Set([...before, now.airport])].slice(0, 4);
+  const label = (code) => {
+    const a = code === now.airport ? now : airports && airports[code];
+    return { airport: code, city: (a && a.city) || code };
+  };
+  return { place: now.place, tried: tried.map(label), options: altAirportsOf(brief, places, airports, tried).slice(0, 3) };
+}
+
+/** The "no plan" words when no airport near the place had flights: the airports tried, named. */
+export function noFlightsText(fact) {
+  if (!fact || !Array.isArray(fact.tried) || !fact.tried.length) return '';
+  const names = fact.tried.map(fmtCode);
+  const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+  return `No flights reach ${list} on these dates.${fact.options && fact.options.length ? '' : ` We know no other airport near ${fact.place}; other dates may work.`}`;
+}
+
+/**
+ * The question after a search with no usable flight (the trip check's component, answered by code). Its id counts the
+ * airports tried, so a second "no flights" asks again. "Another airport" opens the second step with the others.
+ */
+export function noFlightsQuestion(brief, places, airports = null) {
+  const p = noFlightsOf(brief, places, airports);
+  if (!p) return null;
+  const n = p.tried.length;
+  const done = brief.ai_answered || [];
+  const [first, ...others] = p.options;
+  const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key }]] } });
+  if (!brief.airport_nf_other && !done.includes(`airport_nf${n}`)) {
+    const g = groundText(first);
+    return {
+      id: `ai:airport_nf${n}`, ai: `airport_nf${n}`, kind: 'choice',
+      text: `No flights reach ${fmtCode(p.now)} on these dates. The closest airport with more flights is ${fmtCode(first)}${g ? `, ${g}` : ''}. Search flights to ${first.city}?`,
+      options: [pick(first, 'Yes'), { label: 'Another airport', value: { set: [['airport_nf_other', true]] } }],
+    };
+  }
+  if (done.includes(`airport_nf${n}_alt`)) return null;
+  const said = others.map((o) => `${fmtCode(o)}${groundText(o) ? `, ${groundText(o)}` : ''}`);
+  return {
+    id: `ai:airport_nf${n}_alt`, ai: `airport_nf${n}_alt`, kind: 'choice',
+    text: said.length ? `Which airport? ${said.join('; ')}. Or type another.` : `Which airport would you like to fly into? Type its name, or take ${first.city}.`,
+    options: [...others.map((o) => pick(o, fmtCode(o))), pick(first, `${fmtCode(first)} after all`)],
+  };
+}
+
+/**
+ * Where the flights land when it isn't the place asked (Kamal: "the traveler may not check the airport"): the card's
+ * tag "Nice (NCE) · 1h 30m from Toulon", the summary "Flights to Nice (NCE) · hotels in Toulon", and Book's line
+ * "This flight lands in Nice, not Toulon." null when the flights go to the place's own airport.
+ */
+export function arrivalOf(brief, places, airports = null) {
+  const a = flightAirportOf(brief, places, airports);
+  if (!a || a.own) return null;
+  const g = groundOf(a);
+  const same = String(a.city).toLowerCase() === String(a.place).toLowerCase();
+  return {
+    airport: a.airport, city: a.city, place: a.place, minutes: g.minutes, mode: g.mode,
+    tag: g.minutes ? `${fmtCode(a)} · ${fmtGround(g.minutes)} from ${a.place}` : `${fmtCode(a)} · hotels in ${a.place}`,
+    summary: `Flights to ${fmtCode(a)} · hotels in ${a.place}`,
+    book: same ? `This flight lands at ${fmtCode(a)}.` : `This flight lands in ${a.city}, not ${a.place}.`,
+  };
+}
+
+/**
+ * The code's neutral line above plans that land elsewhere after "no flights" (the AI's note replaces it when it lands):
+ * "No flights reach Toulon (TLN) on these dates; these fly to Nice (NCE), about 1h 30m by car (AI estimate)."
+ */
+export function airportSwitchText(sw) {
+  if (!sw || !sw.flights_to || !Array.isArray(sw.tried) || !sw.tried.length) return '';
+  const names = sw.tried.map(fmtCode);
+  const list = names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+  const g = groundText(sw.flights_to);
+  return `No flights reach ${list} on these dates; these fly to ${fmtCode(sw.flights_to)}${g ? `, ${g} (AI estimate)` : ''}.`;
 }

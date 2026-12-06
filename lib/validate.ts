@@ -68,6 +68,10 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   if (gate) b.gateway = gate; else delete b.gateway;
   delete b.stay_ask;
   delete b.airport_other; // NOAIR-1: the trip check's own step, never the search's
+  delete b.airport_nf_other; // NOAIR-2: likewise
+  // NOAIR-2: the airports a search of this trip found no flights to (IATA codes only).
+  const nf = Array.isArray(b.no_flights) ? [...new Set(b.no_flights.filter((c: any) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)))].slice(0, 4) : [];
+  if (nf.length) b.no_flights = nf; else delete b.no_flights;
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';
@@ -97,7 +101,7 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   const out = finishBrief(b, places);
   if (out.unsupported) fail(`not supported: ${out.unsupported}`);
   // STOPS-1: the stops question belongs to the trip check (a preference, never required for the search).
-  out.questions = out.questions.filter((q: any) => q.ai !== 'stops');
+  out.questions = out.questions.filter((q: any) => q.ai !== 'stops' && !String(q.ai || '').startsWith('airport_nf')); // NOAIR-2: asked on the page
   if (isMultiCity(out) && out.questions.length) fail('answer the questions about the two cities first');
   return out;
 }

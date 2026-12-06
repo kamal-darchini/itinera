@@ -164,7 +164,7 @@ export function checkLayout(raw, summary) {
   // short and economy is shown), short, and no number the summary lacks.
   const note = typeof raw.closest_note === 'string' ? raw.closest_note.trim().replace(/\s+/g, ' ') : '';
   let closestNote = '';
-  if (note && summary && (summary.none_pass || summary.cabin_fallback)) {
+  if (note && summary && (summary.none_pass || summary.cabin_fallback || summary.airport_switch)) { // NOAIR-2: airport_switch
     if (note.length > CLOSEST_NOTE_MAX_CHARS || numbersIn(note).some((n) => !allowed.has(n))) dropped.push('closest_note');
     else closestNote = note;
   }

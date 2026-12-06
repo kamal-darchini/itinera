@@ -126,7 +126,8 @@ export function checkGateway(raw, areas) {
   if (typeof tz !== 'string' || !/^[A-Za-z_]+\/[A-Za-z_/-]+$/.test(tz)) return null;
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { return null; }
   if (kmApart(lat, lng, main.lat, main.lng) > GATEWAY_MAX_KM) return null;
-  return { airport, city, country, tz, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4 };
+  const g = groundOf(raw); // NOAIR-2: an airport picked after "no flights" keeps the AI's ground estimate
+  return { airport, city, country, tz, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4, ...(g.minutes ? g : {}) };
 }
 /**
  * The airport a trip's flights use: its gateway on a resort-region trip (one destination), or (NOAIR-1, with `places`) the
@@ -153,7 +154,9 @@ export function groundOf(raw) {
  */
 export function placeGateway(raw, places, key) {
   const city = places && places.cities && key ? places.cities[key] : null;
-  if (!raw || !city || !city.no_airport || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
+  // NOAIR-2: also a place with an airport of its own, when the traveler picked one of the bigger airports near it.
+  const alt = city && raw && Array.isArray(city.alt_airports) && city.alt_airports.some((o) => o && o.airport === raw.airport);
+  if (!raw || !city || !(city.no_airport || alt) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
   const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
   return g ? { ...g, ...groundOf(raw), for: key } : null;
 }

@@ -28,7 +28,7 @@ import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFa
 import { readStayStyle, styleArea } from '../stay-style.ts';
 import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
 import { findArea, stayAreaText, gatewayOf } from '../../src/curation/prefs.js';
-import { findAirport, airportChoice, placeAirportsOf } from '../../src/curation/airport.js';
+import { findAirport, airportChoice, placeAirportsOf, noFlightsOf } from '../../src/curation/airport.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
@@ -925,7 +925,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   // looked up for it (its airport); briefOps checks it again. Another place in the same change is settled first.
   const airWords = typeof input.flights_to_airport === 'string' ? input.flights_to_airport.trim().slice(0, 60) : '';
   if (airWords && !keyOf(input.destination_city) && !Array.isArray(c.brief.cities)) {
-    const p = placeAirportsOf(c.brief, c.data.places);
+    const p = placeAirportsOf(c.brief, c.data.places) || noFlightsOf(c.brief, c.data.places, c.data.airports); // NOAIR-2: or after no flights
     if (!p) return err(`${cityName(c.data.places, c.brief.destination?.value)} has its own airport, so flights already go there; nothing changed. Say so in one line.`, label);
     let g = findAirport(c.brief, c.data.places, c.data.airports, airWords);
     if (!g) {

@@ -73,7 +73,7 @@ export function citySchema() {
       ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the usual time in minutes from that airport to the place by the usual way visitors go (ground_mode), door to door. 0 when own_airport is true.' },
       ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
       other_airports: {
-        type: 'array', description: `Only when own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. [] when own_airport is true.`,
+        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): 1 or ${OTHER_AIRPORTS_MAX} bigger airports nearby that visitors also fly into, with their ground time (for Toulon: Nice NCE, Marseille MRS). [] when the place's airport has wide service (Istanbul, Lisbon).`,
         items: {
           type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode'],
           properties: {
@@ -182,11 +182,12 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   // time, and up to 2 others, each checked like any airport and within reach of the place. A reply that doesn't say
   // (an older template) is read as a place with its own airport: nothing is asked, as before.
   city.own_airport = raw.own_airport !== false;
-  if (!city.own_airport) {
-    const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country, city)).filter(Boolean)
-      .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i).slice(0, OTHER_AIRPORTS_MAX);
-    city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
-  }
+  const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country, city)).filter(Boolean)
+    .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i).slice(0, OTHER_AIRPORTS_MAX);
+  if (!city.own_airport) city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
+  // NOAIR-2: a place whose own airport has limited service keeps the AI's bigger airports nearby (asked about only when
+  // its own airport has no flights on the dates). Always an array once looked up with this template ([] = none).
+  city.alt_airports = city.own_airport ? others : [];
   return { key, city, airport };
 }
 
@@ -208,7 +209,8 @@ function checkOtherAirport(o: any, country: string, city: any): any | null {
 /** NOAIR-1: the airports a place with none of its own offers, in the shape of fixtures/airports.json (to merge). */
 export function placeAirports(city: any): Record<string, any> {
   const out: Record<string, any> = {};
-  for (const o of (city && city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : [])) out[o.airport] = { city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng };
+  const opts = [...(city && city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(city && Array.isArray(city.alt_airports) ? city.alt_airports : [])]; // NOAIR-2: and the bigger ones nearby
+  for (const o of opts) out[o.airport] = { city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng };
   return out;
 }
 
@@ -401,7 +403,9 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
   for (const name of todo) {
     const known = knownCity(deps.data.places, name);
     // NOAIR-1: a place learned before we asked whether it has an airport of its own is looked up once more (its key stays).
-    const stale = known && deps.data.places.cities[known].learned && deps.data.places.cities[known].own_airport === undefined;
+    // NOAIR-2: so is one learned before we asked for bigger airports nearby (no alt_airports yet).
+    const kc = known ? deps.data.places.cities[known] : null;
+    const stale = kc && kc.learned && (kc.own_airport === undefined || !Array.isArray(kc.alt_airports));
     if (known && !(stale && s.searchEnabled && s.keys.anthropic && looked < (deps.maxNew ?? MAX_NEW_CITIES))) { keys[lower(name)] = known; continue; }
     if (!s.searchEnabled || !s.keys.anthropic || looked >= (deps.maxNew ?? MAX_NEW_CITIES)) { failed.push(name); continue; }
     looked++;

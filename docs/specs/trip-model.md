@@ -146,3 +146,11 @@ Searching or booking trains, drives and ferries; travelers who split up partway;
 4. Overnight-landing date shifts are search logic, left for P2.
 5. The trip is derived and logged, not stored on the brief yet (stored runs and cache keys unchanged).
 6. `toPlanResult(oldResult)` moves to P2, with the new result shape.
+
+## P2 notes (built 2026-12-06, src/trip/units.js + lib/trip-search.ts, same flag ITINERA_TRIP_MODEL)
+1. One flag for P1 and P2: `ITINERA_TRIP_MODEL` (not `ITINERA_TRIP_PIPELINE`). On, a 1-city trip (resort, gateway, no-airport and the NOAIR-2 ask included) is searched as units; 2 cities stay on `runMultiSearch` (P3). Off, the old `work()` runs untouched.
+2. §4 step 1 correction: one round-trip fare only when the way home leaves from the place the way out lands (same place). Out of Lisbon, home from Porto is two one-ways, even with exactly 2 flight Moves.
+3. P2's composer for one round-trip fare + one stay is today's `runCuration` (checks, wishes set aside, picks, closest plans, "Try this"); `composePlans` refuses other shapes. The beam over N stays comes with P3, where it has a second stay to prove itself on.
+4. Scheduler for N = 1 keeps today's order: fare unit (search, cached-fare fallback, live check, re-check, better-cabin search beside it), then the stay unit's windows side by side, then the per-unit stay judging (RESORT-1). Windows per stay = `ITINERA_STAY_WINDOWS_PER_SEARCH` for 1–2 stays, else 1.
+5. `toPlanResult(result, trip)` is the unit view of a 1-city result (`choice: {f1, s1}`, total, parts), derived, never stored; the page still gets today's result. 2-city mapping: P3.
+6. The golden test is old path vs new path on recorded fixtures (no paid or Claude call), comparing every event, provider call, stored step and log line, for 9 shapes (tests/phase1/trip-pipeline.test.ts). T1–T3 themselves need a live reading, so they are the P2 live check on `next` when the flag is turned on there.

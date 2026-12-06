@@ -59,6 +59,8 @@ import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './vers
 import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
 import { memWatch } from './mem.ts';
 import { runHome } from './run-alive.ts';
+import { tripOf } from '../src/trip/model.js';
+import { pipelinePlan, runTripPipeline } from './trip-search.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -649,9 +651,23 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;
   };
+  // Trip model P2 (decision 122): with ITINERA_TRIP_MODEL, the 1-city trip is searched as units (lib/trip-search.ts):
+  // the same calls, events and result as work() above, which stays as it is with the flag off.
+  const viaTrip = settings.tripModel ? (() => { const t = tripOf(brief, data.places).trip; const plan = pipelinePlan(t, settings); return plan ? { trip: t, plan } : null; })() : null;
+  if (settings.tripModel && !viaTrip) console.log(`[run ${runId}] trip pipeline: not this shape yet, searched the old way`);
+  const search = viaTrip ? () => runTripPipeline(brief, viaTrip.trip, viaTrip.plan, {
+    sources, ctx, data, settings, config, started, now, runId, store: deps.store, budget: meter.budget, fetch: deps.fetch, log, emit, priorPicks,
+    fail: () => { cacheable = false; },
+    onRecheckLinks: (links) => { recheckLinks = links; },
+    onFlightsJudged: (judged) => {
+      if (!arrangesPage(deps, opts, sources.sample)) return;
+      const step = flightStep('flights', judged.flights, brief, config);
+      earlyArr = startArrange(() => composeArrangement([step], brief, resultPlanParts({ multi: false }, brief), { settings, budget: meter.budget, fetch: deps.fetch, now }), runId);
+    },
+  }) : work;
 
   try {
-    const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
+    const result = await withTimeout(search(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
     const prior = withRecheckLinks(await priorPicks, recheckLinks);
     stickTo(result, brief, config, prior);

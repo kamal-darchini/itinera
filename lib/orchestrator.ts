@@ -45,7 +45,8 @@ import { styleWant, styleRank } from '../src/curation/style.js';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
-import { upgradeCabin, applyLayoutChoice } from '../src/curation/options.js';
+import { upgradeCabin, applyLayoutChoice, usableOffer } from '../src/curation/options.js';
+import { noFlightsFact, arrivalOf, groundText } from '../src/curation/airport.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
 import { recordFailure } from './provider-health.ts';
@@ -626,6 +627,23 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     if (!result.plans.length && (flightSource !== sources.flights.name || failedWins.length)) {
       const flightsFailed = flightSource !== sources.flights.name;
       (result as any).search_failed = { what: flightsFailed ? 'flights' : 'stays', source: flightsFailed ? sources.flights.name : sources.stays.name };
+    }
+    // NOAIR-2 (Kamal, live: Seattle to Toulon had no plan, though flights reach Nice): no usable flight to the trip's
+    // airport is never a bare "no plan". The result names the airports tried and the ones near the place still to try;
+    // the page asks the traveler (Yes / Another airport) before any other search. One line in the log.
+    // NOAIR-2: plans that land elsewhere after "no flights" to the trip's airport carry the fact (the AI's note says it).
+    const arr = result.plans.length && Array.isArray((brief as any).no_flights) && (brief as any).no_flights.length ? arrivalOf(brief, data.places, data.airports) : null;
+    if (arr) {
+      const tried = (brief as any).no_flights.map((c: string) => ({ airport: c, city: (data.airports[c] && data.airports[c].city) || c }));
+      (result as any).airport_switch = { place: arr.place, tried, flights_to: { airport: arr.airport, city: arr.city, minutes: arr.minutes, mode: arr.mode }, ...(groundText(arr) ? { ride: `${groundText(arr)} (AI estimate)` } : {}) };
+      console.log(`[run ${runId}] airport switch: tried=${(brief as any).no_flights.join(',')} flights_to=${arr.airport} plans=${result.plans.length}`);
+    }
+    if (!result.plans.length && !(result as any).search_failed && !(result.flights as any[]).some(usableOffer)) {
+      const nf = noFlightsFact(brief, data.places, data.airports);
+      if (nf) {
+        (result as any).no_flights = nf;
+        console.log(`[run ${runId}] no usable flights: tried=${nf.tried.map((t: any) => t.airport).join(',')} offered=${nf.options.map((o: any) => o.airport).join(',') || '-'} flights=${(result.flights as any[]).length}`);
+      }
     }
     await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
     emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });

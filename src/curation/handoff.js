@@ -21,7 +21,7 @@ import { flightCabinLabel } from './cabin-label.js';
 import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource, hotelHint } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 import { multiParts } from './present-multi.js';
-import { placeTransfer } from './airport.js';
+import { placeTransfer, arrivalOf, groundText } from './airport.js';
 
 export const HANDOFF_PRICE_NOTE = 'Prices may differ there; check the total before paying.';
 
@@ -147,8 +147,12 @@ export function handoffBlocks(plan, ctx) {
   const f = plan.flight;
   const labels = f.directions.length === 2 ? ['Outbound', 'Return'] : f.directions.map((_, i) => (i === 0 ? 'Outbound' : `Flight ${i + 1}`));
   const airline = offerAirline(f);
+  const fb = flightHandoff(f, ctx, `1 · Flight${airline !== 'airline not listed' && airline !== 'mixed airlines' ? ` · ${airline}` : ''}`, labels);
+  // NOAIR-2: Book repeats where the flight lands when it isn't the place asked ("This flight lands in Nice, not Toulon.").
+  const arr = ctx.brief && ctx.places ? arrivalOf(ctx.brief, ctx.places, ctx.airports) : null;
+  if (arr && f.directions[0] && f.directions[0].to === arr.airport) fb.lines.unshift({ label: 'Lands', text: arr.book, sub: arr.minutes ? `${arr.place} is ${groundText(arr)} away (AI estimate)` : '' });
   return [
-    flightHandoff(f, ctx, `1 · Flight${airline !== 'airline not listed' && airline !== 'mixed airlines' ? ` · ${airline}` : ''}`, labels),
+    fb,
     stayHandoff(plan.stay, ctx, `2 · Stay${hoText(plan.stay.name) ? ` · ${plan.stay.name}` : ''}`, hoPlaceName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value, ctx)),
   ];
 }

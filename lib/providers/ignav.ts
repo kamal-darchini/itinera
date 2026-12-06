@@ -230,17 +230,25 @@ async function withCabinFallback(apiKey: string, brief: Brief, ctx: SourceContex
   return [...flights, ...more];
 }
 
+/** NOAIR-2: a trip searched again after "no flights" to its airport (brief.no_flights names the airports tried). */
+export const noFlightsRetry = (brief: Brief) => Array.isArray((brief as any)?.no_flights) && (brief as any).no_flights.length > 0;
+
 export const ignavFlights = (apiKey: string): FlightSource => ({
   name: 'Ignav',
   sample: false,
   async search(brief: Brief, ctx: SourceContext, opts?: FlightSearchOpts) {
-    const body = await withNonstops(apiKey, brief, ctx, await roundTrip(apiKey, brief, ctx));
+    // NOAIR-2: the search the traveler asked for after "no flights" (another airport) is ONE request, never retried,
+    // with no extra nonstop or economy call.
+    const once = noFlightsRetry(brief);
+    if (once) console.log(`[ignav] airport after no flights (tried ${(brief as any).no_flights.join(',')}): one request`);
+    const first = await roundTrip(apiKey, brief, ctx, undefined, {}, once);
+    const body = once ? first : await withNonstops(apiKey, brief, ctx, first);
     const observed = body.observed_at || new Date(ctx.now).toISOString();
     const kept = body.itineraries.filter((it: any) => sameCabin(it, brief));
     // PM-8: log what Ignav sent and what we kept, so a thin result can be told apart from our filter.
     const req = ignavRequest(brief, ctx.data.places);
     console.log(`[ignav] ${req.origin}→${req.destination} ${req.departure_date}/${req.return_date} adults=${req.adults} children=${req.children ?? 0}: itineraries=${body.itineraries.length} kept=${kept.length} (cabin ${req.cabin_class})`);
-    return withCabinFallback(apiKey, brief, ctx, kept.map((it: any) => mapIgnavItinerary(it, brief, observed)), opts);
+    return withCabinFallback(apiKey, brief, ctx, kept.map((it: any) => mapIgnavItinerary(it, brief, observed)), once ? undefined : opts);
   },
   // Loop 7: one call per leg; the response has the same itineraries, outbound only (VERIFY on the first live run).
   async searchOneWay(brief: Brief, leg: FlightLeg, ctx: SourceContext, opts?: FlightSearchOpts) {

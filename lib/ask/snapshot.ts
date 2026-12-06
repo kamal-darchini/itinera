@@ -11,7 +11,7 @@ import { styleWant, nearAreaText } from '../../src/curation/style.js';
 import { hasScore, tierCost, sleepsUnstated } from '../../src/curation/checks.js';
 import { bathroomNote } from '../../src/curation/present.js';
 import { gatewayOf, stayAreaText } from '../../src/curation/prefs.js';
-import { placeAirportsOf, groundText } from '../../src/curation/airport.js';
+import { placeAirportsOf, groundText, noFlightsOf, arrivalOf } from '../../src/curation/airport.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
 export type AskScreen = (typeof ASK_SCREENS)[number];
@@ -124,6 +124,7 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     ...(gatewayOf(b) ? { hotels_searched_in: str(stayAreaText(b.prefs.area), 80), flights_go_to: gatewayOf(b).airport } : {}),
     // NOAIR-1: a place with no airport of its own: flights to the chosen (or the AI's closest) airport, hotels in the place.
     ...noAirportFacts(b, places),
+    ...noFlightsFacts(b, places),
     // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
     other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
     cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,
@@ -196,6 +197,20 @@ function noAirportFacts(b: any, places: any): Record<string, any> {
     // The ride is the AI's estimate (say so); its minutes are here as a number, so the facts check vouches for them.
     airports_offered: p.options.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
   };
+}
+
+/** NOAIR-2: no flights reached the trip's airport on its dates: the airports tried and the ones offered; or, once switched, where they land. */
+function noFlightsFacts(b: any, places: any): Record<string, any> {
+  const txt = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>]/g, ' ').slice(0, max) : '');
+  const p = noFlightsOf(b, places);
+  if (p) {
+    return {
+      no_flights_to: p.tried, hotels_searched_in: txt(p.city.name, 60),
+      airports_offered: p.options.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
+    };
+  }
+  const a = Array.isArray(b?.no_flights) && b.no_flights.length ? arrivalOf(b, places) : null;
+  return a ? { no_flights_to: b.no_flights, flights_now_go_to: txt(`${a.city} (${a.airport})`, 70), hotels_searched_in: txt(a.place, 60) } : {};
 }
 
 const GRID_RE = /^(flights(-[1-9])?|hotels-[a-z0-9_]{1,40})$/;

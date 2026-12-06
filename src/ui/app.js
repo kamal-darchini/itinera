@@ -58,6 +58,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails, cardPhotos }
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { flightCabinLabel, cabinFallbackText } from '../curation/cabin-label.js';
+import { arrivalOf, noFlightsText, airportSwitchText } from '../curation/airport.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
 import { oneCityNights, twoCityNights, cityChipWords, briefLead, askedCityNights, stayWindowLine, shortWords, leaveEarlierBrief, landDate } from '../curation/nights.js';
 import { normStep, drawStep, isDefaultDraw, arrFlightFacts, arrHotelFacts, flightTest, hotelTester, scopeKind, isScope, normPlan, planOrder, planMove, flightsFirst, movedParts, arrangeWords, isPlanPart, nonstopLine } from '../curation/arrange.js';
@@ -313,6 +314,9 @@ function briefChips(b) {
       ? `${o || 'From?'} → ${b.cities.map((c) => cityName(c.value)).join(' → ')} → ${o || 'home'}`
       : `${o || 'From?'} → ${d || 'To?'}`;
     chips.push({ id: 'route', text: route, mark });
+    // NOAIR-2: flights that land elsewhere than the place asked are said in the summary ("Flights to Nice (NCE) · hotels in Toulon").
+    const arr = !isMultiCity(b) && d ? arrivalNow(b) : null;
+    if (arr) chips.push({ id: 'arrival', text: arr.summary, mark: 'read' });
     if (isMultiCity(b)) chips.push(...cityChips(b, nn && nn.two));
     const hop = isMultiCity(b) && b.between && b.between[0];
     if (hop && hop.mode) {
@@ -3124,6 +3128,17 @@ const lookWhyHtml = (look, trade) => (look && look.reason && (!trade || aiFits(l
 /** Roadmap Now #1: a codeshare twin's other airlines, quiet after the airline name. */
 const alsoSoldHtml = (card) => (card && card.also ? `<span class="ash also"> · ${esc(card.also)}</span>` : '');
 
+/** NOAIR-2: where this trip's flights land when it isn't the place asked (a fallback, NOAIR-1's airport, a resort gateway), or null. */
+function arrivalNow(b = S.brief) {
+  try { return b && DATA && DATA.places ? arrivalOf(b, DATA.places, DATA.airports) : null; } catch { return null; }
+}
+/** NOAIR-2 (Kamal: "the traveler may not check the airport"): the card's arrival, said plainly ("Lands in Nice (NCE) · 1h 30m from Toulon"). */
+function arrivalTagHtml(card) {
+  const a = S.result && S.result.multi ? null : arrivalNow();
+  if (!a || !card || !card.dirs || !card.dirs[0] || card.dirs[0].to !== a.airport) return '';
+  return `<span class="marr"><span class="marr-i" aria-hidden="true">✈</span>Lands in ${esc(a.tag)}</span>`;
+}
+
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
@@ -3134,6 +3149,7 @@ function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = nul
     ${tradeLineHtml(trade)}
     ${cabinPricesHtml(card.id, name)}
     <span class="fvls">${card.dirs.map((d) => flightLineHtml(d)).join('')}</span>
+    ${arrivalTagHtml(card)}
     ${card.caveats.map((c) => `<small class="mcav">${esc(c)}</small>`).join('')}
     ${card.seat ? `<small class="mseat${card.seat.kind === 'included' ? ' inc' : ''}">${esc(card.seat.text)}</small>` : ''}
     ${card.recheck ? `<small class="mrechk">${esc(card.recheck)}</small>` : ''}
@@ -3788,9 +3804,10 @@ export function closestNoteHtml(name, fp, r = S.result) {
   const first = name === 'mixf' || name === 'mixf0';
   // CABIN-3: the asked cabin came back short and economy is shown: the AI's note says it, else the code's neutral line.
   const fb = first && r && r.cabin_fallback ? r.cabin_fallback : null;
-  const ai = first && r && (r.closest || fb) && r.layout && typeof r.layout.closest_note === 'string' ? r.layout.closest_note : '';
+  const sw = first && r && r.airport_switch ? r.airport_switch : null; // NOAIR-2: the flights land at another airport, at their yes
+  const ai = first && r && (r.closest || fb || sw) && r.layout && typeof r.layout.closest_note === 'string' ? r.layout.closest_note : '';
   const closest = fp && fp.closest ? (fp.only || (first && r && r.only_found) ? ONLY_FOUND_TEXT : 'No flight meets every check; these come closest.') : '';
-  const text = ai || [cabinFallbackText(fb), closest].filter(Boolean).join(' ');
+  const text = ai || [airportSwitchText(sw), cabinFallbackText(fb), closest].filter(Boolean).join(' ');
   return text ? `<p class="small ash${first ? ' mclosest' : ''}">${esc(text)}</p>` : '';
 }
 
@@ -6749,7 +6766,7 @@ function opFindPlansNow() {
 
 /** The trip's search key: the first search starts once per brief. */
 function opBriefKey(b) {
-  return b ? JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget]) : '';
+  return b ? JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget, b.gateway ? b.gateway.airport : null]) : ''; // NOAIR-2: another airport is another search
 }
 
 /** The traveler's answer, when Ask can't take it (the local prototype, Ask paused): read the trip again with it. */
@@ -6899,6 +6916,7 @@ function opSearchEnded() {
     const kept = opApplyCarry(); // UX-1 (M1): the traveler's own picks, where they came back
     opRoute();
     OP.landing = null;
+    if (!S.result.plans.length && opNoFlightsAsk()) { opProfileAfterPlans(); return; } // NOAIR-2
     opSayOutcome(kept || (S.result.plans.length ? `Pick your flights first; then ${opSteps().filter((x) => x.id.startsWith('hotel:')).map((x) => `the ${x.name}`).join(', then ')}. Ask me anything along the way.` : opTradeoffLine()));
     opProfileAfterPlans();
     return;
@@ -6914,11 +6932,31 @@ function opSearchEnded() {
   opSayOutcome(`${refused ? 'The search didn\'t run. ' : ''}${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
 }
 
+/**
+ * NOAIR-2 (Kamal: "should have told me there are flights to Nice"): no usable flight to the trip's airport. The trip
+ * remembers the airports tried and the chat asks, with the trip check's component (Yes / Another airport, answered by
+ * code; a typed answer goes through the chat). Yes sets the flights' airport and the trip is searched once more.
+ * true when it asked; false when no other airport is known (the no-plan line then names the airports tried).
+ */
+function opNoFlightsAsk() {
+  const nf = S.result && S.result.no_flights;
+  if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
+  S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
+  const q = opOpenQuestions(S.brief).find((x) => String(x.ai || '').startsWith('airport_nf'));
+  if (!q) return false;
+  OP.asking = q;
+  opSaveDraft();
+  askEndWidget('question');
+  askSay(q.text, { widget: 'question', ctx: opQuestionText(q) });
+  return true;
+}
+
 /** One or two sentences on the trade-off, from the code's own why lines (no figure the code didn't make). */
 function opTradeoffLine() {
   const r = S.result;
   const failed = r && !r.plans.length ? searchFailedOf(r) : '';
   if (failed) return `This search couldn't finish: ${failed}. Tap Try again, or say "try again".`;
+  if (r && !r.plans.length && r.no_flights) return `${noFlightsText(r.no_flights)} Say what to change.`; // NOAIR-2: the airports tried, named
   if (!r || !r.plans.length) return 'Nothing we found fits every check. The table shows what would find plans; say which to try, or what to change.';
   const L = r.layout || null;
   const p0 = r.plans[0];
@@ -7596,7 +7634,7 @@ function opLateLayout(ev) {
   r.layout = { ...(r.layout || {}), ...L, why_lines: forSame(L.why_lines), caveat_lines: forSame(L.caveat_lines), alternatives: [] };
   for (const p of r.plans) { const line = r.layout.caveat_lines[p.key]; if (line && p.caveats && p.caveats.length) p.caveat_line = line; }
   // NOPLAN-1: the AI's note above closest plans replaces the code line in place (words only; nothing moves).
-  const noteEl = (r.closest || r.cabin_fallback) && r.layout.closest_note && typeof document !== 'undefined' ? document.querySelector('.mclosest') : null;
+  const noteEl = (r.closest || r.cabin_fallback || r.airport_switch) && r.layout.closest_note && typeof document !== 'undefined' ? document.querySelector('.mclosest') : null;
   if (noteEl) noteEl.textContent = r.layout.closest_note;
   return true;
 }

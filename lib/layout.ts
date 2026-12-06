@@ -57,7 +57,7 @@ export function layoutSchema() {
         } },
       },
       // NOPLAN-1 (Kamal: "put it in the AI prompt so it can manage dynamically"): the words above plans none of which passes.
-      closest_note: { type: 'string', description: 'Only when "none_pass" or "cabin_fallback" is in the input, else "": 1 or 2 calm sentences above the plans (under 240 characters). none_pass: these are the best of what was found, they don\'t meet the trip\'s checks (say which, from the plans\' caveats), they are the only options found, and what could help (other dates, another airport). Never say there are no plans. cabin_fallback: as the system prompt says.' },
+      closest_note: { type: 'string', description: 'Only when "none_pass", "cabin_fallback" or "airport_switch" is in the input, else "": 1 or 2 calm sentences above the plans (under 240 characters). none_pass: these are the best of what was found, they don\'t meet the trip\'s checks (say which, from the plans\' caveats), they are the only options found, and what could help (other dates, another airport). Never say there are no plans. cabin_fallback and airport_switch: as the system prompt says.' },
       // Roadmap #9 (area words), #24 (transfer) and "Stays with a story" share one item per hotel (schema cap, AP5).
       area_notes: {
         type: 'array', description: 'One item per hotel in "hotels" with something to add; leave the others out. No numbers, no prices.',
@@ -80,6 +80,7 @@ export function layoutSystemPrompt() {
     'Copy prices, durations and distances exactly as they are written in the input (e.g. "$7,630", "2 h 25 m", "9 min walk"); never compute, round or convert them.',
     'Use the "between" row only when the trip has two cities.',
     'When none_pass is set, no option meets every check: never say there are no plans while options exist. Present the best of them honestly, as the only ones found, and invent nothing.',
+    'When airport_switch is set, no flights reached the airport(s) tried on these dates, so at the traveler\'s yes these flights land at flights_to, and the hotels are still in place. Say so plainly in closest_note: where the flights land, that it is not the place itself, and the ride as given (an AI estimate). Never invent a flight or a ride time.',
     'When cabin_fallback is set, the cabin they asked for (asked_cabin) had no flights, or too few (found), so economy fares were searched too (fallback_found) and plans with cabin economy fly economy. Say so honestly in closest_note; why, if the data or general knowledge (said as general, e.g. on some routes the extra-legroom seats are sold as economy) explains it; and the next step: the cabin choice on the flights checks other cabins\' fares on tap, or other dates. Never invent a fare.',
   ].join('\n');
 }
@@ -154,7 +155,15 @@ export function layoutInput(result: any, brief: any) {
   const hotels = hotelList([...all.map((p: any) => p.stay), ...(result.hotels || [])], candidateStays(result), null);
   // NOPLAN-1: nothing passes every check: the facts the closest note is written from (counts, never a decision).
   const none = result.closest ? { none_pass: { only_found: Boolean(result.only_found), flights_found: (result.flights || []).length, flights_passed: (result.flights || []).filter((f: any) => !(f.failures || []).length).length } } : {};
-  return { trip, plans, multi: Boolean(result.multi), hotels, ...none, ...cabinFallbackInput(result) };
+  return { trip, plans, multi: Boolean(result.multi), hotels, ...none, ...cabinFallbackInput(result), ...airportSwitchInput(result) };
+}
+
+/** NOAIR-2: the flights land at another airport than the place's, after "no flights" there: the facts the note is written from. */
+function airportSwitchInput(result: any) {
+  const a = result && result.airport_switch;
+  if (!a || typeof a !== 'object' || !a.flights_to) return {};
+  const code = (o: any) => `${o.city} (${o.airport})`;
+  return { airport_switch: { place: a.place, tried: (a.tried || []).map(code), flights_to: code(a.flights_to), ...(a.ride ? { ride: a.ride } : {}) } };
 }
 
 /** CABIN-3: the asked cabin came back short and economy was searched too: the counts the note is written from (facts, never words). */

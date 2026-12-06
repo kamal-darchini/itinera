@@ -67,11 +67,12 @@ test('AC66: T1-shaped (Lowest price and More comfort share the flight) → "Same
 
 test('AC67: 7 good flights, every stay fails → "Flights that passed", cheapest 3 with a price label and "View on", "Cheapest 3 of 7 shown.", no "Book"', () => {
   const flights = [5, 3, 7, 1, 6, 2, 4].map((k) => nonstop(`f${k}`, '2027-03-12T10:00', '2027-03-12T18:30', { fare: { adult: 200 + k * 10, child: 200 + k * 10 } }));
-  const stays = [rawStay('far', { to_anchor: { walk_min: 90, transit_min: 70 } }), rawStay('low', { review: { score: 6, scale: 10, count: 300 } })];
+  const stays = [rawStay('far', { to_anchor: { walk_min: 90, transit_min: 70 } }), rawStay('shared', { room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: 'shared' } })];
   const r = curate(makeBrief(), flights, stays);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.equal(r.blocking.kind, 'stay');
-  const t = nearFlightsTable(r, { brief: makeBrief(), config, now: NOW, sample: false });
+  // NOPLAN-1: live runs now show the closest plans; the table still serves a stored no-plan result.
+  const t = nearFlightsTable({ ...r, plans: [] }, { brief: makeBrief(), config, now: NOW, sample: false });
   assert.equal(t.variant, 'passed');
   assert.equal(t.head, 'Flights that passed');
   assert.equal(t.sub, "These flights passed every check. No place to stay did, so they aren't a plan yet.");
@@ -90,7 +91,8 @@ test('AC67: 7 good flights, every stay fails → "Flights that passed", cheapest
 
 test('AC68: (a) Osaka "nonstop only" → "Closest flights", 3 rows each missing Nonstop only; (b) T3 replay → 1 row naming F3 and F4, no footer; (c) no flights → hidden', () => {
   const { result, brief } = runSample(OSAKA_TEXT, null);
-  const a = nearFlightsTable(result, { brief, config, now: NOW, sample: true });
+  assert.ok(result.closest && result.only_found, 'NOPLAN-1: the 1-stop flights are shown as the only ones found');
+  const a = nearFlightsTable({ ...result, plans: [] }, { brief, config, now: NOW, sample: true });
   assert.equal(a.head, 'Closest flights');
   assert.equal(a.sub, 'No flight passed every check. These came closest; each row says what it misses.');
   assert.equal(a.rows.length, 3);

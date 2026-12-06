@@ -123,7 +123,7 @@ test('AC21: one link per part; each plan says its parts are booked separately; n
 test('AC23: "How we picked" shows counts per type and offers dropped per check', () => {
   const { result } = lisbon();
   const h = howWePicked(result);
-  assert.deepEqual(h.summary, ['We looked at 10 flights and 10 stays.', '3 flights and 4 stays passed every check.']);
+  assert.deepEqual(h.summary, ['We looked at 10 flights and 10 stays.', '3 flights and 6 stays passed every check.']); // STAY-1: 2 rated lower, ranked not cut
   const rows = Object.fromEntries(h.rows.map((r) => [r.check, r.dropped]));
   assert.equal(rows['Flights: more than 1 stop'], 1);
   // Loop 4 (R28): the F3 line is split by cause.
@@ -133,7 +133,7 @@ test('AC23: "How we picked" shows counts per type and offers dropped per check',
   assert.equal(rows['Flights: price expired at the source'], 1); // AC19
   assert.equal(rows['Stays: more than 15 min walk from Chiado'], 1);
   const dropped = h.rows.reduce((s, r) => s + r.dropped, 0);
-  assert.equal(dropped, (10 - 3) + (10 - 4)); // every dropped offer counted exactly once
+  assert.equal(dropped, (10 - 3) + (10 - 6)); // every dropped offer counted exactly once
 });
 
 test('AC25: international departure 10:00 with 45 min to the airport → leave home at 06:15', () => {

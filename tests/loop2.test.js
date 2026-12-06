@@ -113,7 +113,7 @@ test('AC48b/c: Nonstop hard, or soft then "Nonstop only" picked in the chip menu
   assert.equal(isSoft(picked.toggles.nonstop_only), false);
   for (const b of [hard, picked]) {
     const r = curate(b, [oneStop('F1')], [rawStay('s')]);
-    assert.equal(r.plans.length, 0);
+    assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
     assert.deepEqual(r.set_aside, []);
     assert.deepEqual(relaxationRows(r.relaxations).map((x) => [x.try, x.plans, x.from]), [['Allow 1 stop', '1', '$1,300']]);
   }
@@ -150,7 +150,7 @@ test('AC51: T3-shaped (1 flight: 1 stop, 325 min return connection, leaves 02:15
   const b = t3Brief();
   assert.deepEqual([b.toggles.nonstop_only.strength, b.travelers.children], ['soft', [9]]);
   const r = curate(b, [t3Flight()], t3Stays().slice(0, 5));
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.deepEqual(r.set_aside, ['nonstop_only']);
   assert.equal(noteText(r.notes[0], b), 'No nonstop flights on this route for your dates; showing flights with 1 stop.');
   assert.ok(['F3', 'F4'].includes(r.blocking.check), r.blocking.check);
@@ -164,7 +164,7 @@ test('AC52: one flight with 2 stops → no relaxation table; the plain R23 line;
     seg('DEN', '2027-03-12T11:45', '-07:00', 'ORD', '2027-03-12T15:15', '-06:00'),
     seg('ORD', '2027-03-12T16:30', '-06:00', 'BOS', '2027-03-12T19:45', '-05:00')] }, back()]);
   const r = curate(makeBrief(), [twoStops], [rawStay('s')]);
-  assert.deepEqual([r.plans.length, r.relaxations.length], [0, 0]);
+  assert.deepEqual([r.plans.length, r.relaxations.length, r.only_found], [1, 0, true]); // NOPLAN-1: the only flight, shown
   assert.equal(deadEndLine(r), "Nothing we found fits every check. Change the dates, the airport or a preference and we'll search again."); // Polish 1 (P1-3)
 });
 
@@ -206,7 +206,7 @@ test('AC54: T3 replay (rev 00014 Ignav flight + 59 LiteAPI stays), Nonstop soft 
   assert.equal(T3_RESULT.stays.length, 59);
   const b = t3Brief();
   const before = curate(b, [t3Flight()], t3Stays());
-  assert.equal(before.plans.length, 0);
+  assert.ok(before.closest && before.only_found && before.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.ok(before.relaxations.length >= 1);
   const first = before.relaxations[0];
   const cfg = configWithRelaxations(config, first.ids || [first.id]);

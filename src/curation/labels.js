@@ -36,7 +36,8 @@ export function priceLabel(offer, now, config) {
     return {
       type: 'live_quote',
       // Roadmap #4: source and age in one short tag for every price row.
-      badge: `Live, ${offer.source}, ${ageText} ago${changed}`,
+      // G12 (review 5): an old live quote isn't "Live" ("Live, Ignav, 10 days ago" read as both); it was checked then.
+      badge: stale ? `Checked on ${offer.source}, ${ageText} ago${changed}` : `Live, ${offer.source}, ${ageText} ago`,
       full: `${main}${changed}`,
       main,
       sub: stale ? 'May have changed' : '',
@@ -101,16 +102,36 @@ export function viewLink(offer) {
  * Only a live quote says "Book on"; cached and estimated prices send the
  * traveler to the provider's search for those dates, labeled as a search.
  */
-export function bookLink(offer) {
+export function bookLink(offer, city = '') {
   if (offer.price_type === 'live_quote') {
     const url = known(offer.item_url) ? offer.item_url : offer.search_url;
-    if (!known(url)) return null; // only a test-mode stay has no link at all
+    if (!known(url)) return hotelLink(offer, city); // G1: a stay with no booking link still goes to the hotel
     return { text: `Book on ${offer.source}`, url, is_search: !known(offer.item_url) };
   }
   const url = known(offer.search_url) ? offer.search_url : offer.item_url;
-  if (!known(url)) return null; // only a test-mode stay has no link at all
+  if (!known(url)) return hotelLink(offer, city);
   return { text: `Search on ${offer.source}`, url, is_search: true };
 }
+
+/**
+ * G1 (review 5): a stay the source gave no booking link for still has a way out, "Book with the hotel": the hotel's
+ * own site when the source gives one (`website`, https only), else a web search for the hotel by name and city (a
+ * plain URL: no API, no key, no call from here). null for a flight, or a stay with no name.
+ */
+export const HOTEL_LINK_TEXT = 'Book with the hotel';
+export function hotelLink(offer, city = '') {
+  if (!offer || offer.kind !== 'stay') return null;
+  const name = known(offer.name) ? String(offer.name).trim() : '';
+  if (!name) return null;
+  const site = known(offer.website) && /^https:\/\/[^\s"'<>]+$/i.test(String(offer.website)) ? String(offer.website) : '';
+  if (site) return { text: HOTEL_LINK_TEXT, url: site, is_search: false, hotel: 'site' };
+  const where = String(city || '').trim() || (known(offer.address) ? String(offer.address).trim() : '');
+  const q = where && !name.toLowerCase().includes(where.toLowerCase()) ? `${name} ${where}` : name;
+  return { text: HOTEL_LINK_TEXT, url: `https://www.google.com/search?q=${encodeURIComponent(q)}`, is_search: true, hotel: 'search' };
+}
+
+/** "lisbon" / "new_york" → "Lisbon" / "New York": a city key said as a name when no place list is at hand. */
+export const cityKeyName = (k) => String(k || '').split(/[_\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
 /** Words allowed only next to a live quote (spec §4), and words never allowed (D4). */
 const LIVE_ONLY = ['available', 'live price', 'book now at this price'];

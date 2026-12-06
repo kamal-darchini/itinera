@@ -224,10 +224,11 @@ test('#65 rev 00044: 11 flights that all fail (5 mixed airlines, 3 too short, 3 
   assert.deepEqual(r2.plans.map((p: any) => p.flight.id), ['mix-1', 'long-1', 'long-2']);
 });
 
-test('#65 rev 00044: only too-short connections → no plan, the dead end stays; mixed airlines is an alternative (never Lowest price) when a plan passes', () => {
+test('#65 rev 00044 + NOPLAN-1: only too-short connections → shown as the only flights found, the dead end stays; mixed airlines is an alternative (never Lowest price) when a plan passes', () => {
   const b = makeBrief();
   const dead: any = curate(b, REV44().filter((f: any) => f.id.startsWith('short-')), [stay('s1', 120, 4)]);
-  assert.deepEqual([dead.plans.length, dead.closest, dead.blocking.check], [0, false, 'F3']);
+  assert.deepEqual([dead.closest, dead.only_found, dead.blocking.check], [true, true, 'F3']);
+  assert.ok(dead.plans[0].caveats.some((c: string) => /Short connection/.test(c)) && dead.dead_end);
   const ok: any = curate(b, [via('single', 500, { journey: 900 }), via('mix-fast', 300, { ticketing: null, journey: 600 })], [stay('s1', 120, 4)]);
   assert.equal(ok.plans[0].flight.id, 'single');
   const mix = ok.plans.find((p: any) => p.flight.id === 'mix-fast');

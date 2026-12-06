@@ -23,6 +23,7 @@
 
 import { fetchJson } from '../http.ts';
 import { splitIso, utcToLocal } from '../time.ts';
+import { gatewayOf } from '../../src/curation/prefs.js';
 import { BudgetRefused, SourceUnsupported } from './types.ts';
 import type { FlightSource, Brief, SourceContext, RawFlight } from './types.ts';
 
@@ -31,7 +32,7 @@ const MAX_AGE_MIN = 48 * 60;
 
 export function travelpayoutsUrl(brief: Brief, places: any): string {
   const o = places.cities[brief.origin.value].airport;
-  const d = places.cities[brief.destination.value].airport;
+  const d = (gatewayOf(brief) || places.cities[brief.destination.value]).airport;
   const q = new URLSearchParams({
     origin: o,
     destination: d,

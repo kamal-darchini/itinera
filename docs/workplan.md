@@ -23,7 +23,13 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
-- **2026-12-05: getting ready to share with OpenAI's head of travel** (docs/outreach.md: send checklist, 2-minute demo path, message draft, likely questions, public-beta list). DEMO-4 (guest review 5 fixes) restarted in worktree agent-aa56348bf0026e6b9, releasing to `next`. Main is rev 00245; `next` is rev 00248 (Big Island economy fallback, compare cards) until DEMO-4 lands. Waiting on Kamal: test DEMO-4 on `next`, the guest login, LiteAPI terms, yes/no on the 8 old samples.
+- **2026-12-05: DEMO-4 rev 00249 is on `next` (no traffic)**: guest review 5 fixes (hotel Book links, the sample's own sentence and its reading, the 4:30 am check-out re-picked, flight card overlap, tap-to-ask chips, clearer paused line, smaller polish). Main is still rev 00245. Outreach kit for OpenAI's head of travel: docs/outreach.md. Left from review 5: chosen flight group first (G6), codeshare twins (G7), G8 needs a paid recapture, G13 truncations. Waiting on Kamal: test 00249 signed in (agents can't sign in), say release; guest login; LiteAPI terms; yes/no on the 8 old samples.
+
+- **2026-11-29: rev 00245 is STABLE and on the MAIN URL (100%)**, Cloud Run tag `stable` (Kamal: "roll out the latest version as stable, it looks good"). Includes MEM-1, PLAN-1, PROFILE-1/2, COUNT-1, HOTEL-2, NOPLAN-1, COPY-1/2, STAY-1, RESORT-2. Rollback: `--to-revisions itinera-00232-gic=100`. Next: guest login (Kamal types the password; docs/demo.md), the public-beta checklist (docs/beta-checklist.md).
+
+- **2026-11-25: rev 00232 is on the MAIN URL**: RESORT-2 (#114: one decision; airport drives flights, region drives hotels; resorts are one destination). Rollback: `--to-revisions itinera-00230-gup=100`. Demo waits on Kamal testing Bahamas + Aruba. Waiting on Kamal: review floor for resorts (8.0), mixed-airline rule F3 (1 of 21 flights passed), yes/no on the 8 old sample documents, guest login.
+
+- **2026-11-24: rev 00230 is on the MAIN URL**: RESORT-1 (#113: kind of stay, resort areas, Resorts tab; resorts no longer dropped for an unstated bathroom). Rollback: `--to-revisions itinera-00228-xaz=100`. Not checked: a fresh live Aruba search with the fix. Waiting on Kamal: Aruba retest, final test, guest login, yes/no on the 8 old sample documents.
 
 - **2026-11-24: rev 00228 is on the MAIN URL**: PLACE-1 (islands, resort areas and regions are places; sample quirks fixed). Rollback: `--to-revisions itinera-00226-zat=100`. Waiting on Kamal: final test, then the guest login; yes/no on deleting the 8 old sample documents.
 

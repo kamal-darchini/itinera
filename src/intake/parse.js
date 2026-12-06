@@ -9,7 +9,7 @@
 //   'set'       the traveler set it by hand on the brief (AC3)
 
 // AQ5: an area picked on its pref chip is looked up like the reading's.
-import { findArea, checkStayArea } from '../curation/prefs.js';
+import { findArea, checkStayArea, checkGateway, SAME_REGION_KM, kmApart } from '../curation/prefs.js';
 
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const MONTH_INDEX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -872,6 +872,9 @@ export function briefQuestions(brief, places) {
   }
   // Loop 7/8 (R46–R47, R54): the nights split, then how to get between the cities: after where, when and who.
   q.push(...multiCityQuestions(brief, places));
+  // RESORT-2: what the stay is about, when the AI is unsure (never guessed), or a resort asked for on a 2-place trip.
+  const stay = stayQuestion(brief, places);
+  if (stay) q.push(stay);
   // STOPS-1: how many stops is fine, after where, when and who.
   const stops = stopsQuestion(brief);
   if (stops) q.push(stops);
@@ -992,6 +995,39 @@ export function stopsQuestion(brief) {
   ] };
 }
 
+// ---- RESORT-2 (Kamal: "AI should understand a search is resort targeted (or ask when in doubt)") ----
+export const STAY_ASK_TEXT = 'A beach resort, or a place in town?';
+/**
+ * The stay question from the trip's one decision (brief.stay_ask, lib/stay-style.ts): unsure = which kind of stay;
+ * two = resort search works for one destination, with the offer to plan just that one. null when there is none.
+ */
+export function stayQuestion(brief, places) {
+  const a = brief.stay_ask;
+  if (!a || (brief.ai_answered || []).includes('stay')) return null;
+  if (a.why === 'two') {
+    if (!Array.isArray(brief.cities) || brief.cities.length < 2) return null;
+    const name = (k) => (places.cities[k] || {}).name || k;
+    const one = a.place && a.toggle && brief.cities.some((c) => c.value === a.place) ? [a.place] : brief.cities.map((c) => c.value);
+    return { id: 'ai:stay', ai: 'stay', kind: 'choice',
+      text: `Resort search works for one destination. Plan just ${one.map(name).join(' or ')}?`,
+      options: [...one.map((k) => opt(`Just ${name(k)}`, ['stay_one', k])), opt('Keep both places', ['stay_decision', 'city'])] };
+  }
+  return { id: 'ai:stay', ai: 'stay', kind: 'choice', text: a.text || STAY_ASK_TEXT, options: [opt('A resort', ['stay_decision', 'resort']), opt('A place in town', ['stay_decision', 'city'])] };
+}
+/** The stay decision applied as the traveler answered it: the kind of stay, the region (hotels) and the gateway (flights). */
+function applyStayAsk(b, places) {
+  const a = b.stay_ask;
+  delete b.stay_ask;
+  if (!a || !a.toggle) return;
+  b.toggles.stay_style = { ...a.toggle, mark: 'set' };
+  delete b.toggles.stay_style.lean;
+  const area = a.area ? checkStayArea({ ...a.area, source: 'set' }, places, b.destination.value) : null;
+  if (!area) return;
+  b.prefs = { ...(b.prefs || {}), area };
+  b.anchor = { value: area.name, mark: 'inferred', said: null };
+  if (a.gateway) b.gateway = a.gateway;
+}
+
 /** The traveler picks answer `i` of an AI question: apply it, and don't ask that again. */
 export function answerAiQuestion(brief, q, i, places) {
   let b = JSON.parse(JSON.stringify(brief));
@@ -1086,6 +1122,18 @@ export function setBriefField(brief, field, value, places) {
       return { value: key, nights, mark: 'set', anchor: { value: pc.anchor || pc.name || key, mark: 'default' } };
     });
     b.destination = { value: b.cities[0].value, mark: 'set', ambiguous: null };
+    // RESORT-2 (Kamal): resort search is for one destination. A 2-city trip is searched as any 2-city trip, and the wish is
+    // said (the question offers to plan just the one), never ignored silently.
+    const st = b.toggles.stay_style;
+    if (st && st.on && !st.lean && (st.strength === 'hard' || st.mark !== 'inferred')) {
+      const at = b.prefs && b.prefs.area && b.prefs.area.spread ? b.prefs.area : null;
+      const own = b.cities.find((c) => at && checkStayArea(at, places, c.value));
+      b.stay_ask = { why: 'two', place: own ? own.value : '', ...(own ? { toggle: st, area: at, gateway: b.gateway || null } : {}) };
+      b.ai_answered = (b.ai_answered || []).filter((x) => x !== 'stay');
+    }
+    if (st) delete b.toggles.stay_style;
+    delete b.gateway;
+    if (b.prefs && b.prefs.area && b.prefs.area.spread) { b.prefs = { ...b.prefs }; delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     const d0 = places.cities[b.cities[0].value] || {};
     if (b.anchor.mark === 'default' || !b.anchor.value) b.anchor = { value: d0.anchor || d0.name || b.cities[0].value, mark: 'default', said: null };
   } else if (field === 'city_nights') {
@@ -1094,7 +1142,25 @@ export function setBriefField(brief, field, value, places) {
   } else if (field === 'between') {
     // Loop 7: the traveler's answer to "How do you want to get from Lisbon to Porto?".
     b.between = [{ mode: value, mark: 'set', said: null }];
+  } else if (field === 'gateway') {
+    // RESORT-2: the airport of a stay region (flights only), checked; none = the place's own.
+    const g = b.prefs && b.prefs.area && b.prefs.area.spread ? checkGateway(value, [b.prefs.area]) : null;
+    if (g) b.gateway = g; else delete b.gateway;
+  } else if (field === 'stay_decision') {
+    // RESORT-2: the answer to the stay question: a resort (the decision's region and airport), or a place in town.
+    if (value === 'resort') applyStayAsk(b, places); else delete b.stay_ask;
+  } else if (field === 'stay_one') {
+    // RESORT-2: just this place of a 2-place trip, with the resort wish; a place the AI gave no region for keeps its city.
+    const a = b.stay_ask;
+    const one = setBriefField({ ...b, stay_ask: undefined }, 'destination', value, places);
+    if (a && a.place === value) { one.stay_ask = a; applyStayAsk(one, places); }
+    else if (a) one.toggles.stay_style = { on: true, kind: 'resort', strength: 'hard', mark: 'set', said: '' };
+    return finishBrief(one, places);
   } else if (field === 'destination') {
+    const wasTwo = Array.isArray(b.cities) && b.cities.length > 1;
+    const pa = b.prefs && b.prefs.area && b.prefs.area.spread ? b.prefs.area : null;
+    const pc = places.cities[value];
+    const samePlace = b.destination.value === value || Boolean(wasTwo && b.stay_ask && b.stay_ask.place === value) || Boolean(pa && pc && kmApart(pa.lat, pa.lng, pc.anchor_lat, pc.anchor_lng) <= SAME_REGION_KM);
     // Picking one destination makes it a 1-city trip again.
     delete b.cities;
     delete b.between;
@@ -1103,6 +1169,13 @@ export function setBriefField(brief, field, value, places) {
     b.extra_destinations = [];
     b.destination = { value, mark: 'set', ambiguous: null };
     b.extra_destinations = [];
+    // RESORT-1: the kind of stay guessed from the old place goes with it (the traveler's own words stay).
+    // RESORT-2: the same place picked again, or the town of its stay region (the chat's "just Nassau"), keeps the decision made for it.
+    if (!samePlace) { delete b.gateway; delete b.stay_ask; }
+    if (!samePlace && b.toggles.stay_style && b.toggles.stay_style.lean) delete b.toggles.stay_style;
+    if (!samePlace && b.prefs && b.prefs.area && b.prefs.area.spread) { delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
+    // RESORT-2: just the place of a 2-place trip their resort wish was about (said in words): the wish applies there.
+    if (b.stay_ask && b.stay_ask.why === 'two' && wasTwo) { if (b.stay_ask.place === value) applyStayAsk(b, places); else delete b.stay_ask; }
     // The traveler picked one destination, so the PM-1 notes are answered.
     b.notes = b.notes.filter((n) => !/^We read \d+ destinations|on our map yet\. Check the spelling/.test(n));
     const d = places.cities[value];
@@ -1118,6 +1191,7 @@ export function setBriefField(brief, field, value, places) {
   else if (field.startsWith('toggle:')) {
     const name = field.slice(7);
     b.toggles[name] = { ...b.toggles[name], ...value, mark: 'set' };
+    if (name === 'stay_style') { delete b.toggles[name].lean; b.toggles[name].said = ''; delete b.stay_ask; } // RESORT-1: theirs now, not our guess (RESORT-2: and the stay question is answered)
   }
   return finishBrief(b, places);
 }

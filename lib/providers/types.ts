@@ -18,6 +18,8 @@ export type SourceContext = {
   data: { places: any; airports: any; offers: any; hotelsPerCall?: number; hotelsPerSearch?: number };
   /** Sources report what they got (per stay window) so a run never ends with an unexplained 0. */
   onStats?: (stats: StayStats) => void;
+  /** MEM-1: the run's own tally of every window's stats (kept through the ctx copies a run makes), for its memory line. */
+  tally?: (stats: StayStats) => void;
 };
 
 /** What a stay search got back for one window: logged and saved in the run trace. */
@@ -38,18 +40,26 @@ export type StayStats = {
   rooms?: number; // L7-T3: rooms asked for (only when more than 1)
   multi_room_missing?: number; // L7-T3: hotels with rates, but none for all the rooms together
   multi_room_fallback?: number; // L7-T3: hotels kept by matching rooms without occupancyNumber
-  radius_m?: number; // HOTEL-1: the hotel list's radius around the stay area (4 km around the centre by default)
+  areas?: number; radius_m?: number; // HOTEL-1: the hotel list's radius around the stay area (4 km around the centre by default)
   area_empty?: boolean; // HOTEL-1: the source listed no hotel in the area the traveler asked for
+  rates_mb?: number; // MEM-1: the rates answers' size, read item by item (never held whole)
+  rates_cut?: 'bytes' | 'memory' | 'time'; // MEM-1: a rates answer stopped early (too big, the heap past its guard, or too slow); what was read is kept
+  rates_skipped?: number; // MEM-1: hotels whose own rates were too big to read (or unreadable)
 };
 
 export interface FlightSource {
   name: string;
   /** true when results are sample data, not a provider's. */
   sample: boolean;
-  search(brief: Brief, ctx: SourceContext): Promise<RawFlight[]>;
+  search(brief: Brief, ctx: SourceContext, opts?: FlightSearchOpts): Promise<RawFlight[]>;
   /** Loop 7 (multi-city): one one-way search for one leg (city keys and the leg's date). */
-  searchOneWay?(brief: Brief, leg: FlightLeg, ctx: SourceContext): Promise<RawFlight[]>;
+  searchOneWay?(brief: Brief, leg: FlightLeg, ctx: SourceContext, opts?: FlightSearchOpts): Promise<RawFlight[]>;
 }
+
+/** CABIN-3: what a cabin fallback found (the asked cabin's count, then economy's), per search or per leg. */
+export type CabinFallbackFact = { asked_cabin: string; found: number; fallback: 'economy'; fallback_found: number; leg?: { from: string; to: string } };
+/** CABIN-3: the main search opts in to the economy fallback by passing onCabinFallback (sources without cabins ignore it). */
+export type FlightSearchOpts = { onCabinFallback?: (fact: CabinFallbackFact) => void };
 
 /** One flight leg of a 2-city trip (R49). */
 export type FlightLeg = { key: string; from: string; to: string; date: string };

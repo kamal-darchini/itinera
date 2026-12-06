@@ -17,9 +17,11 @@
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, fmtAge } from './time.js';
 import { priceLabel, ageMin, SAMPLE_LABEL } from './labels.js';
-import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge } from './present.js';
+import { offerAirline, directionAirline, classCell, cancellationText, stayDistanceText, stayExtras, priceBadge, bathroomNote, sleepsNote } from './present.js';
+import { hasScore, pickableStays } from './checks.js';
 import { missCaveat, isNearMiss } from './options.js';
 import { dayPlus } from './present.js';
+import { kindsText, inSpread } from './style.js';
 import { flightCabinLabel } from './cabin-label.js';
 
 export const MIXED_AIRLINES_SHORT = 'Mixed airlines: may be separate tickets';
@@ -45,7 +47,7 @@ function mixUniq(list, max) {
 
 /** A varied hotel list: the suggested stays first, then the cheapest, the best rated and the closest in turn. */
 export function variedHotels(first, pool, max = MIX_HOTELS) {
-  const rest = pool.filter(mixPasses);
+  const rest = pickableStays(pool.filter(mixPasses)); // STAY-1: the well-rated ones while any
   const lists = [[...rest].sort(mixByTotal), [...rest].sort((a, b) => mixScoreOf(b) - mixScoreOf(a) || mixByTotal(a, b)), [...rest].sort((a, b) => a.minutes_to_anchor - b.minutes_to_anchor || mixByTotal(a, b))];
   const order = [...first];
   for (let i = 0; i < rest.length; i++) for (const l of lists) if (l[i]) order.push(l[i]);
@@ -141,7 +143,7 @@ export function flightCard(f, ctx) {
     price: fmtMoney(f.total),
     badge: priceBadge(f, ctx),
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
-    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
+    caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' && f.f3_mixed_only !== false ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),
     // Kamal round 6: the cabin, one quiet label ("Economy", "Business", the fare brand when the source names one).
     cabin: flightCabinLabel(f, ctx.brief),
@@ -199,9 +201,18 @@ export function hotelCard(s, anchor, place, notes = {}, stories = {}) {
     description: x.description,
     stars: cls.main,
     stars_sub: cls.sub,
-    rating: s.review && Number.isFinite(s.review.score10) ? `${s.review.score10.toFixed(1)}/10` : 'No rating',
+    rating: hasScore(s) ? `${s.review.score10.toFixed(1)}/10` : 'No score',
+    // STAY-1: an unstated bathroom is said on the card, never a reason to hide the stay.
+    bathroom: bathroomNote(s),
+    sleeps: sleepsNote(s),
     reviews: s.review && Number.isFinite(s.review.count) ? `${s.review.count.toLocaleString('en-US')} reviews` : '',
-    walk: stayDistanceText(s, anchor).replace(/^about /, 'About '),
+    walk: stayDistanceText(s, anchor).replace(/^about /, 'About ').replace(/^in /, 'In '),
+    spread: inSpread(s), // RESORT-1: the walk line is the area the AI read, not our estimate of minutes
+    // RESORT-1: what the hotel is, only where it was judged for this trip (labelled AI) and only what was judged.
+    kinds: Array.isArray(s.stay_kinds) ? (kindsText(s) || {}).text || '' : '',
+    // RESORT-2: what a stay let in on a resort trip misses ("Not listed as a resort"), and the ride from the airport (our estimate).
+    missed: Array.isArray(s.missed_text) ? s.missed_text : [],
+    transfer: inSpread(s) && Number.isFinite(s.airport_transfer_min) ? `About ${s.airport_transfer_min} min by road from the airport` : '',
     cancel: cancellationText(s),
     // Roadmap #20: check-in and check-out times and the meal plan, each only when the source gives it.
     facts: x.facts,

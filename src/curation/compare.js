@@ -141,7 +141,7 @@ export function compareHotels(s1, s2, o = {}) {
     cpRow('Price for the stay', [priceText(a), priceText(b)], { matters: true, delta: cpSigned(dp, fmtMoney) }),
     cpRow('Class', [a.card.stars, b.card.stars], { matters: true, delta: cpSigned(dst, (x) => `${x}★`) }),
     cpRow('Rating', [rating(a.card), rating(b.card)], { matters: true, delta: cpSigned(dr, (x) => x.toFixed(1)) }),
-    cpRow('Walk or transit', [a.card.walk, b.card.walk], { matters: true, delta: cpSigned(dw, (x) => `${x} min`) }),
+    cpRow(a.card.spread ? 'Where it is' : 'Walk or transit', [a.card.walk || 'Not listed', b.card.walk || 'Not listed'], { matters: true, delta: cpSigned(dw, (x) => `${x} min`) }),
     cpRow('Area', [area(a.card), area(b.card)]),
     cpRow('Cancellation', [a.card.cancel, b.card.cancel], { matters: true }),
   ];

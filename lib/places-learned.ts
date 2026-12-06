@@ -54,7 +54,7 @@ export function citySchema() {
     additionalProperties: false,
     required: ['found', 'ask', 'name', 'country', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
     properties: {
-      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when one commercial airport within about 150 km is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
+      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when one commercial airport within about 150 km is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
       ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
@@ -305,6 +305,27 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   console.log(llmLogLine('places', what, Date.now() - started, tokensOf(body.usage), usd, 'error' in checked ? checked.error : 'ok'));
   if ('error' in checked) return { ok: false, reason: checked.error, ...(checked.ask ? { ask: checked.ask } : {}), usd };
   return { ok: true, ...checked, usd };
+}
+
+/**
+ * RESORT-2: a place the trip's own decision already describes (lib/stay-style.ts placeFromStyle): the same code checks,
+ * the same keeping, no lookup call (its country's entry page is asked as for any new country). key null = it failed them.
+ */
+export async function learnPlace(raw: any, asked: string, deps: LearnDeps): Promise<{ key: string | null; added: Learned; usd: number }> {
+  const added: Learned = { cities: {}, airports: {} };
+  const c = checkCity(raw, asked);
+  if ('error' in c) { console.warn(`[places] "${asked}" from the stay decision: ${c.error}`); return { key: null, added, usd: 0 }; }
+  const same = knownCity(deps.data.places, c.city.name);
+  if (same) return { key: same, added, usd: 0 };
+  mergeLearned(deps.data, { cities: { [c.key]: c.city }, airports: { [c.city.airport]: c.airport } });
+  if (deps.data.places.cities[c.key] !== c.city) return { key: null, added, usd: 0 };
+  added.cities[c.key] = c.city;
+  if (deps.data.airports[c.city.airport] === c.airport) added.airports[c.city.airport] = c.airport;
+  console.log(`[places] ${String(asked).slice(0, 40).replace(/\s+/g, '_')} from the stay decision ok`);
+  const e = await learnEntries([c.city.country], deps);
+  if (Object.keys(e.entry).length) added.entry = e.entry;
+  if (deps.store) await keep(deps.store, deps.data);
+  return { key: c.key, added, usd: e.usd };
 }
 
 /**

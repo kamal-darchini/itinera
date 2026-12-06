@@ -26,10 +26,11 @@
 // ============================================================================
 
 import { normalizeFlight, normalizeStay, stayWindow, briefWindow } from './normalize.js';
-import { walkLimit, walkCeiling, flightFailures, stayFailures, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
+import { walkLimit, walkCeiling, flightFailures, stayFailures, asideStayCheck, fastestPerDirection, checkLabel, checkShortName, failName, isSoft, softWish, pickable, sleepsUnstated, wishName, wishIf, F3_CAUSE_ORDER, F3_CAUSE_NAMES, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
 import { pickPlans } from './pick.js';
 import { effectiveConfig, loosens } from './prefs.js';
-import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest } from './options.js';
+import { styleWant, styleFirm, styleFits, styleRank, stylePlural, notKindText } from './style.js';
+import { buildCandidates, plansWithAlternatives, isNearMiss, buildClosest, missCaveat } from './options.js';
 
 /**
  * Flights in another cabin than the search's (decision #65 upgrade pool, #73 cabin
@@ -102,14 +103,29 @@ function evaluate(input, rawFlights, suspended) {
       const raws = w.nights < 1 ? [] : input.searchStays ? input.searchStays(w) : input.stays;
       const list = raws.map((r) => normalizeStay(r, brief, w));
       const stayCtx = { config, brief, now, suspended };
-      for (const st of list) st.failures = stayFailures(st, stayCtx);
+      for (const st of list) {
+        st.failures = stayFailures(st, stayCtx);
+        // RESORT-2: what a stay let in on a resort trip misses, in words (its card and plan say it).
+        const not = notKindText(st, brief);
+        const missed = [...(not ? [not] : []), ...(st.missed || []).filter((id) => id !== 'T_stay_style').map((id) => missCaveat(id, st, brief, config))];
+        if (missed.length) st.missed_text = missed;
+      }
       byWindow.set(w.key, { stays: list, good: list.filter((st) => st.failures.length === 0), near: list.filter((st) => isNearMiss(st, brief)) });
     }
     return byWindow.get(w.key);
   };
   const goodStaysFor = (f) => staysIn(f.stay_window).good;
 
-  const picked = pickPlans(goodFlights, goodStaysFor, brief, config);
+  // RESORT-1: the plans come from the stays of the kind they want while any passes (a soft wish or the AI's assumption
+  // included), else from the closest to it, else from all. The page's own list of good stays keeps every one of them.
+  // STAY-1: and from the well-rated ones while any fits: a lower rated or unscored stay is listed, never pre-picked.
+  const want = styleWant(brief);
+  const allGood = [...new Set(goodFlights.map((f) => staysIn(f.stay_window)))].flatMap((w) => w.good);
+  const mayPick = pickable(allGood, brief);
+  const top = want ? Math.max(0, ...allGood.filter(mayPick).map((s) => styleRank(s, want.kind))) : 0;
+  const ofKind = (list) => (top > 0 ? list.filter((s) => styleRank(s, want.kind) === top) : list);
+  const lower = (s) => s.failures.length === 0 && !mayPick(s);
+  const picked = pickPlans(goodFlights, (f) => goodStaysFor(f).filter(mayPick), brief, config);
 
   // Decision #65: every candidate alternative (preferences, not gates), and a
   // better-cabin pool when the extra search was made. Lowest price stays from
@@ -126,7 +142,8 @@ function evaluate(input, rawFlights, suspended) {
     candidates = buildCandidates({
       cheapest, brief, config, upgrade,
       flights: { good: goodFlights, near: flights.filter((f) => isNearMiss(f, brief)) },
-      stays: (f) => staysIn(f.stay_window),
+      stays: (f) => { const w = staysIn(f.stay_window); return { ...w, good: w.good.filter(mayPick), near: ofKind([...w.near, ...w.good.filter((s) => lower(s) && s.rating_tier >= 2 && !sleepsUnstated(s))]) }; },
+      lower,
     });
     picked.plans = plansWithAlternatives(cheapest, candidates, brief, []);
     if (picked.plans.length >= 3) picked.fewer = [];
@@ -163,6 +180,46 @@ function applyLiveQuotes(rawFlights, state, quotes) {
     return next;
   });
   return { updated, changes };
+}
+
+/**
+ * RESORT-2: every stay check's drops over the windows of this run, counts only: { looked, passed, checks: { S2: 5, … },
+ * types: { S4: { Hostels: 3 } } } (a stay that fails two checks counts under both). STAY-1: per source property type too.
+ */
+export function countStayDrops(stays) {
+  const out = { looked: 0, passed: 0, checks: {}, types: {} };
+  for (const s of stays) {
+    out.looked += 1;
+    if (!s.failures.length) out.passed += 1;
+    const type = (typeof s.type === 'string' && s.type.replace(/[^A-Za-z -]/g, '').trim().replace(/[ -]+/g, '_').slice(0, 30)) || 'missing';
+    for (const id of s.failures) {
+      out.checks[id] = (out.checks[id] || 0) + 1;
+      const t = (out.types[id] = out.types[id] || {});
+      t[type] = (t[type] || 0) + 1;
+    }
+  }
+  return out;
+}
+function stayDropCounts(state) {
+  return countStayDrops([...new Set(state.flights.map((f) => state.staysIn(f.stay_window)))].flatMap((w) => w.stays));
+}
+const mostFirst = (o) => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+/** The one log line: "stay checks: looked=8 passed=0 S4=5(Hostels:3,Guesthouses:2) S3=1(Hotels:1)". Types and counts only. */
+export const stayDropsLine = (d) => `stay checks: looked=${d.looked} passed=${d.passed}${mostFirst(d.checks).map(([id, n]) => ` ${id}=${n}${d.types && d.types[id] ? `(${mostFirst(d.types[id]).map(([t, k]) => `${t}:${k}`).join(',')})` : ''}`).join('')}`;
+
+/**
+ * NOPLAN-1: the one log line for flights, counts only: "flight checks: looked=2 passed=0 F1=2 F3=1(too_short:1)".
+ * A flight that fails two checks counts under both; F3 by its cause.
+ */
+export function flightDropsLine(flights) {
+  const checks = {};
+  const causes = {};
+  for (const f of flights || []) for (const id of f.failures || []) {
+    checks[id] = (checks[id] || 0) + 1;
+    if (id === 'F3' && f.f3_cause) causes[f.f3_cause] = (causes[f.f3_cause] || 0) + 1;
+  }
+  const passed = (flights || []).filter((f) => !(f.failures || []).length).length;
+  return `flight checks: looked=${(flights || []).length} passed=${passed}${mostFirst(checks).map(([id, n]) => ` ${id}=${n}${id === 'F3' && Object.keys(causes).length ? `(${mostFirst(causes).map(([c, k]) => `${c}:${k}`).join(',')})` : ''}`).join('')}`;
 }
 
 /** Count each dropped offer under its first failing check (R9). */
@@ -392,6 +449,7 @@ export function runCuration(input) {
   // Soft wishes set aside for this run (R22). Kept across the live-check re-pick.
   let base = new Set();
   let state = evaluate(input, rawFlights, base);
+  const stayDrops = stayDropCounts(state); // RESORT-2: what each check dropped before anything was set aside
   const aside = [];
   // Set aside the fewest soft toggles of one kind: each alone in §3.3 order
   // (the first that works wins), else all of them. Hard toggles never move.
@@ -425,6 +483,34 @@ export function runCuration(input) {
   };
   if (state.flights.length > 0 && state.goodFlights.length === 0) setAside(FLIGHT_TOGGLES, (t) => t.goodFlights.length > 0);
   if (state.goodFlights.length > 0 && state.picked.plans.length === 0) setAside(STAY_TOGGLES, (t) => t.picked.plans.length > 0);
+  // RESORT-1: "only resorts" and none passes: said plainly, and the closest stays are shown (never a dead end).
+  if (state.goodFlights.length > 0 && state.picked.plans.length === 0 && styleFirm(input.brief)) {
+    const trial = evaluate(input, rawFlights, new Set([...base, 'stay_style']));
+    if (trial.picked.plans.length) { state = trial; base = new Set([...base, 'stay_style']); }
+  }
+  // RESORT-2: on a resort trip with no stay left, the check that stands in the way is set aside (the fewest checks, the
+  // kind they want first, the most stays), named, and what each shown stay misses is on it. Never a dead end.
+  let closestStays = null;
+  if (state.goodFlights.length > 0 && state.picked.plans.length === 0 && styleWant(input.brief)) {
+    const groups = new Map();
+    for (const f of state.goodFlights) for (const s of state.staysIn(f.stay_window).stays) {
+      const fails = [...s.failures].sort();
+      if (!fails.length || !fails.every((id) => asideStayCheck(id))) continue;
+      const k = fails.join(',');
+      const g = groups.get(k) || { fails, rank: 0, ids: new Set() };
+      g.rank = Math.max(g.rank, styleRank(s, styleWant(input.brief).kind));
+      g.ids.add(s.id);
+      groups.set(k, g);
+    }
+    const ranked = [...groups.values()].sort((a, b) => a.fails.length - b.fails.length || b.rank - a.rank || b.ids.size - a.ids.size || a.fails.join().localeCompare(b.fails.join()));
+    for (const g of ranked) {
+      const steps = new Set([...base, ...g.fails.map((id) => `stay:${id}`)]);
+      const trial = evaluate(input, rawFlights, steps);
+      if (!trial.picked.plans.length) continue;
+      state = trial; base = steps; closestStays = g.fails;
+      break;
+    }
+  }
   const priceChanges = [];
   let live = null;
 
@@ -457,6 +543,9 @@ export function runCuration(input) {
     : { code: 'soft_aside', toggle: n, kind: FLIGHT_TOGGLES.includes(n) ? 'flight' : 'stay',
       walk_min: walkLimit(input.brief, input.config), max_min: walkCeiling(walkLimit(input.brief, input.config), input.config) }));
   notes.unshift(...asideNotes);
+  if (closestStays) notes.unshift({ code: 'stays_closest', checks: closestStays.map((id) => failName(id, input.config, input.brief)) });
+  const style = styleWant(input.brief);
+  if (style && state.goodStays.length && !state.goodStays.some((s) => styleFits(s, style.kind))) notes.unshift({ code: 'style_none', many: stylePlural(style.kind) });
   // Missing plan types are no longer separate notes: one R20 line says why (present.js fewerLine).
   let { plans, fewer, qualified, over_budget } = state.picked;
   // Decision #65 (rev 00044): nothing passes every check → the closest plans, each with its caveats.
@@ -481,6 +570,8 @@ export function runCuration(input) {
     notes,
     // Decision #65: the plans come closest but none passes every check (the page says so above them).
     closest,
+    // NOPLAN-1: they are the only offers found and miss more than the usual closest set (the AI says so, from their caveats).
+    only_found: closest && plans.some((p) => p.only_found),
     // R20: every plan type not shown and why (empty with 3 plans or none).
     fewer,
     qualified,
@@ -496,6 +587,7 @@ export function runCuration(input) {
       flights: { looked: state.flights.length, passed: state.goodFlights.length },
       stays: { looked: state.stays.length, passed: state.goodStays.length },
     },
+    stay_drops: stayDrops,
     dropped: [...countDrops(state.flights, 'flight', config, brief), ...countDrops(state.stays, 'stay', config, brief)],
     flights: state.flights,
     stays: state.stays,
@@ -524,7 +616,7 @@ export function runCuration(input) {
     if (!input.skipRelaxations) {
       result.relaxations = findRelaxations(input, result.blocking, state.suspended);
       // R23: no change finds a plan → say what the offers fail, never a silent dead end.
-      if (result.relaxations.length === 0 && result.blocking && !closest) {
+      if (result.relaxations.length === 0 && result.blocking && (!closest || result.only_found)) { // NOPLAN-1: what could help, for the AI's note
         result.dead_end = deadEnd(result.blocking.kind === 'flight' ? state.flights : state.stays, result.blocking.kind, config, brief);
       }
     }

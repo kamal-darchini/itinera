@@ -10,8 +10,6 @@
 /** The board's version limit (versions.js VERSIONS_MAX; no import, so Your trips can keep a discovery). */
 export const IDEAS_MAX = 4;
 export const IDEAS_COPY = {
-  hint: 'Not sure where? Describe it.',
-  hintPlaceholder: 'Somewhere warm with forests, quiet, 5 nights in March…',
   title: 'Ideas',
   board: 'Side by side',
   close: 'Close',
@@ -19,6 +17,9 @@ export const IDEAS_COPY = {
   change: 'Change',
   changeWords: 'Fly from ',
   group: 'Ideas for your trip',
+  closeOne: 'Close this idea', // COMPARE-2: the × on an idea's tile or board column (free, undoable; the last one has none)
+  closed: (name) => `Closed ${name}`,
+  undo: 'Undo',
 };
 export const IDEA_ROWS = [
   ['place', 'Place'], ['why', 'Why it fits'], ['best', 'Best time'], ['there', 'Getting there'],
@@ -127,10 +128,27 @@ function dsHeadHtml(ideas, esc, board) {
     + `<button type="button" class="vbtn" id="${board ? 'dsClose' : 'dsBoard'}" aria-expanded="${board}">${esc(board ? IDEAS_COPY.close : IDEAS_COPY.board)}</button></div>`;
 }
 
+/**
+ * COMPARE-2 (Kamal: a × on each compare card): an idea's own close button, as on a version (Tab reaches it, Enter or
+ * Space presses it, Undo brings it back). The last idea has none.
+ */
+function dsCloseHtml(c, n, esc) {
+  if (n < 2) return '';
+  return `<button type="button" class="vx" data-dclose="${esc(c.id)}" aria-label="${esc(`${IDEAS_COPY.closeOne}: ${c.name}`)}" title="${esc(IDEAS_COPY.closeOne)}"><svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>`;
+}
+/** The line a × leaves: what was closed, and Undo (0 calls). */
+export const ideasClosedHtml = (closed, esc) => (closed ? `<p class="vclosed small" role="status"><span>${esc(IDEAS_COPY.closed(closed.name))}.</span> <button type="button" class="ul" id="dsUndo">${esc(IDEAS_COPY.undo)}</button></p>` : '');
+/** An idea closed: the board without it (null when it is the last one, or not there). */
+export function closeIdea(ideas, id) {
+  const i = ideas ? ideas.cards.findIndex((c) => c.id === id) : -1;
+  if (i < 0 || ideas.cards.length < 2) return null;
+  return { ideas: { ...ideas, cards: ideas.cards.filter((c) => c.id !== id) }, card: ideas.cards[i], i };
+}
+
 export function ideasStripHtml(ideas, esc) {
   const tiles = ideas.cards.map((c) => {
     const aria = [c.name, placeSub(c), c.kind_word, c.flights, c.door, IDEAS_COPY.plan.replace(' →', '')].filter(Boolean).join(', ');
-    return `<div class="vtw"><button type="button" class="vtile dstile" data-dpick="${esc(c.id)}" aria-label="${esc(aria)}">`
+    return `<div class="vtw">${dsCloseHtml(c, ideas.cards.length, esc)}<button type="button" class="vtile dstile" data-dpick="${esc(c.id)}" aria-label="${esc(aria)}">`
       + `<span class="vlab">${esc(c.name)}</span><span class="vsub">${esc([placeSub(c), c.kind_word].filter(Boolean).join(' · '))}</span>`
       + `<span class="vtot num vtq">${esc(c.flights)}</span><span class="vline">${esc(c.door)}</span></button></div>`;
   }).join('');
@@ -140,7 +158,7 @@ export function ideasStripHtml(ideas, esc) {
 export function ideasBoardHtml(ideas, esc) {
   const m = ideasBoardModel(ideas);
   const n = m.cols.length;
-  const heads = m.cols.map((c) => `<div class="vhw"><div class="vhead dshd"><span class="vlab">${esc(c.name)}</span><span class="vsub">${esc(placeSub(c))}</span><span class="vbasis">${esc(c.kind_word)}</span></div></div>`).join('');
+  const heads = m.cols.map((c) => `<div class="vhw">${dsCloseHtml(c, n, esc)}<div class="vhead dshd"><span class="vlab">${esc(c.name)}</span><span class="vsub">${esc(placeSub(c))}</span><span class="vbasis">${esc(c.kind_word)}</span></div></div>`).join('');
   const rows = m.rows.map((r) => `<p class="vrl">${esc(r.name)}</p>${r.cells.map((x, i) => `<div class="vc${r.key === 'why' ? ' dswhy' : ''}"><span class="sr">${esc(m.cols[i].name)}: </span><span class="vm${['door', 'flights'].includes(r.key) ? ' num' : ''}">${esc(x.main)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>`).join('')}`).join('');
   const picks = m.cols.map((c) => `<div class="vc dsgo"><button type="button" class="btn sm" data-dpick="${esc(c.id)}" aria-label="${esc(`Plan ${c.name}`)}">${esc(IDEAS_COPY.plan)}</button></div>`).join('');
   return dsHeadHtml(ideas, esc, true) + `<div class="vgrid vc${n}">${heads}${rows}<p class="vrl" aria-hidden="true"></p>${picks}</div>`;

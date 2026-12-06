@@ -5,12 +5,14 @@
 // and the UI stays a thin renderer.
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
-import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
-import { failName } from './checks.js';
+import { priceLabel, viewLink, bookLink, hotelLink, cityKeyName, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
+import { failName, hasScore, sleepsUnstated } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
 import { wishName, wishNoun, wishConfirm, wishIf } from './checks.js';
 import { prefLines } from './prefs.js';
+import { nearAreaText, inSpread } from './style.js';
+
 import { CABIN_NAMES, CLOSEST_HEADER } from './options.js';
 
 // ---- Small text helpers ----------------------------------------------------
@@ -27,6 +29,7 @@ export function stopsText(dir, airports) {
  * (`walk_shown`), always the walk; otherwise the quicker of walk and transit (S1).
  */
 export function anchorMinutes(stay) {
+  if (inSpread(stay)) return { min: 'missing', mode: null, transit: null }; // RESORT-1: no centre to measure to
   if (stay.walk_shown) return { min: stay.walk_min, mode: 'walk', transit: stay.not_walkable && known(stay.transit_min) ? stay.transit_min : null };
   return { min: stay.minutes_to_anchor, mode: stay.anchor_mode, transit: null };
 }
@@ -87,6 +90,8 @@ export function walkMenuItems(brief, config) {
 /** Loop 5 (R33, L4-D7): minutes to the anchor are our map estimate, so they read "about". */
 export function stayDistanceText(stay, anchor) {
   const { min, mode, transit } = anchorMinutes(stay);
+  // RESORT-1: a trip spread over an island or a coast: the beach or area it is in, never minutes to a centre.
+  if (inSpread(stay)) return nearAreaText(stay);
   if (!known(min)) return 'Distance unknown';
   // R61: a stay let in by transit still says how far the walk is.
   if (transit !== null) return `about ${min} min walk, about ${transit} min by transit to ${anchor}`;
@@ -140,7 +145,9 @@ const shortClass = (stars) => (known(stars) ? `${stars}★` : 'class not listed'
 const score10 = (n) => (Number.isFinite(n) ? `${n.toFixed(1)}/10` : 'no score');
 
 export function reviewText(stay) {
-  return { main: `${stay.review.score} / ${stay.review.scale}`, sub: `${stay.review.count.toLocaleString('en-US')} reviews` };
+  // STAY-1: a hotel with no score is shown, and says so.
+  const n = Number.isFinite(stay.review.count) ? `${stay.review.count.toLocaleString('en-US')} reviews` : '';
+  return hasScore(stay) ? { main: `${stay.review.score} / ${stay.review.scale}`, sub: n } : { main: 'No score', sub: n };
 }
 
 /**
@@ -157,6 +164,7 @@ export function planWarnings(plan, opts = {}) {
   else w.push(...(plan.caveats || []));
   // R25: a wish the source doesn't state, let in by the traveler or the fallback.
   for (const wish of s.unconfirmed || []) w.push(notConfirmedText(wish));
+  for (const line of s.missed_text || []) w.push(line); // RESORT-2
   // PM-10: children searched and priced as adults (Ignav's child search is thin).
   if (f.children_as_adults) w.push(childAsAdultShort(Number.isFinite(opts.children) ? opts.children : 1));
   // R24: a plan that only exists because F3 or F4 was relaxed says so, with the
@@ -222,10 +230,14 @@ export function closestWhy(plan) {
 export function whyText(plan, brief, airports) {
   // Roadmap #2: an alternative says its trade-off against Lowest price, built from the data.
   if (plan.tradeoff && !plan.closest) return plan.tradeoff.line;
+  // PLAN-1 (Kamal: "The Plan page is blank"): a plan with one part swapped (the traveler's own picks, swapPart) keeps
+  // its key but none of the named plan's facts (comfort, saving_min, closer_min): it is their own pairing. Reading
+  // plan.comfort.stars on a swapped "more_comfort" threw and left Your plan blank.
+  if (plan.swapped && !plan.closest) return plan.delta ? `${signedDelta(plan.delta)}: your own pairing` : 'Your own pairing';
   // R30: the saving is out plus back, which travelers read as one way unless told.
-  if (plan.key === 'fastest') return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
-  if (plan.key === 'best_located') return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
-  if (plan.key === 'more_comfort') {
+  if (plan.key === 'fastest' && Number.isFinite(plan.saving_min)) return `${signedDelta(plan.delta)}: ${fmtDuration(plan.saving_min)} less travel, both ways combined`;
+  if (plan.key === 'best_located' && Number.isFinite(plan.closer_min)) return `${signedDelta(plan.delta)}: ${plan.closer_min} min closer to ${brief.anchor.value}`;
+  if (plan.key === 'more_comfort' && plan.comfort) {
     // R18: "+$900: 5★, 9.0/10 vs 4★, 8.6/10"; same class: "+$200: 9.3/10 vs 8.6/10, both 4★".
     const c = plan.comfort;
     const sameClass = shortClass(c.stars) === shortClass(c.base_stars);
@@ -254,7 +266,7 @@ export function whyText(plan, brief, airports) {
   if (gives.length) return `Lowest total. Trade-off: ${gives.join('; ')}.`;
   // Nothing given up: still state one checkable fact with a number (AC18).
   const stops = plan.flight.stops_max === 0 ? 'nonstop' : `${plan.flight.stops_max} stop`;
-  return `Lowest total: ${stops}, ${stayDistanceText(plan.stay, anchorName(brief))}.`;
+  return `Lowest total: ${[stops, stayDistanceText(plan.stay, anchorName(brief))].filter(Boolean).join(', ')}.`;
 }
 
 /** Freshness text for a cell. In Phase 0 the sample label leads and the simulated type follows. */
@@ -382,7 +394,7 @@ export function comparisonTable(plans, ctx) {
       // R61: with Walkable on, lead with the walk, as the Plan page Stay row does ("about 9 min walk to Chiado"; R33 keeps "about").
       : { main: p.stay.name, sub: p.stay.walk_shown ? `about ${p.stay.walk_min} min walk to ${anchorName(brief)}` : stayDistanceText(p.stay, anchorName(brief)) })) },
     { id: 'class', label: 'Hotel class', cells: cell((p) => sameOr(p, 'stay', () => ({ ...classCell(p.stay), muted: !known(p.stay.stars) }))) },
-    { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => ({ main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${p.stay.review.count.toLocaleString('en-US')})` }))) },
+    { id: 'reviews', label: 'Reviews', cells: cell((p) => sameOr(p, 'stay', () => (hasScore(p.stay) ? { main: `${p.stay.review.score10.toFixed(1)}`, sub: `(${(p.stay.review.count || 0).toLocaleString('en-US')})` } : { main: 'No score' }))) },
     { id: 'cancel', label: 'Free cancellation', cells: cell((p) => sameOr(p, 'stay', () => cancelCell(p.stay, refundableAtSameHotel(p, ctx.staysFor)))) },
     { id: 'warnings', label: 'Good to know', cells: cell((p, i) => { const w = planWarnings(p, { hideOvernight, config: ctx.baseConfig, airports, anchor: anchorName(ctx.brief), children: childCount(ctx.brief) }); return { main: w.length ? joinItems(w, ', ') : 'None', muted: w.length === 0, ...caveatSplit(p, w, plans[0], i) }; }) },
     // R32: the last fact row; each line names whose price it is, so it can't read as a flight detail.
@@ -641,11 +653,15 @@ export function bathroomText(offer) {
   if (offer.bathroom_assumed) return 'private bathroom (assumed, hotel)';
   return known(offer.room.bathroom) ? `${offer.room.bathroom} bathroom` : 'bathroom not stated';
 }
+/** STAY-1: "Sleeps: not stated" when the source doesn't say how many the room sleeps, or ''. Never a claim that it fits. */
+export const sleepsNote = (offer) => (sleepsUnstated(offer) ? 'Sleeps: not stated' : '');
+/** STAY-1: the card's note when the source doesn't state the bathroom (and the type isn't one we assume private), or ''. */
+export const bathroomNote = (offer) => (offer.room && offer.room.bathroom === 'missing' && !offer.bathroom_assumed ? 'Bathroom not stated' : '');
 
 function stayRow(offer, tag, ctx, delta, choosable) {
   const fresh = freshness(offer, ctx, false);
   const shown = anchorMinutes(offer);
-  const anchorText = known(shown.min) ? `${shown.min} min ${shown.mode === 'walk' ? 'walk' : 'by transit'}` : 'Unknown';
+  const anchorText = inSpread(offer) ? nearAreaText(offer) || 'Not measured' : known(shown.min) ? `${shown.min} min ${shown.mode === 'walk' ? 'walk' : 'by transit'}` : 'Unknown';
   const transitSub = shown.transit !== null ? `${shown.transit} min by transit` : null;
   const room = offer.room;
   return {
@@ -660,9 +676,9 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     // R33: our estimate, said where the minutes are (L4-D7).
     to_anchor: { main: anchorText, sub: known(shown.min) ? [transitSub, 'our estimate', terrainNote(offer), anchorAbout(ctx.brief)].filter(Boolean).join(' · ') : '' },
     reviews: reviewText(offer),
-    room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer)].filter(Boolean).join(' · ') },
+    room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer), sleepsNote(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer) || hotelLink(offer, cityKeyName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value)), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode && !hotelLink(offer) ? NO_LINK_TEST_TEXT : '' }, // G1
     total: {
       main: fmtMoney(offer.total),
       // Per night incl. taxes, so it agrees with the total beside it (review D-06).
@@ -732,7 +748,7 @@ export function stayExtras(s) {
   return {
     name: s.name,
     type: known(s.type) ? s.type : '',
-    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample) },
+    photo: { main: known(ph.main) ? ph.main : null, thumb: known(ph.thumb) ? ph.thumb : null, credit: known(ph.credit) ? ph.credit : '', sample: Boolean(ph.sample), ...(Array.isArray(ph.more) && ph.more.length ? { more: ph.more } : {}) },
     description: known(s.description) ? s.description : '',
     address: known(s.address) ? s.address : '',
     dates: s.check_in_date ? {
@@ -823,10 +839,16 @@ const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 
+/** G1: what "Book with the hotel" opens, and the dates to choose there ("Opens a web search for Moov Hotel; book Apr 23 – 26 on the hotel's own site"). */
+export function hotelHint(s, l) {
+  const when = known(s.check_in_date) && known(s.check_out_date) ? ` ${fmtDateRange(s.check_in_date, s.check_out_date)}` : ' your dates';
+  return l && l.hotel === 'site' ? `Opens the hotel's own site; choose${when} there` : `Opens a web search for ${s.name}; book${when} on the hotel's own site`;
+}
+
 /** Book table (R12, AC27): flight first, one link per part, new tab. The stay row adds R25's "Ask … before you book." */
 export function bookRows(plan, brief) {
   const fl = bookLink(plan.flight);
-  const st = bookLink(plan.stay);
+  const st = bookLink(plan.stay, cityKeyName(brief && brief.destination && brief.destination.value));
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
@@ -859,11 +881,11 @@ export function bookPanel(plan, ctx) {
   const s = plan.stay;
   const [out, back] = f.directions;
   const fl = bookLink(f);
-  const st = bookLink(s);
+  const st = bookLink(s, cityKeyName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value));
   const flightHint = !fl ? '' : fl.is_search
     ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
     : 'Opens this flight';
-  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  const stayHint = !st ? '' : st.hotel ? hotelHint(s, st) : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
   // R40 / L7-D3: the link carries the party, not the room count; its own sub line.
   const roomsHint = st && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '';
   const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];
@@ -920,6 +942,8 @@ export function noteText(note, brief) {
   switch (note.code) {
     case 'overnight_fallback': return 'No daytime flights on this route; showing overnight options.';
     case 'class_fallback': return `No ${note.min_stars}★ or higher stay passed our checks near ${brief.anchor.value}; showing all hotel classes.`;
+    case 'stays_closest': return `No stay for your dates passed every check (${note.checks.join(', ')}); these come closest, and each says what it misses.`; // RESORT-2
+    case 'style_none': return `No ${note.many} passed our checks for your dates; these stays come closest.`; // RESORT-1
     case 'soft_aside': return softAsideText(note, brief);
     // Loop 7 (multi-city), copy from docs/design/multi-city.md §A.
     case 'multi_one_way': return `Priced as ${note.count} one-way flights. One ticket for the whole trip can cost less; we didn't search for one.`;
@@ -1369,6 +1393,7 @@ const RELAXED_TEXT = {
   s2_75: 'reviews from 7.5 / 10',
   hotel_class_lower: 'stays of {stars}★ and up',
   hotel_class_off: 'any hotel class',
+  stay_style_off: 'any kind of stay',
   f2_200: 'journeys up to 2× the fastest',
   f3_360: 'connections up to 6 h',
   f4_off: 'flights at any hour',

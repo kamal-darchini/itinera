@@ -11,7 +11,7 @@ import { runSearch } from '../../lib/orchestrator.ts';
 import { chooseSources } from '../../lib/providers/index.ts';
 import { prefChips, MIN_CONNECTION_NOTE } from '../../src/curation/prefs.js';
 import { parseTrip } from '../../src/intake/parse.js';
-import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
+import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded, noStyle } from './helpers.ts';
 
 const NOT_SAID = {
   walk_max_min: -1, walk_said: '', stay_max_min: -1, stay_said: '', area: '', area_said: '', max_stops: -1, stops_said: '',
@@ -30,7 +30,7 @@ async function read(text: string, change: (r: any) => void, settings = liveSetti
     return { body: { ...b, content: [{ type: 'text', text: JSON.stringify(r) }] } };
   } }]);
   const out = await readTrip(text, TODAY, { settings, budget, fetch: f.fn as any, places: data.places, config: data.config });
-  return { ...out, calls: f.calls.length };
+  return { ...out, calls: noStyle(f.calls).length };
 }
 
 test('AC130: prefs is plain and required (no union, no optional property); a reading with nothing said sets no prefs', async () => {

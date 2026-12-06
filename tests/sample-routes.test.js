@@ -44,7 +44,8 @@ test('Seattle → Lisbon: the cheaper and faster flights are dropped for a state
 test('Denver → Mexico City: Lowest price + More comfort + (decision #65) a Best located near miss that says what it misses', () => {
   const { brief, result } = runSample(MEXICO_TEXT, MEXICO_DATES);
   assert.deepEqual(plansOf(result), [['Lowest price', 'mex-y4', 'mex-casa-roma', 724], ['More comfort', 'mex-y4', 'mex-condesa-park', 854], ['Best located', 'mex-y4', 'mex-roma-loft', 694]]);
-  assert.ok(result.plans[2].misses.length === 1 && result.plans[2].caveats.length >= 1, 'a near miss names the check it misses');
+  // STAY-1: a lower rating is no failed check; the plan it fills in says the rating.
+  assert.ok(result.plans[2].misses.length === 0 && result.plans[2].caveats.some((c) => /^Rated \d\.\d\/10 from /.test(c)), JSON.stringify(result.plans[2].caveats));
   assert.equal(fewerLine(result, config, brief), '');
   result.plans.length = 2; result.fewer = [{ key: 'fastest', code: 'no_faster' }, { key: 'best_located', code: 'no_closer' }]; // the R20 line, as when only 2 show
   assert.equal(titleFor(2), 'Two ways to go.');
@@ -61,7 +62,7 @@ test('Boston → Osaka: "nonstop only" leaves no plan; allowing 1 stop gives thr
   const { brief, result } = runSample(OSAKA_TEXT);
   assert.deepEqual([brief.travelers.adults, brief.travelers.children], [2, [8, 11]]);
   assert.equal(brief.toggles.nonstop_only.mark, 'read');
-  assert.equal(result.plans.length, 0);
+  assert.ok(result.closest && result.only_found && result.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const relaxed = runSample(OSAKA_TEXT, null, [['toggle:nonstop_only', { on: false }]]).result;
   assert.deepEqual(plansOf(relaxed), [
     ['Lowest price', 'kix-ke', 'kix-shinsaibashi', 4610],

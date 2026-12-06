@@ -80,12 +80,12 @@ test('flag off: exactly today\'s ten tools, prompt and reply template; on: + sho
   // Kamal (2026-11-22, "the AI can do literally anything"): act, the catch-all on any control the page drew.
   // Approved item 6 (the AI owns the page): arrange, a card grid or the plan's parts as the traveler asks.
   // Compare plans (#97): versions, the trip's versions side by side.
-  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'versions']);
-  assert.equal(on.length, 19, 'the one page has 19 tools (CABIN-2: + cabin_fares; DISCOVER-1: + discover)');
+  assert.deepEqual(on.map((t) => t.name), [...ASK_TOOL_NAMES, 'show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'profile', 'versions']);
+  assert.equal(on.length, 20, 'the one page has 20 tools (CABIN-2: + cabin_fares; DISCOVER-1: + discover; PROFILE-1: + profile)');
   assert.deepEqual(on.find((t) => t.name === 'choose_option').input_schema.properties.kind.enum, ['plan', 'flight', 'hotel']);
   assert.ok(on.find((t) => t.name === 'propose_brief_change').input_schema.required.includes('guessed'));
   assert.match(askSystemPrompt({ onePage: true }), /page_sections/);
-  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
+  for (const t of on) assert.equal(t.strict, !['show', 'share_link', 'go_to', 'act', 'plan_trip', 'arrange', 'cabin_fares', 'discover', 'profile', 'versions'].includes(t.name), t.name); // 12 strict tools overflow the API's grammar; these are checked in code
 });
 
 test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no union types', () => {
@@ -103,7 +103,13 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // DISCOVER-1 adds discover and line 15 (~600 tokens, cached: ≈ $0.00006 a message).
   // GUARD-1 adds plan_trip places and new_trip and line 16, the hard limits as facts (~100 tokens, cached).
   // DEMO-1 adds home_city on plan_trip and discover and the stored-home words of line 15 (~125 tokens, cached: ≈ $0.00001 a message).
-  assert.ok(extra <= 5560, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // RESORT-1 adds propose_brief_change stay_style (~80 tokens, cached: ≈ $0.00001 a message).
+  // HOTEL-2 adds arrange card_facts and card_place, the facts every hotel card shows (~95 tokens, cached: ≈ $0.00001 a message).
+  // PROFILE-1 adds profile (remember / forget after a yes; ~280 tokens) and line 18 (~25), cached: ≈ $0.00003 a message.
+  // PROFILE-2 adds line 18's words for the preferences page (go_to profile; ~30 tokens, cached).
+  // CABIN-3 adds line 17's cabin_fallback words (economy shown when their cabin had no flights; ~65 tokens, cached).
+  // COMPARE-2 adds line 19 (Kamal's rule: a suggestion on an open trip is a version on its board), discover new_trip and its line on a trip (~120 tokens, cached).
+  assert.ok(extra <= 6290, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

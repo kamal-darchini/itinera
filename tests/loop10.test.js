@@ -85,10 +85,12 @@ test('AC135c–e: 2 stops OK → a 2-stop flight passes F1; "fastest possible" �
   assert.deepEqual(curate(withPrefs({ any_hour: true, times_said: 'red-eyes and early flights are fine' }).brief, [early], [rawStay('s')]).flights[0].failures, []);
 });
 
-test('AC136: "great reviews only" → 9.0: an 8.6 stay fails S2 (the 50-review rule is unchanged); carry-on only on 10 nights → no checked bag; skis on 4 nights → a checked bag', () => {
+test('AC136: "great reviews only" → 9.0: an 8.6 stay fails S2, few reviews only rank (STAY-1); carry-on only on 10 nights → no checked bag; skis on 4 nights → a checked bag', () => {
   const { brief } = withPrefs({ min_review: 9, review_said: 'great reviews only' });
   const r = curate(brief, [nonstop('f')], [rawStay('a', { review: { score: 8.6, scale: 10, count: 500 } }), rawStay('b', { review: { score: 9.4, scale: 10, count: 30 } })]);
-  assert.deepEqual(r.stays.map((s) => s.failures), [['S2'], ['S2']]);
+  assert.deepEqual(r.stays.map((s) => [s.failures, s.rating_tier]), [[['S2'], 3], [[], 2]]);
+  const none = curate(brief, [nonstop('f')], [rawStay('c', { review: { score: 0, scale: 10, count: 12 } })]);
+  assert.deepEqual(none.stays[0].failures, ['S2'], 'no score is not the rating they asked for');
   const ten = makeBrief({ dates: { start: '2027-03-06', end: '2027-03-16', nights: 10, mark: 'read' } });
   const carry = { ...ten, prefs: { checked_bag: { value: 'no', said: 'carry-on only', source: 'claude' } } };
   assert.equal(normalizeFlight(nonstop('f'), carry, config, airports).bags.checked_included, false);

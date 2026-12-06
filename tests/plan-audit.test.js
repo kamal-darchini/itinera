@@ -72,8 +72,9 @@ test('Share menu: Esc closes and returns focus to Share; arrows, Home and End mo
 });
 
 test('Plan title: the date range never wraps mid-range (1 and 2 cities)', () => {
-  assert.match(app, /, <span class="nowrap">\$\{esc\(fmtDateRange\(b\.dates\.start, b\.dates\.end\)\)\}<\/span><\/h3>/);
-  assert.match(app, /<h3 tabindex="-1">\$\{rangeTitleHtml\(head\.title, fmtDateRange\(b\.dates\.start, b\.dates\.end\)\)\}<\/h3>/);
+  // PLAN-1: each title is drawn on its own (planTry), the same markup.
+  assert.match(app, /, <span class="nowrap">\$\{esc\(fmtDateRange\(b\.dates\.start, b\.dates\.end\)\)\}<\/span>`, 'Your plan'\)\}<\/h3>/);
+  assert.match(app, /<h3 tabindex="-1">\$\{planTry\('multi:title', \(\) => rangeTitleHtml\(head\.title, fmtDateRange\(b\.dates\.start, b\.dates\.end\)\), 'Your plan'\)\}<\/h3>/);
   assert.match(block, /\.nowrap\{white-space:nowrap\}/);
 });
 

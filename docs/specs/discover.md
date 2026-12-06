@@ -5,7 +5,7 @@ _Owner: PM, 2026-11-22. Status: **proposal, waits for Kamal** (questions at the 
 Kamal: "I describe my ideal setup (somewhere warm, in forests, or whatever), and it suggests. Not necessarily big cities."
 
 ## Flow
-- **Start.** Home gets one quiet line under the trip box: "Not sure where? Describe it." It focuses the chat. Typing a feeling with no destination ("somewhere warm, forests, quiet, 5 nights in March") also starts it.
+- **Start.** (COPY-1: the "Not sure where? Describe it." line under the trip box was removed; the title already says it.) Typing a feeling with no destination ("somewhere warm, forests, quiet, 5 nights in March") also starts it.
 - **One question at most.** If the words leave out when, how long or who's going, the AI asks one short question. Otherwise it goes straight on. Home comes from the last trip.
 - **Suggest.** Haiku fills a template with 3 places (the board's 4-version limit; "others?" swaps in up to 2 fresh ones, asking which to drop): towns, islands, parks and lodges, not only big cities. Each one comes with why it fits, the best time to go, and the month it read.
 - **Check.** Code learns each place through `learnCities` (real coordinates, nearest airport) and pulls one cached month fare per place. Places that fail the check are dropped without comment. If fewer than 3 pass, the AI is asked once for replacements.

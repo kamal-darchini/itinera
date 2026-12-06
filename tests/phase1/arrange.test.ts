@@ -313,3 +313,16 @@ test('Eval · "move the Porto hotel above the flights on my plan": a move of the
   assert.equal(odd.r.body.actions.length, 0);
   assert.equal(odd.errors[0], 'There is no "spa" on this plan; its parts are journey, flight, stay-lisbon, stay-porto, costs.');
 });
+
+test('HOTEL-2 · "show breakfast and the distance to Alfama on the cards": arrange sets the card facts (a known area: free); a place it can\'t name is said, nothing changes', async () => {
+  const run = await storedRun();
+  const ok = await ask('show breakfast and the distance to Alfama on the cards', [{ tools: [{ name: 'arrange', input: { scope: 'hotels-lisbon', card_facts: ['board', 'place', 'board', 'nope'], card_place: 'Alfama' } }] }, { reply: 'Hotel cards now show meals and the walk to Alfama.', said: 'show' }], { run });
+  const act = ok.r.body.actions[0];
+  assert.equal(act.type, 'arrange');
+  assert.deepEqual(act.card_facts.keys, ['board', 'place']);
+  assert.deepEqual(act.card_facts.place, { name: 'Alfama', lat: 38.7116, lng: -9.13, city: 'lisbon' });
+  assert.match(act.what, /^Hotel cards now show meals, distance to Alfama$/);
+  const bad = await ask('show the distance on cards', [{ tools: [{ name: 'arrange', input: { scope: 'flights', card_facts: ['place'] } }] }, { reply: 'Card facts are for hotels.', said: 'none' }], { run });
+  assert.equal(bad.r.body.actions.length, 0);
+  assert.match(bad.errors[0], /hotel step/);
+});

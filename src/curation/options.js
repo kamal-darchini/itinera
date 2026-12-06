@@ -22,7 +22,8 @@
 
 import { makePlan, alternativeCap, comfortCap, alternativeOrder } from './pick.js';
 import { fmtDuration, fmtMoney } from './time.js';
-import { walkLimit } from './checks.js';
+import { walkLimit, lowTierText, wishName } from './checks.js';
+import { styleSpread, stylePlural } from './style.js';
 import { planTrade } from './tradeoff.js';
 
 export const OPTION_KEYS = ['more_comfort', 'best_located', 'fastest', 'upgrade', 'nonstop', 'free_cancel'];
@@ -40,6 +41,20 @@ export const NEAR_MISS_CHECKS = ['F1', 'F2', 'F4', 'S1', 'S2', ...Object.keys(TO
 const softCheck = (id, offer) => NEAR_MISS_CHECKS.includes(id) || (id === 'F3' && offer.f3_mixed_only === true);
 // Polish 5: calm, not alarming; the same facts (may be separate tickets, a missed connection isn't covered).
 export const MIXED_AIRLINES_CAVEAT = 'Mixed airlines, possibly on separate tickets. If one flight runs late, the next may not wait, so confirm with the airline before booking.';
+/** NOPLAN-1: a real risky connection, said plainly on the only flights there are (f3Cause in checks.js). */
+const F3_CAVEATS = {
+  separate_tickets: 'Separate tickets: a missed connection is not covered',
+  airport_change: 'The connection changes airports',
+  too_short: 'Short connection: a delay could miss the next flight',
+  too_long: 'Long layover, over 5 h',
+};
+
+/**
+ * NOPLAN-1 (Kamal: "avoid 'no plan' unless there is really no flight"): what an offer must have to be shown at all,
+ * even as one of the only options found: a price, a link, a fare that hasn't expired. Facts, never preferences.
+ */
+export const FACT_FAILS = ['no_link', 'expired', 'F5_fare', 'F3_unknown', 'S5_price'];
+export const usableOffer = (o) => Number.isFinite(o && o.total) && !((o && o.failures) || []).some((id) => FACT_FAILS.includes(id));
 
 /** An offer that misses exactly one preference check (a toggle said firmly, strength 'hard', never counts). */
 export function isNearMiss(offer, brief) {
@@ -58,16 +73,23 @@ export function missCaveat(id, o, brief, config) {
     case 'T_nonstop': return `${o.stops_max} stop${o.stops_max === 1 ? '' : 's'} more than you asked`;
     case 'F2': return `Long journey: ${fmtDuration(Math.max(...o.directions.map((d) => d.journey_min)))}`;
     case 'F4': return 'Leaves or lands at night';
-    case 'F3': return MIXED_AIRLINES_CAVEAT;
+    case 'F3': return o.f3_mixed_only !== false || !o.f3_cause ? MIXED_AIRLINES_CAVEAT : F3_CAVEATS[o.f3_cause] || MIXED_AIRLINES_CAVEAT;
+    case 'F3_unknown': return 'Connection times not confirmed by the source';
     case 'T_no_overnight': return 'Overnight flight';
     case 'T_depart_after': return `Departs before ${brief.toggles.depart_after.value}`;
     case 'T_arrive_before': return `Arrives after ${brief.toggles.arrive_before.value}`;
     case 'S1': return `${o.minutes_to_anchor} min from ${anchor}`;
-    case 'S2': return o.review && Number.isFinite(o.review.score10) ? `Rated ${o.review.score10.toFixed(1)}/10 from ${o.review.count} reviews` : 'Few reviews';
+    case 'S2': return lowTierText(o) || (o.review && Number.isFinite(o.review.score10) ? `Rated ${o.review.score10.toFixed(1)}/10` : 'No review score');
     case 'T_walkable': return Number.isFinite(o.walk_min) ? `About ${o.walk_min} min walk to ${anchor}, over the ${walkLimit(brief, config)} min you asked` : `Walk to ${anchor} unknown`;
     case 'T_free_cancel': return 'No free cancellation';
     case 'T_hotel_class': return `${Number.isFinite(o.stars) ? `${o.stars}★` : 'Class not listed'}, under the ${brief.toggles.hotel_class.min_stars}★ you asked`;
-    default: return 'Misses one of our checks'; // roadmap #19: never a raw check id
+    case 'T_stay_style': return `Not listed as one of the ${stylePlural(brief.toggles.stay_style && brief.toggles.stay_style.kind)} you asked`;
+    case 'S3': return 'May not sleep everyone in your party';
+    case 'S4': return 'Shared bathroom or dorm bed';
+    default:
+      if (id.startsWith('T_no:')) return `No ${wishName(id.slice(5))}`;
+      if (id.startsWith('T_unstated:')) return `Doesn't say about ${wishName(id.slice(11))}`;
+      return 'Misses one of our checks'; // roadmap #19: never a raw check id
   }
 }
 
@@ -108,10 +130,13 @@ export function buildCandidates(ctx) {
     Object.assign(plan, extra);
     const misses = [...(flight.failures || []), ...(stay.failures || [])];
     const caveats = [...prefCaveats, ...misses.map((id) => missCaveat(id, id.startsWith('S') || ['T_walkable', 'T_free_cancel', 'T_hotel_class'].includes(id) ? stay : flight, brief, config))];
+    // STAY-1: a stay rated under the plans' usual level fills in only with its own rating said.
+    const low = ctx.lower && ctx.lower(stay) ? lowTierText(stay) : '';
+    if (low && !caveats.includes(low)) caveats.push(low);
     if (budget && plan.total > budget) caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);
     plan.misses = misses;
     plan.caveats = caveats;
-    plan.meets = meetsRule && misses.length === 0 && (!budget || plan.total <= budget);
+    plan.meets = meetsRule && misses.length === 0 && !low && (!budget || plan.total <= budget);
     plan.option = true;
     plan.base_flight_id = base.flight.id;
     plan.base_stay_id = base.stay.id;
@@ -143,7 +168,7 @@ export function buildCandidates(ctx) {
   };
 
   // Best located: the closest stay.
-  stayCand('best_located', (s) => s.id !== base.stay.id && s.minutes_to_anchor < base.stay.minutes_to_anchor,
+  if (!styleSpread(brief)) stayCand('best_located', (s) => s.id !== base.stay.id && s.minutes_to_anchor < base.stay.minutes_to_anchor,
     (a, b) => a.minutes_to_anchor - b.minutes_to_anchor || a.total - b.total, cap,
     (s) => (base.stay.minutes_to_anchor - s.minutes_to_anchor < p.best_located_min_closer_min ? [`Only ${base.stay.minutes_to_anchor - s.minutes_to_anchor} min closer to ${brief.anchor.value}`] : []),
     (s) => ({ closer_min: base.stay.minutes_to_anchor - s.minutes_to_anchor }));
@@ -278,10 +303,10 @@ export function applyLayoutChoice(result, layout, brief) {
 // ---- Nothing passes every check (rev 00044: 11 flights, all failed F3) ------------
 
 /**
- * Closest mode stays narrow (PL, rev 00044): a flight may miss only a long
+ * Closest mode starts narrow (PL, rev 00044): a flight may miss only a long
  * journey (F2), night hours (F4) or mixed airlines with no stated ticketing;
- * the stay must pass every check. Toggles the traveler set and every other
- * check keep the R8 "Try this" rows and the R23 line.
+ * the stay must pass every check. NOPLAN-1: when nothing is that close, any
+ * priced, linked flight (then stay) is shown, each with every check it misses.
  */
 const CLOSEST_FLIGHT = (f, maxRatio) => (f.failures || []).every((id) => (id === 'F2' && withinRatio(f, maxRatio)) || id === 'F4' || (id === 'F3' && f.f3_mixed_only === true));
 /** A long journey counts only up to the widest "Allow journeys up to N×" row the PM offers (2× today). */
@@ -303,12 +328,22 @@ export const CLOSEST_HEADER = 'No plan passes every check. These come closest; e
  */
 export function buildClosest({ flights, staysIn, brief, config }) {
   const ratio = maxJourneyRatio(config);
-  const usable = flights.filter((f) => CLOSEST_FLIGHT(f, ratio));
   const budget = budgetOf(brief);
-  const combos = [];
-  for (const f of usable) {
-    const { stays } = staysIn(f.stay_window);
-    for (const s of stays.filter((x) => x.failures.length === 0)) combos.push({ f, s, rank: [softness(f), f.total + s.total] });
+  // NOPLAN-1: when the narrow closest set is empty, the only offers there are (every check they miss on them), so the
+  // page never says "no plan" while a priced, linked flight and stay exist. The words around them are the AI's.
+  const tiers = [
+    [(f) => CLOSEST_FLIGHT(f, ratio), (s) => s.failures.length === 0],
+    [usableOffer, (s) => s.failures.length === 0],
+    [usableOffer, usableOffer],
+  ];
+  let combos = [];
+  let lastResort = false;
+  for (const [i, [fOk, sOk]] of tiers.entries()) {
+    for (const f of flights.filter(fOk)) {
+      const { stays } = staysIn(f.stay_window);
+      for (const s of stays.filter(sOk)) combos.push({ f, s, rank: [softness(f) + softness(s), f.total + s.total] });
+    }
+    if (combos.length) { lastResort = i > 0; break; }
   }
   combos.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1]);
   const plans = [];
@@ -326,6 +361,7 @@ export function buildClosest({ flights, staysIn, brief, config }) {
       plan.caveats = [...new Set(plan.misses.map((id) => missCaveat(id, c.f.failures.includes(id) ? c.f : c.s, brief, config)))];
       if (budget && plan.total > budget) plan.caveats.push(`${fmtMoney(plan.total - budget)} over your budget`);
       plan.closest = true;
+      if (lastResort) plan.only_found = true; // NOPLAN-1: misses more than the narrow closest set allows
       plans.push(plan);
       usedFlights.add(c.f.id);
     }

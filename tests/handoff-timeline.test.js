@@ -81,8 +81,13 @@ test('#15: a missing field drops its line, never "unknown" or "undefined"', () =
   // Two rooms: the Room line says to choose them on the site.
   const [, two] = handoffBlocks({ ...plan, stay: { ...plan.stay, room: { ...plan.stay.room, rooms: 2 } } }, ctx);
   assert.equal(two.lines.find((l) => l.label === 'Room').sub, "Choose 2 rooms on the site; the link doesn't set the room count.");
-  // No link (test mode): no button at all.
-  assert.equal(handoffButton({ ...plan.stay, item_url: 'missing', search_url: 'missing' }), null);
+  // G1 (review 5): no link from the source: "Book with the hotel" (a web search for it by name and city); no name: no button.
+  const hb = handoffButton({ ...plan.stay, item_url: 'missing', search_url: 'missing' }, 'Lisbon');
+  assert.equal(hb.text, 'Book with the hotel');
+  assert.equal(hb.hotel, 'search');
+  assert.match(hb.url, /^https:\/\/www\.google\.com\/search\?q=.+Lisbon$/);
+  assert.equal(handoffButton({ ...plan.stay, item_url: 'missing', search_url: 'missing', website: 'https://hotel.example/' }).url, 'https://hotel.example/');
+  assert.equal(handoffButton({ ...plan.stay, name: 'missing', item_url: 'missing', search_url: 'missing' }), null);
 });
 
 test('#15 (Designer audit): button words say what they do; the provider is named on a real link; a hotel page reads "Book stay"; new tab', () => {
@@ -200,7 +205,7 @@ test('#16: the calendar agrees with the days: Day 1 is its first day, the landin
 });
 
 test('#16: the page: a list with headings, the AI layout\'s "journey" slot (after the summary), tokens only, prints on one page', () => {
-  assert.match(app, /journey: tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)/);
+  assert.match(app, /journey: planPart\('journey', \(\) => tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)\)/);
   assert.match(app, /tripDaysHtml\(multiTripDays\(/);
   assert.match(app, /<ol class="tdays"/);
   assert.match(app, /<h5 class="tdh5">/);

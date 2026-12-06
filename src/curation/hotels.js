@@ -17,6 +17,7 @@
 // ============================================================================
 
 import { known } from './time.js';
+import { pickable } from './checks.js';
 
 export const HOTELS_PER_CITY = 6;
 export const FLIGHTS_PER_LEG = 5;
@@ -69,7 +70,11 @@ export function varietyHotels(goodStays, opts = {}) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(s);
   }
-  const all = [...groups.keys()].sort().map((k) => hotelFrom(groups.get(k)));
+  // RESORT-1: the short list is of the kind of stay the trip wants, while any passes (opts.brief). STAY-1: and of the
+  // well-rated ones while any fits; a plan's own hotel is always in it.
+  const inPlan = new Set((opts.plans || []).map((p) => (Number.isInteger(opts.cityIndex) ? (p.stays || [])[opts.cityIndex] : p.stay)).filter(Boolean).map(hotelKey));
+  const fit = pickable([...groups.values()].flat(), opts.brief);
+  const all = [...groups.keys()].filter((k) => inPlan.has(k) || groups.get(k).some(fit)).sort().map((k) => hotelFrom(groups.get(k)));
   if (!all.length) return [];
 
   // Price bands: tertiles of the nightly price among the good hotels.

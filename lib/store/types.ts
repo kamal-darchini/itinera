@@ -38,6 +38,10 @@ export type RunRecord = {
   ms?: number;
   plans?: unknown;
   error?: string;
+  /** MEM-1 (lib/run-alive.ts): the process and revision running it, and why a run left running was marked failed. */
+  boot?: string;
+  revision?: string | null;
+  died?: 'process_gone' | 'past_limit';
   // L7-T2 run log (lib/run-log.ts): RL fields, cost, the rules used, the §6 summary.
   rl?: RunRL;
   cost?: RunCost;

@@ -50,7 +50,9 @@ export const ASK_COPY = {
   again: 'Try again',
   // UX-3 (H12, L15): the one page has no "Edit trip" (the chat is how the trip changes), and the reset in a traveler's words.
   limit: ['No more messages today.', "Today's chat limit is reached; it resets at 4 pm Pacific (5 pm in summer).", 'Your trip is still here: pick flights and hotels on the page as before.'],
-  paused: ['Ask is paused.', 'Your trip is still here.'],
+  // G5 (review 5): say why and what still works. paused = the switch is off (or no AI key); llm_cap = Itinera's daily AI budget.
+  paused: ['The assistant is switched off for now.', 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
+  llmCap: ["The assistant has reached today's spending limit.", "It's back at 4 pm Pacific (5 pm in summer).", 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
   // UX-4 (M19): the second answer under every proposal, and what it says.
   notNow: 'Not now',
@@ -97,7 +99,7 @@ function askNoteHtml(p) {
 
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
 export function askStateHtml(kind) {
-  const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.limit, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
+  const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.llmCap, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
   // HF-403: a failed answer (the AI or the connection) stands in the reply's place with a small Try again,
   // which sends the last words once more (askAgain). A limit or a pause has none: trying again can't help.
   const failed = !['limit', 'llm_cap', 'paused', 'live'].includes(kind);
@@ -174,7 +176,8 @@ export function askRequest(c, turns, message, changes, today, page) {
 export function askStatusFor(res) {
   if (!res || res.offline) return 'offline';
   const r = res.body && res.body.reason;
-  if (r === 'ask_limit' || r === 'llm_cap') return 'limit';
+  if (r === 'ask_limit') return 'limit';
+  if (r === 'llm_cap') return 'llm_cap';
   if (r === 'paused' || r === 'unavailable') return 'paused';
   return 'error';
 }
@@ -747,6 +750,8 @@ async function askApply(actions, c) {
     else if (a.type === 'discover' && a.ideas && ASK.hooks.discover) ASK.hooks.discover(a.ideas);
     // DEMO-1: the home they confirmed or said, kept per user (the server already saved it).
     else if (a.type === 'home' && ASK.hooks.home) ASK.hooks.home({ city: a.city, name: a.name });
+    // PROFILE-1: a profile change they said yes to (the server already saved it): the page reads it again.
+    else if (a.type === 'profile' && ASK.hooks.profile) ASK.hooks.profile();
     // Compare plans (#97): versions of the trip (add after the typed yes; side by side, close, choose, drop are free).
     else if (a.type === 'versions' && ASK.hooks.versions) {
       let r = ASK.hooks.versions(a) || {};
@@ -968,7 +973,7 @@ export function askSay(text, o = {}) {
   // The same line again (a reload of a draft): no second copy.
   if (last && last.role === 'itinera' && (last.parts || []).length === 1 && last.parts[0].text === String(text)) {
     if (o.widget) last.widget = o.widget;
-  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(Array.isArray(o.choices) && o.choices.length ? { choices: o.choices.slice(0, 3) } : {}), ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}), ...(o.opener ? { opener: true } : {}) });
+  } else ASK.turns.push({ role: 'itinera', parts: [{ text: String(text), source: 'note' }], actions: [], proposal: null, ...(Array.isArray(o.choices) && o.choices.length ? { choices: o.choices.slice(0, 3) } : {}), ...(o.widget ? { widget: o.widget } : {}), ...(o.ctx ? { ctx: o.ctx } : {}), ...(o.opener ? { opener: true } : {}), ...(o.confirm && o.confirm.id ? { confirm: { id: String(o.confirm.id), what: String(o.confirm.what || '') } } : {}) });
   askSaveNow();
   askDraw();
 }

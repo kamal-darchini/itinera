@@ -103,7 +103,7 @@ test('AC38a: every good stay is 3★ and the 4★ class is inferred → plans fr
 test('AC38b: the same with the class set by the traveler → no plans; R8 offers "Allow 3★ and up" and "Any hotel class", each with plan count and price', () => {
   const b = brief(hotelClass({ on: true, mark: 'set', min_stars: 4 }));
   const r = curate(b, [nonstop('f')], [stayAt('a', 3, 150), stayAt('b', 3, 160)]);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.equal(r.class_fallback, false);
   assert.equal(r.blocking.check, 'T_hotel_class');
   const rows = relaxationRows(r.relaxations);

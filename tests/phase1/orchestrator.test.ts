@@ -33,12 +33,12 @@ test('Live search: Travelpayouts → Ignav live check → LiteAPI per stay windo
   assert.deepEqual([result.plans[0].stay.check_in_date, result.plans[0].stay.nights], ['2027-10-05', 6]);
   const drops = Object.fromEntries(result.dropped.map((d: any) => [d.check, d.count]));
   assert.equal(drops.F3_unknown, 1, 'the unconfirmed cached fare (Delta) is dropped');
-  assert.equal(drops.S4, 4, 'shared bathroom, hostel, guesthouse and unknown type, all without a stated private bathroom');
+  assert.equal(drops.S4, 1, 'STAY-1: only the stated shared bathroom goes');
   // AC33 on real-shaped data: the Apart-hotel has no bathroom data and passes as assumed private.
   const good = result.stays_by_window['2027-10-05>2027-10-11'];
   const apart = good.find((s: any) => s.id === 'la-lp6-low');
   assert.deepEqual([apart.type, apart.room.bathroom, apart.bathroom_assumed], ['Apart-hotel', 'missing', true]);
-  assert.ok(!good.some((s: any) => ['la-lp4-low', 'la-lp5-low', 'la-lp7-low'].includes(s.id)), 'hostel, guesthouse, unknown type dropped');
+  assert.deepEqual(['la-lp4-low', 'la-lp5-low', 'la-lp7-low'].map((id) => good.find((s: any) => s.id === id)?.rating_tier).filter((x) => x !== undefined), [0, 0, 0], 'hostel, guesthouse, unknown type listed, ranked low (STAY-1)');
   assert.equal(result.bathroom_assumed, 1);
   assert.ok(Object.keys(result.stays_by_window).includes('2027-10-05>2027-10-11'));
   assert.doesNotThrow(() => JSON.stringify(result));

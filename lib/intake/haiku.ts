@@ -47,14 +47,15 @@ export type LlmResult =
   | { ok: true; reading: LlmReading; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; ms: number }
   | { ok: false; reason: string; usd: number; ms: number };
 
-export function buildRequest(text: string, today: string, places: any, s: Settings) {
+export function buildRequest(text: string, today: string, places: any, s: Settings, profile = '') {
   return {
     model: s.llm.model,
     max_tokens: INTAKE_MAX_TOKENS,
     // The fixed part is cached (5 min): the schema the API puts in front of the system prompt, and the prompt
     // (it changes once a day, with today's date).
     system: [{ type: 'text', text: systemPrompt(places, today), cache_control: { type: 'ephemeral' } }],
-    messages: [{ role: 'user', content: text.slice(0, 1000) }],
+    // PROFILE-1: their saved profile beside their words (facts; the words win), never inside the cached prefix.
+    messages: [{ role: 'user', content: profile ? [{ type: 'text', text: text.slice(0, 1000) }, { type: 'text', text: profile.slice(0, 400) }] : text.slice(0, 1000) }],
     // A template to fill: no thinking (it was ~6 s of the reading).
     thinking: { type: 'disabled' },
     // Structured outputs: the reply is JSON matching this schema, in the text block.
@@ -62,10 +63,10 @@ export function buildRequest(text: string, today: string, places: any, s: Settin
   };
 }
 
-export async function readWithHaiku(text: string, today: string, places: any, deps: { settings: Settings; budget: Budget; fetch: FetchLike }): Promise<LlmResult> {
+export async function readWithHaiku(text: string, today: string, places: any, deps: { settings: Settings; budget: Budget; fetch: FetchLike; profile?: string }): Promise<LlmResult> {
   const { settings: s, budget } = deps;
   const started = Date.now();
-  const req = buildRequest(text, today, places, s);
+  const req = buildRequest(text, today, places, s, deps.profile || '');
   // Rough token estimate: ~3 characters per token on the current tokenizer.
   const estIn = Math.ceil(JSON.stringify(req).length / 3);
   const worst = llmUsd({ input_tokens: estIn, output_tokens: INTAKE_MAX_TOKENS }, s);

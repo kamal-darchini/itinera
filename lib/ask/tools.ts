@@ -20,9 +20,13 @@ import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, knownCity, lower, type Learned } from '../places-learned.ts';
 import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
-import { writePrefs } from '../prefs.ts';
+import { writePrefs, readPrefs, profileConfirm, profileYes } from '../prefs.ts';
+import { profileField, valueFromTool, fieldText, profileValue, profileBlock } from '../../src/curation/profile.js';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
 import { resolveStayArea } from '../stay-area.ts';
+import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFactPlace } from '../../src/curation/card-facts.js';
+import { readStayStyle, styleArea } from '../stay-style.ts';
+import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
 import { findArea, stayAreaText } from '../../src/curation/prefs.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
@@ -35,7 +39,7 @@ import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
-import { walkLimit } from '../../src/curation/checks.js';
+import { walkLimit, tierCost } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
 import { versionLabel, versionsAsk, VERSION_ROWS, VERSIONS_MAX, VERSION_BATCH_MAX } from '../../src/ui/versions.js';
 
@@ -60,7 +64,7 @@ export type AskAction =
   // yes (run_search), confirmed after a yes to the question (confirm_id), a link to another site only when asked.
   | { type: 'act'; what: string; steps: ActStep[]; paid?: boolean; confirmed?: boolean; external?: boolean; proposal_id?: string }
   // Approved item 6: a card grid arranged as the traveler asked (checked here and again on the page), or the plan's parts.
-  | { type: 'arrange'; what: string; scope: string; arrange?: any; reset?: boolean; plan?: { move: string; before: string; fold: string[]; unfold: string[] } }
+  | { type: 'arrange'; what: string; scope: string; arrange?: any; reset?: boolean; plan?: { move: string; before: string; fold: string[]; unfold: string[] }; card_facts?: { keys: string[]; place: any } }
   // Compare plans (#97): versions of the trip. add (after the typed yes: run_search) searches each version's brief;
   // board, close, choose and remove only change what the page shows (free).
   | { type: 'versions'; what: string; do: 'add' | 'board' | 'close' | 'choose' | 'remove'; version?: string; rows?: string[]; add?: VersionAdd[]; proposal_id?: string }
@@ -70,7 +74,9 @@ export type AskAction =
   // DISCOVER-1: places suggested for their words, as versions on the board (free; a pick fills the brief).
   | { type: 'discover'; what: string; ideas: any }
   // DEMO-1: their home airport city, once they confirm or state it (kept per user in prefs; free).
-  | { type: 'home'; what: string; city: string; name: string };
+  | { type: 'home'; what: string; city: string; name: string }
+  /** PROFILE-1: a profile change they said yes to (the server kept it; the page reads it again). */
+  | { type: 'profile'; what: string };
 /** One version to add: the trip's brief with these ops (dates, a place), and its code-built label. */
 export type VersionAdd = { ops: { field: string; value: any }[]; label: string; sub: string; start: string; end: string; dest: string; from?: string; input?: VersionItem; retry?: boolean };
 /** UX-2 (Kamal: compare places): what the model asked for one version (dates, and another place or home city). */
@@ -180,7 +186,7 @@ export const TOOL_LABELS: Record<string, string> = {
   choose_option: 'Changing your pick…', undo_last_change: 'Undoing the last change…', propose_brief_change: 'Preparing the change…', run_search: 'Starting the search…',
   show: 'Arranging the page…', share_link: 'Getting it ready…', go_to: 'Moving the page…', plan_trip: 'Planning your trip…', act: 'Doing it on the page…',
   arrange: 'Arranging the page…', versions: 'Lining up the versions…', cabin_fares: 'Checking the cabins…',
-  discover: 'Finding places that fit…',
+  discover: 'Finding places that fit…', profile: 'Checking your profile…',
 };
 
 const noResults = (label: string) => err('There are no search results on this screen yet. Answer from the trip itself or general knowledge.', label);
@@ -364,15 +370,16 @@ function filterResults(c: ToolCtx, input: any): ToolOut {
   if (c.result.multi) return filterMulti(c, ff, hf, sort, max, walkMax, label);
   const flights = sortFlights(filterFlights((c.result.flights || []).filter(ok), ff), 'price');
   const pickedF = resultPool(c.result).flights.get(String(c.picked.flight_id || '')) || (c.result.plans?.[0]?.flight) || flights[0];
-  const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort === 'rec' ? 'price' : sort);
+  const ranked = (s: any) => s.total + tierCost(s, c.brief); // STAY-1: cheapest among the well rated first, the others after
+  const stays = sortHotels(filterHotels(staysForFlight(c.result, pickedF).filter(ok), hf, walkMax), sort, ranked);
   // Flight + hotel under the traveler's total: each flight with the hotels of its own window.
   let pairs: any[] = [];
   if (max > 0) {
     for (const f of flights) {
       const hs = sortHotels(filterHotels(staysForFlight(c.result, f).filter(ok), hf, walkMax), 'price');
-      for (const s of hs) if (f.total + s.total <= max) pairs.push({ flight_id: String(f.id), hotel_id: String(s.id), total: f.total + s.total });
+      for (const s of hs) if (f.total + s.total <= max) pairs.push({ flight_id: String(f.id), hotel_id: String(s.id), total: f.total + s.total, low: tierCost(s, null) ? 1 : 0 });
     }
-    pairs = pairs.sort((a, b) => a.total - b.total);
+    pairs = pairs.sort((a, b) => a.low - b.low || a.total - b.total).map(({ low, ...p }) => p);
   }
   const words = [
     ...ff.map((k: string) => FLIGHT_WORDS[k]),
@@ -413,7 +420,7 @@ function filterMulti(c: ToolCtx, ff: string[], hf: string[], sort: string, max: 
   });
   const cities = (c.result.cities || []).map((x: any) => {
     const all = Array.isArray(x && x.stays) ? x.stays : Object.values((x && x.stays) || {}).flat();
-    const list = sortHotels(filterHotels((all as any[]).filter(priced), hf, walkMax), sort === 'rec' ? 'price' : sort);
+    const list = sortHotels(filterHotels((all as any[]).filter(priced), hf, walkMax), sort, (s: any) => s.total + tierCost(s, null));
     return { city: cityName(c.data.places, x.city), hotels_matching: list.length, top_hotels: list.slice(0, 2).map((s: any) => hotelFacts(s)) };
   });
   const words = [...ff.map((k) => FLIGHT_WORDS[k]), ...hf.map((k) => hotelWords(walkMax)[k]), ...(sort !== 'rec' ? [`hotels by ${({ price: 'price', rating: 'rating', walk: 'walk' } as any)[sort]}`] : [])];
@@ -701,6 +708,21 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const now = v.on ? `${v.min_stars}★ or more` : 'any class';
       if (was !== now) { chips.push(`Hotel class: ${was} → ${now}`); apply('toggle:hotel_class', v); }
     }
+    if (typeof input.stay_style === 'string' && input.stay_style && input.stay_style !== 'unchanged') {
+      const kind = input.stay_style.replace(/\?$/, '');
+      const was = styleWant(b);
+      const text = (t: any) => (t ? styleChipText({ ...t, mark: 'read', said: '' }) : 'any kind of stay');
+      if (STYLE_KINDS.includes(kind) && !(Array.isArray(b.cities) && b.cities.length > 1)) { // RESORT-2: resort search is for one destination (said by proposeBriefChange)
+        const v = { on: true, kind, strength: input.stay_style.endsWith('?') ? 'soft' : 'hard' };
+        if (!was || was.kind !== v.kind || was.strength !== v.strength || was.lean) { chips.push(`Stays: ${text(was)} → ${text(v)}`); apply('toggle:stay_style', v); }
+      } else if (kind === 'any' && was) {
+        chips.push(`Stays: ${text(was)} → any kind of stay`);
+        apply('toggle:stay_style', { on: false });
+        if (b.prefs?.area?.spread) apply('pref:area', null);
+      }
+    }
+    // The stay areas the AI read for that kind (checked like any area); an area they named themselves stays.
+    if (input.style_area && (!b.prefs?.area || b.prefs.area.ai)) { const was = stayAreaText(b.prefs?.area); apply('pref:area', input.style_area); if (input.style_gateway) apply('gateway', input.style_gateway); const at = stayAreaText(b.prefs?.area); if (at && at !== was) chips.push(`Along ${at}`); }
     if (typeof input.seats === 'string' && (ASK_SEATS as readonly string[]).includes(input.seats) && input.seats !== 'unchanged') {
       const was = b.prefs?.seats?.value || null;
       if (was !== input.seats) { chips.push(`Seats: ${was === 'choose' ? 'choose them' : was === 'any' ? 'any seat' : 'not said'} → ${input.seats === 'choose' ? 'choose them' : 'any seat'}`); apply('pref:seats', input.seats); }
@@ -876,8 +898,29 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     const a = await resolveStayArea(input.area, c.brief.destination.value, { settings: c.settings, budget: c.budget, fetch: c.fetch, places: c.data.places });
     if (a.area) input = { ...input, area: a.area };
   }
+  // RESORT-1: the kind of stay they now want, or a new place under the kind they said: Claude names the stay areas there,
+  // code checks them (briefOps). A failure keeps the place's own centre.
+  const styleIn = typeof input.stay_style === 'string' ? input.stay_style.replace(/\?$/, '') : '';
+  const was = styleWant(c.brief);
+  const kind = STYLE_KINDS.includes(styleIn) ? styleIn : moves && was && !was.lean && styleIn !== 'any' ? was.kind : '';
+  if (kind && !(typeof input.area === 'object') && !Array.isArray(c.brief.cities) && c.settings && c.budget && c.fetch) {
+    const to = keyOf(input.destination_city) || c.brief.destination?.value;
+    const place = to && c.data.places.cities[to];
+    if (place) {
+      const r = await readStayStyle(`${kind.replace('_', ' ')} stays in ${place.name}`, { settings: c.settings, budget: c.budget, fetch: c.fetch });
+      const area = r.style && styleArea(r.style, c.data.places, to);
+      if (area) input = { ...input, style_area: area, style_gateway: r.style!.gateway || null }; // RESORT-2: the region (hotels) and its airport (flights), one decision
+    }
+  }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);
+  // RESORT-2 (Kamal: "Resort can be one destination, non-resort multiple city"): a resort wish on a 2-city trip is never
+  // ignored silently: one line and the offer to plan just one place.
+  if (Array.isArray(r.brief.cities) && r.brief.cities.length > 1) {
+    const two = r.brief.cities.map((x: any) => cityName(c.data.places, x.value));
+    if (STYLE_KINDS.includes(styleIn)) return err(`Resort search works for one destination, and this trip has two (${two.join(' and ')}); nothing changed. Say that in one line and offer to plan just ${two.join(' or just ')} with resorts. On their yes, propose destination_city (that place) with city_nights [its nights] and stay_style "${input.stay_style}".`, label);
+    if (was && !was.lean) r.chips.push('Stays: resort search works for one destination, so these two are searched as cities');
+  }
   // One page: "check the prices again" is the same trip searched once more (a search, so a proposal).
   const recheck = c.onePage === true && input.recheck === true;
   if (recheck && !c.result) return err('Nothing has been searched yet, so there are no prices to check again.', label);
@@ -1206,11 +1249,41 @@ function showTool(c: ToolCtx, input: any): ToolOut {
  * Checked here against the results (the grid exists, its basis and cards fit: src/curation/arrange.js, the same
  * code the page draws with, and checks again), then the page draws it. View only: no data, price or pick changes.
  */
-function arrangeTool(c: ToolCtx, input: any): ToolOut {
+/**
+ * HOTEL-2 (decision 116): "show breakfast and distance to the beach on cards": the facts every hotel card shows (max 4).
+ * A place they name is the city's own area when it is one (free), else placed by one short Haiku call and checked like a
+ * stay area (lib/stay-area.ts: within 30 km of the city's centre). The page draws it and saves it for them (prefs).
+ */
+async function cardFactsTool(c: ToolCtx, input: any, scope: string): Promise<ToolOut> {
+  const label = TOOL_LABELS.arrange;
+  if (!/^hotels-[a-z0-9_]+$/.test(scope)) return err('Card facts are for a hotel step: use its scope (hotels-<city>).', label);
+  const keys = cleanFactKeys(input.card_facts);
+  if (!keys.length) return err(`Name the facts to show (up to ${CARD_FACTS_MAX}): ${CARD_FACT_KEYS.join(', ')}.`, label);
+  const city = scope.replace(/^hotels-/, '');
+  const words = typeof input.card_place === 'string' ? input.card_place.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  let place: any = null;
+  if (keys.includes('place') && words) {
+    const own = findArea(c.data.places, city, words);
+    if (own) place = cleanFactPlace({ ...own, city });
+    else if (c.settings && c.budget && c.fetch) {
+      const r = await resolveStayArea(words, city, { settings: c.settings, budget: c.budget, fetch: c.fetch, places: c.data.places });
+      if (r.usd) c.log.push({ name: 'card_place', ok: Boolean(r.area), paid: 'anthropic' });
+      if (r.area) place = cleanFactPlace({ name: r.area.name, lat: r.area.lat, lng: r.area.lng, city });
+    }
+    if (!place) return err(`We can't place "${words}" in ${cityOf(c, city)}. Say so plainly, and ask which part of town or landmark they mean.`, label);
+  }
+  const names = keys.map((k) => (k === 'place' ? `distance to ${place ? place.name : 'where you stay near'}` : CARD_FACT_NAMES[k as keyof typeof CARD_FACT_NAMES].toLowerCase()));
+  const what = `Hotel cards now show ${names.join(', ')}`;
+  c.actions.push({ type: 'arrange', what, scope, card_facts: { keys, place } });
+  return { label, content: { applied: true, done: what, note: 'Shown on every hotel card now and kept for next time (free). A hotel that does not say reads "not stated". Say it in one sentence.' } };
+}
+
+async function arrangeTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.arrange;
   const a = c.arrangement;
   if (!a || !c.result) return err('There are no results on the page to arrange yet.', label);
   const scope = String(input.scope || '').trim();
+  if (Array.isArray(input.card_facts) && input.card_facts.length) return cardFactsTool(c, input, scope);
   const s = (v: any) => (typeof v === 'string' ? v.trim() : '');
   const list = (v: any) => (Array.isArray(v) ? v.map(s).filter(Boolean).slice(0, 6) : []);
   if (scope === 'plan') {
@@ -1276,7 +1349,7 @@ function cityStays(c: ToolCtx, key: string): any[] {
   return [...(r.stays || []), ...Object.values(r.stays_by_window || {}).flat()];
 }
 
-const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About' };
+const PAGES: Record<string, string> = { your_trips: 'Your trips', how_we_pick: 'How we pick', about: 'About', profile: 'Your preferences' };
 
 /**
  * The one page's go_to (decision #93): one tool to move the page, checked against what this trip
@@ -1416,6 +1489,44 @@ async function keepHome(c: ToolCtx, input: any): Promise<string | null> {
   return name;
 }
 
+/**
+ * PROFILE-1 (docs/specs/profile.md §4, #110 (3)): the chat changes the saved profile only after the traveler's yes.
+ * remember / forget keep the change waiting (askconf_<id>, with its owner) and say the question to ask; yes applies
+ * the one the previous reply asked (confirm_id = pending_confirm), or the page's own "Remember …?". The model fills
+ * the value template (#58); code checks it against the field's allowed values. Never a paid call.
+ */
+async function profileTool(c: ToolCtx, input: any): Promise<ToolOut> {
+  const label = TOOL_LABELS.profile;
+  if (!c.user) return err('A profile is kept only for a signed-in traveler.', label);
+  const doing = String(input.do || '');
+  if (doing === 'yes') {
+    const cid = String(input.confirm_id || '');
+    if (!cid || cid !== c.lastConfirmId) return err('Nothing is waiting for their yes: call profile remember or forget first, ask them, then yes after they agree.', label);
+    const r = await profileYes(c.store, c.user, cid, c.now ? c.now() : Date.now());
+    if ('error' in r) return err(r.error, label);
+    c.actions.push({ type: 'profile', what: r.what });
+    return { label, content: { done: r.what, note: 'Saved now (they said yes). Say so in one short sentence.' } };
+  }
+  const f = profileField(String(input.field || ''));
+  if (!f || !['remember', 'forget'].includes(doing)) return err('do is remember, forget or yes, with a profile field.', label);
+  let now: any = null;
+  try { now = (await readPrefs(c.store, c.user))?.profile || null; } catch { now = null; }
+  let change: any;
+  if (doing === 'forget') {
+    if (!profileValue(now, f.key)) return { label, content: { nothing_saved: f.label, note: `Nothing is saved for ${f.label.toLowerCase()}: say so in one sentence.` } };
+    change = { key: f.key, forget: true };
+  } else {
+    const value = valueFromTool(f.key, String(input.value || ''), (name: string) => knownCity(c.data.places, name), now);
+    if (value === null) return err(`That is not a value for ${f.label.toLowerCase()}.${f.options ? ` Use ids: ${f.options.map((o: any) => o.value).join(', ')}.` : ''}`, label);
+    change = { key: f.key, value, src: 'said' };
+  }
+  const k = await profileConfirm(c.store, c.user, change, c.now ? c.now() : Date.now());
+  if (!k) return err('That could not be prepared just now.', label);
+  c.confirm = k;
+  const q = doing === 'forget' ? `Forget ${fieldText(f.key, profileValue(now, f.key), c.data.places)}?` : `${k.what.replace(/^Remember /, 'Remember ')}?`;
+  return { label, content: { confirm_id: k.id, needs_yes: true, note: `Nothing is saved yet. Ask in one short question ("${q}"). If their next message says yes, call profile do yes with confirm_id ${k.id}.` } };
+}
+
 async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const label = TOOL_LABELS.plan_trip;
   await keepHome(c, input);
@@ -1484,7 +1595,7 @@ async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (cid !== c.lastConfirmId) return err('There is nothing waiting for their yes: ask them first (call act without confirm_id), then act on their answer.', label);
     let k: Confirm | null = null;
     try { const snap = await c.store.getResult(confId(cid)); k = snap ? snapshotResult(snap) : null; } catch { k = null; }
-    if (!k || k.id !== cid) return err('That confirmation is not known; ask them again.', label);
+    if (!k || k.id !== cid || !Array.isArray(k.steps) || (k as any).profile) return err('That confirmation is not known; ask them again.', label);
     if (k.used) return err('That was already done.', label);
     if (now - k.at > PROPOSAL_TTL_MS) return err('That question is too old; ask them again.', label);
     const gone = k.steps.filter((x) => !byRef.has(x.ref));
@@ -1573,26 +1684,33 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   await keepHome(c, input);
   const words = plainText(input.words, 600);
   if (!words && input.from_only !== true) return err('Copy what they want (their words) into words.', label);
+  // COMPARE-2 (Kamal, live 2026-12-02: ideas asked on the trip page opened a separate board, and the comparison on
+  // screen went): with a trip open, the ideas join this trip's board as versions, a proposal searched after their yes.
+  const onTrip = Boolean(c.result && c.brief) && input.new_trip !== true && input.from_only !== true;
+  const room = onTrip ? ideasRoom(c) : 0;
+  if (onTrip && room <= 0) return err(`This trip's board is full (${VERSIONS_MAX} versions side by side${(c.waitingVersions || []).length ? ', counting the ones waiting for their yes' : ''}). Nothing was suggested. Ask which version to drop first, then suggest again.`, label);
+  const trip = onTrip ? tripQuery(c) : null;
   const home = c.view && c.view.home ? c.view.home : null;
-  const from = plainText(input.from_city, 60) || (home ? home.name : '');
+  const from = plainText(input.from_city, 60) || (trip ? trip.from : '') || (home ? home.name : '');
   if (!from) return err('Ask where they fly from, in one short question; nothing is suggested yet.', label);
   // DEMO-1: a stored home is theirs (said once): never asked again.
-  const fromSaid = input.from_said === true || !home || home.saved === true || from.toLowerCase() !== home.name.toLowerCase();
-  const shown = c.view && c.view.ideas ? c.view.ideas.names : [];
-  const more = input.more === true && shown.length > 0;
+  const fromSaid = Boolean(trip) || input.from_said === true || !home || home.saved === true || from.toLowerCase() !== home.name.toLowerCase();
+  const shown = trip ? trip.places : c.view && c.view.ideas ? c.view.ideas.names : [];
+  const more = !trip && input.more === true && shown.length > 0;
   const drop = more && Array.isArray(input.drop) ? input.drop.filter((x: any) => typeof x === 'string').map((x: string) => x.trim().toLowerCase()) : [];
   const kept = shown.filter((x) => !drop.includes(x.toLowerCase()));
-  const n = more ? Math.min(DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX - kept.length) : DISCOVER_PER_ROUND;
+  const n = trip ? Math.min(DISCOVER_PER_ROUND, room) : more ? Math.min(DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX - kept.length) : DISCOVER_PER_ROUND;
   if (n <= 0) return err(`The board holds ${DISCOVER_SHOWN_MAX}: ask which of ${shown.join(', ')} to let go, then call discover more with drop.`, label);
-  const start = typeof input.start === 'string' && DAY_RE.test(input.start) ? input.start : '';
-  const end = start && typeof input.end === 'string' && DAY_RE.test(input.end) && input.end > start ? input.end : '';
+  // COMPARE-2: on a trip, the versions keep its dates (the same dates in another place).
+  const start = trip ? trip.start : typeof input.start === 'string' && DAY_RE.test(input.start) ? input.start : '';
+  const end = trip ? trip.end : start && typeof input.end === 'string' && DAY_RE.test(input.end) && input.end > start ? input.end : '';
   // Code checks the month is possible: live, "in March" (read in November) came as last March; it is the next one.
   const thisMonth = new Date(c.now ? c.now() : Date.now()).toISOString().slice(0, 7);
   let month = typeof input.month === 'string' && MONTH_RE.test(input.month) ? input.month : start ? start.slice(0, 7) : '';
   while (month && month < thisMonth) month = `${Number(month.slice(0, 4)) + 1}${month.slice(4)}`;
   const nights = Number.isInteger(input.nights) && input.nights > 0 && input.nights <= 60 ? input.nights : end ? Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) : -1;
-  const adults = Number.isInteger(input.adults) && input.adults > 0 && input.adults <= 9 ? input.adults : -1;
-  const children = Array.isArray(input.children_ages) ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : [];
+  const adults = Number.isInteger(input.adults) && input.adults > 0 && input.adults <= 9 ? input.adults : trip ? trip.adults : -1;
+  const children = Array.isArray(input.children_ages) && input.children_ages.length ? input.children_ages.filter((a: any) => Number.isInteger(a) && a >= 0 && a < 18).slice(0, 8) : trip ? trip.children : [];
   const drive = typeof input.drive_limit_h === 'number' && input.drive_limit_h > 0 && input.drive_limit_h <= 12 ? input.drive_limit_h : null;
   const driveSaid = plainText(input.drive_said, 120);
   // Live fix (rev 00218): "yes, from seattle" with ideas on the page only updates them: no reading, no plan.
@@ -1610,7 +1728,10 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
   // DEMO-1 (#111): a guest's discoveries (10 a day); refused, nothing is called.
   const guestCount = await guestTake(c.store, c.user, 'discover', at, c.env || process.env);
   if (!guestCount.ok) return err(GUEST_TEXT.discover, label);
-  const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10) },
+  // PROFILE-1: their saved profile, as facts for the ideas (the words win).
+  let profile = '';
+  if (c.user) { try { profile = profileBlock((await readPrefs(c.store, c.user))?.profile || null, c.data.places); } catch { profile = ''; } }
+  const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10), ...(profile ? { profile } : {}) },
     { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
   if ('error' in out) { await guestGive(c.store, guestCount.key); return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label); }
   if (out.haiku) c.log.push({ name: 'discover_read', ok: true, paid: 'anthropic' });
@@ -1619,6 +1740,7 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     c.learned = { cities: { ...was.cities, ...out.learned.cities }, airports: { ...was.airports, ...out.learned.airports }, ...(out.learned.entry || was.entry ? { entry: { ...(was.entry || {}), ...(out.learned.entry || {}) } } : {}) };
   }
   if (!out.cards.length) return err('None of the places we thought of passed our checks (a real place with an airport within their drive). Say so plainly, and ask whether a longer drive is fine or how else to describe it.', label);
+  if (trip) return ideasAsVersions(c, out, label);
   c.placeTool = true;
   const id = more && c.view && c.view.ideas ? c.view.ideas.id : randomUUID();
   c.actions.push({ type: 'discover', what: more ? 'More ideas' : 'Ideas for your trip', ideas: {
@@ -1628,6 +1750,51 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     ideas: out.cards.map((x) => ({ name: x.name, area: x.area, country: x.country_name, kind: x.kind, why: x.why })),
     dropped_by_checks: out.dropped, from: out.from.name, home_assumed: !fromSaid,
     note: `The page shows each place, its why and code's travel and flight numbers. Reply in 1-2 short sentences with only the main trade-off between them (don't describe them one by one), no prices, times or distances.${!fromSaid ? ` End by checking the home: "From ${out.from.name}?"` : ''} Nothing is searched until they pick one and say yes.`,
+  } };
+}
+
+/** COMPARE-2: how many ideas still fit beside the trip (one yes covers 3; 4 in all, the ones waiting for a yes counted). */
+function ideasRoom(c: ToolCtx): number {
+  const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
+  const waiting = (c.waitingVersions || []).length;
+  return Math.min(VERSION_BATCH_MAX - waiting, VERSIONS_MAX - Math.max(1, list.length) - waiting);
+}
+
+/** COMPARE-2: the open trip as the discovery's facts: where from, its dates, who goes, and the places already on its board. */
+function tripQuery(c: ToolCtx): { from: string; start: string; end: string; adults: number; children: number[]; places: string[] } {
+  const b = c.brief || {};
+  const d = b.dates || {};
+  const t = b.travelers || {};
+  const dest: string[] = Array.isArray(b.cities) && b.cities.length > 1 ? b.cities.map((x: any) => x.value) : [b.destination?.value].filter(Boolean);
+  const list: any[] = (c.view && c.view.versions && c.view.versions.list) || [];
+  const places = [...dest.map((k) => cityName(c.data.places, k)), ...list.map((x: any) => String(x.place || '')).filter(Boolean)];
+  return {
+    from: b.origin?.value ? cityName(c.data.places, b.origin.value) : '', start: DAY_RE.test(String(d.start || '')) ? d.start : '', end: DAY_RE.test(String(d.end || '')) ? d.end : '',
+    adults: Number.isInteger(t.adults) && t.adults > 0 ? t.adults : -1, children: Array.isArray(t.children) ? t.children.filter((a: any) => Number.isInteger(a)) : [], places: [...new Set(places)],
+  };
+}
+
+/**
+ * COMPARE-2: the ideas for an open trip become versions on its board (the same dates in each place), through the
+ * versions tool's own add: one proposal, labelled and checked by code, searched only after their yes (#97, #102).
+ * No ideas board and no new trip: the trip and its versions stay on screen.
+ */
+async function ideasAsVersions(c: ToolCtx, out: { cards: any[] }, label: string): Promise<ToolOut> {
+  const d = (c.brief && c.brief.dates) || {};
+  const fit: any[] = [];
+  const left: string[] = [];
+  for (const card of out.cards) {
+    const it = { start: String(d.start || ''), end: String(d.end || ''), destination_city: card.key, cities: [], origin_city: '' };
+    if (typeof versionFromItem(c, it) === 'string') left.push(card.name); else fit.push({ card, it });
+  }
+  if (!fit.length) return err(`None of the ideas (${out.cards.map((x) => x.name).join(', ')}) could sit beside this trip on its dates. Say so plainly; nothing was searched.`, label);
+  const r = await versionsTool(c, { do: 'add', add: fit.map((x) => x.it), keep_waiting: true });
+  if (r.is_error) return { ...r, label };
+  return { label, content: {
+    ...r.content,
+    ideas: fit.map((x) => ({ name: x.card.name, area: x.card.area, country: x.card.country_name, kind: x.card.kind, why: x.card.why })),
+    ...(left.length ? { not_added: left } : {}),
+    note: `These ideas join this trip's board as versions (the same dates, each place); the trip on screen and its versions stay. ${r.content.note} Add the main trade-off between the places in a few words (from why), no figures.`,
   } };
 }
 
@@ -1650,10 +1817,11 @@ export async function runTool(name: string, input: any, c: ToolCtx): Promise<Too
     else if (name === 'go_to') out = await goTo(c, inp);
     else if (name === 'plan_trip') out = await planTrip(c, inp);
     else if (name === 'act') out = await actTool(c, inp);
-    else if (name === 'arrange') out = arrangeTool(c, inp);
+    else if (name === 'arrange') out = await arrangeTool(c, inp);
     else if (name === 'versions') out = await versionsTool(c, inp);
     else if (name === 'cabin_fares') out = await cabinFaresTool(c, inp);
     else if (name === 'discover') out = await discoverTool(c, inp);
+    else if (name === 'profile') out = await profileTool(c, inp);
     else out = await runSearch(c, inp);
   } catch (e: any) {
     out = err('That lookup failed. Answer with what you have.', TOOL_LABELS[name] || 'Thinking…');

@@ -14,8 +14,7 @@ import { onePageTestStart } from '../src/ui/app.js';
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { MOTION, calmScrollMs, calmEase, calmGlideFrom, calmRise, calmScrollTo, calmAnchor, calmHold, pinnedBottom } from '../src/ui/motion.js';
-import { runCuration, previewFlights } from '../src/curation/engine.js';
-import { firstFlights } from '../src/curation/rank.js';
+import { runCuration } from '../src/curation/engine.js';
 import { searchSample } from '../src/search/sample-adapter.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW } from './helpers.js';
@@ -308,42 +307,17 @@ test('Reduced motion: the whole journey (a flight chosen, the hotel, the plan, b
 function sampleRun(brief) {
   const found = searchSample(brief, offers, airports, NOW);
   const result = runCuration({ brief, flights: found.flights, stays: found.stays, searchStays: found.searchStays, config, airports, now: NOW });
-  const early = firstFlights(previewFlights({ brief, config, airports, now: NOW, flights: found.flights }), brief, config);
-  return { result, early };
+  return { result };
 }
-/** Send the trip, wait for its search; the first flights are on the page. */
+/** Send the trip, wait for its search (its progress on the page). */
 async function searching(x) {
   send(TRIP);
   await until(() => x.searches.length === 1, 'the search');
   const c = x.ctl();
   const run = sampleRun(c.brief);
-  c.opts.onFlights({ type: 'flights', part: 'trip', ...run.early });
-  await until(() => document.querySelector('#sec-early [data-ref]'), 'the first flights');
+  await until(() => state() === 'searching', 'the progress'); // COPY-2: no flight card before the plans
   return { c, run };
 }
-
-test('The plans land where the traveler is: a flight they were reading among the first results stays where it is on screen (no scroll to the top)', async () => {
-  const x = start('#/');
-  try {
-    const { c, run } = await searching(x);
-    const ref = [...document.querySelectorAll('#sec-early [data-ref]')].map((e) => e.dataset.ref).find((r) => run.result.plans.some((p) => `flight:${p.flight.id}` === r) || run.result.flights.some((f) => `flight:${f.id}` === r));
-    assert.ok(ref, 'a first flight the steps show too');
-    const anim = spyAnimations();
-    const lay = withLayout([[`#sec-early [data-ref="${ref}"]`, 600], [`#sec-plans [data-ref="${ref}"]`, 750]]);
-    try {
-      window.scrollY = 400; // reading the first flights, 200 px down the window
-      c.resolve({ result: run.result, sample: true, now: NOW, runId: RUN });
-      await until(() => state() === 'results', 'the plans');
-      assert.ok(document.querySelector(`#sec-plans [data-ref="${ref}"]`), 'the same flight on the Flights step');
-      assert.deepEqual(lay.scrolls, [{ by: 150 }], 'held: the window takes up the 150 px the step moved it');
-      assert.equal(document.querySelector(`#sec-plans [data-ref="${ref}"]`).getBoundingClientRect().top, 200, 'where it was on screen');
-      const sec = document.getElementById('sec-plans');
-      const rise = anim.log.find((a) => a.el === sec);
-      assert.ok(rise, 'the steps rise in');
-      assert.deepEqual(rise.frames[0], { opacity: 0.6, transform: 'translateY(8px)' });
-    } finally { lay.restore(); anim.restore(); }
-  } finally { x.dom.restore(); }
-});
 
 test('Home: the first page rises back in (none with reduced motion); the window is at the top at once (a new page)', () => {
   for (const reduce of [false, true]) {

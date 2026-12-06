@@ -23,7 +23,7 @@
 // run is cut off after ITINERA_RUN_TIMEOUT_MS.
 // ============================================================================
 
-import { runCuration, configWithRelaxations, previewFlights } from '../src/curation/engine.js';
+import { runCuration, configWithRelaxations, previewFlights, stayDropsLine, flightDropsLine } from '../src/curation/engine.js';
 import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
 import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../src/curation/multi.js';
@@ -35,12 +35,13 @@ import type { Budget } from './cost.ts';
 import type { Store, RunStep, RunRecord } from './store/types.ts';
 import type { FetchLike } from './http.ts';
 import type { Sources } from './providers/index.ts';
-import type { SourceContext, StayWindow } from './providers/types.ts';
+import type { SourceContext, StayWindow, CabinFallbackFact } from './providers/types.ts';
 import { BudgetRefused, SourceUnsupported } from './providers/types.ts';
 import { multiRoomNote, multiRoomMissing } from './stay-notes.ts';
 import { composeLayout, layoutLogLine, composeArrangement, arrangeLogLine, type Arrangement, type ArrangeLog } from './layout.ts';
 import { candidateStays } from './layout.ts';
-import { judgeStories, mergeStories } from './hotel-stories.ts';
+import { judgeStories, mergeStories, storyKey } from './hotel-stories.ts';
+import { styleWant, styleRank } from '../src/curation/style.js';
 import { flightStep, stepFromResult, resultScopes, resultPlanParts } from '../src/curation/arrange-steps.js';
 import { saveSnapshot, snapshotResult } from './trip.ts';
 import { loadPrevious, compareWith, priceRecord, type Previous } from './price-watch.ts';
@@ -55,6 +56,8 @@ import { recheckMissing, recheckMayAdd, withRecheckLinks } from './flight-rechec
 import { limiter } from './concurrency.ts';
 import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './versions.ts';
 import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
+import { memWatch } from './mem.ts';
+import { runHome } from './run-alive.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -173,7 +176,8 @@ async function layoutAfterResult(result: any, brief: any, opts: { layout?: 'ai';
     const hotelSteps = d.arrange ? resultScopes(result, brief).filter((x: string) => x.startsWith('hotels-')).map((x: string) => stepFromResult(result, brief, d.config, x)).filter(Boolean) : [];
     const hotels = hotelSteps.length ? startArrange(() => composeArrangement(hotelSteps, brief, null, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now }), runId) : null;
     // HOTEL-1: Historic & unique is decided once per hotel and kept (lib/hotel-stories.ts), alongside the layout.
-    const judging = judgeStories(candidateStays(result), { settings: s, budget: d.budget, fetch: d.fetch, store: d.store, now: d.now }).catch(() => null);
+    // RESORT-1: a trip about a kind of stay judged its hotels before the plans: what was kept is read, nothing asked again.
+    const judging = judgeStories(candidateStays(result), { keptOnly: Boolean(result.style_judged), settings: s, budget: d.budget, fetch: d.fetch, store: d.store, now: d.now }).catch(() => null);
     const l = await composeLayout(result, brief, { settings: s, budget: d.budget, fetch: d.fetch, now: d.now });
     const judged = await judging;
     // The Flights step's arrangement normally came with the plans; one that landed after them comes now.
@@ -354,11 +358,23 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const meter = meterBudget(budget);
   const intake = await linkedIntake(store, opts.intakeId);
   store = withRunCost(deps.store, meter, intake, () => now() - started);
-  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...cacheLog, ...versionFields(opts), ...runLogStart(rl, config, brief, opts.relaxations, intake) });
+  await store.createRun({ id: runId, created_at: new Date(started).toISOString(), text: brief.text, brief, config_version: config.version, status: 'running', sample: sources.sample, steps: [], usd: 0, ...runHome(), ...cacheLog, ...versionFields(opts), ...runLogStart(rl, config, brief, opts.relaxations, intake) });
   try { opts.onRun?.(runId); } catch { /* the stream is only told; the run goes on */ }
+  // MEM-1: one memory line per search: the heap's peak, and what the stay windows read (counts only, no trip details).
+  const mw = memWatch();
+  const tally = { windows: 0, hotels: 0, rate_entries: 0, stays: 0, rates_mb: 0, cut: 0 };
   const ctx: SourceContext = {
     budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall, hotelsPerSearch: settings.limits.hotelsPerSearch } as any,
+    tally: (st) => {
+      tally.windows += 1; tally.hotels += st.rate_hotels; tally.rate_entries += st.rate_entries; tally.stays += st.stays;
+      tally.rates_mb += st.rates_mb || 0; if (st.rates_cut) tally.cut += 1;
+      mw.mark();
+    },
+  };
+  const memLine = () => {
+    const m = mw.done();
+    console.log(`[run ${runId}] memory: peak_heap_mb=${m.peak_heap_mb} heap_mb=${m.heap_mb} heap_limit_mb=${m.heap_limit_mb} rss_mb=${m.rss_mb} windows=${tally.windows} rate_hotels=${tally.hotels} rate_entries=${tally.rate_entries} rates_mb=${Math.round(tally.rates_mb * 10) / 10} stays=${tally.stays}${tally.cut ? ` rates_cut=${tally.cut}` : ''} ms=${now() - started}`);
   };
 
   // Loop 10 (R68): the trip's own limits and the thresholds this run uses, for later evaluation (RL log, #54).
@@ -385,7 +401,9 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   // Approved item 6: the Flights step's arrangement, started once the flights are judged.
   let earlyArr: EarlyArrange | null = null;
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
-  if (isMultiCity(brief)) return runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks });
+  if (isMultiCity(brief)) {
+    try { return await runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks }); } finally { memLine(); }
+  }
 
   const work = async () => {
     // 1b. Decision #65 (#64: paid calls sparingly): one extra flight search in a
@@ -414,8 +432,10 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     let liveFailed: string | null = null;
     let flightSource = sources.flights.name;
     let fallbackNote: string | null = null;
+    // CABIN-3: the asked cabin with too few fares → one economy request inside the source; the fact rides on the result.
+    let cabinFallback = null as CabinFallbackFact | null;
     try {
-      rawFlights = await sources.flights.search(brief, ctx);
+      rawFlights = await sources.flights.search(brief, ctx, { onCabinFallback: (f) => { cabinFallback = f; } });
     } catch (e: any) {
       noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.`
@@ -448,7 +468,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       rawFlights = fbRaws;
       fallbackNote = `Cached fare, up to 48 h old; live check failed (${sources.flights.name} didn't respond).`;
     }
-    if (flightSource === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : 1 });
+    if (flightSource === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: rawFlights.length, calls: sources.sample ? 0 : cabinFallback ? 2 : 1, ...(cabinFallback ? { details: { cabin_fallback: cabinFallback } } : {}) });
 
     // 2. Live check on the cached fares.
     if (sources.liveCheck && rawFlights.length) {
@@ -508,7 +528,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const stayCache = new Map<string, any[]>();
     // Per-window counts from the source (hotels, rates, mapped stays, dates): logged and traced.
     const windowStats: any[] = [];
-    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0} pool=${st.pool ?? '-'} rate_calls=${st.rate_calls ?? '-'}${st.rates_capped ? ' rates_capped' : ''}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
+    const stayCtx: SourceContext = { ...ctx, onStats: (st) => { windowStats.push(st); console.log(`[run ${runId}] stays ${st.source} ${st.check_in}→${st.check_out}: query=${st.query} hotels=${st.hotels} with_coords=${st.with_coords} rate_hotels=${st.rate_hotels} rate_entries=${st.rate_entries} stays=${st.stays} retries=${st.retries || 0} pool=${st.pool ?? '-'} rate_calls=${st.rate_calls ?? '-'}${st.rates_capped ? ' rates_capped' : ''}${st.rates_mb ? ` rates_mb=${st.rates_mb}` : ''}${st.rates_cut ? ` rates_cut=${st.rates_cut}` : ''}${st.rates_skipped ? ` rates_skipped=${st.rates_skipped}` : ''}${st.rooms ? ` rooms=${st.rooms} multi_room_missing=${st.multi_room_missing || 0} multi_room_fallback=${st.multi_room_fallback || 0}` : ''}`); } };
     if (!windows.length) console.log(`[run ${runId}] stays: no stay window (no flight gave a landing date and return date)`);
     const settled = await Promise.allSettled(windows.map((w) => sources.stays.search(brief, w, stayCtx).then((list) => stayCache.set(w.key, list))));
     settled.forEach((s, i) => {
@@ -535,20 +555,53 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     // A live search that finds no stay at all is worth saying on the page too.
     if (!sources.sample && stayCount === 0) emit({ type: 'step', step: 'stays', status: 'done', looked: 0, note: roomsNote || `${sources.stays.name} returned no stays (${noteWin}).` });
 
+    // RESORT-1: what each hotel is (resort, beachfront, all-inclusive), judged once per hotel and kept (lib/hotel-stories.ts,
+    // the same batched call as Historic & unique), before the plans, so the trip's kind of stay ranks and filters them.
+    let styleBrief = brief;
+    let styleJudged = false;
+    const want = sources.sample ? null : styleWant(brief);
+    if (want && stayCount) {
+      const t1 = now();
+      const byHotel = new Map<string, any>();
+      for (const raw of [...stayCache.values()].flat()) { const k = storyKey(raw); if (k && !byHotel.has(k)) byHotel.set(k, raw); }
+      const toJudge = [...byHotel.values()].sort((a, b) => styleRank({ type: b.type }, want.kind) - styleRank({ type: a.type }, want.kind));
+      const j = await judgeStories(toJudge, { kinds: true, settings, budget: meter.budget, fetch: deps.fetch, store: deps.store, now }).catch(() => null);
+      const kinds = j ? j.kinds : {};
+      for (const raw of [...stayCache.values()].flat()) {
+        const k = storyKey(raw);
+        if (k && kinds[k]) raw.stay_kinds = kinds[k];
+        if (k && raw.near_area && j && j.areas[k]) raw.near_area = { name: j.areas[k] };
+      }
+      styleJudged = Boolean(j);
+      // STAY-1: the judging (bounded by its own timeout, lib/hotel-stories.ts) ends before the stay checks; not all in: said.
+      if (!j || j.log.reason) console.log(`[run ${runId}] stay kinds not all judged before the checks: ${j ? j.log.reason : 'failed'} judged=${Object.keys(kinds).length}/${toJudge.length}`);
+      // RESORT-2: "only" filters after the judging: nothing judged (a cap, a failure) orders only, by the source's own types.
+      const known = Object.keys(kinds).length > 0;
+      if (!known && want.strength === 'hard') styleBrief = { ...brief, toggles: { ...brief.toggles, stay_style: { ...want, strength: 'soft' } } };
+      const types: Record<string, number> = {};
+      for (const h of toJudge) types[h.type] = (types[h.type] || 0) + 1;
+      await log({ step: 'stay_style', status: 'done', ms: now() - t1, looked: toJudge.length, passed: toJudge.filter((h) => styleRank(h, want.kind) === 2).length, details: { kind: want.kind, strength: want.strength, judged: Object.keys(kinds).length, asked: j ? j.log.asked : 0, usd: j ? j.log.usd : 0, ...(j && j.log.reason ? { reason: j.log.reason } : {}), types } });
+    }
+
     // 4. Curation: checks and plans (code, no LLM).
     const upgradeFlights = await upgradeSearch;
     t = now();
     const result = runCuration({
-      brief, config, airports: data.airports, now: started,
+      brief: styleBrief, config, airports: data.airports, now: started,
       flights: rawFlights,
       upgradeFlights, upgradeCabin: upCabin,
       stays: [],
       searchStays: (w: StayWindow) => stayCache.get(w.key) || [],
       liveCheck: liveFailed ? { status: 'failed', source: liveFailed } : null,
     });
+    // RESORT-2: which check dropped the stays, one line per run, counts only.
+    console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)}${(result.notes as any[]).some((n) => n.code === 'stays_closest') ? ' closest=shown' : ''} plans=${result.plans.length}`);
+    console.log(`[run ${runId}] ${flightDropsLine(result.flights)}${result.closest ? ` closest=${result.only_found ? 'only_found' : 'near'}` : ''}`); // NOPLAN-1
     // Kamal #72: the mix-and-match lists: up to 6 varied good hotels (every searched
     // window) and up to 5 good flights, as plain JSON on the result.
-    result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans });
+    result.hotels = varietyHotels(windows.flatMap((w) => result.staysFor({ stay_window: w })), { plans: result.plans, brief: styleBrief });
+    if (styleJudged) (result as any).style_judged = true;
+    if (cabinFallback) (result as any).cabin_fallback = cabinFallback; // CABIN-3: {asked_cabin, found, fallback, fallback_found}
     result.flight_choices = flightChoices(result.flights);
     // Roadmap #6: the engine adds "Built from saved prices" only to plans that pass
     // every check; closest plans (#65) built on cached fares say it too.
@@ -610,11 +663,15 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const layoutLog = await layoutAfterResult(result, brief, opts, { settings, budget: meter.budget, fetch: deps.fetch, store: deps.store, now, sample: sources.sample, keepPlans: keepsPlans(deps), onLayout: () => stickTo(result, brief, config, prior), config, arrange: arrangesPage(deps, opts, sources.sample) ? { early: earlyArr } : null }, runId, emit);
     await nearbyDone;
     await done;
+    // NOPLAN-1: closest plans carry the AI's note; when it didn't come, the page's neutral code line stands, and the log says why.
+    if (result.closest) console.log(`[run ${runId}] closest note: ${result.layout && result.layout.closest_note ? 'ai' : `code line (${layoutLog ? (layoutLog as any).reason || 'ai_no_note' : 'layout_off'})`}`);
     // The share link keeps the result with the layout, when one was applied (and the run log its layout line).
     if (layoutLog) await finish({ layout: layoutLog });
   } catch (e: any) {
     await store.finishRun(runId, { status: 'failed', ms: now() - started, error: String(e.message || e) });
     emit({ type: 'error', run_id: runId, message: String(e.message || e) });
+  } finally {
+    memLine();
   }
 }
 
@@ -678,6 +735,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     // 1. Flights, one search per leg (each call through the cost guard inside the source).
     if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
     const legRaws: any[][] = legs.map(() => []);
+    const legFallback: (CabinFallbackFact | null)[] = legs.map(() => null); // CABIN-3: per leg that came back short
     // Per-part events for the Searching rows (agreed with Engineer B, loop 8): part = 'leg:<key>' | 'city:<cityKey>'.
     const part = (p: string, status: 'running' | 'done' | 'failed', extra: any = {}) => say({ type: 'step', step: 'part', part: p, status, ...extra });
     // North-star #6, part 2: each leg's first flights, sent in trip order (a later leg that lands first waits for
@@ -698,7 +756,7 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       const t = now();
       let raws: any[];
       try {
-        raws = await sources.flights.searchOneWay!(brief, leg, pctx);
+        raws = await sources.flights.searchOneWay!(brief, leg, pctx, { onCabinFallback: (f) => { legFallback[i] = f; } });
       } catch (e: any) {
         noteFailure(sources.flights.name, e, now());
         const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
@@ -836,15 +894,20 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
       cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
       maxWindows: settings.limits.stayWindowsPerSearch,
     });
+    console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)} cities=2 plans=${result.plans.length}`); // STAY-1
     // Kamal #72: the mix-and-match lists per city (≤ 6 varied good hotels) and per leg (≤ 5 good flights).
     (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
     // UX-2 follow-up: no plan because a city's stay window didn't load is "couldn't search", never "No plans fit".
     if (!result.plans.length && failed.size) result.search_failed = { what: 'stays', source: sources.stays.name };
+    // CABIN-3: the legs whose asked cabin came back short, each with its counts (economy joined those legs).
+    const fbLegs = legFallback.filter(Boolean) as CabinFallbackFact[];
+    if (fbLegs.length) result.cabin_fallback = { asked_cabin: fbLegs[0].asked_cabin, found: fbLegs.reduce((n, f) => n + f.found, 0), fallback: 'economy', fallback_found: fbLegs.reduce((n, f) => n + f.fallback_found, 0), legs: fbLegs };
     (result.legs || []).forEach((l: any) => { l.flight_choices = flightChoices(l.flights); });
     // R52: each flight leg and each city's stay windows in the run record; and each part's final row.
     for (const pt of result.parts) {
       if (pt.type === 'leg') {
-        await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : 1, details: { from: pt.from, to: pt.to, date: pt.date } });
+        const fb = fbLegs.find((f) => f.leg && f.leg.from === pt.from && f.leg.to === pt.to);
+        await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : fb ? 2 : 1, details: { from: pt.from, to: pt.to, date: pt.date, ...(fb ? { cabin_fallback: fb } : {}) } });
         part(`leg:${pt.key}`, 'done', { looked: pt.looked, passed: pt.passed });
       } else {
         const wins = plan.find((p) => p.city === pt.city)!.windows;

@@ -15,6 +15,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <svg viewBox="0 0 28 28" width="40" height="40" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg>
         </div>
         <h1 className="signin-title">Itinera</h1>
+        {/* G14 (review 5): someone opening a link learns what this is (the Home lede), then what to do. */}
+        <p className="signin-lede">Itinera is an AI travel planner. Tell it your trip; it checks real flights and hotels and shows you the best few.</p>
         <p className="signin-lede">Sign in to plan your trips.</p>
         <LoginForm next={next} />
       </div>

@@ -58,17 +58,17 @@ function send(text) {
 const ideasBox = () => document.getElementById('sec-ideas');
 const state = () => document.getElementById('op').dataset.state;
 
-test('the first page: the quiet line, then the ideas as tiles and side by side; home assumed and asked', async () => {
+test('the first page: a wish in the main box starts Discover, the ideas as tiles and side by side; home assumed and asked', async () => {
   const { asks } = start();
-  assert.equal(document.getElementById('opIdeasHint').hidden, false, '"Not sure where? Describe it." under the box');
-  document.getElementById('dsHint').click();
-  assert.match(document.getElementById('askIn').getAttribute('placeholder'), /Somewhere warm/);
+  // COPY-1 (Kamal): no extra "Not sure where? Describe it." link under the box; the title already says it.
+  assert.equal(document.getElementById('opIdeasHint'), null);
+  assert.equal(document.getElementById('dsHint'), null);
+  assert.doesNotMatch(document.getElementById('op').textContent, /Not sure where/);
   send('somewhere mild and quiet, 5 nights in March');
   await until(() => !ideasBox().hidden, 'the ideas');
   assert.deepEqual(asks[0].view.home, { city: 'seattle', name: 'Seattle' }, 'the last trip\'s home goes with the message');
   assert.equal(ideasBox().querySelectorAll('[data-dpick]').length, 2);
   assert.match(ideasBox().textContent, /From Seattle\?/);
-  assert.equal(document.getElementById('opIdeasHint').hidden, true);
   document.getElementById('dsBoard').click();
   const rows = [...ideasBox().querySelectorAll('.vrl')].map((x) => x.textContent).filter(Boolean);
   assert.deepEqual(rows, ['Place', 'Why it fits', 'Best time', 'Getting there', 'Door to door', 'Flights', 'Stay']);
@@ -253,4 +253,38 @@ test('GUARD-1: ideas named in the chat → "let\'s do funchal" → "do a new tri
     delete places.cities.funchal;
     delete airports.FNC;
   }
+});
+
+test('COMPARE-2 · a × on each idea tile and board column: visible (no hover), its own button, undoable; the last idea has none; 0 calls', async () => {
+  const { asks, searches, reads } = start();
+  send('somewhere mild and quiet, 5 nights in March');
+  await until(() => !ideasBox().hidden, 'the ideas');
+  const xs = () => [...ideasBox().querySelectorAll('[data-dclose]')];
+  assert.equal(xs().length, 2, 'one × per tile');
+  for (const b of xs()) {
+    assert.equal(b.localName, 'button');
+    assert.notEqual(b.getAttribute('tabindex'), '-1', 'Tab reaches it');
+    assert.match(b.getAttribute('aria-label'), /^Close this idea: (Lisbon|Porto)$/);
+    assert.ok(!b.hasAttribute('data-dpick'), 'not the pick');
+  }
+  xs()[0].click();
+  assert.deepEqual([...ideasBox().querySelectorAll('[data-dpick]')].map((b) => b.dataset.dpick), ['d2']);
+  assert.equal(xs().length, 0, 'the last idea can\'t be closed');
+  assert.match(ideasBox().querySelector('.vclosed').textContent, /^Closed Lisbon/);
+  assert.equal(document.activeElement, document.getElementById('dsUndo'), 'focus lands on Undo');
+  document.getElementById('dsUndo').click();
+  assert.deepEqual([...ideasBox().querySelectorAll('.vtile[data-dpick]')].map((b) => b.dataset.dpick), ['d1', 'd2'], 'back in its place');
+  assert.equal(document.getElementById('dsUndo'), null);
+  // The board: a × on each column too.
+  document.getElementById('dsBoard').click();
+  assert.equal(ideasBox().querySelectorAll('.vhw [data-dclose]').length, 2);
+  ideasBox().querySelector('.vhw [data-dclose="d2"]').click();
+  assert.equal(ideasBox().querySelectorAll('.vhw').length, 0, 'one left: the board folds to its tile');
+  assert.equal(asks.length, 1, 'closing is free (no chat call)');
+  assert.equal(searches.length + reads.length, 0);
+  // Visible without hover: the × is never hidden by CSS until hover.
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.vx\{[^}]*color:var\(--ash\)/);
+  assert.doesNotMatch(css, /\.vx\{[^}]*(opacity:0|visibility:hidden|display:none)/);
 });

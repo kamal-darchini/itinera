@@ -88,7 +88,7 @@ export function parseRoute(hash) {
   }
   if (h.startsWith('#/trip/')) return { name: 'trip_missing', runId: null, key: null };
   if (h.startsWith('#/plan/')) return { name: 'plan', runId: null, key: h.slice(7) };
-  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about', '#/trips': 'trips' };
+  const plain = { '#/plans': 'plans', '#/search': 'search', '#/trip': 'trip', '#/how': 'how', '#/about': 'about', '#/trips': 'trips', '#/profile': 'profile' };
   return { name: plain[h] || 'home', runId: null, key: null };
 }
 

@@ -18,8 +18,9 @@ import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
-import { learnCities, knownCity, lower } from '../places-learned.ts';
+import { learnCities, learnPlace, knownCity, lower } from '../places-learned.ts';
 import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
+import { readStayStyle, withStayStyle, widerNames, placeFromStyle, norm } from '../stay-style.ts';
 import type { Learned } from '../places-learned.ts';
 import type { Store } from '../store/types.ts';
 
@@ -118,6 +119,7 @@ export function fromWire(r: any): any {
   for (const k of ['start', 'end', 'nights', 'window_start', 'window_end', 'window_quote']) at(x.dates, k);
   at(x.travelers, 'adults');
   if (x.travelers && Array.isArray(x.travelers.children_ages)) x.travelers.children_ages = x.travelers.children_ages.map(none);
+  if (x.travelers && x.travelers.adults === 0) x.travelers.adults = null; // STAY-1, live: 0 for "not said" failed the whole reading
   at(x, 'budget_usd'); at(x, 'cabin');
   if (x.budget_usd === 0) x.budget_usd = null; // live: the model sends 0 for "no budget" and the whole reading failed validation
   if (x.dates && x.dates.nights === 0) x.dates.nights = null;
@@ -499,7 +501,34 @@ function askWhichPlace(brief: any, asks: Record<string, string>) {
   if (at >= 0) brief.notes.splice(at, 1, ...new Set(qs));
 }
 
-export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null }): Promise<IntakeResult> {
+/**
+ * RESORT-2 (Kamal, live: "Nassau … in the Bahamas" read as two places, so the resort wish was dropped): names the decision
+ * judged to be only the wider area of this trip's stay leave the reading's other places and the keyword reading's.
+ * Never the trip's own place, and never when the reading has no place of its own.
+ */
+export function dropWider(base: any, r: any, wider: string[], places: any): { base: any; reading: any } {
+  const dest = r && r.destination && typeof r.destination.city === 'string' ? r.destination.city : '';
+  if (!wider.length || !dest || dest === 'none') return { base, reading: r };
+  const own = norm((places.cities[knownCity(places, dest) || ''] || {}).name || dest);
+  const gone = new Set(wider.map(norm).filter((w) => w !== own && w !== norm(dest)));
+  const is = (v: unknown) => typeof v === 'string' && gone.has(norm(v));
+  const city = (k: unknown) => (typeof k === 'string' && places.cities[k] ? places.cities[k].name : k);
+  const reading = { ...r, other_places: (Array.isArray(r.other_places) ? r.other_places : []).filter((p: any) => !(p && is(city(p.name)) || p && is(p.name))) };
+  // Nassau + Bahamas is one stop, never a 2-place trip; two real stops are never touched.
+  if (r.multi_city && Array.isArray(r.multi_city.cities)) reading.multi_city = { ...r.multi_city, cities: r.multi_city.cities.filter((c: any) => !(c && (is(c.city) || is(city(c.city))))) };
+  return {
+    reading,
+    base: {
+      ...base,
+      unknown_places: (base.unknown_places || []).filter((p: any) => !(p && p.role === 'destination' && is(p.name))),
+      extra_destinations: (base.extra_destinations || []).filter((x: any) => !(is(x) || is(city(x)))),
+      ...(base.destination && is(city(base.destination.value)) ? { destination: { value: null, mark: 'default', ambiguous: null } } : {}),
+      notes: (base.notes || []).filter((n: string) => !/^We read \d+ destinations/.test(n)),
+    },
+  };
+}
+
+export async function readTrip(text: string, today: string, deps: { settings: Settings; budget: Budget; fetch: FetchLike; places: any; config?: any; data?: { places: any; airports: any }; store?: Store | null; profile?: string }): Promise<IntakeResult> {
   const opts = { multiCity: deps.settings.multiCity === true, config: deps.config || defaultConfig, text }; // Loop 7: ITINERA_MULTI_CITY; Loop 10: our usual values for prefs notes
   const base = parseTrip(text, deps.places, today, opts);
   base.reader = 'keywords'; // Loop 10 (R67): replaced by 'claude' when the AI reading is used
@@ -507,32 +536,61 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
   if (!deps.settings.searchEnabled) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'Paid calls are off; read by keywords.' };
   if (!deps.settings.keys.anthropic) return { brief: base, source: 'keywords', usd: 0, ms: Date.now() - started, note: 'No Anthropic key; read by keywords.' };
 
+  // RESORT-1: the kind of stay and the resort areas, read beside the trip (its template is full); never waited for long.
+  const styling = readStayStyle(text, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch }).catch(() => ({ style: null, usd: 0 }));
   const llm = await readWithHaiku(text, today, deps.places, deps);
   if (!llm.ok) {
     console.warn(`[intake] Claude not used: ${llm.reason}`);
-    return { brief: base, source: 'keywords', usd: llm.usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
+    return { brief: base, source: 'keywords', usd: llm.usd + (await styling).usd, ms: llm.ms, note: AI_UNAVAILABLE_NOTE, reason: llm.reason };
   }
   // Any city: look up the cities the reading names that we don't have yet (a few cents a
   // thousand, once per city), then read the brief with them in the list.
   let reading = fromWire(llm.reading);
-  let usd = llm.usd;
+  const styled = await styling;
+  let usd = llm.usd + styled.usd;
   let learned: Learned | undefined;
   let asks: Record<string, string> = {};
-  const unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
+  // RESORT-2: the one decision (what the stay is about, its region, its gateway airport) settles the place of a resort
+  // trip: the wider area is not another stop, and a place we don't have comes with its airport and areas (no lookup).
+  const d = styled.style;
+  const cleaned = dropWider(base, reading, widerNames(d), deps.places);
+  reading = cleaned.reading;
+  let unknown = deps.data ? unknownCityNames(reading, deps.places) : [];
+  const named = (v: any) => (typeof v === 'string' ? norm(v) : '');
+  const isPlace = !d ? undefined : unknown.find((n) => norm(d.place || '') === norm(n)) || unknown.find((n) => named(reading.destination && reading.destination.city) === norm(n) && (d.wider || []).some((w) => norm(w) === norm(n)));
+  if (d && isPlace && deps.data) {
+    if (d.intent === 'resort' && d.ask) {
+      asks[lower(isPlace)] = d.ask; // several regions fit: one short question, never a dead end
+      unknown = unknown.filter((n) => n !== isPlace);
+    } else {
+      const raw = placeFromStyle(d);
+      const l = raw ? await learnPlace(raw, d.place!, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data }) : null;
+      if (l && l.key) {
+        usd += l.usd;
+        reading = placeLearned(reading, { [lower(isPlace)]: l.key });
+        if (Object.keys(l.added.cities).length) learned = l.added;
+        unknown = unknown.filter((n) => n !== isPlace);
+      }
+    }
+  }
   if (unknown.length && deps.data) {
     const l = await learnCities(unknown, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
     usd += l.usd;
-    asks = l.asks;
+    asks = { ...asks, ...l.asks };
     if (Object.keys(l.keys).length) reading = placeLearned(reading, l.keys);
-    if (Object.keys(l.added.cities).length) learned = l.added;
+    // A place neither the decision nor the lookup could settle: the decision's question, when it has one.
+    if (d && d.ask && isPlace && l.failed.includes(isPlace) && !asks[lower(isPlace)]) asks[lower(isPlace)] = d.ask;
+    if (Object.keys(l.added.cities).length) learned = learned ? { cities: { ...learned.cities, ...l.added.cities }, airports: { ...learned.airports, ...l.added.airports }, entry: { ...(learned.entry || {}), ...(l.added.entry || {}) } } : l.added;
   }
   try {
-    let brief = applyReading(base, reading, deps.places, today, opts);
+    let brief = applyReading(cleaned.base, reading, deps.places, today, opts);
     brief.reader = 'claude';
     askWhichPlace(brief, asks);
     // HOTEL-1: where they want to stay, when it is not one of the city's areas ("the suburbs", "near the beach"):
     // Claude places it (one short call), code checks it is in this city; the page shows it and the chat can change it.
-    const words = unmatchedStayWords(brief, reading);
+    // RESORT-2: one stay-location decision per trip: a resort trip's stay region is never narrowed by a second call.
+    brief = withStayStyle(brief, d, deps.places);
+    const words = d && d.intent === 'resort' ? null : unmatchedStayWords(brief, reading);
     if (words && !brief.cities) {
       const a = await resolveStayArea(words, brief.destination.value, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, places: deps.places });
       usd += a.usd;
@@ -541,6 +599,10 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
     return { brief, source: 'claude', usd, ms: Date.now() - started, note: null, ...(learned ? { learned } : {}) };
   } catch (e: any) {
     console.warn(`[intake] Claude's reading failed validation: ${e.message}`);
-    return { brief: base, source: 'keywords', usd, ms: Date.now() - started, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}`, ...(learned ? { learned } : {}) };
+    // STAY-1 (live, Aruba): the stay decision was made and is sound on its own; the keyword reading keeps it (and the place
+    // it settled), or a resort trip is searched as a city trip with nothing judged.
+    let kept = base;
+    try { kept = withStayStyle(dropWider({ ...parseTrip(text, deps.places, today, opts), reader: 'keywords' }, reading, widerNames(d), deps.places).base, d, deps.places); } catch { /* the keyword reading as it is */ }
+    return { brief: kept, source: 'keywords', usd, ms: Date.now() - started, note: AI_UNAVAILABLE_NOTE, reason: `validation: ${e.message}`, ...(learned ? { learned } : {}) };
   }
 }

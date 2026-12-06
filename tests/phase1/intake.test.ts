@@ -5,7 +5,7 @@ import { readTrip, applyReading } from '../../lib/intake/index.ts';
 import { buildRequest, ANTHROPIC_VERSION } from '../../lib/intake/haiku.ts';
 import { readSettings } from '../../lib/settings.ts';
 import { parseTrip } from '../../src/intake/parse.js';
-import { data, TODAY, liveSettings, budgetFor, fakeFetch, providerRoutes, recorded, never } from './helpers.ts';
+import { data, TODAY, liveSettings, budgetFor, fakeFetch, providerRoutes, recorded, never, noStyle } from './helpers.ts';
 
 const TEXT = 'from seattle, a week in lisbon and rome in early october for two, around $4k, walkable to the old town, hate red-eyes';
 
@@ -14,9 +14,10 @@ test('Intake with a key: one Haiku call with a strict JSON schema; the reading b
   const { budget } = budgetFor(settings);
   const f = fakeFetch(providerRoutes());
   const r = await readTrip(TEXT, TODAY, { settings, budget, fetch: f.fn as any, places: data.places });
-  assert.equal(f.calls.length, 1);
-  const req = JSON.parse(f.calls[0].init.body);
-  assert.equal(f.calls[0].init.headers['anthropic-version'], ANTHROPIC_VERSION);
+  const own = noStyle(f.calls); // RESORT-1: the kind-of-stay call beside it (one small call, charged the same way)
+  assert.deepEqual([own.length, f.calls.length], [1, 2]);
+  const req = JSON.parse(own[0].init.body);
+  assert.equal(own[0].init.headers['anthropic-version'], ANTHROPIC_VERSION);
   assert.equal(req.model, 'claude-haiku-5-5');
   assert.equal(req.output_config.format.type, 'json_schema');
   assert.equal(req.output_config.format.schema.additionalProperties, false);
@@ -28,8 +29,8 @@ test('Intake with a key: one Haiku call with a strict JSON schema; the reading b
   assert.equal(b.questions[0].text, 'Which week in early October?');
   assert.deepEqual(b.toggles.no_overnight, { on: true, mark: 'inferred' });
   assert.equal(b.anchor.mark, 'read'); // "old town" is a Chiado alias
-  assert.ok(Math.abs(r.usd - 0.000455) < 1e-9);
-  assert.ok(Math.abs((await budget.usage()).llm_usd_month - 0.000455) < 1e-9);
+  assert.ok(Math.abs(r.usd - 2 * 0.000455) < 1e-9);
+  assert.ok(Math.abs((await budget.usage()).llm_usd_month - 2 * 0.000455) < 1e-9);
 });
 
 test('Intake falls back to the keyword parser: kill switch off, no key, cap reached, rate limit, bad JSON, invalid reading', async () => {
@@ -55,7 +56,7 @@ test('Intake falls back to the keyword parser: kill switch off, no key, cap reac
     assert.ok(r.note, name);
     assert.deepEqual(r.brief.destination, kw.destination, name);
     if (['kill switch', 'no key', 'cap'].includes(name)) assert.equal(f.calls.length, 0, `${name}: no call`);
-    if (name === '429') assert.equal(f.calls.length, 1, 'never retried on a rate limit');
+    if (name === '429') assert.equal(noStyle(f.calls).length, 1, 'never retried on a rate limit');
   }
 });
 
@@ -64,7 +65,7 @@ test('Intake retries once on a 5xx, then gives up; a failed call releases its co
   const { budget } = budgetFor(settings);
   const f = fakeFetch([{ match: () => true, respond: () => ({ status: 503, body: {} }) }]);
   const r = await readTrip(TEXT, TODAY, { settings, budget, fetch: f.fn as any, places: data.places });
-  assert.equal(f.calls.length, 2);
+  assert.equal(noStyle(f.calls).length, 2);
   assert.equal(r.source, 'keywords');
   assert.equal((await budget.usage()).llm_usd_today, 0);
 });

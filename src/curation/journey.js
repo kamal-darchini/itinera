@@ -1,6 +1,7 @@
 // Journey table (spec R10, design §5.3): a day-by-day view built only from
 // the plan's data. It never adds facts the traveler didn't give.
 
+import { nearAreaText, inSpread } from './style.js';
 import { known, fmtDay, fmtTime, fmtDuration, addDays, localDate, fmtDateRange } from './time.js';
 
 /** Subtract minutes from a local "YYYY-MM-DDTHH:MM" time (may cross midnight). */
@@ -77,7 +78,8 @@ export function journeyRows(plan, brief, config, airports) {
     if (firstFree <= lastFree) {
       // R33: the minutes are our estimate ("about"); one free day is "Free day" (L4-D7, L4-D11).
       // R61: with Walkable on, the walk (and, if let in by transit, both).
-      const how = stay.walk_shown
+      const near = nearAreaText(stay); // RESORT-1
+      const how = inSpread(stay) ? near : stay.walk_shown
         ? `about ${stay.walk_min} min walk${stay.not_walkable && known(stay.transit_min) ? `, about ${stay.transit_min} min by transit` : ''}`
         : stay.anchor_mode === 'walk' ? `about ${stay.minutes_to_anchor} min walk` : `about ${stay.minutes_to_anchor} min by transit`;
       const terrain = known(stay.terrain_note) && !/estimate/i.test(stay.terrain_note) ? `, ${stay.terrain_note.toLowerCase()}` : '';
@@ -85,7 +87,7 @@ export function journeyRows(plan, brief, config, airports) {
       rows.push({
         day: oneDay ? fmtDay(firstFree) : fmtDateRange(firstFree, lastFree),
         time: '—',
-        text: `Free ${oneDay ? 'day' : 'days'} near ${anchor}, ${how}${terrain}.`,
+        text: inSpread(stay) ? `Free ${oneDay ? 'day' : 'days'}${near ? `, your stay ${near}` : ''}.` : `Free ${oneDay ? 'day' : 'days'} near ${anchor}, ${how}${terrain}.`,
         free: true,
         icon: 'free',
       });

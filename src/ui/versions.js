@@ -170,7 +170,8 @@ const VR_CABIN_RANK = { economy: 0, premium_economy: 1, business: 2, first: 3 };
 const vrBaseCabin = (b) => (b && b.cabin && b.cabin.value) || 'economy';
 /** The cabin each flight of a plan flies in (a flight that doesn't say is in the trip's own cabin). */
 export function planCabins(plan, brief) {
-  return ((plan && plan.flights) || []).map((f) => (f && typeof f.cabin === 'string' && VR_CABIN[f.cabin] ? f.cabin : vrBaseCabin(brief)));
+  // CABIN-3: a fare the source states in another cabin (economy, when the asked cabin came back short) is said as it is.
+  return ((plan && plan.flights) || []).map((f) => (f && typeof f.cabin === 'string' && VR_CABIN[f.cabin] ? f.cabin : f && typeof f.provider_cabin === 'string' && VR_CABIN[f.provider_cabin] ? f.provider_cabin : vrBaseCabin(brief)));
 }
 /** Each flight of a plan by its route ("Seattle → Lisbon"); 1 city: [''] (one round trip). */
 function vrLegNames(brief, places, n) {
@@ -249,11 +250,16 @@ export function diffLine(plan, onPlan, o = {}) {
   if (sh) return fl;
   return `${air} · new ${hotel}`;
 }
-/** A cabin version's one line: 1 city "Both ways"; every flight "Every flight"; mixed, the flights in another cabin ("Lisbon → Porto in economy"). */
+/** A cabin version's one line: 1 city "Both ways"; every flight "Every flight"; mixed: one upgraded end flight "On the flight out" / "On the flight home", else the flights in another cabin ("Lisbon → Porto in economy"). */
 function vrCabinLine(cw, brief, places) {
   if (!cw.mixed) return cw.cabins.length > 1 ? 'Every flight' : 'Both ways';
   const names = vrLegNames(brief, places, cw.cabins.length);
   const top = cw.cabins.reduce((a, c) => (VR_CABIN_RANK[c] > VR_CABIN_RANK[a] ? c : a), cw.cabins[0]);
+  // G10 (review 5): name the flights that fly the tile's cabin ("On the flight out"); the economy legs first read backwards.
+  const ups = cw.cabins.map((c, i) => (c === top ? i : -1)).filter((i) => i >= 0);
+  const n = cw.cabins.length;
+  if (ups.length === 1 && ups[0] === 0) return 'On the flight out';
+  if (ups.length === 1 && ups[0] === n - 1) return 'On the flight home';
   const rest = [...new Set(cw.cabins.filter((c) => c !== top))];
   const others = names.filter((_, i) => cw.cabins[i] !== top);
   return rest.length === 1 && others.every(Boolean) ? `${others.join(', ')} in ${VR_CABIN[rest[0]].toLowerCase()}` : cw.on;

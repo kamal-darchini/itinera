@@ -57,6 +57,10 @@ export function fakeFetch(routes: Route[]) {
   return { fn, calls };
 }
 
+/** RESORT-1: the kind-of-stay call (lib/stay-style.ts) runs beside every reading; tests that count the reading's own calls leave it out. */
+export const isStyleCall = (init: any) => /"gateway"/.test(String((init && init.body) || ''));
+export const noStyle = (calls: Call[]) => calls.filter((c) => !isStyleCall(c.init));
+
 /** Routes answering like every provider, from tests/recorded. */
 export function providerRoutes(): Route[] {
   return [

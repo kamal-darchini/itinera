@@ -77,7 +77,7 @@ test('AC20: a live check raises the Cheapest good flight by $150, another plan b
 
 test('AC22: every flight fails Nonstop only → the blocking check is named and ≤ 3 relaxations show plan count and starting price', () => {
   const { result } = runSample(OSAKA_TEXT);
-  assert.equal(result.plans.length, 0);
+  assert.ok(result.closest && result.only_found && result.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.equal(result.blocking.check, 'T_nonstop');
   assert.equal(blockingSentence(result.blocking), 'Nonstop only ruled out every flight.');
   assert.ok(result.relaxations.length >= 1 && result.relaxations.length <= 3);
@@ -104,7 +104,7 @@ test('AC28a: no flight passes an inferred No overnight flights → plans with ov
 
 test('AC28b: the same with the toggle set by the traveler → no plans; the R8 relaxations are shown', () => {
   const { result } = runSample(LISBON_TEXT, LISBON_DATES, [['toggle:no_overnight', { on: true }]]);
-  assert.equal(result.plans.length, 0);
+  assert.ok(result.closest && result.only_found && result.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.equal(result.overnight_fallback, false);
   assert.equal(result.blocking.check, 'T_no_overnight');
   assert.equal(blockingSentence(result.blocking), 'No overnight flights ruled out every flight.');

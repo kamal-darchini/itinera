@@ -7,6 +7,10 @@
 // for every listed id go in once, keyed by id. A size cap trims the least relevant parts first;
 // the tools give full details on demand. No raw provider payloads, no HTML.
 
+import { styleWant, nearAreaText } from '../../src/curation/style.js';
+import { hasScore, tierCost, sleepsUnstated } from '../../src/curation/checks.js';
+import { bathroomNote } from '../../src/curation/present.js';
+import { gatewayOf, stayAreaText } from '../../src/curation/prefs.js';
 export const SNAP_MAX = { flights: 4, hotels: 8, plans: 3, turns: 6, turnChars: 600, words: 600, earlier: 900 };
 export const ASK_SCREENS = ['home', 'trip', 'plans', 'plan'] as const;
 export type AskScreen = (typeof ASK_SCREENS)[number];
@@ -57,7 +61,7 @@ export function flightFacts(f: any, tags: string[] = []) {
   return clean({
     id: String(f.id), airline: str(f.airline, 40), out: dirs[0] || null, back: dirs[1] || null,
     price: fin(f.total), bags: f.bags ? clean({ status: str(f.bags.status, 20), checked_included: f.bags.checked_included === true }) : null,
-    cabin: str(f.cabin_found || f.cabin, 20), checks_missed: (f.failures || []).map(String), tags,
+    cabin: str(f.cabin_found || f.cabin || f.provider_cabin, 20), checks_missed: (f.failures || []).map(String), tags,
   });
 }
 
@@ -65,9 +69,13 @@ export function flightFacts(f: any, tags: string[] = []) {
 export function hotelFacts(s: any, tags: string[] = []) {
   return clean({
     id: String(s.id), name: str(s.name, 60), area: known(s.area) ? str(s.area, 40) : null, stars: fin(s.stars),
-    rating10: s.review ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
+    rating10: hasScore(s) ? fin(s.review.score10) : null, reviews: s.review ? fin(s.review.count) : null,
+    // STAY-1: what the source doesn't say is said as such, never guessed.
+    ...(hasScore(s) ? {} : { rating: 'no score' }), ...(bathroomNote(s) ? { bathroom: 'not stated' } : {}), ...(sleepsUnstated(s) ? { sleeps: 'not stated' } : {}),
     walk_min: fin(s.walk_min), to_anchor_min: fin(s.minutes_to_anchor), to_anchor_by: str(s.anchor_mode, 10),
     free_cancellation: s.cancellation ? s.cancellation.free === true : null,
+    // RESORT-1: what it was judged to be, and how far it is from the stay area on a spread-out trip (never minutes to a centre).
+    ...(Array.isArray(s.stay_kinds) ? { kinds_ai: s.stay_kinds.map(String) } : {}), ...(s.near_area ? { near: nearAreaText(s), to_anchor_min: null, to_anchor_by: null, walk_min: null } : {}),
     price: fin(s.total), nights: fin(s.nights), checks_missed: (s.failures || []).map(String), tags,
   });
 }
@@ -109,7 +117,10 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     cabin: b.cabin ? clean({ value: str(b.cabin.value, 20), mark: mark(b.cabin.mark) }) : null,
     budget_usd: b.budget && fin(b.budget.amount) ? clean({ value: b.budget.amount, mark: mark(b.budget.mark) }) : null,
     stay_near: b.anchor && b.anchor.value ? clean({ value: str(b.anchor.value, 40), mark: mark(b.anchor.mark), ...(b.prefs && b.prefs.area && b.prefs.area.ai ? { radius_km: fin(b.prefs.area.radius_km), avoid_core_km: fin(b.prefs.area.avoid_core_km) || null } : {}) }) : null,
-    toggles_on: toggles,
+    toggles_on: toggles.filter((k: string) => k !== 'stay_style'),
+    stay_style: styleWant(b) ? clean({ kind: styleWant(b).kind, only: styleWant(b).strength === 'hard', our_guess: styleWant(b).lean === true || null }) : null,
+    // RESORT-2: two separate facts of a resort trip: hotels by region, flights by its airport.
+    ...(gatewayOf(b) ? { hotels_searched_in: str(stayAreaText(b.prefs.area), 80), flights_go_to: gatewayOf(b).airport } : {}),
     // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
     other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
     cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,
@@ -324,6 +335,8 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
     const legsLine = o.result && o.result.multi ? ` (flights: ${(o.result.legs || []).map((l: any) => { const f = (l.flights || [])[0]; const h = f && f.directions && f.directions[0] ? Math.round(f.directions[0].journey_min / 60) : null; return `${l.key} ${l.from}→${l.to}${h !== null ? ` ~${h} h` : ''}`; }).join(', ')})` : '';
     can.push(`cabin_fares: these flights in another cabin (premium economy, business…): switch, compare prices, or a version beside the trip; never a new search${legsLine}`);
     can.push('propose_brief_change: change the trip (dates, people, cities, nights per city, wishes) or recheck true to check the prices again: a new search after their yes');
+    // COMPARE-2: ideas asked on a trip join its board (versions, after their yes), never a separate one.
+    can.push('discover: ideas for other places join this trip\'s board as versions (searched after their yes)');
     // Compare plans (#97): versions of this trip, side by side.
     const vl = v && v.versions ? v.versions.list : [];
     const room = Math.max(0, 4 - Math.max(1, vl.length));
@@ -340,7 +353,7 @@ export function pageNow(o: { screen: AskScreen; view: View | null; brief: any; r
   }
   if (state !== 'results' && state !== 'plan' && v && v.trail && v.trail.length > 1) can.push(`go_to back (view: how many steps, default 1): where they were before (${v.trail.slice(0, -1).slice(-4).map((x) => x.label).join(' ← ').slice(0, 160)})`);
   if (o.controls) can.push('act: anything else on the page by its ref in controls (click, tick, pick, type, open), when no tool above does it');
-  if (o.pendingConfirm) can.push('act with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
+  if (o.pendingConfirm) can.push('act (or profile do yes) with confirm_id: only if their message says yes to what you asked to confirm in your last reply');
   const last = [...o.changes].reverse().find((x) => x.kind);
   if (last) can.push(`undo_last_change: put back "${last.what}"`);
   if (o.pendingProposal) can.push('run_search: only if their message says yes to the search you proposed in your last reply');
@@ -415,12 +428,23 @@ export function cleanPage(p: any): Page | null {
 const planFlights = (p: any) => (Array.isArray(p.flights) ? p.flights : p.flight ? [p.flight] : []).filter(Boolean);
 const planStays = (p: any) => (Array.isArray(p.stays) ? p.stays : p.stay ? [p.stay] : []).filter(Boolean);
 
+/** CABIN-3: the result's cabin fallback, short (the asked cabin, how many came back in it, how many in economy, per leg on 2 cities). */
+function cabinFallbackFacts(fb: any) {
+  const n = (v: any) => (Number.isFinite(v) ? v : 0);
+  return clean({
+    asked_cabin: str(fb.asked_cabin, 20), found: n(fb.found), fallback: 'economy', fallback_found: n(fb.fallback_found),
+    legs: Array.isArray(fb.legs) ? fb.legs.slice(0, 3).map((l: any) => clean({ from: str(l.leg?.from, 30), to: str(l.leg?.to, 30), found: n(l.found), fallback_found: n(l.fallback_found) })) : null,
+  });
+}
+
 /** Every plan, short: the ids point into facts. */
 export function planFacts(result: any) {
   return (result?.plans || []).slice(0, 6).map((p: any) => clean({
     key: String(p.key), label: str(p.label, 40), total: fin(p.total), per_person: fin(p.per_person), delta: fin(p.delta),
     tradeoff: p.tradeoff && !p.closest ? str(p.tradeoff.line, 140) : '', // against Lowest price (roadmap #2, backlog 5)
     flight_ids: planFlights(p).map((f: any) => String(f.id)), hotel_ids: planStays(p).map((s: any) => String(s.id)),
+    // NOPLAN-1: a plan none of whose checks all pass says so, with what it misses in plain words (its caveats).
+    misses_checks: p.closest ? (Array.isArray(p.caveats) ? p.caveats : []).slice(0, 4).map((c: any) => str(c, 100)) : null,
   }));
 }
 
@@ -436,7 +460,8 @@ export function shownItems(result: any, picked: Picked) {
   const price = (o: any) => (Number.isFinite(o.total) ? o.total : Infinity);
   const passing = (o: any) => !(o.failures || []).length;
   for (const f of [...flights.values()].filter(passing).sort((a, b) => price(a) - price(b))) addF(f.id);
-  for (const s of [...hotels.values()].filter(passing).sort((a, b) => price(a) - price(b))) addH(s.id);
+  const tier = (s: any) => (tierCost(s, null) ? 1 : 0); // STAY-1: the well rated first
+  for (const s of [...hotels.values()].filter(passing).sort((a, b) => tier(a) - tier(b) || price(a) - price(b))) addH(s.id);
   return { flightIds: fIds, hotelIds: hIds, pool: { flights: flights.size, hotels: hotels.size } };
 }
 
@@ -481,7 +506,7 @@ function trimSteps(page: Page): (() => void)[] {
  * type checks on Home / Check your trip); `page` is what the traveler's page drew, checked by
  * cleanPage (its figures are the page's own). Deterministic for the same inputs; ≤ SNAP_CAP_TOKENS.
  */
-export function askSnapshot(o: { total?: BarTotal | null; starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
+export function askSnapshot(o: { profile?: string; total?: BarTotal | null; starred?: Starred[] | null; waiting?: { label: string; sub: string; start: string; end: string }[] | null; stays?: Stay[] | null; versions?: VersionsView | null; versionsLeft?: number; screen: AskScreen; today: string; searchesLeft: number; brief: any; result: any; places: any; picked: Picked; subject: { kind: string; id: string } | null; changes: Change[]; turns: Turn[]; runId: string | null; page?: Page | null; pendingProposal?: string; pendingConfirm?: string; cap?: number; tripCheck?: TripCheck | null; searching?: boolean; now?: { where: string; you_can: string[] } | null; earlier?: string }) {
   const page: Page | null = o.page ? JSON.parse(JSON.stringify(o.page)) : null;
   const cap = o.cap ?? SNAP_CAP_TOKENS;
   const turns = [...o.turns];
@@ -514,9 +539,13 @@ export function askSnapshot(o: { total?: BarTotal | null; starred?: Starred[] | 
       starred_hotels: o.starred && o.starred.length ? o.starred : null,
       // UX-4: "what's the total?" = this, the pinned bar's figure for the picks on screen (per person, what it covers, each part).
       your_total: o.total || null,
+      // PROFILE-1: their saved profile (≤ 400 characters, owner-only), facts this trip's words override.
+      profile: o.profile || null,
       run: o.runId ? (o.result?.sample ? 'sample' : 'live') : null,
       brief: briefFacts(o.brief, o.places, o.result && o.stays && o.stays.length ? o.stays : null),
       plans: o.result ? planFacts(o.result) : null,
+      // CABIN-3: the asked cabin came back short, so economy fares were searched too (counts; flights say their cabin).
+      cabin_fallback: o.result && o.result.cabin_fallback ? cabinFallbackFacts(o.result.cabin_fallback) : null,
       in_view: page && page.in_view && (page.in_view.section || page.in_view.ids.length) ? clean(page.in_view) : null,
       page: page ? page.sections : null,
       page_sections: page && page.arrangement ? page.arrangement.sections : null,

@@ -101,6 +101,8 @@ function summaryNumbers(summary) {
 export const AREA_MAX_CHARS = 60;
 /** "Stays with a story": the AI's short phrase on what makes a hotel notable ("former royal palace"). */
 export const STORY_MAX_CHARS = 50;
+/** NOPLAN-1: the closest note, one or two sentences. */
+export const CLOSEST_NOTE_MAX_CHARS = 280;
 
 export function checkLayout(raw, summary) {
   const dropped = [];
@@ -158,12 +160,20 @@ export function checkLayout(raw, summary) {
       else stories[name] = story;
     }
   }
+  // NOPLAN-1: the AI's note above closest plans; only when nothing passes (or, CABIN-3, the asked cabin came back
+  // short and economy is shown), short, and no number the summary lacks.
+  const note = typeof raw.closest_note === 'string' ? raw.closest_note.trim().replace(/\s+/g, ' ') : '';
+  let closestNote = '';
+  if (note && summary && (summary.none_pass || summary.cabin_fallback)) {
+    if (note.length > CLOSEST_NOTE_MAX_CHARS || numbersIn(note).some((n) => !allowed.has(n))) dropped.push('closest_note');
+    else closestNote = note;
+  }
   const lists = {};
   for (const name of ['plans_page', 'compare_rows', 'plan_page']) {
     lists[name] = withRequired(cleanList(raw[name], name, dropped), DEFAULTS[name], REQUIRED[name]);
   }
   return {
-    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer, stories },
+    layout: { ...lists, emphasis: cleanList(raw.emphasis, 'emphasis', dropped).slice(0, 3), why_lines: why, alternatives, caveat_lines: caveats, area_notes: area, transfer_notes: transfer, stories, ...(closestNote ? { closest_note: closestNote } : {}) },
     dropped,
   };
 }

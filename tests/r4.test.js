@@ -21,7 +21,7 @@ const flights = () => [nonstop('f1')];
 test('Root cause (T1-shaped): a stay 17 min by transit but 40 min on foot is never a "walkable" plan, and a "near" phrase no longer drops the wish', () => {
   // Before R61 a soft/guessed Walkable fell back to "30 min away by any means" and let B in.
   const guessed = curate(walkBrief({ mark: 'inferred' }), flights(), [B()]);
-  assert.equal(guessed.plans.length, 0);
+  assert.ok(guessed.closest && guessed.only_found && guessed.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   assert.ok(guessed.stays.find((s) => s.id === 'B').failures.includes('T_walkable'));
   // The keyword reader kept "near the city center" but dropped "walkable" in the same sentence.
   const b = parseTrip('From Seattle, a week in Lisbon in late february with my wife. I want a walkable hotel near the city center.', places, TODAY);
@@ -52,7 +52,7 @@ test('AC125: soft Walkable, none within 15 min on foot → plans use A (22 min w
 test('AC126: hard Walkable → no plans; rows "Allow up to a 30 min walk" then "… 30 min by transit"; the transit row shows the walk and says "Not walkable"', () => {
   const brief = walkBrief({});
   const r = curate(brief, flights(), [A(), B()]);
-  assert.equal(r.plans.length, 0);
+  assert.ok(r.closest && r.only_found && r.plans.length > 0, "NOPLAN-1: the only offers found, never no plan");
   const rows = relaxationRows(r.relaxations);
   assert.deepEqual(rows.map((x) => x.try), ['Allow up to a 30 min walk from Chiado', 'Allow stays up to 30 min by transit from Chiado']);
   assert.ok(Number(rows[0].plans) >= 1);

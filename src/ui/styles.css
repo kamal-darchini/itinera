@@ -581,7 +581,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .fvt{font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);white-space:nowrap}
 .fvap{font-size:var(--fs-micro);color:var(--ash);letter-spacing:.02em}
 .fvmid{display:flex;flex-direction:column;align-items:stretch;gap:var(--s-1);padding-top:var(--s-1)}
-.fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap}
+.fvdur{text-align:center;font-size:var(--fs-micro);color:var(--ash);white-space:nowrap;overflow:hidden;text-overflow:ellipsis /* G4: never runs under a time */}
 .fvtrack{position:relative;display:flex;align-items:center;height:var(--s-6);padding-right:var(--s-4)}
 .fvfly{height:2px;background:var(--ink);border-radius:var(--r-pill);flex-basis:0}
 .fvwait{position:relative;display:flex;align-items:center;justify-content:center;flex-basis:0;min-width:var(--s-3);height:2px;background:repeating-linear-gradient(90deg,var(--ash) 0 2px,transparent 2px 6px)}
@@ -1930,6 +1930,12 @@ body.askdock .page{margin-right:var(--ask-w)}
 .opheroslot .askin{min-height:6.5em}
 .opsum{position:sticky;top:0;z-index:6;background:var(--bg);padding:var(--s-3) 0;border-bottom:1px solid var(--mist)}
 .opsumline{margin:0;font-size:var(--fs-lead);font-weight:500;line-height:var(--lh-snug);overflow-wrap:anywhere}
+/* G2 (review 5): the traveler's sentence above the summary, and a sample's note on how it was read. */
+.opasked{margin:0 0 var(--s-2);font-size:var(--fs-ui);line-height:var(--lh-ui);color:var(--ink);overflow-wrap:anywhere}
+.opasked[hidden]{display:none}
+.opaskedq{display:block;font-style:italic}
+.opaskedl{font-style:normal;font-size:var(--fs-micro);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ash);margin-right:var(--s-2)}
+.opaskednote{display:block;margin-top:var(--s-1);font-size:var(--fs-meta);color:var(--ash)}
 .opsi{white-space:normal}
 .opsi.op-guess{box-shadow:var(--ring-strong);border-radius:var(--r-pill);padding:0 var(--s-2)}
 .opsi.op-open{color:var(--ash);font-weight:400}
@@ -2179,8 +2185,8 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opsumline{min-height:3em}
 }
 .op[data-state="searching"] #sec-plans{min-height:100vh} /* #10: while results load, the footer waits below the fold (no jump) */
-/* Arranged audit: the first flights arrive leg by leg under the progress; the footer waits a window below them from
-   the search's start (the page re-forms then), so it is never pushed down as the next leg lands (0.015 at 1520). */
+/* Arranged audit: the footer waits a window below the progress from the search's start (the page re-forms then),
+   so it is never pushed down while the search runs (COPY-2: no flight cards before the plans). */
 .op[data-state="searching"] #opSecs{min-height:100vh}
 /* ---- Kamal, round 3 (desktop; phones unchanged) ---- */
 /* (2) finished steps as one calm row each; the row opens its step again. */
@@ -2332,6 +2338,7 @@ body:not([data-op-state="empty"]) .opthsw{display:none}
 .opthb:hover,.opthb[aria-expanded="true"]{color:var(--op-btn);box-shadow:var(--ring)}
 .opthb:focus-visible{color:var(--op-btn)}
 .opthbe{font-size:var(--fs-body);line-height:1}
+.opthbl{color:var(--ash)}
 .opthbc{width:16px;height:16px;flex:none}
 .opthpop{position:absolute;right:calc(-1 * var(--s-3));top:calc(100% + var(--s-2));z-index:20;width:15rem;margin:0;padding:var(--s-2);border:0;background:var(--sheet-2);border-radius:var(--r-m);box-shadow:var(--shadow-3);animation:popin var(--dur-hover) var(--ease-out)}
 .opthpop[hidden]{display:none}
@@ -2361,11 +2368,6 @@ body:is([data-op-state="results"],[data-op-state="plan"]) .opart .opart-b.opart-
 .askturn .askprog.asklive{color:var(--ash)}
 .askturn .askprog[data-stage="head"]{margin-bottom:var(--s-2)}
 .askturn .askprog.opin{opacity:.4}
-/* The first results: the Flights step's own cards, read-only (no pointer, no choice) until the plans land. */
-.opearly .mcard.opstill{cursor:default}
-.opearly .fcard .fsel{cursor:default}
-.opearlysub{margin:var(--s-1) 0 0}
-.opearly .opearlyleg{margin-top:var(--s-5)}
 /* Home joins the strip: the steps keep one line and give way first in their picks (an ellipsis; the full pick is in
    the step's label); the short summary takes only the room that is left. */
 .opprogrow .opprog{flex:0 1 auto;min-width:0;flex-wrap:nowrap}
@@ -2474,11 +2476,11 @@ body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
 .vclosed{margin:var(--s-2) 0 0;color:var(--ash)}
 .vclosed .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer}
 .vclosed .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
-/* DISCOVER-1: ideas on the first page, on the board's own parts (tiles, then Side by side), and the quiet line under the box. */
+/* DISCOVER-1: ideas on the first page, on the board's own parts (tiles, then Side by side). */
 .opideas{margin-top:var(--s-6)}
 .dshead .dsfrom{margin:0;flex:none;color:var(--ash);white-space:nowrap}
-.dshead .ul,.ophint .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
-.dshead .ul:focus-visible,.ophint .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
+.dshead .ul{border:0;background:none;padding:0;color:var(--ink);font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+.dshead .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opideas .vtw{max-width:15rem}
 .dstile{height:6.5rem}
 .vgrid.vc1{grid-template-columns:minmax(0,1fr)}
@@ -2486,16 +2488,13 @@ body.opboard #opSecs,body.opboard #opBook,body.opboard #opProg{display:none}
 .dshd:hover{box-shadow:var(--ring)}
 .vc.dswhy{font-weight:400}
 .vc.dsgo{padding-top:var(--s-2)}
-.ophint{margin:var(--s-3) 0 0;font-size:var(--fs-ui);color:var(--ash)}
-/* DEMO-1: "Not sure where? Describe it." reads as an invitation (UI size, ink), still a plain link; a guest's samples sit quietly under the welcome. */
-.ophint .ul{color:var(--ink);text-decoration-color:var(--op-accent,var(--terra))}
+/* DEMO-1: a guest's samples sit quietly under the welcome. */
 .opsample{margin:var(--s-4) 0 0;font-size:var(--fs-meta);line-height:var(--lh-snug);color:var(--ash)}
 .opsample .ul{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px;border:0;background:none;padding:0;font:inherit;cursor:pointer}
 .opsample .ul:hover{text-decoration-color:currentColor}
 .opsample .ul:focus-visible{outline:2px solid var(--terra);outline-offset:2px}
 .opsamplec{white-space:nowrap}
 .opsamplec::before{content:"· "}
-.ophint[hidden]{display:none}
 .trow.tideas .tpick{visibility:hidden}
 
 /* ---- Arranged audit (docs/design/arranged-audit.md): the AI's arrangement, calm at every size ---- */
@@ -2598,6 +2597,15 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 @media (min-width:64em){
   .mgrid.mflights,.mgrid.mhotels,.op .mgrid.mflights,.op .mgrid.mhotels,.mcatp .mgrid.mhotels,.op .mcatp .mgrid.mhotels{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* G4 (review 5): 3 flight cards a row in up to ~960 px of grid leave ~300 px a card, too little for both times and the
+   journey ("1 h 00 m · nonstop") on one row: the times side by side, the line and its journey on a row of their own. */
+@media (min-width:64em){
+  @container mgrid (max-width:60rem){
+    .op .mgrid .fvl{column-gap:var(--s-2)}
+    .op .mgrid .fvarr{order:1}
+    .op .mgrid .fvmid{order:2;flex:1 0 100%;min-width:0;padding-bottom:var(--s-4)}
+  }
+}
 /* A narrow third (the chat docked at 1100–1280, or 1024): under ~230 px a card tightens inside rather than dropping to 2
    a row: 12 px sides, the price under the name (left), the flight's times a size smaller and its line shorter. */
 .op .mgrid{container:mgrid / inline-size}
@@ -2617,3 +2625,103 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
   .op .mgrid .fvarr{order:1}
   .op .mgrid .fvmid{order:2;flex:1 0 100%;min-width:0;padding-bottom:var(--s-4)}
 }
+
+/* HOTEL-2 (decision 116): a card's photos in one fixed frame (a strip that snaps one photo at a time), its arrows and
+   count over the photo; the tab's lead line; the facts the traveler chose; the quiet "Show on cards" control. */
+.hctrk{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.hctrk::-webkit-scrollbar{display:none}
+.hctrk > .pimg{flex:0 0 100%;min-width:100%;scroll-snap-align:start;scroll-snap-stop:always}
+.hcnav{display:none;position:absolute;top:0;left:0;right:0;aspect-ratio:16 / 9;pointer-events:none;z-index:1}
+@media (min-width:40.0625rem){.op .mhotels .hcnav{display:block}}
+.pdph{display:block}
+.pdfig{position:relative}
+.pdfig .hcnav{display:block;aspect-ratio:3 / 2}
+.hcbtn{pointer-events:auto;position:absolute;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:var(--chip);color:var(--chip-ink);font-size:var(--fs-title);line-height:1;cursor:pointer;clip-path:circle(0);transition:clip-path var(--dur-hover) var(--ease);filter:drop-shadow(0 0 .5px var(--chip-edge)) drop-shadow(0 1px 2px var(--chip-shade))}
+.hcprev{left:var(--s-2)}
+.hcnext{right:var(--s-2)}
+.hcard:hover .hcbtn,.pdfig:hover .hcbtn,.hcnav:focus-within .hcbtn,.hcbtn:focus-visible{clip-path:circle(50%)}
+.hcbtn:disabled{visibility:hidden}
+.hccount{position:absolute;right:var(--s-2);bottom:var(--s-2);padding:0 var(--s-2);border-radius:var(--r-pill);background:var(--chip);color:var(--chip-ink);font-size:var(--fs-micro);line-height:1.6;filter:drop-shadow(0 0 .5px var(--chip-edge))}
+@media (hover:none){.hcbtn{clip-path:none}}
+/* COUNT-1: a card with more than one photo says so at once: one dot per photo (≤ 5) at the bottom centre, always shown,
+   on a soft dark scrim (photos are not themed, so the scrim and dots read on any of them); the one on screen filled.
+   Drawn over the photo's fixed frame, so nothing moves. Each dot is a 16 × 22 px target around a 6 px mark. */
+.hcdots{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:center;align-items:flex-end;padding:var(--s-5) 0 0;background:linear-gradient(to top,var(--chip-shade),transparent);pointer-events:none}
+.hcdot{pointer-events:auto;position:relative;width:16px;height:22px;margin:0;padding:0;border:0;background:none;cursor:pointer}
+.hcdot::before{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;transform:translate(-50%,-50%);border-radius:var(--r-pill);background:color-mix(in srgb,var(--chip) 55%,transparent);filter:drop-shadow(0 0 .5px var(--chip-edge));transition:background var(--dur-hover) var(--ease),transform var(--dur-hover) var(--ease)}
+.hcdot[aria-current="true"]::before{background:var(--chip);transform:translate(-50%,-50%) scale(1.15)}
+.hcdot:focus-visible{outline:2px solid var(--terra);outline-offset:-2px;border-radius:var(--r-pill)}
+.hcdots ~ .hccount{display:none}
+.hlead{min-height:1.45em}
+.hlead .strong{font-weight:600}
+.hfmiss > span:last-child{color:var(--ash)}
+.hctl{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-3) 0 0}
+.hctl .hmseg{margin:0}
+.hcf{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.hcfbtn{font-size:var(--fs-meta)}
+.hcfp{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);margin:var(--s-2) 0 0;padding:var(--s-3) var(--s-4);border:1px solid var(--mist);border-radius:var(--r-m);font-size:var(--fs-meta)}
+.hcfp legend{flex-basis:100%;padding:0 var(--s-1)}
+.hcfo{display:inline-flex;align-items:center;gap:var(--s-1)}
+.hcfo label{display:inline-flex;align-items:center;gap:var(--s-1);cursor:pointer}
+.hcfsel{font:inherit;padding:0 var(--s-1);border-radius:var(--r-s)}
+
+/* PROFILE-1: "What Itinera knows about you": one calm page, quiet sections, one line per field */
+.static.profile{max-width:880px}
+.profile .lede{font-size:var(--fs-lead);color:var(--ink);margin-top:var(--s-3)}
+.pfnote{color:var(--ink)}
+.pfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:0 var(--s-7);margin-top:var(--s-5)}
+.pfgrp h4{margin:var(--s-6) 0 var(--s-2)}
+.pfgrp dl{margin:0;border-top:1px solid var(--line-strong)}
+.pfrow{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;gap:var(--s-2) var(--s-4);padding:var(--s-3) 0;border-bottom:1px solid var(--mist);align-items:baseline}
+.pfrow dt{color:var(--ash);font-size:var(--fs-meta)}
+.pfrow dd{margin:0;font-size:var(--fs-ui);display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s-1) var(--s-3)}
+.pfval{color:var(--ink)}
+.pfsrc,.pfnone{color:var(--ash);font-size:var(--fs-meta)}
+.pfacts{margin-left:auto;display:inline-flex;gap:var(--s-3);font-size:var(--fs-meta)}
+.pffgt{color:var(--ash);transition:color var(--dur-hover) var(--ease)}
+.pfrow:hover .pffgt,.pffgt:focus-visible{color:var(--ink)}
+.pfedit{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin-top:var(--s-2)}
+.pfopt{display:inline-flex;align-items:center;gap:var(--s-1);padding:var(--s-1) var(--s-3);border-radius:var(--r-pill);box-shadow:var(--ring);cursor:pointer;font-size:var(--fs-meta)}
+.pfopt:has(input:checked){box-shadow:var(--ring-ink)}
+.pfin{font:inherit;padding:var(--s-2) var(--s-3);border-radius:var(--r-s);box-shadow:var(--ring);background:var(--sheet);color:var(--ink);min-width:0;flex:1 1 200px}
+.pfnum1{flex:0 0 auto;width:var(--s-8)}
+.pflbl{display:inline-flex;align-items:center;gap:var(--s-2);font-size:var(--fs-meta);color:var(--ash);flex:1 1 220px}
+.pfbtns{flex-basis:100%;display:flex;gap:var(--s-2);margin-top:var(--s-1)}
+.pforder,.pfq{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.pfrank{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1) var(--s-3);border-radius:var(--r-pill);box-shadow:var(--ring);font-size:var(--fs-meta)}
+.pfrank.on{box-shadow:var(--ring-ink)}
+.pfnum{display:inline-grid;place-items:center;min-width:var(--s-4);height:var(--s-4);border-radius:var(--r-pill);background:var(--ink);color:var(--sheet);font-size:var(--fs-meta);font-variant-numeric:tabular-nums}
+.pfnum:empty{background:transparent;min-width:0}
+.pfqend{display:inline-flex;gap:var(--s-3);align-items:center;margin-left:var(--s-2)}
+.pffoot{display:flex;flex-wrap:wrap;gap:var(--s-3) var(--s-5);align-items:center;margin-top:var(--s-6);font-size:var(--fs-ui)}
+.pfask{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}
+.pfask p{margin:0;color:var(--ink);flex-basis:100%}
+.static .pfpriv{margin-top:var(--s-4);font-size:var(--fs-meta)}
+.mrankfor{margin:0 0 var(--s-2)}
+
+/* PROFILE-2: a quiet "Preferences" link at the right of the header on every page (the look switch, on the start
+   page, sits after it); 44 px target, ash, ink on hover, focus and when it is the page on screen. */
+.opsite .opprefs{margin-left:auto;display:inline-flex;align-items:center;min-height:44px;font-size:var(--fs-ui);color:var(--ash);text-decoration:none;transition:color var(--dur-hover) var(--ease)}
+.opsite .opprefs:hover,.opsite .opprefs:focus-visible,.opsite .opprefs[aria-current="page"]{color:var(--ink)}
+.opsite .opprefs:focus-visible{outline:2px solid var(--terra);outline-offset:2px;border-radius:var(--r-s)}
+.site:has(.opprefs){justify-content:flex-start}
+.opsite .opprefs ~ .opthsw{margin-left:var(--s-6)}
+@media print{.opprefs{display:none!important}}
+/* On Your trips, How we pick, About and Your preferences the docked chat stays beside the page: the header keeps
+   clear of it too, so the link is never under the chat. */
+@media (min-width:68.75em){body[data-op-state="page"]:has(.askp.opdocked) .opsite{max-width:none;margin:0;padding-right:calc(var(--ask-w) + var(--gutter))}}
+
+/* PROFILE-2: the first-time questions as one calm dialog: one question a step, "1 of 3", Skip and Next/Done. */
+.pfdlg{width:min(520px,calc(100vw - 32px))}
+.pfdin{padding:var(--s-6);display:flex;flex-direction:column;gap:var(--s-4)}
+.pfdhead{display:flex;justify-content:space-between;align-items:center;gap:var(--s-4)}
+.pfdstep{margin:0;font-size:var(--fs-meta);color:var(--ash);font-variant-numeric:tabular-nums}
+.pfdclose{font-size:var(--fs-ui);min-height:44px;display:inline-flex;align-items:center}
+.pfdtitle{margin:0;font-size:var(--fs-h3);font-weight:500;letter-spacing:-.01em}
+.pfdlede{margin:calc(-1 * var(--s-2)) 0 0;color:var(--ash)}
+.pfdq{margin:0;padding:0;border:0;min-width:0}
+.pfdqt{padding:0;margin:0 0 var(--s-3);font-size:var(--fs-body);color:var(--ink)}
+.pfdorder,.pfdyes{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.pfdbtns{display:flex;justify-content:flex-end;align-items:center;gap:var(--s-5)}
+.pfdbtns .ul{min-height:44px;display:inline-flex;align-items:center}
+.pfdfoot{margin:0;color:var(--ash)}

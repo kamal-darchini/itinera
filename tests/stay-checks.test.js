@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeBrief, rawStay, nonstop, curate, config } from './helpers.js';
-import { howWePicked, bathroomText } from '../src/curation/present.js';
+import { howWePicked, bathroomText, bathroomNote } from '../src/curation/present.js';
 
 const fails = (result, id) => result.stays.find((s) => s.id === id).failures;
 
@@ -21,14 +21,13 @@ test('AC11: a stay 40 min by transit is excluded; with Walkable to the old town 
   assert.deepEqual(fails(r2, 'near'), []);
 });
 
-test('AC12: of 7.9/10 (500), 9.1/10 (12) and 4.2/5 (300), only the 4.2/5 stay can appear (S2)', () => {
+test('AC12, STAY-1: 7.9/10 (500), 9.1/10 (12) and 4.2/5 (300) all appear; the plan uses the 4.2/5 stay', () => {
   const a = rawStay('a', { review: { score: 7.9, scale: 10, count: 500 } });
   const b = rawStay('b', { review: { score: 9.1, scale: 10, count: 12 } });
   const c = rawStay('c', { review: { score: 4.2, scale: 5, count: 300 } });
   const r = curate(makeBrief(), [nonstop('f')], [a, b, c]);
-  assert.ok(fails(r, 'a').includes('S2'));
-  assert.ok(fails(r, 'b').includes('S2'));
-  assert.deepEqual(fails(r, 'c'), []);
+  assert.deepEqual(['a', 'b', 'c'].map((x) => [fails(r, x), r.stays.find((s) => s.id === x).rating_tier]), [[[], 3], [[], 2], [[], 4]]);
+  assert.equal(r.plans[0].stay.id, 'c');
   assert.equal(r.stays.find((s) => s.id === 'c').review.score10, 8.4);
 });
 
@@ -69,15 +68,17 @@ test('Stay toggles: free cancellation only, separate beds and must-haves each ad
   assert.deepEqual(fails(r, 's'), ['T_free_cancel', 'T_no:separate_beds', 'T_no:pets']);
 });
 
-test('AC33: with no bathroom data, a hotel and an aparthotel can appear (assumed private); a hostel and a guesthouse are dropped under S4', () => {
+test('AC33: with no bathroom data, a hotel and an aparthotel can appear (assumed private); STAY-1: a hostel, a guesthouse and an unknown type are shown, say so and rank low', () => {
   const noBath = (id, type) => rawStay(id, { type, room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double', bathroom: undefined } });
   const stays = [noBath('hotel', 'Hotel'), noBath('apart', 'Apart-hotel'), noBath('hostel', 'Hostel'), noBath('guest', 'Guest house'), noBath('unknown', undefined)];
   const r = curate(makeBrief(), [nonstop('f')], stays);
   assert.deepEqual(fails(r, 'hotel'), []);
   assert.deepEqual(fails(r, 'apart'), []);
-  assert.deepEqual(fails(r, 'hostel'), ['S4']);
-  assert.deepEqual(fails(r, 'guest'), ['S4']);
-  assert.deepEqual(fails(r, 'unknown'), ['S4']);
+  for (const x of ['hostel', 'guest', 'unknown']) {
+    const s = r.stays.find((y) => y.id === x);
+    assert.deepEqual([fails(r, x), s.rating_tier, bathroomText(s), bathroomNote(s)], [[], 0, 'bathroom not stated', 'Bathroom not stated'], x);
+  }
+  assert.ok(r.plans.every((p) => ['hotel', 'apart'].includes(p.stay.id)), 'never pre-picked while a hotel fits');
   const byId = Object.fromEntries(r.stays.map((s) => [s.id, s]));
   assert.deepEqual([byId.hotel.bathroom_assumed, byId.apart.bathroom_assumed, byId.hostel.bathroom_assumed], [true, true, false]);
   assert.equal(r.bathroom_assumed, 2);
@@ -96,6 +97,6 @@ test('AC33: a stated bathroom always wins (shared hotel dropped, private guestho
   strict.stay_checks.S4_assume_private_for_types = [];
   const hotel = rawStay('h', { type: 'Hotel', room: { type: 'Double', rooms: 1, sleeps: 2, beds: '1 double' } });
   const r2 = curate(makeBrief(), [nonstop('f')], [hotel], { config: strict });
-  assert.deepEqual(fails(r2, 'h'), ['S4']);
+  assert.deepEqual([fails(r2, 'h'), r2.stays[0].bathroom_assumed], [[], false]);
   assert.equal(config.stay_checks.S4_assume_private_for_types.join(), 'hotel,aparthotel');
 });

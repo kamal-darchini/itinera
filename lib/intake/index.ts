@@ -44,6 +44,20 @@ export function unknownCityNames(r: any, places: any): string[] {
   return [...new Set(out)];
 }
 
+/** NOAIR-1: the trip's places learned before the lookup said whether they have an airport of their own (looked up once more). */
+export function staleDestinations(r: any, places: any): string[] {
+  const out: string[] = [];
+  const add = (v: unknown) => {
+    const k = typeof v === 'string' && v.trim() ? knownCity(places, v) : null;
+    const c = k ? places.cities[k] : null;
+    if (c && c.learned && c.own_airport === undefined) out.push(c.name);
+  };
+  if (!r || typeof r !== 'object') return out;
+  add(r.destination?.city);
+  if (r.multi_city && Array.isArray(r.multi_city.cities)) for (const c of r.multi_city.cities) add(c && c.city);
+  return [...new Set(out)];
+}
+
 /** Put a looked-up city back where the model named it, and out of other_places. */
 export function placeLearned(r: any, keys: Record<string, string>): any {
   const k = (v: unknown) => (typeof v === 'string' ? keys[v.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()] : undefined);
@@ -573,8 +587,10 @@ export async function readTrip(text: string, today: string, deps: { settings: Se
       }
     }
   }
-  if (unknown.length && deps.data) {
-    const l = await learnCities(unknown, { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
+  // (A resort trip's decision already names the airport its flights use: nothing to look up again.)
+  const stale = deps.data && !(d && d.intent === 'resort' && d.gateway) ? staleDestinations(reading, deps.places).filter((n) => !unknown.includes(n)) : [];
+  if ((unknown.length || stale.length) && deps.data) {
+    const l = await learnCities([...unknown, ...stale], { settings: deps.settings, budget: deps.budget, fetch: deps.fetch, store: deps.store, data: deps.data });
     usd += l.usd;
     asks = { ...asks, ...l.asks };
     if (Object.keys(l.keys).length) reading = placeLearned(reading, l.keys);

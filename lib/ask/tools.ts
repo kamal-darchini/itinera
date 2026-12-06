@@ -27,7 +27,8 @@ import { resolveStayArea } from '../stay-area.ts';
 import { CARD_FACT_KEYS, CARD_FACTS_MAX, CARD_FACT_NAMES, cleanFactKeys, cleanFactPlace } from '../../src/curation/card-facts.js';
 import { readStayStyle, styleArea } from '../stay-style.ts';
 import { STYLE_KINDS, styleWant, styleChipText } from '../../src/curation/style.js';
-import { findArea, stayAreaText } from '../../src/curation/prefs.js';
+import { findArea, stayAreaText, gatewayOf } from '../../src/curation/prefs.js';
+import { findAirport, airportChoice, placeAirportsOf } from '../../src/curation/airport.js';
 import type { Settings } from '../settings.ts';
 import type { Budget } from '../cost.ts';
 import type { Store } from '../store/types.ts';
@@ -723,6 +724,14 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     }
     // The stay areas the AI read for that kind (checked like any area); an area they named themselves stays.
     if (input.style_area && (!b.prefs?.area || b.prefs.area.ai)) { const was = stayAreaText(b.prefs?.area); apply('pref:area', input.style_area); if (input.style_gateway) apply('gateway', input.style_gateway); const at = stayAreaText(b.prefs?.area); if (at && at !== was) chips.push(`Along ${at}`); }
+    // NOAIR-1: the airport the flights go to for a place with none of its own (found by proposeChange, checked again here).
+    if (input.flight_airport && typeof input.flight_airport === 'object') {
+      const before = gatewayOf(b, places);
+      const next = setBriefField(b, 'flight_airport', input.flight_airport, places);
+      const g = gatewayOf(next, places);
+      if (!g) throw new Error('That airport can\'t be used for this place. Ask which airport they mean.');
+      if (!before || before.airport !== g.airport) { chips.push(`Flights to ${before ? `${before.city} (${before.airport})` : 'the closest airport'} → ${g.city} (${g.airport})`); b = next; ops.push({ field: 'flight_airport', value: g }); }
+    }
     if (typeof input.seats === 'string' && (ASK_SEATS as readonly string[]).includes(input.seats) && input.seats !== 'unchanged') {
       const was = b.prefs?.seats?.value || null;
       if (was !== input.seats) { chips.push(`Seats: ${was === 'choose' ? 'choose them' : was === 'any' ? 'any seat' : 'not said'} → ${input.seats === 'choose' ? 'choose them' : 'any seat'}`); apply('pref:seats', input.seats); }
@@ -911,6 +920,24 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
       const area = r.style && styleArea(r.style, c.data.places, to);
       if (area) input = { ...input, style_area: area, style_gateway: r.style!.gateway || null }; // RESORT-2: the region (hotels) and its airport (flights), one decision
     }
+  }
+  // NOAIR-1: an airport named for a place with none of its own: one the AI offered, one we know within reach, or a place
+  // looked up for it (its airport); briefOps checks it again. Another place in the same change is settled first.
+  const airWords = typeof input.flights_to_airport === 'string' ? input.flights_to_airport.trim().slice(0, 60) : '';
+  if (airWords && !keyOf(input.destination_city) && !Array.isArray(c.brief.cities)) {
+    const p = placeAirportsOf(c.brief, c.data.places);
+    if (!p) return err(`${cityName(c.data.places, c.brief.destination?.value)} has its own airport, so flights already go there; nothing changed. Say so in one line.`, label);
+    let g = findAirport(c.brief, c.data.places, c.data.airports, airWords);
+    if (!g) {
+      await learnPlaces(c, [airWords]);
+      const k = cityKey(c.data.places, airWords).key;
+      const pc = k ? c.data.places.cities[k] : null;
+      const ap = pc && !pc.no_airport ? c.data.airports[pc.airport] : null;
+      if (ap) g = airportChoice(c.brief, c.data.places, { airport: pc.airport, city: ap.city, country: ap.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '' });
+    }
+    const offered = p.options.map((o: any) => `${o.city} (${o.airport})`).join(', ');
+    if (!g) return err(`"${airWords}" isn't an airport we can use for ${p.city.name} (it must be a real airport within 150 km of it); nothing changed. Say so in one line and offer ${offered}, or ask them for another.`, label);
+    input = { ...input, flight_airport: g };
   }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);
   if ('error' in r) return err(r.error, label);

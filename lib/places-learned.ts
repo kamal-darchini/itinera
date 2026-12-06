@@ -43,6 +43,11 @@ export const LEARNED_DOC = 'places_learned';
 export type LearnDeps = { settings: Settings; budget: Budget; fetch: FetchLike; store?: Store | null; data: { places: any; airports: any }; maxNew?: number };
 export type Learned = { cities: Record<string, any>; airports: Record<string, any>; entry?: Record<string, EntrySource> };
 
+/** NOAIR-1: the ways from an airport to a place with none of its own (the plan says "about 1h 15m by train"). */
+export const GROUND_MODES = ['train', 'bus', 'car', 'ferry'];
+/** NOAIR-1: at most this many other airports the traveler may pick instead. */
+export const OTHER_AIRPORTS_MAX = 2;
+
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
   properties: { name: { type: 'string' }, lat: { type: 'number' }, lng: { type: 'number' } },
@@ -52,18 +57,37 @@ export function citySchema() {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['found', 'ask', 'name', 'country', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
+    required: ['found', 'ask', 'name', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'other_airports', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
     properties: {
       found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when one commercial airport within about 150 km is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
       ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
-      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA".' },
+      own_airport: { type: 'boolean', description: 'true when the place itself has a commercial airport with scheduled flights that its visitors fly into (Istanbul, Aruba, Maui, Madeira). false when visitors fly into an airport elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
+      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA". When the place has no airport of its own: the closest practical one, judged by flights as well as distance (a bigger airport a little farther away when it clearly has more flights).' },
       airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
       airport_lat: { type: 'number' },
       airport_lng: { type: 'number' },
+      ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the usual time in minutes from that airport to the place by the usual way visitors go (ground_mode), door to door. 0 when own_airport is true.' },
+      ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
+      other_airports: {
+        type: 'array', description: `Only when own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. [] when own_airport is true.`,
+        items: {
+          type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode'],
+          properties: {
+            airport: { type: 'string', description: 'Its IATA code.' },
+            city: { type: 'string', description: 'What travelers call where it is: "Genoa".' },
+            country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of its country.' },
+            tz: { type: 'string', description: 'Its IANA time zone.' },
+            lat: { type: 'number' },
+            lng: { type: 'number' },
+            minutes: { type: 'integer', description: 'The usual minutes from it to the place, door to door.' },
+            mode: { type: 'string', enum: GROUND_MODES },
+          },
+        },
+      },
       center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet"; for an island or an area, the town or beach most visitors stay near, e.g. "Palm Beach" in Aruba.' },
       center_lat: { type: 'number' },
       center_lng: { type: 'number' },
@@ -154,7 +178,38 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   };
   const apCity = typeof raw.airport_city === 'string' && raw.airport_city.trim() && raw.airport_city.length <= 60 && !/[<>{}]/.test(raw.airport_city) ? raw.airport_city.trim() : name;
   const airport = { city: apCity, country: raw.country, tz: raw.airport_tz, lat: round4(raw.airport_lat), lng: round4(raw.airport_lng) };
+  // NOAIR-1: a place with no airport of its own keeps the AI's closest practical airport (the one above), its ground
+  // time, and up to 2 others, each checked like any airport and within reach of the place. A reply that doesn't say
+  // (an older template) is read as a place with its own airport: nothing is asked, as before.
+  city.own_airport = raw.own_airport !== false;
+  if (!city.own_airport) {
+    const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country, city)).filter(Boolean)
+      .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i).slice(0, OTHER_AIRPORTS_MAX);
+    city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
+  }
   return { key, city, airport };
+}
+
+/** NOAIR-1: the AI's ground time, checked: whole minutes (5 min to 10 h) and a known way; else none said. */
+function ground(minutes: unknown, mode: unknown): { minutes: number; mode: string } {
+  const m = typeof minutes === 'number' && Number.isInteger(minutes) && minutes >= 5 && minutes <= 600 ? minutes : 0;
+  return { minutes: m, mode: m && typeof mode === 'string' && GROUND_MODES.includes(mode) ? mode : '' };
+}
+
+/** NOAIR-1: another airport the AI named for a place with none: real codes, a real zone, within 150 km of the place. */
+function checkOtherAirport(o: any, country: string, city: any): any | null {
+  if (!o || typeof o !== 'object' || typeof o.airport !== 'string' || !/^[A-Z]{3}$/.test(o.airport) || !validTz(o.tz) || !inRange(o.lat, o.lng)) return null;
+  const name = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim() : '';
+  if (!name || name.length > 60 || /[<>{}]/.test(name)) return null;
+  if (km(o.lat, o.lng, city.anchor_lat, city.anchor_lng) > 150) return null;
+  return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode) };
+}
+
+/** NOAIR-1: the airports a place with none of its own offers, in the shape of fixtures/airports.json (to merge). */
+export function placeAirports(city: any): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const o of (city && city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : [])) out[o.airport] = { city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng };
+  return out;
 }
 
 // ---- Kept cities ------------------------------------------------------------------
@@ -181,6 +236,7 @@ export function learnedIn(data: { places: any; airports: any }): Learned {
     if (!c.learned) continue;
     cities[k] = c;
     if (data.airports[c.airport]) airports[c.airport] = data.airports[c.airport];
+    for (const code of Object.keys(placeAirports(c))) if (data.airports[code]) airports[code] = data.airports[code]; // NOAIR-1
   }
   return { cities, airports, entry: { ...(data.places.entry_sources || {}) } };
 }
@@ -344,7 +400,9 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
   let looked = 0;
   for (const name of todo) {
     const known = knownCity(deps.data.places, name);
-    if (known) { keys[lower(name)] = known; continue; }
+    // NOAIR-1: a place learned before we asked whether it has an airport of its own is looked up once more (its key stays).
+    const stale = known && deps.data.places.cities[known].learned && deps.data.places.cities[known].own_airport === undefined;
+    if (known && !(stale && s.searchEnabled && s.keys.anthropic && looked < (deps.maxNew ?? MAX_NEW_CITIES))) { keys[lower(name)] = known; continue; }
     if (!s.searchEnabled || !s.keys.anthropic || looked >= (deps.maxNew ?? MAX_NEW_CITIES)) { failed.push(name); continue; }
     looked++;
     const fk = lower(name);
@@ -353,14 +411,28 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     let r: any;
     try { r = await p; } finally { inFlight.delete(fk); }
     usd += r.usd || 0;
+    if (known) {
+      // NOAIR-1 refresh: a failed look keeps the place as it was; a good one replaces it under its key (its aliases kept).
+      keys[fk] = known;
+      if (!r.ok || !deps.data.places.cities[known] || !deps.data.places.cities[known].learned) continue;
+      const was = deps.data.places.cities[known];
+      const city = { ...r.city, aliases: [...new Set([...(was.aliases || []), ...(r.city.aliases || [])])].slice(0, 10) };
+      deps.data.places.cities[known] = city;
+      const aps = { [r.city.airport]: r.airport, ...placeAirports(r.city) };
+      mergeLearned(deps.data, { cities: {}, airports: aps });
+      added.cities[known] = city;
+      for (const code of Object.keys(aps)) if (deps.data.airports[code]) added.airports[code] = deps.data.airports[code];
+      continue;
+    }
     if (!r.ok) { console.warn(`[places] "${name}" not learned: ${r.reason}`); failed.push(name); if (r.ask) asks[fk] = r.ask; continue; }
     // The model may name a city we have under another spelling ("Lisboa").
     const same = knownCity(deps.data.places, r.city.name);
     if (same) { keys[fk] = same; continue; }
-    mergeLearned(deps.data, { cities: { [r.key]: r.city }, airports: { [r.city.airport]: r.airport } });
+    mergeLearned(deps.data, { cities: { [r.key]: r.city }, airports: { [r.city.airport]: r.airport, ...placeAirports(r.city) } });
     if (deps.data.places.cities[r.key] !== r.city) { failed.push(name); continue; }
     added.cities[r.key] = r.city;
     if (deps.data.airports[r.city.airport] === r.airport) added.airports[r.city.airport] = r.airport;
+    for (const code of Object.keys(placeAirports(r.city))) if (deps.data.airports[code]) added.airports[code] = deps.data.airports[code]; // NOAIR-1
     keys[fk] = r.key;
   }
   // North-star #9: the entry page for each new country, now, so the Plan page needs no call.

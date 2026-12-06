@@ -128,11 +128,34 @@ export function checkGateway(raw, areas) {
   if (kmApart(lat, lng, main.lat, main.lng) > GATEWAY_MAX_KM) return null;
   return { airport, city, country, tz, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4 };
 }
-/** The airport a trip's flights use: its gateway on a resort-region trip (one destination), else null (the city's own). */
-export function gatewayOf(brief) {
-  const a = brief && brief.prefs && brief.prefs.area;
-  if (!brief || !brief.gateway || (Array.isArray(brief.cities) && brief.cities.length > 1) || !a || !a.ai || !a.spread) return null;
-  return checkGateway(brief.gateway, [a]);
+/**
+ * The airport a trip's flights use: its gateway on a resort-region trip (one destination), or (NOAIR-1, with `places`) the
+ * airport the traveler chose for a place with no airport of its own; else null (the city's own).
+ */
+/** @param {any} brief @param {any} [places] @returns {any} */
+export function gatewayOf(brief, places = null) {
+  if (!brief || !brief.gateway || (Array.isArray(brief.cities) && brief.cities.length > 1)) return null;
+  const a = brief.prefs && brief.prefs.area;
+  if (a && a.ai && a.spread) return checkGateway(brief.gateway, [a]);
+  return placeGateway(brief.gateway, places, brief.destination && brief.destination.value);
+}
+
+/** NOAIR-1: how the AI says the place is reached from that airport: minutes (5 min to 10 h) and a way, or nothing. */
+export function groundOf(raw) {
+  const m = raw && Number.isInteger(raw.minutes) && raw.minutes >= 5 && raw.minutes <= 600 ? raw.minutes : 0;
+  return { minutes: m, mode: m && raw && ['train', 'bus', 'car', 'ferry'].includes(raw.mode) ? raw.mode : '' };
+}
+/**
+ * NOAIR-1 (Kamal: "if a location traveler searches does not have an airport, find the closest airport, ask traveler if
+ * that airport works, but keep the hotel in the city/location the traveler requested"): the airport chosen for a place
+ * with none of its own, checked again (a real airport within reach of the place), with the AI's ground estimate.
+ * Hotels never move: they are searched around the place as always. null when anything fails.
+ */
+export function placeGateway(raw, places, key) {
+  const city = places && places.cities && key ? places.cities[key] : null;
+  if (!raw || !city || !city.no_airport || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
+  const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
+  return g ? { ...g, ...groundOf(raw), for: key } : null;
 }
 
 /** HOTEL-1: the stay area in words, as the page shows its interpretation ("Suburbs of Barcelona · 4–15 km from the centre"). */

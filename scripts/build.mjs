@@ -28,6 +28,7 @@ const MODULES = [
   'src/curation/style.js',
   'src/curation/checks.js',
   'src/curation/prefs.js',
+  'src/curation/airport.js',
   'src/curation/pick.js',
   'src/curation/options.js',
   'src/curation/present.js',

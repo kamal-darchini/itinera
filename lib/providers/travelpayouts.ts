@@ -32,7 +32,7 @@ const MAX_AGE_MIN = 48 * 60;
 
 export function travelpayoutsUrl(brief: Brief, places: any): string {
   const o = places.cities[brief.origin.value].airport;
-  const d = (gatewayOf(brief) || places.cities[brief.destination.value]).airport;
+  const d = (gatewayOf(brief, places) || places.cities[brief.destination.value]).airport;
   const q = new URLSearchParams({
     origin: o,
     destination: d,

@@ -63,7 +63,7 @@ export const CHILDREN_AS_ADULTS = true;
 /** RESORT-2: a stay region's flights go to its gateway airport (the closest to it); every other trip to the city's own code. */
 function destinationCode(brief: Brief, places: any): string {
   const city = places.cities[brief.destination.value];
-  const gate = gatewayOf(brief);
+  const gate = gatewayOf(brief, places);
   return gate && gate.airport !== city.airport ? gate.airport : ignavCode(city);
 }
 

@@ -145,7 +145,7 @@ export async function findNearbyDates(brief: any, result: any, d: { source: Mont
   const baseline = baselineFare(result);
   if (baseline === null) return { nearby: null, calls: 0, reason: 'no_baseline', looked: 0 };
   const origin = d.places?.cities?.[brief.origin.value]?.airport;
-  const destination = (gatewayOf(brief) || d.places?.cities?.[brief.destination.value])?.airport;
+  const destination = (gatewayOf(brief, d.places) || d.places?.cities?.[brief.destination.value])?.airport;
   if (!origin || !destination) return { nearby: null, calls: 0, reason: 'no_airport', looked: 0 };
   const travelers = brief.travelers.adults + brief.travelers.children.length;
   let maxStops: number | undefined;

@@ -21,6 +21,7 @@ import { flightCabinLabel } from './cabin-label.js';
 import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource, hotelHint } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 import { multiParts } from './present-multi.js';
+import { placeTransfer } from './airport.js';
 
 export const HANDOFF_PRICE_NOTE = 'Prices may differ there; check the total before paying.';
 
@@ -305,7 +306,11 @@ export function lateArrival(local) {
  * One transfer: airport code + the stay + the local arrival → { line, ai, late }, or null
  * without coordinates. line: "Lisbon airport (LIS) to Graça: about 6 km in a straight line".
  */
-export function transferLine(code, s, arr, ctx) {
+/** @param {any} code @param {any} s @param {any} arr @param {any} ctx @param {string|null} [cityKey] @returns {any} */
+export function transferLine(code, s, arr, ctx, cityKey = null) {
+  // NOAIR-1: a place with no airport of its own: the airport to the place, the AI's estimate ("about 1h 15m by train").
+  const far = ctx.brief && ctx.places ? placeTransfer(ctx.brief, ctx.places, code, cityKey) : null;
+  if (far) return { line: far.line, ai: '', late: lateArrival(arr), est: far.est };
   const ap = ctx.airports && ctx.airports[code];
   const from = xferPoint(ap);
   const to = xferPoint(s);
@@ -325,7 +330,7 @@ export function transferLine(code, s, arr, ctx) {
 }
 
 /** One text: "…in a straight line; most visitors take the metro or a taxi (AI note)". */
-export const transferText = (t) => (t ? `${t.line}${t.ai ? `; ${t.ai} (AI note)` : ''}` : '');
+export const transferText = (t) => (t ? `${t.line}${t.est ? ' (AI estimate)' : ''}${t.ai ? `; ${t.ai} (AI note)` : ''}` : '');
 
 /** Each stay's transfer, in stay order (1 city: one; 2 cities: the first landing, then the hop). null where none. */
 export function planTransfers(plan, ctx) {
@@ -333,7 +338,8 @@ export function planTransfers(plan, ctx) {
     const { legs } = multiParts(plan, ctx.brief, ctx.places);
     const out = legs[0].flight && legs[0].flight.directions[0];
     const hop = legs[1].flight && legs[1].flight.directions[0];
-    return [out ? transferLine(out.to, plan.stays[0], out.arr, ctx) : null, hop ? transferLine(hop.to, plan.stays[1], hop.arr, ctx) : null];
+    const keys = Array.isArray(ctx.brief && ctx.brief.cities) ? ctx.brief.cities.map((c) => c.value) : [];
+    return [out ? transferLine(out.to, plan.stays[0], out.arr, ctx, keys[0] || null) : null, hop ? transferLine(hop.to, plan.stays[1], hop.arr, ctx, keys[1] || null) : null];
   }
   const out = plan.flight && plan.flight.directions[0];
   return [out ? transferLine(out.to, plan.stay, out.arr, ctx) : null];

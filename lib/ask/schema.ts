@@ -145,6 +145,8 @@ export function askTools(o: { onePage?: boolean } = {}) {
           hotel_nights: int('Nights at the hotel ("5 nights in Lisbon"), from the day they land; days away is nights ("5 days" = 4). -1 = no.'),
           // UX-4 (H15): another place keeps the trip's dates and nights unless their words move them too (code drops them).
           dates_asked: { type: 'boolean', description: 'With another place: true only if their words also move the dates.' },
+          // NOAIR-1: a place with no airport of its own (the trip has place_has_no_airport): the airport its flights go to.
+          flights_to_airport: str('If place_has_no_airport: the airport to fly into, code or city; a yes to the one offered = it. "" = unchanged.'),
         } : {}),
       }),
     },

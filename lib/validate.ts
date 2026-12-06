@@ -64,9 +64,10 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   b.reader = b.reader === 'claude' ? 'claude' : 'keywords';
   b.anchor = b.prefs.area ? { value: b.prefs.area.name, mark: 'inferred', said: null } : { value: city.anchor || city.name, mark: MARKS.has(b.anchor?.mark) ? b.anchor.mark : 'default', said: null };
   // RESORT-2: the gateway airport belongs to a stay region on a one-destination trip, checked again; an open stay question never reaches the search.
-  const gate = gatewayOf(b);
+  const gate = gatewayOf(b, places);
   if (gate) b.gateway = gate; else delete b.gateway;
   delete b.stay_ask;
+  delete b.airport_other; // NOAIR-1: the trip check's own step, never the search's
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';

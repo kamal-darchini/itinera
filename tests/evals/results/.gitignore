@@ -1,0 +1,3 @@
+# Local eval runs. Baselines are committed on purpose (git add -f), see docs/agentic/evals.md.
+*
+!.gitignore

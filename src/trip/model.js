@@ -32,8 +32,8 @@ const TO_LEGACY = { flight: 'flight', train: 'ground', drive: 'ground', ferry: '
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
-const clone = (x) => (x === undefined ? undefined : structuredClone(x));
-const placeOf = (x) => (isObj(x) && typeof x.value === 'string' && x.value ? x.value : '');
+const copyOf = (x) => (x === undefined ? undefined : structuredClone(x));
+const fieldPlace = (x) => (isObj(x) && typeof x.value === 'string' && x.value ? x.value : '');
 const nightsOf = (n) => (Number.isInteger(n) && n >= 0 ? n : -1);
 const isStay = (s) => s && s.kind === 'stay';
 const isMove = (s) => s && s.kind === 'move';
@@ -70,7 +70,7 @@ function groundAt(stay) {
  * An overnight landing moving a check-in is the search's business (cityWindows), not this.
  */
 export function deriveTrip(trip, places = null) {
-  const t = clone(trip);
+  const t = copyOf(trip);
   const stays = staysOf(t);
   const stops = [];
   if (t.start) stops.push({ place: t.start.place, point: t.start, stay: null });
@@ -124,14 +124,14 @@ export function buildTrip(shape, base = {}, places = null) {
   const segments = stops.map((s, i) => {
     const stay = { id: s.id || `s${i + 1}`, kind: 'stay', place: s.place || '', nights: nightsOf(s.nights), book: s.stay === 'own' || s.book === 'own' ? 'own' : 'search', mark: s.mark || 'read' };
     if (s.ambiguous !== undefined) stay.ambiguous = s.ambiguous;
-    if (s.anchor) stay.anchor = clone(s.anchor);
-    if (s.area) stay.area = clone(s.area);
-    if (s.style) stay.style = clone(s.style);
-    if (s.gateway) stay.gateway = clone(s.gateway);
+    if (s.anchor) stay.anchor = copyOf(s.anchor);
+    if (s.area) stay.area = copyOf(s.area);
+    if (s.style) stay.style = copyOf(s.style);
+    if (s.gateway) stay.gateway = copyOf(s.gateway);
     if (s.airport) stay.airport = s.airport;
     const by = s.arrive_by && s.arrive_by !== 'none' ? s.arrive_by : '';
     stay.arrive = isObj(s.arrive) ? arrival(s.arrive.mode, s.arrive.mark, s.arrive.said) : arrival(by, by ? 'read' : 'default', s.said ?? null);
-    stay.overrides = isObj(s.overrides) ? clone(s.overrides) : {};
+    stay.overrides = isObj(s.overrides) ? copyOf(s.overrides) : {};
     return stay;
   });
   const endBy = shape.end_by && shape.end_by !== 'none' ? shape.end_by : '';
@@ -139,12 +139,12 @@ export function buildTrip(shape, base = {}, places = null) {
     v: TRIP_VERSION, start, end,
     end_by: isObj(shape.end_by) ? arrival(shape.end_by.mode, shape.end_by.mark, shape.end_by.said) : arrival(endBy, endBy ? 'read' : 'default'),
     segments,
-    dates: clone(base.dates) || { start: '', end: '', nights: -1, mark: 'default' },
-    travelers: clone(base.travelers) || { adults: 1, children: [] },
-    budget: clone(base.budget) || { amount: null, mark: 'default' },
-    cabin: clone(base.cabin) || { value: 'economy', mark: 'default' },
-    toggles: clone(base.toggles) || {},
-    prefs: clone(base.prefs) || {},
+    dates: copyOf(base.dates) || { start: '', end: '', nights: -1, mark: 'default' },
+    travelers: copyOf(base.travelers) || { adults: 1, children: [] },
+    budget: copyOf(base.budget) || { amount: null, mark: 'default' },
+    cabin: copyOf(base.cabin) || { value: 'economy', mark: 'default' },
+    toggles: copyOf(base.toggles) || {},
+    prefs: copyOf(base.prefs) || {},
     wishes: Array.isArray(base.wishes) ? [...base.wishes] : [],
     notes: Array.isArray(base.notes) ? [...base.notes] : [],
   };
@@ -162,14 +162,14 @@ export function buildTrip(shape, base = {}, places = null) {
  */
 export function toTrip(brief, places = null) {
   const b = isObj(brief) ? brief : {};
-  const origin = placeOf(b.origin);
-  const dest = placeOf(b.destination);
+  const origin = fieldPlace(b.origin);
+  const dest = fieldPlace(b.destination);
   const two = Array.isArray(b.cities) && b.cities.length >= 2;
   const d = isObj(b.dates) ? b.dates : {};
   const tripNights = Number.isInteger(d.nights) && d.nights >= 0 ? d.nights
     : ISO.test(d.start) && ISO.test(d.end) ? Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000) : -1;
-  const toggles = isObj(b.toggles) ? clone(b.toggles) : {};
-  const prefs = isObj(b.prefs) ? clone(b.prefs) : {};
+  const toggles = isObj(b.toggles) ? copyOf(b.toggles) : {};
+  const prefs = isObj(b.prefs) ? copyOf(b.prefs) : {};
   const style = toggles.stay_style;
   const area = prefs.area;
   delete toggles.stay_style; // moved onto the Stay it belongs to
@@ -178,7 +178,7 @@ export function toTrip(brief, places = null) {
   if (two) {
     const hop = Array.isArray(b.between) && b.between[0] ? b.between[0] : null;
     stops = b.cities.map((c, i) => ({
-      place: placeOf(c), nights: c && c.nights, mark: (c && c.mark) || 'read',
+      place: fieldPlace(c), nights: c && c.nights, mark: (c && c.mark) || 'read',
       ...(c && c.anchor ? { anchor: c.anchor } : {}),
       // Today the stay area is read for the destination (= the first city); 2-city trips keep today's hotel step (no style).
       ...(i === 0 && area ? { area } : {}),
@@ -211,10 +211,10 @@ export function views(trip) {
     destination: s1 ? { value: s1.place, mark: s1.mark, ambiguous: s1.ambiguous ?? null } : null,
   };
   if (stays.length >= 2) {
-    out.cities = stays.map((s) => ({ value: s.place, nights: s.nights >= 0 ? s.nights : null, mark: s.mark, ...(s.anchor ? { anchor: clone(s.anchor) } : {}) }));
+    out.cities = stays.map((s) => ({ value: s.place, nights: s.nights >= 0 ? s.nights : null, mark: s.mark, ...(s.anchor ? { anchor: copyOf(s.anchor) } : {}) }));
     const hop = stays[1].arrive || arrival();
     out.between = [{ mode: TO_LEGACY[hop.mode] || null, mark: hop.mark, said: hop.said }];
-  } else if (s1 && s1.gateway) out.gateway = clone(s1.gateway);
+  } else if (s1 && s1.gateway) out.gateway = copyOf(s1.gateway);
   return out;
 }
 
@@ -280,7 +280,7 @@ function shiftFromNeighbour(stays, i, delta) {
  */
 export function editTrip(trip, op, places) {
   if (!isObj(trip) || !isObj(op)) return { error: 'bad edit' };
-  const t = clone(trip);
+  const t = copyOf(trip);
   const stays = staysOf(t);
   const at = (id) => stays.findIndex((s) => s.id === id);
   const set = (mode) => arrival(mode, 'set', null);
@@ -321,7 +321,7 @@ export function editTrip(trip, op, places) {
         s.nights = op.nights;
       }
       if (op.place !== undefined) { s.place = op.place; delete s.gateway; delete s.airport; delete s.area; delete s.anchor; }
-      if (op.area !== undefined) { if (op.area) s.area = clone(op.area); else delete s.area; }
+      if (op.area !== undefined) { if (op.area) s.area = copyOf(op.area); else delete s.area; }
       if (op.book !== undefined) { if (!['search', 'own'].includes(op.book)) return { error: 'bad stay booking' }; s.book = op.book; }
       s.mark = 'set';
       break;

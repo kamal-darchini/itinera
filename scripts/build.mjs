@@ -43,6 +43,9 @@ const MODULES = [
   'src/curation/layout.js',
   'src/curation/engine.js',
   'src/curation/multi.js',
+  'src/trip/model.js', // trip model P3: the one plan presenter's segment blocks
+  'src/trip/units.js',
+  'src/trip/blocks.js',
   'src/curation/minimap.js',
   'src/curation/mix.js',
   'src/curation/price-watch.js',

@@ -100,7 +100,7 @@ test('#15 (Designer audit): button words say what they do; the provider is named
   assert.doesNotMatch(app.slice(app.indexOf('function handoffHtml('), app.indexOf('function tripCalHtml(')), /NO_LINK_TEST_TEXT|test mode/);
   assert.match(app, /function link\(l\)[\s\S]{0,200}target="_blank" rel="noopener"/);
   assert.match(app, /function handoffHtml\(/);
-  assert.equal((app.match(/handoffHtml\(/g) || []).length, 3); // defined once, used on the 1-city and 2-city plan
+  assert.equal((app.match(/handoffHtml\(/g) || []).length, 4); // defined once, used on the 1-city and 2-city plan and by the one presenter (P3)
 });
 
 test('#15: a mixed pick (another flight swapped in) and a cabin flight (#73) hand off what was picked', () => {

@@ -68,7 +68,7 @@ test('Share menu: Esc closes and returns focus to Share; arrows, Home and End mo
   assert.match(m, /document\.querySelectorAll\('\.shmenu'\)\.forEach\(\(x\) => \{ if \(x !== m\) close\(x, false\); \}\)/);
   assert.match(app, /wireShare\(\);\n\s*wireShareMenu\(\);/);
   // Back to plans stays its own button.
-  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}/g) || []).length, 2);
+  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
 });
 
 test('Plan title: the date range never wraps mid-range (1 and 2 cities)', () => {

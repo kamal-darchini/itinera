@@ -51,7 +51,7 @@ test('the Plan page: calendar beside Day by day (1 and 2 cities), city names on 
 });
 
 test('Kamal round 10: a clear Back to plans button at the top of both Plan pages; it goes back in history when it came from Plans', () => {
-  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 2);
+  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
   assert.match(app, /if \(t && t\.closest\('\[data-backplans\]'\)\) \{ backToPlans\(\); return; \}/);
   // Kamal: always lands on Plans; no history.back().
   assert.doesNotMatch(app.slice(app.indexOf('function backToPlans'), app.indexOf('function backToPlans') + 900), /history\.back\(\)/);

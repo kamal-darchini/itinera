@@ -53,7 +53,7 @@ test('P4-2, P4-6, P4-9, P4-11: trip strip, 16 px phone gutter, Book title and le
   assert.match(css, /\.tripstrip\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,9\.375rem\),1fr\)\)\}/ /* 150 px at 100% text (roadmap #21) */); // decision #71: five cells
   assert.match(css, /@media \(max-width:640px\)\{\.stage\{padding:var\(--s-5\) var\(--s-4\) var\(--s-7\)\}\}/);
   assert.match(app, /<h3 class="bookh">Book in \$\{steps\} steps<\/h3>/); // Designer audit: in the drawer head, with the × Close
-  assert.equal((app.match(/\$\{bookHeadHtml\(book\.rows\.length\)\}/g) || []).length, 2);
+  assert.equal((app.match(/\$\{bookHeadHtml\(book\.rows\.length\)\}/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
   assert.match(css, /\.book th\.r,\.book td\.r\{text-align:left\}/);
   assert.match(app, /item\('data-print', 'Print or save as PDF'\)/); // Designer audit: in the Share menu
   assert.match(css, /@media print\{[\s\S]*\.rail[\s\S]*\.pbar \.btn/);

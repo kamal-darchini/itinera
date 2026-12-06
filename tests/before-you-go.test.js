@@ -131,7 +131,7 @@ test('#28 (page): the card sits under Day by day on both plan pages, can be hidd
   // PLAN-1: each part drawn on its own (planPart / planTry), in the same place.
   assert.match(app, /planParts\[id\]\)\.join\('\\n\\n        '\)\}\n        \$\{byg \? planPart\('before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
   assert.match(app, /<\/details>`\)\}\n        \$\{byg \? planPart\('multi:before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
-  assert.equal((app.match(/wireBeforeGo\(byg\)/g) || []).length, 2);
+  assert.equal((app.match(/wireBeforeGo\(byg\)/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
   assert.match(app, /try \{ return localStorage\.getItem\(BYG_KEY\) === '1'; \} catch \{ return false; \}/);
   assert.match(app, /try \{ if \(hide\) localStorage\.setItem\(BYG_KEY, '1'\); else localStorage\.removeItem\(BYG_KEY\); \} catch/);
   assert.match(app, /data-byg="hide"/);

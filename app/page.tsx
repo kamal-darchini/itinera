@@ -18,6 +18,7 @@ export default async function Page() {
   await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
   const onePage = process.env.ITINERA_ONE_PAGE === 'true';
+  const tripModel = readSettings().tripModel; // decision 122 P3: the one plan presenter (src/ui/app.js renderTripPlan)
   // DEMO-1 (#111): a guest gets the sample trips on Home and a page without the test-time lines.
   const guest = isGuest(chatUser((await headers()).get('cookie')));
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}) };
@@ -51,7 +52,7 @@ export default async function Page() {
         </footer>
       )}
       <div className="srlive" id="announce" aria-live="polite" />
-      <ClientApp data={data} sample={sources.sample} onePage={onePage} />
+      <ClientApp data={data} sample={sources.sample} onePage={onePage} tripModel={tripModel} />
     </div>
   );
 }

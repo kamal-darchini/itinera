@@ -174,6 +174,9 @@ export function composePlans(plan, input) {
  * flight_id / hotel_id map to f1 / s1; on 2 cities the plan's flights in order to the fare units, its stays to s1,
  * s2), its total and its parts. Saved trips keep their stored result; this view is derived from it, never stored.
  * null for a result that isn't one of the pipeline's shapes.
+ * @param {any} result
+ * @param {any} trip
+ * @param {any} [plan]
  */
 export function toPlanResult(result, trip, plan = null) {
   const p = plan || planUnits(trip);

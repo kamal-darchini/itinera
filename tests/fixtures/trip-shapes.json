@@ -1,0 +1,1069 @@
+{
+ "_note": "Trip model P1 (docs/specs/trip-model.md): every brief shape the app makes or keeps today. The first 7 passed validateBrief (places + places_extra, multiCity on); old_saved (before Loop 1) and half_read_two_city (a reading not yet answered) are kept or unvalidated shapes. Made with tests/helpers.js makeBrief; never production data.",
+ "places_extra": {
+  "cities": {
+   "cinque_terre": {
+    "name": "Cinque Terre",
+    "airport": "PSA",
+    "country": "IT",
+    "aliases": [
+     "cinque terre"
+    ],
+    "anchor": "Vernazza",
+    "anchor_lat": 44.135,
+    "anchor_lng": 9.6847,
+    "anchor_aliases": [],
+    "region": "Europe",
+    "areas": {
+     "monterosso": {
+      "name": "Monterosso",
+      "lat": 44.1461,
+      "lng": 9.6548
+     }
+    },
+    "learned": true,
+    "own_airport": false,
+    "no_airport": {
+     "options": [
+      {
+       "airport": "PSA",
+       "city": "Pisa",
+       "country": "IT",
+       "tz": "Europe/Rome",
+       "lat": 43.6839,
+       "lng": 10.3927,
+       "minutes": 75,
+       "mode": "train"
+      },
+      {
+       "airport": "GOA",
+       "city": "Genoa",
+       "country": "IT",
+       "tz": "Europe/Rome",
+       "lat": 44.4133,
+       "lng": 8.8375,
+       "minutes": 90,
+       "mode": "train"
+      }
+     ]
+    }
+   },
+   "nassau": {
+    "name": "Nassau",
+    "country": "BS",
+    "airport": "NAS",
+    "anchor": "Downtown Nassau",
+    "anchor_lat": 25.0781,
+    "anchor_lng": -77.3386,
+    "aliases": [
+     "nassau"
+    ],
+    "areas": {},
+    "learned": true
+   }
+  }
+ },
+ "briefs": {
+  "one_city": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-02-20",
+    "end": "2027-02-27",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": 4000,
+    "mark": "read"
+   },
+   "anchor": {
+    "value": "Alfama",
+    "mark": "inferred",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": true,
+     "mark": "read",
+     "max_walk_min": 12,
+     "said": "very walkable"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": true,
+     "mark": "read",
+     "budget": false,
+     "min_stars": 5,
+     "said": "luxury"
+    }
+   },
+   "notes": [],
+   "reader": "claude",
+   "prefs": {
+    "area": {
+     "value": "alfama",
+     "name": "Alfama",
+     "lat": 38.7116,
+     "lng": -9.13,
+     "said": "Alfama",
+     "source": "claude"
+    }
+   },
+   "wishes": [
+    "a fado night"
+   ],
+   "text": "",
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "one_city_family": {
+   "origin": {
+    "value": "boston",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "osaka",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-04-08",
+    "end": "2027-04-18",
+    "nights": 10,
+    "mark": "inferred",
+    "window": {
+     "start": "2027-04-01",
+     "end": "2027-04-30",
+     "label": "April",
+     "quote": "in April"
+    }
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [
+     9
+    ],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Namba",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": true,
+     "mark": "read",
+     "strength": "soft"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "prefs": {},
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "two_city_flight": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-03-12",
+    "end": "2027-03-19",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Chiado",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "cities": [
+    {
+     "value": "lisbon",
+     "nights": 4,
+     "mark": "read",
+     "anchor": {
+      "value": "Chiado",
+      "mark": "default"
+     }
+    },
+    {
+     "value": "paris",
+     "nights": 3,
+     "mark": "read",
+     "anchor": {
+      "value": "Le Marais",
+      "mark": "default"
+     }
+    }
+   ],
+   "between": [
+    {
+     "mode": "flight",
+     "mark": "set",
+     "said": null
+    }
+   ],
+   "prefs": {},
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "two_city_ground": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-03-12",
+    "end": "2027-03-19",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Chiado",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "cities": [
+    {
+     "value": "lisbon",
+     "nights": 4,
+     "mark": "read",
+     "anchor": {
+      "value": "Chiado",
+      "mark": "default"
+     }
+    },
+    {
+     "value": "porto",
+     "nights": 3,
+     "mark": "inferred",
+     "anchor": {
+      "value": "Ribeira",
+      "mark": "default"
+     }
+    }
+   ],
+   "between": [
+    {
+     "mode": "ground",
+     "mark": "read",
+     "said": "by train"
+    }
+   ],
+   "prefs": {},
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "two_city_self": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-03-12",
+    "end": "2027-03-17",
+    "nights": 5,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Chiado",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "cities": [
+    {
+     "value": "lisbon",
+     "nights": 2,
+     "mark": "read",
+     "anchor": {
+      "value": "Chiado",
+      "mark": "default"
+     }
+    },
+    {
+     "value": "porto",
+     "nights": 3,
+     "mark": "read",
+     "anchor": {
+      "value": "Ribeira",
+      "mark": "default"
+     }
+    }
+   ],
+   "between": [
+    {
+     "mode": "self",
+     "mark": "set",
+     "said": "we drive ourselves"
+    }
+   ],
+   "prefs": {},
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "resort_gateway": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "nassau",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-02-20",
+    "end": "2027-02-27",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Cable Beach",
+    "mark": "inferred",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "stay_style": {
+     "on": true,
+     "kind": "beach_resort",
+     "strength": "hard",
+     "mark": "read",
+     "said": "a resort on the beach"
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "prefs": {
+    "area": {
+     "value": "ai",
+     "name": "Cable Beach",
+     "lat": 25.0735,
+     "lng": -77.4083,
+     "radius_km": 3,
+     "avoid_core_km": 0,
+     "said": "on the beach",
+     "source": "claude",
+     "ai": true,
+     "spread": true,
+     "more": [
+      {
+       "name": "Paradise Island",
+       "lat": 25.0849,
+       "lng": -77.3195,
+       "radius_km": 3
+      }
+     ]
+    }
+   },
+   "gateway": {
+    "airport": "NAS",
+    "city": "Nassau",
+    "country": "BS",
+    "tz": "America/Nassau",
+    "lat": 25.039,
+    "lng": -77.4662
+   },
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "no_airport": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "cinque_terre",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-03-03",
+    "end": "2027-03-10",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Vernazza",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    },
+    "hotel_class": {
+     "on": false,
+     "mark": "default",
+     "min_stars": 4,
+     "budget": false
+    }
+   },
+   "notes": [],
+   "gateway": {
+    "airport": "PSA",
+    "city": "Pisa",
+    "country": "IT",
+    "tz": "Europe/Rome",
+    "lat": 43.6839,
+    "lng": 10.3927,
+    "minutes": 75,
+    "mode": "train",
+    "for": "cinque_terre"
+   },
+   "prefs": {},
+   "reader": "keywords",
+   "text": "",
+   "wishes": [],
+   "bags": {
+    "value": "Carry-on + checked bag each",
+    "mark": "default"
+   },
+   "questions": [],
+   "unsupported": null
+  },
+  "old_saved": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "2027-02-20",
+    "end": "2027-02-27",
+    "nights": 7,
+    "mark": "read"
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": 4000,
+    "mark": "read"
+   },
+   "anchor": {
+    "value": "Chiado",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": true,
+     "mark": "read",
+     "max_walk_min": 12,
+     "said": "very walkable"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    }
+   },
+   "notes": []
+  },
+  "half_read_two_city": {
+   "origin": {
+    "value": "seattle",
+    "mark": "read"
+   },
+   "destination": {
+    "value": "lisbon",
+    "mark": "read",
+    "ambiguous": null
+   },
+   "extra_destinations": [],
+   "dates": {
+    "start": "",
+    "end": "",
+    "nights": null,
+    "mark": "default",
+    "window": {
+     "start": "2027-05-01",
+     "end": "2027-05-31",
+     "label": "May",
+     "quote": "in May"
+    }
+   },
+   "travelers": {
+    "adults": 2,
+    "children": [],
+    "mark": "read",
+    "ages_missing": false
+   },
+   "budget": {
+    "amount": null,
+    "mark": "default"
+   },
+   "anchor": {
+    "value": "Chiado",
+    "mark": "default",
+    "said": null
+   },
+   "cabin": {
+    "value": "economy",
+    "mark": "default"
+   },
+   "toggles": {
+    "nonstop_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "no_overnight": {
+     "on": false,
+     "mark": "default"
+    },
+    "depart_after": {
+     "on": false,
+     "mark": "default",
+     "value": "09:00"
+    },
+    "arrive_before": {
+     "on": false,
+     "mark": "default",
+     "value": "21:00"
+    },
+    "checked_bags": {
+     "on": false,
+     "mark": "default"
+    },
+    "walkable": {
+     "on": false,
+     "mark": "default"
+    },
+    "free_cancellation_only": {
+     "on": false,
+     "mark": "default"
+    },
+    "separate_beds": {
+     "on": false,
+     "mark": "default"
+    },
+    "must_haves": {
+     "on": false,
+     "mark": "default",
+     "items": []
+    }
+   },
+   "notes": [],
+   "cities": [
+    {
+     "value": "lisbon",
+     "nights": null,
+     "mark": "read"
+    },
+    {
+     "value": "porto",
+     "nights": null,
+     "mark": "read"
+    }
+   ],
+   "between": [
+    {
+     "mode": "flight",
+     "mark": "default",
+     "said": null
+    }
+   ]
+  }
+ }
+}

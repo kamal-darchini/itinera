@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const deps = await serverDeps();
-  const r = await readTrip(deps.store, id);
+  const r = await readTrip(deps.store, id, { tripModel: deps.settings.tripModel, places: deps.data.places });
   // Roadmap #7: the page shows the rating card only while rating from the page is on.
   const body = r.status === 200 ? { ...r.body, rating_open: deps.settings.ratingOpen } : r.body;
   return Response.json(body, { status: r.status, headers: { 'cache-control': 'no-store' } });

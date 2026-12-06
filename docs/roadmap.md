@@ -1,5 +1,16 @@
 # Itinera roadmap
 
+## Now (Kamal, 2026-12-06): this list wins over everything below
+1. **Codeshare twins as one card.** The same plane sold under two airlines (same times, same flight) shows once, with both airline names; the cheaper fare is the one priced and booked.
+2. **Home example chips from the AI, not hard-coded.** The destination and origin chips on Home (today Lisbon / Mexico City / Osaka and Seattle / Denver / Boston, `src/ui/app.js`) come from the traveler's recent trips and home airport, or the AI's picks for the season; a fixed set only when neither is available.
+3. **A place with no airport.** When the place asked has no airport (e.g. Cinque Terre, Hallstatt, Banff), the AI finds the closest practical airport, says how far it is from the place, and asks the traveler if it works (Yes / another airport) before searching. Flights go to that airport; hotels stay in the place asked. Builds on RESORT-2's split (gateway airport for flights, stay region for hotels, #114).
+
+Dropped (Kamal, 2026-12-06): "Why this one?" + no-bias, "Is it doable?" + when to go, moving the chosen flight's group first, the cut-off labels (G13), the 2-city closest-plans fallback.
+
+---
+
+_Older sections below are history; most of it is built._
+
 ## Next (Kamal, 2026-11-26): the traveler's side
 Approved now: **(1) Profile: "What Itinera knows about you"**, designed first (a defined set of fields and questions per user, including what matters most to them for ranking), asked, stored, editable later, then used by ranking, Discover and the first search. Spec: docs/specs/profile.md.
 Backlog, in this order:

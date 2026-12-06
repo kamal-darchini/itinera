@@ -179,6 +179,39 @@ function lowestPrice(legs, cities, dates, mode) {
   return { flights: [p1.flight, p2.flight, f3].filter(Boolean), stays: [p1.stay, p2.stay], total: p1.total + p2.total + f3.total, parts: [p1, p2], home: f3 };
 }
 
+/**
+ * Trip model P3 (decision 122): the same Lowest price as a chain of steps, for the pipeline's composer (a beam,
+ * src/trip/units.js beamCompose). One step per stay in trip order, each option its inbound flight (or none after a hop
+ * by land) with that window's cheapest stay; then the flight home. Same shortlist, same order, so the beam's best is
+ * lowestPrice's pick.
+ */
+export function lowestChain(legs, cities, dates, mode) {
+  const shortlist = (l) => [...l.good].sort((a, b) => a.total - b.total || earlyStartMin(a) - earlyStartMin(b)).slice(0, SHORTLIST);
+  const [out, ...rest] = legs;
+  const between = mode === 'flight' ? rest[0] : null;
+  const home = rest[rest.length - 1];
+  const stayStep = (flights, city, checkOut) => {
+    const opts = [];
+    for (const f of flights) {
+      const w = legWindow(landing(f), checkOut);
+      if (w.nights < 1) continue;
+      const s = cheapestIn(city.pickFor(w));
+      if (s) opts.push({ flight: f, stay: s, total: f.total + s.total });
+    }
+    return opts;
+  };
+  const second = between ? stayStep(shortlist(between), cities[1], dates.end)
+    : [cheapestIn(cities[1].pickFor(legWindow(dates.change, dates.end)))].filter(Boolean).map((s) => ({ flight: null, stay: s, total: s.total }));
+  return [stayStep(shortlist(out), cities[0], dates.change), second, shortlist(home).map((f) => ({ flight: f, stay: null, total: f.total }))];
+}
+
+/** The chain composer's best (one option per step) in lowestPrice's shape, or null. */
+function lowestFromChain(best) {
+  if (!best) return null;
+  const [p1, p2, h] = best.picks;
+  return { flights: [p1.flight, p2.flight, h.flight].filter(Boolean), stays: [p1.stay, p2.stay], total: best.total, parts: [p1, p2], home: h.flight };
+}
+
 // ---- Decision #65: alternatives for a 2-city trip ---------------------------
 // The same idea as one city (options.js), from the per-part offers already
 // found (no new calls): a better-hotel version (per city), a fewer-stops or
@@ -376,7 +409,8 @@ export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
  *           legs: [{ key, from, to, date, raws }],          (from multiLegs + the search)
  *           cityStays(city, window) → raw stays,            (searched by the orchestrator)
  *           maxWindows, skipRelaxations?,
- *           windows? }                                       (roadmap #27: [city 1 windows, city 2 windows], fixed)
+ *           windows?,                                        (roadmap #27: [city 1 windows, city 2 windows], fixed)
+ *           compose? }                                       (trip model P3: the chain composer for Lowest price)
  * A leg may carry `normalized` (flights from an earlier result) instead of `raws`.
  */
 export function runMultiCuration(input) {
@@ -394,7 +428,8 @@ export function runMultiCuration(input) {
   const fixed = Array.isArray(input.windows) ? input.windows : null;
   const city1 = evaluateCity(input, c1, fixed ? fixed[0] : cityWindows(inbound(out), input.dates.change, maxW));
   const city2 = evaluateCity(input, c2, fixed ? fixed[1] : between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
-  const pick = lowestPrice(legs, [city1, city2], input.dates, mode);
+  // Trip model P3: on the pipeline, Lowest price comes from its chain composer (input.compose); else as before.
+  const pick = input.compose ? lowestFromChain(input.compose(lowestChain(legs, [city1, city2], input.dates, mode))) : lowestPrice(legs, [city1, city2], input.dates, mode);
 
   const name = (k) => places.cities[k].name;
   const notes = [];

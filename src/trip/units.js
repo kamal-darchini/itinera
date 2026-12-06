@@ -2,8 +2,11 @@
 // TRIP MODEL, phase 2: bookable units and the composer (docs/specs/trip-model.md §4, decision 122).
 //
 //   planUnits(trip, { windows })        → { units, lines }   what a Trip books: fares, hotel stays, ground lines
-//   onPipeline(plan)                    → boolean            the shapes the pipeline runs today (P2: 1 city)
+//   onPipeline(plan)                    → boolean            P2's shape: a round trip to one place
+//   pipelineShape(plan)                 → 'one'|'two'|null   the shapes the pipeline runs (P3: 1 or 2 cities)
+//   chainOf(plan, trip)                 → { legs, stays }    a 2-city plan's fares and stays in trip order, dated
 //   stayWindowsFor(stay, flights, ...)  → StayWindow[]       a hotel unit's dates, from its inbound fare's offers
+//   beamCompose(steps, width?)          → best | null        §4 step 4: one option per step, a beam over the chain
 //   composePlans(plan, input)           → today's result     one option per unit, paired into plans
 //   toPlanResult(result, trip, plan?)   → { trip, units, plans: [{ choice: {unitId: optionId}, total, parts }] }
 //
@@ -12,12 +15,15 @@
 // P2 runs one shape on the pipeline: a round trip to one place (one round-trip fare + one hotel stay), the
 // resort, gateway and no-airport trips included. Its composer is today's 1-city one (runCuration: the checks, the
 // soft wishes set aside, the plan picks, the closest plans and the "Try this" rows), so N = 1 gives exactly today's
-// plans. The chain composer (a beam over N stays, §4 step 4) comes with 2 cities in P3.
+// plans. P3 adds 2 cities (one-way fares; by flight, by land or self-arranged between): the checks, alternatives and
+// closest plans are today's per-part ones (runMultiCuration), and Lowest price comes from the chain composer, a beam
+// over the stays (beamCompose), which gives today's pick on today's shortlists.
 // ============================================================================
 
 import { staysOf, movesOf } from './model.js';
 import { normalizeFlight, stayWindow } from '../curation/normalize.js';
 import { runCuration } from '../curation/engine.js';
+import { runMultiCuration } from '../curation/multi.js';
 
 /**
  * §4 step 1. Flight units first: a closed trip whose only flights are the way out and the way home, to and from the
@@ -83,25 +89,109 @@ export function stayWindowsFor(flights, brief, config, airports, max) {
 }
 
 /**
+ * P3: the shapes the pipeline runs. 'one' = P2's round trip to one place. 'two' = two hotel stays on one-way fares:
+ * out (lands stay 1), between (lands stay 2) when flown, home; by land or self-arranged between, stay 2 starts on the
+ * change day (a line, no fare). Anything else (stay-only, flight-only, 3+ stays, open-jaw): null, the old way.
+ */
+export function pipelineShape(plan) {
+  if (onPipeline(plan)) return 'one';
+  const u = plan && Array.isArray(plan.units) ? plan.units : [];
+  const fares = u.filter((x) => x.kind === 'fare');
+  const stays = u.filter((x) => x.kind === 'stay');
+  if (stays.length !== 2 || fares.some((f) => f.fare !== 'one-way' || f.moves.length !== 1)) return null;
+  const flown = fares.length === 3 && plan.lines.length === 0;
+  const byLand = fares.length === 2 && plan.lines.length === 1 && plan.lines[0].mode !== 'ask'; // an unanswered hop is a question
+  if (!flown && !byLand) return null;
+  return stays[0].after === fares[0].id && stays[1].after === (flown ? fares[1].id : null) ? 'two' : null;
+}
+
+/**
+ * A 2-city plan in trip order, as the search and today's composer read it: the fare units as legs (key out /
+ * between / home, from and to places, the day it flies) and the stays as cities (the leg that lands it, or null
+ * after a hop by land with its fixed check-in day; the day it ends). null when the plan isn't 'two' or a date is unknown.
+ */
+export function chainOf(plan, trip) {
+  if (pipelineShape(plan) !== 'two') return null;
+  const moves = movesOf(trip);
+  const segs = trip.segments;
+  const fares = plan.units.filter((x) => x.kind === 'fare');
+  const legs = fares.map((f) => {
+    const i = moves.findIndex((m) => m.id === f.moves[0]);
+    const m = moves[i];
+    return { key: i === 0 ? 'out' : i === moves.length - 1 ? 'home' : 'between', from: m.from.place, to: m.to.place, date: m.date, unit: f.id };
+  });
+  const stays = plan.units.filter((x) => x.kind === 'stay').map((u) => {
+    const at = segs.findIndex((s) => s.id === u.stay);
+    const before = segs[at - 1];
+    const after = segs[at + 1];
+    const leg = u.after ? fares.findIndex((f) => f.id === u.after) : null;
+    return { unit: u.id, city: u.place, leg, checkOut: after && after.date, ...(leg === null ? { fixedIn: before && before.date } : {}) };
+  });
+  const dated = [...legs.map((l) => l.date), ...stays.map((s) => s.checkOut)].every(Boolean) && stays.every((s) => s.leg !== null || s.fixedIn);
+  return dated ? { legs, stays } : null;
+}
+
+/** §4 step 4: at most this many partial plans kept (each flight leg's shortlist of 10 is today's, in multi.js). */
+export const BEAM_WIDTH = 50;
+
+/**
+ * §4 step 4, the chain composer: Lowest price as a beam over the chain. `steps`: one list of options per step in trip
+ * order ({ total, ... }: a stay with the flight that lands it, or a flight on its own). Every kept partial plan takes
+ * each option of the next step and the cheapest `width` are kept (a stable sort: at the same total, the earlier
+ * partial and the earlier option first, as today's "first of a tie"). The work grows linearly with the number of stays.
+ * Each stay's check-in comes from its own option's flight, so today's steps don't constrain each other; a step that
+ * did (an overnight hop moving the next check-in) would filter its options by the partial's last check-out here.
+ * → { picks: one option per step, total } | null when a step has no option.
+ */
+export function beamCompose(steps, width = BEAM_WIDTH) {
+  let partials = [{ picks: [], total: 0 }];
+  for (const step of steps) {
+    if (!step.length) return null;
+    const next = [];
+    for (const p of partials) for (const o of step) next.push({ picks: [...p.picks, o], total: p.total + o.total });
+    partials = next.sort((a, b) => a.total - b.total).slice(0, width);
+  }
+  return partials[0] || null;
+}
+
+/**
  * §4 step 4, one option per unit. P2's shape (a round-trip fare and one stay) is today's 1-city composer: the plans
  * pair each good fare with the good stays of its own window. `input`: what runCuration takes, with the fare unit's
  * offers as `flights` and the hotel unit's stays per window as `stayUnit: Map<windowKey, raw[]>`.
+ * P3's shape (2 stays) is today's per-part judging, alternatives and closest plans (runMultiCuration, `input` is what
+ * it takes), with Lowest price from the beam.
  */
 export function composePlans(plan, input) {
-  if (!onPipeline(plan)) throw new Error('trip pipeline: only a round trip to one place is composed in phase 2');
+  const shape = pipelineShape(plan);
+  if (shape === 'two') return runMultiCuration({ ...input, compose: (steps) => beamCompose(steps) });
+  if (shape !== 'one') throw new Error('trip pipeline: only a round trip to one place or 2 cities are composed (phase 3)');
   const { stayUnit, ...rest } = input;
   return runCuration({ ...rest, stays: [], searchStays: (w) => (stayUnit && stayUnit.get(w.key)) || [] });
 }
 
 /**
- * Today's 1-city result in the unit view (§4 step 5): each plan is the option it takes from each unit, keyed by unit
- * id (today's flight_id / hotel_id map to f1 / s1), its total and its parts. Saved trips keep their stored result;
- * this view is derived from it, never stored. null for a result that isn't one round-trip fare + one stay (2 cities:
- * P3).
+ * A result in the unit view (§4 step 5): each plan is the option it takes from each unit, keyed by unit id (today's
+ * flight_id / hotel_id map to f1 / s1; on 2 cities the plan's flights in order to the fare units, its stays to s1,
+ * s2), its total and its parts. Saved trips keep their stored result; this view is derived from it, never stored.
+ * null for a result that isn't one of the pipeline's shapes.
  */
 export function toPlanResult(result, trip, plan = null) {
   const p = plan || planUnits(trip);
-  if (!onPipeline(p) || !result || !Array.isArray(result.plans)) return null;
+  const shape = pipelineShape(p);
+  if (!shape || !result || !Array.isArray(result.plans)) return null;
+  if (shape === 'two') {
+    const fares = p.units.filter((u) => u.kind === 'fare');
+    const stays = p.units.filter((u) => u.kind === 'stay');
+    const whole = (x) => x && Array.isArray(x.flights) && x.flights.length === fares.length && Array.isArray(x.stays) && x.stays.length === stays.length;
+    return {
+      trip, units: p.units,
+      plans: result.plans.filter(whole).map((x) => ({
+        choice: Object.fromEntries([...fares.map((u, i) => [u.id, x.flights[i].id]), ...stays.map((u, i) => [u.id, x.stays[i].id])]),
+        total: x.total,
+        parts: [...fares.map((u, i) => ({ unit: u.id, total: x.flights[i].total })), ...stays.map((u, i) => ({ unit: u.id, total: x.stays[i].total }))],
+      })),
+    };
+  }
   const [f, s] = p.units;
   return {
     trip, units: p.units,

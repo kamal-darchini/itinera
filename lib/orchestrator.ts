@@ -60,7 +60,7 @@ import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
 import { memWatch } from './mem.ts';
 import { runHome } from './run-alive.ts';
 import { tripOf } from '../src/trip/model.js';
-import { pipelinePlan, runTripPipeline } from './trip-search.ts';
+import { pipelinePlan, runTripPipeline, chainPlan, runTripChain } from './trip-search.ts';
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
@@ -405,7 +405,11 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   let earlyArr: EarlyArrange | null = null;
   // Live rev 00083: 2-city searches price 100 hotels per window (4 windows, one at a time) so they finish in time.
   if (isMultiCity(brief)) {
-    try { return await runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks }); } finally { memLine(); }
+    // Trip model P3 (decision 122): with ITINERA_TRIP_MODEL, the 2-city trip is searched as units (lib/trip-search.ts
+    // runTripChain): the same calls, events and result as runMultiSearch's own search, which stays as it is with the flag off.
+    const viaChain = settings.tripModel ? (() => { const t = tripOf(brief, data.places).trip; const cp = chainPlan(t, settings, brief); return cp ? { trip: t, ...cp } : null; })() : null;
+    if (settings.tripModel && !viaChain) console.log(`[run ${runId}] trip pipeline: not this shape yet, searched the old way`);
+    try { return await runMultiSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks, viaChain }); } finally { memLine(); }
   }
 
   const work = async () => {
@@ -745,7 +749,7 @@ function deferred() {
 }
 
 async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[]; lazy?: boolean } = {},
-  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks> } = { fail: () => {}, keep: async () => {} }): Promise<void> {
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks>; viaChain?: any } = { fail: () => {}, keep: async () => {} }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   const dates = multiCityDates(brief)!;
@@ -959,8 +963,20 @@ async function runMultiSearch(brief: any, config: any, deps: SearchDeps, ctx: So
     say({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
     return result;
   };
+  // Trip model P3 (decision 122): with ITINERA_TRIP_MODEL, the same search read from the trip's units (lib/trip-search.ts).
+  const vc = reuse.viaChain;
+  const search = vc ? () => runTripChain(brief, vc.trip, vc, {
+    sources, ctx: pctx, data, settings, config, started, now, runId, log, say, mark, timeline, stopped: () => stopped, priorPicks: priorP,
+    fail: reuse.fail,
+    onRecheckLinks: (links) => { recheckLinks = links; },
+    onLegsJudged: (judged) => {
+      if (!arrangesPage(deps, opts, sources.sample)) return;
+      const steps = judged.map((j, i) => flightStep(`flights-${i + 1}`, j.flights, brief, config));
+      earlyArr = startArrange(() => composeArrangement(steps, brief, resultPlanParts({ multi: true }, brief), { settings, budget: ctx.budget, fetch: deps.fetch, now }), runId);
+    },
+  }) : work;
   try {
-    const result = await withTimeout(work(), settings.timeouts.runMs, 'The search');
+    const result = await withTimeout(search(), settings.timeouts.runMs, 'The search');
     const checkedAt = now();
     const prior = withRecheckLinks(await (reuse.priorPicks || Promise.resolve(null)), recheckLinks);
     stickTo(result, brief, config, prior);

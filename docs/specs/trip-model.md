@@ -138,3 +138,11 @@ Searching or booking trains, drives and ferries; travelers who split up partway;
 5. **Per-stay hotel class or area from the first sentence?** Recommend **trip-level from the reading, per-stay overrides from chat only**. That keeps the template small. Revisit if travelers often say "luxury in Lisbon, cheap in Porto".
 6. **Should the 1-city page change?** Recommend **no**: N = 1 renders as today (ease of use first). The chain view in the trip bar appears only when there are 2 or more stops.
 7. **Daily cap accounting for long trips?** Recommend **keep counting each fare search** (a 4-stay trip = 5 of 100) and keep the cap where it is. Revisit only if the logs show long trips crowding out others.
+
+## P1 notes (built 2026-12-06, src/trip/model.js, flag ITINERA_TRIP_MODEL)
+1. A leg's mode, airport and ground time are kept on the Stay it arrives at (plus the way home on the trip) and copied onto the derived Moves, because Moves are rebuilt after every edit. Matches the reading's `stops[].arrive_by`.
+2. Mode list adds `ground` (today's 2-city answer doesn't say train or car).
+3. Reordering stays keeps the legs in place ("do Porto first" still flies out and goes by land between).
+4. Overnight-landing date shifts are search logic, left for P2.
+5. The trip is derived and logged, not stored on the brief yet (stored runs and cache keys unchanged).
+6. `toPlanResult(oldResult)` moves to P2, with the new result shape.

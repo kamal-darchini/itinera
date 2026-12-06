@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "rl:report": "node scripts/rl-report.mjs"
+    "rl:report": "node scripts/rl-report.mjs",
+    "eval": "node tests/evals/run.ts"
   },
   "dependencies": {
     "@google-cloud/firestore": "^7.11.6",

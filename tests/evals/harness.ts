@@ -1,0 +1,75 @@
+// Runs one Ask eval case through the real loop (lib/ask/loop.ts), as tests/phase1/ask.test.ts does:
+// the Seattle → Lisbon sample search in a memory store, fake keys, and a fetch that only answers the
+// model adapter's Anthropic route (any other URL throws, so no provider is ever called).
+
+import { runSearch } from '../../lib/orchestrator.ts';
+import { chooseSources } from '../../lib/providers/index.ts';
+import { readSettings } from '../../lib/settings.ts';
+import { MemoryStore } from '../../lib/store/memory.ts';
+import { askItinera } from '../../lib/ask/loop.ts';
+import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json } from '../phase1/helpers.ts';
+import type { ModelAdapter, Session } from './adapters.ts';
+
+export const ID = '11111111-2222-4333-8444-555555555555';
+export const DAY = new Date(NOW).toISOString().slice(0, 10);
+export const FIXTURE = 'tests/fixtures/ask-evals.json';
+
+/** A finished Seattle → Lisbon search (sample data, 0 calls) kept in a memory store under ID. */
+export async function storedRun(o: { live?: boolean } = {}) {
+  const store = new MemoryStore();
+  const settings = readSettings({});
+  const { budget } = budgetFor(settings, store);
+  let n = 0;
+  const events: any[] = [];
+  const brief = await lisbonBrief();
+  await runSearch(brief, { relaxations: [] }, { settings, budget, store, sources: chooseSources(settings, {}), fetch: fakeFetch([never]).fn as any, data, now: () => NOW + (n++), newId: () => ID }, (e) => events.push(e));
+  if (o.live) store.runs.get(ID)!.sample = false;
+  const result = events.find((e) => e.type === 'result').result;
+  return { store, brief, result };
+}
+
+type AskOpts = { screen: string; message: string; script: any[]; store: MemoryStore; brief?: any; picked?: any; changes?: any[]; page?: any; withRun: boolean; turns?: any[]; last_proposal_id?: string };
+
+async function ask(adapter: ModelAdapter, o: AskOpts) {
+  const settings = liveSettings();
+  const { budget } = budgetFor(settings, o.store);
+  const session = adapter.session(o.script);
+  const f = fakeFetch([session]);
+  const r = await askItinera({ screen: o.screen, message: o.message, run_id: o.withRun ? ID : undefined, brief: o.brief, picked: o.picked, changes: o.changes, page: o.page, turns: o.turns, last_proposal_id: o.last_proposal_id, today: '2026-11-16' },
+    { settings, budget, store: o.store, fetch: f.fn as any, sources: { sample: false }, data, env: {}, now: () => NOW });
+  return { r, session, calls: f.calls, settings };
+}
+
+export type CaseRun = {
+  r: Awaited<ReturnType<typeof askItinera>>;
+  /** The graded message's model session (the `before` message's is in `sessions`). */
+  session: Session;
+  sessions: Session[];
+  calls: { url: string }[];
+  searchesBefore: number;
+  searchesAfter: number;
+  result: any;
+  settings: ReturnType<typeof liveSettings>;
+};
+
+export const loadFixture = () => json(FIXTURE);
+
+/** One case, once. A `before` message (a reply that proposed a search) runs first in the same store. */
+export async function runCase(c: any, adapter: ModelAdapter, pages: Record<string, any>): Promise<CaseRun> {
+  const { store, brief, result } = await storedRun({ live: c.id === 12 });
+  const searchesBefore = await store.getCounter(`searches_${DAY}`);
+  const opts: AskOpts = { screen: c.screen, message: c.message, script: c.script, store, brief: c.screen === 'trip' || c.screen === 'home' ? brief : undefined, picked: { ...(c.picked || {}), ...(c.plan_key ? { plan_key: c.plan_key } : {}) }, changes: c.changes, page: c.page ? pages[c.page] : undefined, withRun: c.screen === 'plans' || c.screen === 'plan' };
+  const sessions: Session[] = [];
+  const calls: { url: string }[] = [];
+  if (c.before) {
+    const one = await ask(adapter, { screen: c.screen, message: c.before.message, script: c.before.script, store, withRun: opts.withRun });
+    sessions.push(one.session);
+    calls.push(...one.calls);
+    opts.turns = [{ role: 'traveler', text: c.before.message }, { role: 'itinera', text: one.r.body.parts.map((p: any) => p.text).join(' ') }];
+    opts.last_proposal_id = one.r.body.proposal?.id || '';
+  }
+  const two = await ask(adapter, opts);
+  sessions.push(two.session);
+  calls.push(...two.calls);
+  return { r: two.r, session: two.session, sessions, calls, searchesBefore, searchesAfter: await store.getCounter(`searches_${DAY}`), result, settings: two.settings };
+}

@@ -59,7 +59,7 @@ test('#4 (a, c): every price row has a source and an age; sample data says "Samp
   const at = (min) => new Date(NOW - min * 60000).toISOString();
   const f = (o) => ({ kind: 'flight', source: 'Ignav', ...o });
   assert.equal(priceLabel(f({ price_type: 'live_quote', retrieved_at: at(4) }), NOW, config).badge, 'Live, Ignav, 4 min ago');
-  assert.equal(priceLabel(f({ price_type: 'live_quote', retrieved_at: at(90) }), NOW, config).badge, 'Live, Ignav, 2 h ago · may have changed');
+  assert.equal(priceLabel(f({ price_type: 'live_quote', retrieved_at: at(90) }), NOW, config).badge, 'Checked on Ignav, 2 h ago · may have changed');
   assert.equal(priceLabel(f({ source: 'Aviasales', price_type: 'cached', retrieved_at: at(48 * 60), age_is_max: true }), NOW, config).badge, 'Cached, Aviasales, up to 48 h old');
   assert.equal(priceLabel(f({ source: 'FareSite', price_type: 'cached', retrieved_at: at(180) }), NOW, config).badge, 'Cached, FareSite, 3 h ago');
   assert.equal(priceBadge(f({ price_type: 'live_quote', retrieved_at: at(4) }), { sample: true, now: NOW, config }), 'Sample, Ignav');

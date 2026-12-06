@@ -15,10 +15,10 @@
 // ctx = { brief, config, airports, places, now, sample, transferNotes }
 
 import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween, addDays } from './time.js';
-import { bookLink, priceLabel } from './labels.js';
+import { bookLink, priceLabel, cityKeyName } from './labels.js';
 import { partySize } from './normalize.js';
 import { flightCabinLabel } from './cabin-label.js';
-import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource } from './present.js';
+import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource, hotelHint } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 import { multiParts } from './present-multi.js';
 
@@ -29,6 +29,8 @@ const hoClock = (v) => (hoText(v) && /^\d{1,2}:\d\d/.test(hoText(v)) ? fmtTime(h
 const hoCity = (code, airports) => (airports && airports[code] ? airports[code].city : code);
 const hoAirport = (code, airports) => (airports && airports[code] ? `${airports[code].city} (${code})` : code);
 const hoNights = (n) => `${n} night${n === 1 ? '' : 's'}`;
+/** A city key's name from the place list, else the key said as a name ("lisbon" → "Lisbon"). */
+const hoPlaceName = (key, ctx) => (key && ctx && ctx.places && ctx.places.cities && ctx.places.cities[key] ? ctx.places.cities[key].name : cityKeyName(key));
 /** Whole days from one "YYYY-MM-DD" to another (0 = same day). */
 const hoDaysAfter = (fromDate, toDate) => nightsBetween(fromDate, toDate);
 
@@ -53,9 +55,11 @@ function sawLine(offer, ctx) {
  * (the card says HANDOFF_NO_LINK_TEXT).
  */
 export const HANDOFF_NO_LINK_TEXT = 'Booking link not available yet';
-export function handoffButton(offer) {
-  const l = bookLink(offer);
+export function handoffButton(offer, city = '') {
+  const l = bookLink(offer, city);
   if (!l) return null;
+  // G1 (review 5): no booking link from the source: "Book with the hotel" (its own site, else a search for it).
+  if (l.hotel) return { text: l.text, url: l.url, is_search: l.is_search, hotel: l.hotel };
   const src = hoText(offer.source);
   const what = offer.kind === 'flight' ? 'flight' : 'stay';
   if (l.is_search) return { text: src ? `Find this ${what} on ${src}` : `Find this ${what}`, url: l.url, is_search: true };
@@ -107,7 +111,7 @@ function lookForFlight(f) {
 }
 
 /** A stay's hand-off block: hotel, room, dates, nights, cancellation, price we saw. */
-export function stayHandoff(s, ctx, title) {
+export function stayHandoff(s, ctx, title, city = '') {
   const lines = [];
   const name = hoText(s.name);
   if (name) lines.push({ label: 'Hotel', text: name, sub: '' });
@@ -125,7 +129,7 @@ export function stayHandoff(s, ctx, title) {
   if (hoText(s.board)) lines.push({ label: 'Meals', text: hoText(s.board), sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   if (s.cancellation) lines.push({ label: 'Cancellation', text: cancellationText(s), sub: hoText(s.source) ? `As ${s.source} lists it` : '' });
   for (const w of s.unconfirmed || []) lines.push({ label: 'Ask first', text: askHotelText(name || 'the hotel', w), sub: '' });
-  const btn = handoffButton(s);
+  const btn = handoffButton(s, city);
   return {
     kind: 'stay',
     title,
@@ -133,7 +137,7 @@ export function stayHandoff(s, ctx, title) {
     price: { main: `${fmtMoney(s.total)} in all${Number.isFinite(s.nights) && s.nights > 0 ? ` · ${hoNights(s.nights)}` : ''}`, subs: [sawLine(s, ctx)].filter(Boolean) },
     note: HANDOFF_PRICE_NOTE,
     button: btn,
-    hint: btn && btn.is_search && name ? `It opens a search for your dates; look for ${name}.` : '',
+    hint: btn && btn.hotel ? `${hotelHint(s, btn)}.` : btn && btn.is_search && name ? `It opens a search for your dates; look for ${name}.` : '',
   };
 }
 
@@ -144,7 +148,7 @@ export function handoffBlocks(plan, ctx) {
   const airline = offerAirline(f);
   return [
     flightHandoff(f, ctx, `1 · Flight${airline !== 'airline not listed' && airline !== 'mixed airlines' ? ` · ${airline}` : ''}`, labels),
-    stayHandoff(plan.stay, ctx, `2 · Stay${hoText(plan.stay.name) ? ` · ${plan.stay.name}` : ''}`),
+    stayHandoff(plan.stay, ctx, `2 · Stay${hoText(plan.stay.name) ? ` · ${plan.stay.name}` : ''}`, hoPlaceName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value, ctx)),
   ];
 }
 
@@ -154,7 +158,7 @@ export function multiHandoffBlocks(plan, ctx) {
   const blocks = [];
   let step = 0;
   for (const l of legs.filter((x) => x.flight)) blocks.push(flightHandoff(l.flight, ctx, `${++step} · ${l.label}`, [l.short]));
-  plan.stays.forEach((s, i) => blocks.push(stayHandoff(s, ctx, `${++step} · Stay in ${cities[i].name}`)));
+  plan.stays.forEach((s, i) => blocks.push(stayHandoff(s, ctx, `${++step} · Stay in ${cities[i].name}`, cities[i].name)));
   return blocks;
 }
 

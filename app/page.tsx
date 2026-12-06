@@ -35,14 +35,14 @@ export default async function Page() {
       <header className={onePage ? 'site opsite' : 'site'}>
         <a className="mark" href="#/" aria-label="Itinera, home"><svg className="markic" viewBox="0 0 28 28" width="30" height="30" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" strokeWidth="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg><span className="markw">Itinera</span></a>
         {onePage ? null : <nav aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a></nav>}
-        {/* PROFILE-2 (Kamal): a quiet way to Your preferences on every page (a guest keeps none). */}
+        {/* PROFILE-2 (Kamal): a quiet way to Your preferences on every page (a guest keeps none, so G9 (review 5): no link for a guest). */}
         {onePage && !guest ? <a className="opprefs" href="#/profile">Preferences</a> : null}
       </header>
       <main id="app" tabIndex={-1} />
       {onePage ? (
         <footer className="foot opfoot">
           <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
-          <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a><a href="#/profile">Your preferences</a>{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></nav>
+          <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a>{guest ? null : <a href="#/profile">Your preferences</a>}{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></nav>
         </footer>
       ) : (
         <footer className="foot">

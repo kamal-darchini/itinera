@@ -50,7 +50,9 @@ export const ASK_COPY = {
   again: 'Try again',
   // UX-3 (H12, L15): the one page has no "Edit trip" (the chat is how the trip changes), and the reset in a traveler's words.
   limit: ['No more messages today.', "Today's chat limit is reached; it resets at 4 pm Pacific (5 pm in summer).", 'Your trip is still here: pick flights and hotels on the page as before.'],
-  paused: ['Ask is paused.', 'Your trip is still here.'],
+  // G5 (review 5): say why and what still works. paused = the switch is off (or no AI key); llm_cap = Itinera's daily AI budget.
+  paused: ['The assistant is switched off for now.', 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
+  llmCap: ["The assistant has reached today's spending limit.", "It's back at 4 pm Pacific (5 pm in summer).", 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
   live: ['Ask works on the live app.', 'This prototype runs on sample data inside the page, so there is no one to ask here.'],
   // UX-4 (M19): the second answer under every proposal, and what it says.
   notNow: 'Not now',
@@ -97,7 +99,7 @@ function askNoteHtml(p) {
 
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
 export function askStateHtml(kind) {
-  const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.limit, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
+  const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.llmCap, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
   // HF-403: a failed answer (the AI or the connection) stands in the reply's place with a small Try again,
   // which sends the last words once more (askAgain). A limit or a pause has none: trying again can't help.
   const failed = !['limit', 'llm_cap', 'paused', 'live'].includes(kind);
@@ -174,7 +176,8 @@ export function askRequest(c, turns, message, changes, today, page) {
 export function askStatusFor(res) {
   if (!res || res.offline) return 'offline';
   const r = res.body && res.body.reason;
-  if (r === 'ask_limit' || r === 'llm_cap') return 'limit';
+  if (r === 'ask_limit') return 'limit';
+  if (r === 'llm_cap') return 'llm_cap';
   if (r === 'paused' || r === 'unavailable') return 'paused';
   return 'error';
 }

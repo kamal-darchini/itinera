@@ -356,6 +356,8 @@ export function arrangeSystemPrompt() {
     'When their words say nothing about a grid, leave it as it is: no groups, nothing featured, rest "show".',
     'Each card lists the bases it fits ("fits"); give a group a basis its cards fit. Titles are a few plain words in the traveler\'s terms, with no exclamation marks and no numbers that are not in the cards\' facts. Fold only what this traveler clearly needs less; never fold their own ask.',
     'Feature at most one or two cards that answer their ask best, with a short reason from that card\'s facts or their words.',
+    // G3 (review 5): a judgement, not a rule (#57): the model weighs what "about the same" and "comfortable" mean for them.
+    'When cards cost about the same, prefer the more comfortable one for these travelers (sensible hours, no dawn check-out or very late arrival, fewer stops, a shorter trip) and say so in the reason, e.g. "Same fare as the dawn flight, but leaves at 10:25 am" (name only this card\'s own times and prices). Never feature a dawn flight over a mid-morning one at the same price unless their words ask for an early start.',
     'For the plan: order its parts by what matters most to them (e.g. a stay-led trip: stay first), and fold at most the parts they need least; [] when nothing stands out.',
   ].join('\n');
 }

@@ -9,13 +9,13 @@
 // traveler's words (decision #58): every fact is a brief or result field.
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, addDays, nightsBetween } from './time.js';
-import { priceLabel, viewLink, bookLink } from './labels.js';
+import { priceLabel, viewLink, bookLink, hotelLink } from './labels.js';
 import { partySize } from './normalize.js';
 import { hasScore } from './checks.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText, sleepsNote,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
-  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras, priceSource,
+  CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras, priceSource, hotelHint,
 } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
 
@@ -270,7 +270,7 @@ export function multiStayRows(plan, brief, places, ctx) {
       room: { main: s.room.type, sub: [known(s.room.beds) ? s.room.beds : null, bathroomText(s), sleepsNote(s)].filter(Boolean).join(' · ') },
       cancellation: cancellationText(s),
       cancellation_sub: refundableText(refund),
-      source: { main: fresh.main, sub: fresh.sub, link: viewLink(s), sample: fresh.sample, no_link: s.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
+      source: { main: fresh.main, sub: fresh.sub, link: viewLink(s) || hotelLink(s, cities[i].name), sample: fresh.sample, no_link: s.unlinked_test_mode && !hotelLink(s) ? NO_LINK_TEST_TEXT : '' }, // G1
       total: { main: fmtMoney(s.total), sub: `${s.nights} night${s.nights === 1 ? '' : 's'}, incl. taxes${s.fees_known ? '' : ' · excl. possible local fees'}` },
     };
   });
@@ -357,13 +357,13 @@ export function multiBookPanel(plan, brief, places, ctx) {
     });
   }
   plan.stays.forEach((s, i) => {
-    const link = bookLink(s);
+    const link = bookLink(s, cities[i].name);
     rows.push({
       step: `${++step} · Stay in ${cities[i].name}`,
       what: { main: s.name, subs: [`${fmtDateRange(s.check_in_date, s.check_out_date)} · ${s.room.type}`, ...(s.unconfirmed || []).map((w) => askHotelText(s.name, w))] },
       saw: { main: `${fmtMoney(s.total)} · ${s.nights} night${s.nights === 1 ? '' : 's'}`, subs: [ctx.sample ? 'Sample data' : sawText(s, ctx)] },
       link,
-      hint: !link ? '' : link.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay',
+      hint: !link ? '' : link.hotel ? hotelHint(s, link) : link.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay',
       hint2: link && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '',
       no_link: link ? '' : NO_LINK_TEST_TEXT,
     });

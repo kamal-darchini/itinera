@@ -58,8 +58,10 @@ test('L4-D3: an estimated price reads "Our estimate, not a live price"; a test-m
   const plan = { ...result.plans[0], stay: { ...result.plans[0].stay, unconfirmed: ['pets'], item_url: 'missing', search_url: 'missing' } };
   const p = bookPanel(plan, live(ctx));
   assert.match(p.rows[1].what.subs.at(-1), /^Ask Casa Graça about pets before you book\.$/);
-  assert.equal(p.rows[1].link, null);
-  assert.equal(p.rows[1].no_link, 'No booking link: book with the hotel directly');
+  // G1 (review 5): a stay with no booking link still goes to the hotel (a web search for it), never a dead end.
+  assert.equal(p.rows[1].link.text, 'Book with the hotel');
+  assert.match(p.rows[1].hint, /^Opens a web search for Casa Graça; book .+ on the hotel's own site$/);
+  assert.equal(p.rows[1].no_link, '');
   // Roadmap #15: the page renders one hand-off block per part (it replaced the 4-column table), the "Book →" label unchanged.
   assert.match(app, /<section class="hoff">/);
   assert.match(app, /esc\(HANDOFF_NO_LINK_TEXT\)/); // Designer audit: the page says "Booking link not available yet"
@@ -128,7 +130,7 @@ test('AC85: (a)–(i) live item page, cached search, estimate, bags $140, test m
   assert.equal(panel(fl({ bags: { ...base.flight.bags, status: 'estimated', total: 140 } })).rows[0].saw.subs[1], 'Includes about $140 for bags, paid to the airline');
   assert.equal(panel(fl({ bags: { ...base.flight.bags, status: 'known', total: 140 } })).rows[0].saw.subs.length, 1);
   const e = panel(st({ item_url: 'missing', search_url: 'missing' })).rows[1];
-  assert.deepEqual([e.link, e.no_link], [null, 'No booking link: book with the hotel directly']);
+  assert.deepEqual([e.link.text, e.link.hotel, e.no_link], ['Book with the hotel', 'search', '']); // G1
   assert.deepEqual(panel(fl({ directions: [base.flight.directions[0]] })).rows[0].what.subs, ['Out Mon Oct 4']);
   assert.ok(panel(st({ unconfirmed: ['pets'] })).rows[1].what.subs.includes('Ask Casa Graça about pets before you book.'));
   assert.ok(panel(fl({ children_as_adults: true })).rows[0].saw.subs.includes("We priced your child at the adult fare. The airline's child fare may be lower; check on the site.")); // R53 (L7-D7)

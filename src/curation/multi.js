@@ -23,7 +23,7 @@ import { localDate, nightsBetween } from './time.js';
 import { effectiveConfig } from './prefs.js';
 import { isNearMiss, missCaveat, closestFlightOk } from './options.js';
 import { multiPlanTrade } from './tradeoff.js';
-import { fmtDuration, fmtMoney } from './time.js';
+import { fmtDuration, fmtMoney, earlyStartMin } from './time.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
 
@@ -150,7 +150,8 @@ const cheapestIn = (stays) => stays.reduce((best, s) => (!best || s.total < best
  * nothing + its city-2 stay) + the cheapest flight home.
  */
 function lowestPrice(legs, cities, dates, mode) {
-  const shortlist = (l) => [...l.good].sort((a, b) => a.total - b.total).slice(0, SHORTLIST);
+  // G3 (review 5): at the same price, the flight that doesn't leave at dawn first (the plan takes the first of a tie).
+  const shortlist = (l) => [...l.good].sort((a, b) => a.total - b.total || earlyStartMin(a) - earlyStartMin(b)).slice(0, SHORTLIST);
   const [out, ...rest] = legs;
   const between = mode === 'flight' ? rest[0] : null;
   const home = rest[rest.length - 1];

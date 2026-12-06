@@ -69,6 +69,8 @@ export async function readTrip(store: Store, id: string): Promise<{ status: numb
       // Roadmap #23: the compare this run made when it re-checked an earlier one (stored numbers only).
       price_change: (snap.prices && snap.prices.change) || null,
       // Compare plans (#97): the trip this run is a version of, and whether its AI layout waits for its first opening.
-      ...(run.version_of ? { version_of: run.version_of } : {}), ...(run.lazy_layout ? { lazy_layout: true } : {}) },
+      ...(run.version_of ? { version_of: run.version_of } : {}),
+      // G2 (review 5): a sample's stored note on how its sentence was read (data in the sample file, never made up here).
+      ...((run as any).read_note ? { read_note: String((run as any).read_note) } : {}), ...(run.lazy_layout ? { lazy_layout: true } : {}) },
   };
 }

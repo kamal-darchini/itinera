@@ -24,7 +24,7 @@
 // checks stay facts.
 // ============================================================================
 
-import { fmtMoney, fmtDuration, fmtTime } from './time.js';
+import { fmtMoney, fmtDuration, fmtTime, earlyStartMin, EASY_START_FROM } from './time.js';
 import { isNearMiss, usableOffer } from './options.js';
 import { pwFlightSig } from './price-watch.js';
 import { walkLimit, pickableStays, tierCost, hasScore } from './checks.js';
@@ -45,6 +45,7 @@ export const RANK_DEFAULTS = {
   // Display filters, not readings of the traveler's words.
   red_eye_from: 21, red_eye_to: 5, // a departure from 9 pm to 5 am is a red-eye
   good_times_from: 8, // "Best times": every leg departs at 8 am or later, none a red-eye
+  easy_start_from: EASY_START_FROM, // G3: only a tie-break between flights of the same price and score (no dawn check-out); the AI layout may say otherwise
   morning_to: 12, // "Morning departures": the outbound leaves before noon
   // Kamal: "is there a way to ensure the hotels are consistent?" A repeat of the same brief keeps
   // the last search's Recommended flight / hotel while it is still offered and passes every check,
@@ -232,8 +233,8 @@ export function flightPicks(flights, brief, opts = {}) {
   const sc = (f) => flightScore(f, w, fastestJ);
   // Ties broken by the flight's identity (airline and times), never by the order the source sent.
   const tie = byKey(flightKey);
-  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total || tie(a, b));
-  const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b) || tie(a, b))[0];
+  const byScore = [...pool].sort((a, b) => sc(a) - sc(b) || a.total - b.total || earlyStartMin(a) - earlyStartMin(b) || tie(a, b));
+  const cheap = [...pool].sort((a, b) => a.total - b.total || journeyOf(a) - journeyOf(b) || earlyStartMin(a) - earlyStartMin(b) || tie(a, b))[0];
   const fast = [...pool].sort((a, b) => journeyOf(a) - journeyOf(b) || a.total - b.total || tie(a, b))[0];
   // PROFILE-1: a profile's ranking isn't held to the last search's default pick (same profile, same answer).
   const sticky = stickyBest(byScore, sc, flightKey, w.rank ? undefined : opts.prior, opts.margin);

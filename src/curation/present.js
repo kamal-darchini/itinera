@@ -5,7 +5,7 @@
 // and the UI stays a thin renderer.
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
-import { priceLabel, viewLink, bookLink, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
+import { priceLabel, viewLink, bookLink, hotelLink, cityKeyName, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
 import { failName, hasScore, sleepsUnstated } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
@@ -678,7 +678,7 @@ function stayRow(offer, tag, ctx, delta, choosable) {
     reviews: reviewText(offer),
     room: { main: room.type, sub: [known(room.beds) ? room.beds : null, bathroomText(offer), sleepsNote(offer)].filter(Boolean).join(' · ') },
     cancellation: cancellationText(offer),
-    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode ? NO_LINK_TEST_TEXT : '' },
+    source: { main: fresh.main, sub: fresh.sub, link: viewLink(offer) || hotelLink(offer, cityKeyName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value)), sample: fresh.sample, badge: fresh.badge, no_link: offer.unlinked_test_mode && !hotelLink(offer) ? NO_LINK_TEST_TEXT : '' }, // G1
     total: {
       main: fmtMoney(offer.total),
       // Per night incl. taxes, so it agrees with the total beside it (review D-06).
@@ -839,10 +839,16 @@ const capFirst = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 export const notConfirmedText = (wish) => `${capFirst(wishName(wish))} not confirmed: ask the hotel`;
 export const askHotelText = (stayName, wish) => `Ask ${stayName} about ${wishName(wish)} before you book.`;
 
+/** G1: what "Book with the hotel" opens, and the dates to choose there ("Opens a web search for Moov Hotel; book Apr 23 – 26 on the hotel's own site"). */
+export function hotelHint(s, l) {
+  const when = known(s.check_in_date) && known(s.check_out_date) ? ` ${fmtDateRange(s.check_in_date, s.check_out_date)}` : ' your dates';
+  return l && l.hotel === 'site' ? `Opens the hotel's own site; choose${when} there` : `Opens a web search for ${s.name}; book${when} on the hotel's own site`;
+}
+
 /** Book table (R12, AC27): flight first, one link per part, new tab. The stay row adds R25's "Ask … before you book." */
 export function bookRows(plan, brief) {
   const fl = bookLink(plan.flight);
-  const st = bookLink(plan.stay);
+  const st = bookLink(plan.stay, cityKeyName(brief && brief.destination && brief.destination.value));
   return [
     { part: `Flight · ${plan.flight.airline}`, order: 'First — fares move faster', link: fl },
     { part: `Stay · ${plan.stay.name}`, order: [`Second, for ${fmtDateRange(plan.stay.check_in_date, plan.stay.check_out_date)}`, ...(plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w))].join('. '), link: st, no_link: st ? '' : NO_LINK_TEST_TEXT, ask: (plan.stay.unconfirmed || []).map((w) => askHotelText(plan.stay.name, w)) },
@@ -875,11 +881,11 @@ export function bookPanel(plan, ctx) {
   const s = plan.stay;
   const [out, back] = f.directions;
   const fl = bookLink(f);
-  const st = bookLink(s);
+  const st = bookLink(s, cityKeyName(ctx.brief && ctx.brief.destination && ctx.brief.destination.value));
   const flightHint = !fl ? '' : fl.is_search
     ? `Opens a search for your dates; look for ${out.segments[0].flight_no} at ${fmtTime(out.dep)}`
     : 'Opens this flight';
-  const stayHint = !st ? '' : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
+  const stayHint = !st ? '' : st.hotel ? hotelHint(s, st) : st.is_search ? `Opens a search for your dates; look for ${s.name}` : 'Opens this stay';
   // R40 / L7-D3: the link carries the party, not the room count; its own sub line.
   const roomsHint = st && known(s.room.rooms) && s.room.rooms > 1 ? `Choose ${s.room.rooms} rooms on the site; the link doesn't set the room count.` : '';
   const bagsLine = f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : [];

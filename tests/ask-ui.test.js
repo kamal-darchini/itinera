@@ -68,11 +68,12 @@ test('the panel: title, close, the conversation, the input and Send; the states 
   assert.match(askStateHtml('error'), /I can&#39;t reach the AI right now\. Your trip is safe; try again in a minute\./);
   assert.match(askStateHtml('offline'), /Check your connection, then try again\./);
   for (const l of ASK_COPY.limit) assert.ok(askStateHtml('limit').includes(l.replace(/'/g, '&#39;')), l);
-  assert.match(askStateHtml('paused'), /Ask is paused\.[\s\S]*Your trip is still here\./);
+  assert.match(askStateHtml('paused'), /switched off for now\.[\s\S]*Everything on the page still works/);
+  assert.match(askStateHtml('llm_cap'), /spending limit\.[\s\S]*4 pm Pacific/);
   assert.match(askPanelHtml({ turns: [] }, { live: false }), /Ask works on the live app\./);
   assert.doesNotMatch(askPanelHtml({ turns: [] }, { live: false }), /<textarea/);
   assert.equal(askStatusFor({ ok: false, body: { reason: 'ask_limit' } }), 'limit');
-  assert.equal(askStatusFor({ ok: false, body: { reason: 'llm_cap' } }), 'limit');
+  assert.equal(askStatusFor({ ok: false, body: { reason: 'llm_cap' } }), 'llm_cap');
   assert.equal(askStatusFor({ ok: false, body: { reason: 'paused' } }), 'paused');
   assert.equal(askStatusFor({ ok: false, body: { reason: 'llm' } }), 'error');
   assert.equal(askStatusFor({ offline: true }), 'offline');

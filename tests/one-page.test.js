@@ -1471,7 +1471,7 @@ test('Round 6 (5): a quiet look switch on the start page: the theme\'s emoji and
     const btn = document.getElementById('opThemeBtn');
     assert.ok(btn && btn.closest('header.site'), 'in the header line');
     assert.equal(btn.getAttribute('aria-label'), 'Look: Classic. Change the look');
-    assert.match(btn.textContent, /🧭\s*Classic/);
+    assert.match(btn.textContent, /🧭\s*Theme Classic/); // G11: the switch says what it is
     assert.equal(btn.getAttribute('aria-expanded'), 'false');
     const pop = document.getElementById('opThemePop');
     assert.ok(pop.hidden, 'closed at rest');

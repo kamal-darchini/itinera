@@ -250,11 +250,16 @@ export function diffLine(plan, onPlan, o = {}) {
   if (sh) return fl;
   return `${air} · new ${hotel}`;
 }
-/** A cabin version's one line: 1 city "Both ways"; every flight "Every flight"; mixed, the flights in another cabin ("Lisbon → Porto in economy"). */
+/** A cabin version's one line: 1 city "Both ways"; every flight "Every flight"; mixed: one upgraded end flight "On the flight out" / "On the flight home", else the flights in another cabin ("Lisbon → Porto in economy"). */
 function vrCabinLine(cw, brief, places) {
   if (!cw.mixed) return cw.cabins.length > 1 ? 'Every flight' : 'Both ways';
   const names = vrLegNames(brief, places, cw.cabins.length);
   const top = cw.cabins.reduce((a, c) => (VR_CABIN_RANK[c] > VR_CABIN_RANK[a] ? c : a), cw.cabins[0]);
+  // G10 (review 5): name the flights that fly the tile's cabin ("On the flight out"); the economy legs first read backwards.
+  const ups = cw.cabins.map((c, i) => (c === top ? i : -1)).filter((i) => i >= 0);
+  const n = cw.cabins.length;
+  if (ups.length === 1 && ups[0] === 0) return 'On the flight out';
+  if (ups.length === 1 && ups[0] === n - 1) return 'On the flight home';
   const rest = [...new Set(cw.cabins.filter((c) => c !== top))];
   const others = names.filter((_, i) => cw.cabins[i] !== top);
   return rest.length === 1 && others.every(Boolean) ? `${others.join(', ')} in ${VR_CABIN[rest[0]].toLowerCase()}` : cw.on;

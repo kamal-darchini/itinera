@@ -1947,6 +1947,7 @@ function useStoredRun(run) {
   S.priceChange = run.price_change || null; // roadmap #23: the compare this run made, as stored
   S.ratingOpen = run.rating_open === true;
   S.versionOf = typeof run.version_of === 'string' ? run.version_of : null; // compare plans (#97): the trip this run is a version of
+  S.readNote = typeof run.read_note === 'string' && run.read_note ? { run: run.id, text: run.read_note } : null; // G2: a sample's note on how it was read
   S.lazyLayout = run.lazy_layout === true;
   S.rate = { ...rateStart(run.id), value: (run.rated && run.rated.value) || null, chosen: (run.rated && run.rated.chosen) || null };
   S.reopened = true;
@@ -6060,7 +6061,7 @@ function opShell() {
       <div class="opheroslot" id="opHeroSlot"></div>
     </section>
     <section class="opvers opideas" id="sec-ideas" data-sec="ideas" aria-labelledby="dsTitle" hidden></section>
-    <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opsumline" id="opSumLine"></p></section>
+    <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opasked" id="opAsked" hidden></p><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
     <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
@@ -6114,7 +6115,8 @@ function opSetState(st) {
   opShowProgress(st); // Kamal (Home): the pinned strip with Home, past the start page
   dsDraw(); // DISCOVER-1: the ideas board belongs to the first page (a wish in the main box starts it)
   const sw = opById('opThemeSw'); // Kamal, round 6 (5): the look switch is for the start page only
-  if (sw) { sw.hidden = st !== 'empty'; if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
+  // G11 (review 5): a guest's Home has no look menu.
+  if (sw) { sw.hidden = st !== 'empty' || Boolean(guestDemo()); if (sw.hidden) { const pop = opById('opThemePop'); if (pop && !pop.hidden) { pop.hidden = true; opById('opThemeBtn').setAttribute('aria-expanded', 'false'); } } }
 }
 
 /** The summary line: read-only (no tab stop), redrawn on any brief change (AC-N7). */
@@ -6127,8 +6129,22 @@ function opDrawSummary() {
     return;
   }
   box.hidden = false;
+  opDrawAsked();
   opById('opSumLine').innerHTML = summaryHtml(opSummaryItems());
   opPinOffset();
+}
+
+/**
+ * G2 (review 5): above a trip's summary, the traveler's own sentence in quotes, and for a sample its stored note on how
+ * that sentence was read (data from the sample file). Only with results: while a trip is read, its words are in the chat.
+ */
+function opDrawAsked() {
+  const el = opById('opAsked');
+  if (!el) return;
+  const text = S.result ? String(S.text || '').trim() : '';
+  const note = text && S.readNote && S.readNote.run === S.runId ? S.readNote.text : '';
+  el.hidden = !text;
+  el.innerHTML = text ? `<span class="opaskedq"><span class="opaskedl">Asked</span> “${esc(text)}”</span>${note ? `<span class="opaskednote">${esc(note)}</span>` : ''}` : '';
 }
 
 /** The summary line's items for the brief now (drawn above, and kept with the trip in Your trips: AI-6c). */
@@ -6346,7 +6362,7 @@ function opThemeSwitchShow() {
   const btn = opById('opThemeBtn');
   if (!btn) return;
   const t = themeOf(OP.theme);
-  btn.innerHTML = `<span class="opthbe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthbn">${esc(t.name)}</span>${OP_SWITCH_CHEVRON}`;
+  btn.innerHTML = `<span class="opthbe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthbn"><span class="opthbl">Theme</span> ${esc(t.name)}</span>${OP_SWITCH_CHEVRON}`; // G11: says what it is
   btn.setAttribute('aria-label', `Look: ${t.name}. Change the look`);
   for (const r of document.querySelectorAll('#opThemePop .opthpr')) r.checked = r.value === t.id;
 }
@@ -7729,7 +7745,7 @@ function opDrawPlan(key) {
   const panel = scratch.querySelector('.panel');
   const ph = scratch.querySelector('.ph');
   // Round 4: the plan's one flourish: the theme's emoji and a short rule in its colour (decorative).
-  const plans = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your plan</h2><p class="opflourish" aria-hidden="true">${esc(themeOf(OP.theme).emoji)}</p>`);
+  const plans = opPlansSection(`<h2 class="oph sr" tabindex="-1">Your plan</h2>${OP.theme && OP.theme !== 'classic' ? `<p class="opflourish" aria-hidden="true">${esc(themeOf(OP.theme).emoji)}</p>` : ''}`);
   opShowProgress();
   if (ph) plans.appendChild(ph);
   if (broke || !body) plans.insertAdjacentHTML('beforeend', planErrHtml());
@@ -8172,7 +8188,8 @@ function opDrawFlights(name, all, picks, fp, sel, c) {
   const sc = typeof fp.score === 'function' ? fp.score : (f) => f.total;
   const sorted = [...pool].sort((a, b) => (labels.has(b.id) ? 1 : 0) - (labels.has(a.id) ? 1 : 0) || sc(a) - sc(b) || a.total - b.total);
   const cards = sorted.map((f) => ({ id: f.id, offer: f, labels: labels.get(f.id) || [], ...arrFlightFacts(f, flightCard(f, c).airline) }));
-  const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel && OP.pickedRefs.has(sel.id) ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
+  // G6 (review 5): the flight in the plan never folds (its group stays open), picked by the traveler or not.
+  const d = drawStep(arr, { kind: 'flight', scope, cards, picks: picks.map((p) => p.offer.id), sel: sel ? sel.id : null, asked: [...OP.askedRefs], test: (b) => flightTest(b), words: S.brief.text || '' });
   OP.stepMissed[scope] = d.missed || [];
   if (isDefaultDraw(d)) return null;
   OP.stepGroups[scope] = d.groups.map((g) => ({ title: g.title, cards: g.count, ...(g.fold && !OP.gopen.has(`${scope}|${g.key}`) ? { folded: true } : {}) }));
@@ -8483,7 +8500,7 @@ function opOpenTrip(runId, hash) {
     VS.kept = null; // UX-2 (L11): "Kept your …" is said right after a switch, not when the trip opens again
     opRoute();
     if (opState() === 'results' && opStepNow().startsWith('hotel:')) opLandHotelStep(null, { from: 0 }); // UX-2 (M9)
-    if (!had) askSay(opOpenerLine(res.run), { opener: true });
+    if (!had) askSay(opOpenerLine(res.run), { opener: true, ...(S.readNote ? { choices: OP_SAMPLE_ASKS } : {}) }); // G5: a sample invites the demo
   });
   return OP.opening;
 }
@@ -8509,6 +8526,9 @@ function opFontsReady(ms) {
     return Promise.race([all, new Promise((r) => { t = setTimeout(r, ms); })]).then(() => clearTimeout(t));
   } catch { return Promise.resolve(); }
 }
+
+/** G5 (review 5): on a sample, three questions to tap under the opener, answered by the same chat. */
+const OP_SAMPLE_ASKS = ['Why this hotel?', 'Compare with Barcelona', 'What would premium economy cost?'];
 
 /** "Your Lisbon trip from Nov 20. Prices checked 1 day ago. Ask anything, or say what to change." (§10) */
 function opOpenerLine(run) {
@@ -8540,7 +8560,7 @@ function opTripName(b = S.brief) {
 /** The trip on the page now, as it is (picks, step, arrangement), to come back to; null without results. */
 function opTripMemo() {
   if (!S.result || !S.runId) return null;
-  const keys = ['brief', 'result', 'runId', 'checkedAt', 'sample', 'now', 'mix', 'swaps', 'nearby', 'priceChange', 'reopened', 'relaxed', 'config', 'text', 'readText', 'intakeNote', 'ratingOpen', 'rate', 'plansTouched'];
+  const keys = ['brief', 'result', 'runId', 'checkedAt', 'sample', 'now', 'mix', 'swaps', 'nearby', 'priceChange', 'reopened', 'relaxed', 'config', 'text', 'readText', 'readNote', 'intakeNote', 'ratingOpen', 'rate', 'plansTouched'];
   return {
     runId: S.runId, hash: OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId), title: opTripName(),
     s: Object.fromEntries(keys.map((k) => [k, S[k]])),

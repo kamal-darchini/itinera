@@ -109,3 +109,10 @@ export function fmtAge(min) {
   if (min < 48 * 60) return `${Math.round(min / 60)} h`;
   return `${Math.round(min / 1440)} days`;
 }
+
+/**
+ * G3 (review 5): a default for a tie only (#57: the AI layout weighs comfort from the traveler's words): at the same price,
+ * the flight that leaves later than dawn. Minutes a flight's directions leave before EASY_START_FROM, summed (0 = none early).
+ */
+export const EASY_START_FROM = 10;
+export const earlyStartMin = (f) => ((f && f.directions) || []).reduce((t, d) => { const m = Number(String(d.dep).slice(11, 13)) * 60 + Number(String(d.dep).slice(14, 16)); return t + (Number.isFinite(m) ? Math.max(0, EASY_START_FROM * 60 - m) : 0); }, 0);

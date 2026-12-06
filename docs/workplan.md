@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-06: rev 00259 on `next` (no traffic, ITINERA_TRIP_MODEL=true)**: NOAIR-3 (search the place's own airport first and say so; a timeout is a failed search with Try again, not "no flights"; alternatives are big airports checked against cached fares; an airport the traveler names is searched; city under each airport on flight cards) on top of trip model P1–P3, NOAIR-2, codeshare, Home chips. Main is 00252. Waiting on Kamal: test 00259, say release. Then P4 (delete the old paths). The frameworks workstream runs in its own session.
+
 - **2026-12-05: frameworks workstream (#123)**, a separate PL session: evals, guardrails, release discipline, observability, experiments (docs/agentic/plan.md). Evals first (~1 week). Waiting on Kamal: "start" for eval day 1.
 
 - **2026-12-06: rev 00256 on `next` (no traffic)**: NOAIR-2 (no flights to the place's airport → the chat asks about a nearby bigger airport, e.g. Toulon → Nice; arrival airport said on the card, summary, plan and Book) on top of 00255 (codeshare, Home chips, NOAIR-1). Trip model P1 (adapter, flag off) merged on main, not in 00256. Main is 00252. Waiting on Kamal: test 00256, say release. Trip model P2 (1-city on the new pipeline, flag off, parity on 9 fixture shapes) merged on main. P3 (2-city on the pipeline + one renderer, flag off, parity on fixtures and sample data) merged too. Next: a `next` release with ITINERA_TRIP_MODEL=true for Kamal to test, then P4 (delete the old paths).

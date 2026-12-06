@@ -9,8 +9,8 @@ _Owner: PL. Written 2026-12-05. Kamal sends everything himself; nothing here is 
 | 1 | Demo fixes from guest review 5 (hotel Book links, the sample's own sentence, the 4:30 am checkout, the flight card overlap, tap-to-ask chips) land on the `next` URL | engineer (DEMO-4) | done (rev 00249) |
 | 2 | Kamal walks the demo path below on `next`, says "release" | Kamal | done |
 | 3 | PL promotes it to the main URL and records it | PL | done (2026-12-05) |
-| 4 | Kamal creates the guest login (`guest-openai`), types the password himself: docs/demo.md § Add the guest login, steps 2–3 | Kamal | open |
-| 5 | Kamal signs in as the guest in a private window and opens both samples | Kamal | open |
+| 4 | Kamal creates the guest login (`guest-openai`), types the password himself: docs/demo.md § Add the guest login, steps 2–3 | Kamal | done (rev 00252 live, 2026-12-06) |
+| 5 | Kamal signs in as the guest in a private window and opens both samples | Kamal | done |
 | 6 | LiteAPI: confirm the terms allow an outside viewer to see rates | Kamal (email) | open |
 | 7 | Yes/no on deleting the 8 old DEMO-1 sample documents | Kamal | open |
 | 8 | Optional: a 90-second screen recording of the path below, in case the link isn't opened | Kamal | open |

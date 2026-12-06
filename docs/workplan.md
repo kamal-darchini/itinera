@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-05: getting ready to share with OpenAI's head of travel** (docs/outreach.md: send checklist, 2-minute demo path, message draft, likely questions, public-beta list). DEMO-4 (guest review 5 fixes) restarted in worktree agent-aa56348bf0026e6b9, releasing to `next`. Main is rev 00245; `next` is rev 00248 (Big Island economy fallback, compare cards) until DEMO-4 lands. Waiting on Kamal: test DEMO-4 on `next`, the guest login, LiteAPI terms, yes/no on the 8 old samples.
+
 - **2026-11-24: rev 00228 is on the MAIN URL**: PLACE-1 (islands, resort areas and regions are places; sample quirks fixed). Rollback: `--to-revisions itinera-00226-zat=100`. Waiting on Kamal: final test, then the guest login; yes/no on deleting the 8 old sample documents.
 
 - **2026-11-24: rev 00226 is on the MAIN URL**: DEMO-1 + DEMO-2 (guest role and caps, made-up sample trips, How it is built, home airport remembered). Rollback: `--to-revisions itinera-00222-lib=100`. Waiting on Kamal: OK to delete the 8 old sample documents (docs/demo.md), creating the guest login himself, LiteAPI terms before sharing widely.

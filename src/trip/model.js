@@ -174,26 +174,35 @@ export function toTrip(brief, places = null) {
   const area = prefs.area;
   delete toggles.stay_style; // moved onto the Stay it belongs to
   delete prefs.area;
+  // Trip model P5: their own place in a stop (no hotel), a trip with no flight out (stay-only), one-way or open-jaw.
+  const own = new Set(Array.isArray(b.own_stays) ? b.own_stays : []);
+  const flyFrom = b.trip_start === 'none' ? null : origin;
+  const endAt = !flyFrom || b.trip_end === 'none' ? '' : typeof b.trip_end === 'string' && b.trip_end && b.trip_end !== 'same' ? b.trip_end : 'same';
   let stops;
   if (two) {
-    const hop = Array.isArray(b.between) && b.between[0] ? b.between[0] : null;
+    const hops = Array.isArray(b.between) ? b.between : [];
+    // NOAIR per stop (P5): the gateway belongs to the stop it is for (its flights in and out go there; hotels stay put).
+    const gate = isObj(b.gateway) && b.gateway.for ? b.gateway : null;
     stops = b.cities.map((c, i) => ({
       place: fieldPlace(c), nights: c && c.nights, mark: (c && c.mark) || 'read',
       ...(c && c.anchor ? { anchor: c.anchor } : {}),
       // Today the stay area is read for the destination (= the first city); 2-city trips keep today's hotel step (no style).
       ...(i === 0 && area ? { area } : {}),
-      ...(i === 1 && hop ? { arrive: arrival(FROM_LEGACY[hop.mode] || '', hop.mark, hop.said) } : {}),
+      ...(i >= 1 && hops[i - 1] ? { arrive: arrival(FROM_LEGACY[hops[i - 1].mode] || '', hops[i - 1].mark, hops[i - 1].said) } : {}),
+      ...(own.has(fieldPlace(c)) ? { stay: 'own' } : {}),
+      ...(gate && gate.for === fieldPlace(c) ? { gateway: gate } : {}),
     }));
   } else {
     const gate = isObj(b.gateway) && (b.gateway.for === undefined || b.gateway.for === dest) ? b.gateway : null;
     stops = [{
       place: dest, nights: tripNights, mark: (b.destination && b.destination.mark) || 'read',
       ...(area ? { area } : {}), ...(style ? { style } : {}), ...(gate ? { gateway: gate } : {}),
+      ...(own.has(dest) ? { stay: 'own' } : {}),
     }];
   }
   if (b.destination && b.destination.ambiguous !== undefined && stops[0]) stops[0].ambiguous = b.destination.ambiguous;
   return buildTrip(
-    { start: origin, start_mark: (b.origin && b.origin.mark) || 'read', end: origin ? 'same' : '', stops },
+    { start: flyFrom, start_mark: (b.origin && b.origin.mark) || 'read', end: endAt, stops },
     { dates: d, travelers: b.travelers, budget: b.budget, cabin: b.cabin, toggles, prefs, wishes: b.wishes, notes: b.notes },
     places,
   );
@@ -212,9 +221,14 @@ export function views(trip) {
   };
   if (stays.length >= 2) {
     out.cities = stays.map((s) => ({ value: s.place, nights: s.nights >= 0 ? s.nights : null, mark: s.mark, ...(s.anchor ? { anchor: copyOf(s.anchor) } : {}) }));
-    const hop = stays[1].arrive || arrival();
-    out.between = [{ mode: TO_LEGACY[hop.mode] || null, mark: hop.mark, said: hop.said }];
+    out.between = stays.slice(1).map((s) => { const hop = s.arrive || arrival(); return { mode: TO_LEGACY[hop.mode] || null, mark: hop.mark, said: hop.said }; });
   } else if (s1 && s1.gateway) out.gateway = copyOf(s1.gateway);
+  // Trip model P5, only when the trip isn't today's shape (a round trip, every stop searched).
+  const own = stays.filter((s) => s.book === 'own').map((s) => s.place);
+  if (own.length) out.own_stays = own;
+  if (!trip.start && stays.length) out.trip_start = 'none';
+  else if (trip.start && !trip.end) out.trip_end = 'none';
+  else if (trip.start && trip.end && trip.end.place !== trip.start.place) out.trip_end = trip.end.place;
   return out;
 }
 

@@ -489,7 +489,7 @@ test('G2b: a reply that keeps saying it changed something with no tool gets the 
 
 test('2-city: "only nonstop" filters every leg (free); nothing changes when a leg has no nonstop, and the counts say which', async () => {
   const { parseTrip, setBriefField, multiCityDates } = await import('../../src/intake/parse.js');
-  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/curation/multi.js');
+  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/trip/compose.js');
   const { searchSampleOneWay, sampleCityStays } = await import('../../src/search/sample-adapter.js');
   const { filterFlights } = await import('../../src/curation/rank.js');
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', data.places, '2026-11-16', { multiCity: true });

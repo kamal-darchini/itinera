@@ -13,7 +13,7 @@
 //
 // One destination for now: a 2-city trip keeps each city's closest airport (said on the plan's transfer line).
 
-import { placeGateway, groundOf, gatewayOf, checkGateway } from './prefs.js';
+import { placeGateway, groundOf, gatewayOf, checkGateway, airportPlaceOf } from './prefs.js';
 import { fmtDateRange } from './time.js';
 
 const AP_MODE_WORDS = { train: 'by train', bus: 'by bus', car: 'by car', ferry: 'by ferry' };
@@ -33,8 +33,8 @@ export function groundText(o) {
 
 /** The place's airports when it has none of its own (the AI's pick first), else null. One destination only. */
 export function placeAirportsOf(brief, places) {
-  if (!brief || !brief.destination || (Array.isArray(brief.cities) && brief.cities.length > 1)) return null;
-  const key = brief.destination.value;
+  const key = airportPlaceOf(brief); // trip model P5: the one destination, or the stop the airport question is about
+  if (!key) return null;
   const city = key && places && places.cities ? places.cities[key] : null;
   const opts = city && city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : [];
   return opts.length ? { key, city, options: opts } : null;
@@ -43,12 +43,12 @@ export function placeAirportsOf(brief, places) {
 /** The gateway for one of the place's airports (or an airport found by words): flights go there, hotels stay put. */
 export function airportChoice(brief, places, o) {
   // NOAIR-3: any one-destination place (after a failed search too, or an airport the traveler named themselves).
-  const one = brief && brief.destination && brief.destination.value && !(Array.isArray(brief.cities) && brief.cities.length > 1);
-  const p = placeAirportsOf(brief, places) || (one ? { key: brief.destination.value } : null);
+  const at = airportPlaceOf(brief); // trip model P5: per stop
+  const p = placeAirportsOf(brief, places) || (at ? { key: at } : null);
   if (!p || !o) return null;
   // NOAIR-2: a resort trip's flights may go to another airport within reach of its stay region (hotels stay there).
   const a = brief.prefs && brief.prefs.area;
-  if (a && a.ai && a.spread) return checkGateway({ ...o }, [a]);
+  if (a && a.ai && a.spread && !brief.airport_for) return checkGateway({ ...o }, [a]);
   return placeGateway({ ...o, for: p.key }, places, p.key);
 }
 
@@ -154,8 +154,8 @@ const datesWords = (brief) => {
 
 /** The airport this one-destination trip's flights go to: the chosen gateway, the AI's pick for a place with none, or its own. */
 export function flightAirportOf(brief, places, airports = null) {
-  if (!brief || !brief.destination || (Array.isArray(brief.cities) && brief.cities.length > 1)) return null;
-  const key = brief.destination.value;
+  const key = airportPlaceOf(brief); // trip model P5: the one destination, or the stop the airport question is about
+  if (!key) return null;
   const city = key && places && places.cities ? places.cities[key] : null;
   if (!city) return null;
   const gate = gatewayOf(brief, places);

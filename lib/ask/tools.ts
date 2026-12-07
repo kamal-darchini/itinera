@@ -40,6 +40,7 @@ import { compareFlights } from '../../src/curation/compare.js';
 import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
+import { toTrip, views, editTrip, staysOf } from '../../src/trip/model.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit, tierCost } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
@@ -560,6 +561,11 @@ const travelersText = (t: any) => {
   return `${t.adults} adult${t.adults === 1 ? '' : 's'}${kids.length ? `, ${kids.length} child${kids.length === 1 ? '' : 'ren'} (${kids.join(', ')})` : ''}`;
 };
 const cityName = (places: any, k: string) => places?.cities?.[k]?.name || k || 'not set';
+/** Trip model P5: a trip's shape in words for the change chip ("Lisbon 4 · Porto 3 (own place), one way"). */
+const tripWords = (t: any, places: any) => {
+  const st = staysOf(t).map((s: any) => `${cityName(places, s.place)} ${s.nights}${s.book === 'own' ? ' (own place)' : ''}`).join(' · ');
+  return `${st}${!t.start ? ', no flights' : !t.end ? ', one way' : t.end.place !== t.start.place ? `, ending in ${cityName(places, t.end.place)}` : ''}`;
+};
 
 
 const TOGGLE_NAMES: Record<string, string> = {
@@ -654,12 +660,49 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       // New dates of another length on a 2-city trip: the old split no longer adds up, so it is open again.
       throw new Error(`With ${b.dates?.nights} nights, the split (${split0.join(' + ')} in ${b.cities.map((c: any) => cityName(places, c.value)).join(' and ')}) no longer adds up. Ask how many nights in each city, then propose the dates and city_nights together.`);
     }
+    // Trip model P5 (decision 122): the trip by block (add / drop a stop, their own place, where it ends), each through
+    // editTrip on the Trip and back to the brief (setBriefField 'trip'); the limits are the Trip's own (validateTrip).
+    const stopEdits = Array.isArray(input.stops) ? input.stops.filter((e: any) => e && typeof e.op === 'string') : [];
+    if (stopEdits.length) {
+      let trip: any = toTrip(b, places);
+      const was = tripWords(trip, places);
+      for (const e of stopEdits) {
+        const stays = staysOf(trip);
+        const find = (w: string) => {
+          const k = city(w);
+          const s = stays.find((x: any) => x.place === k);
+          if (!s) throw new Error(`${cityName(places, k)} isn't a stop of this trip. Say so and ask what to change.`);
+          return s;
+        };
+        let op: any = null;
+        if (e.op === 'add') {
+          if (!Number.isInteger(e.nights) || e.nights < 1) throw new Error(`Ask how many nights in ${e.city}, then add the stop.`);
+          const after = typeof e.after === 'string' && e.after.trim() ? find(e.after).id : stays.length ? stays[stays.length - 1].id : '';
+          op = { op: 'stop:add', after, place: city(e.city), nights: e.nights };
+        } else if (e.op === 'drop') op = { op: 'stop:remove', id: find(e.city).id, keep_dates: true };
+        else if (e.op === 'own' || e.op === 'hotel') op = { op: 'stop:set', id: find(e.city).id, book: e.op === 'own' ? 'own' : 'search' };
+        else if (e.op === 'end') {
+          const w = String(e.city || '').trim().toLowerCase();
+          op = { op: 'trip:set', end: !w || w === 'home' ? 'same' : w === 'one_way' ? '' : city(e.city) };
+        }
+        if (!op) continue;
+        const r: any = editTrip(trip, op, places);
+        if (r.error) throw new Error(`That change can't be made (${r.error}). Say so plainly and ask what to change instead.`);
+        trip = r.trip;
+      }
+      const now = tripWords(trip, places);
+      if (now !== was) { chips.push(`${was} → ${now}`); apply('trip', { ...views(trip), dates: trip.dates }); }
+    }
     // PL follow-up to AI-6 (c): "fly between the cities" said in the trip check is recorded (live: the reply said it
     // and nothing changed, so the question was asked again and the trip check never closed).
     const between = ['flight', 'ground', 'self'].includes(input.between_mode) ? input.between_mode : null;
-    if (between && Array.isArray(b.cities) && b.cities.length === 2 && !(b.between && b.between[0] && b.between[0].mode === between)) {
+    // Trip model P5: the first way not answered yet (a stop just added), else the first.
+    const hopAt = Array.isArray(b.between) ? Math.max(0, b.between.findIndex((h: any) => !h || !h.mode)) : 0;
+    const hop = Array.isArray(b.between) ? b.between[hopAt] : null;
+    if (between && Array.isArray(b.cities) && b.cities.length >= 2 && !(hop && hop.mode === between)) {
       const word = (m: any) => ({ flight: 'by plane', ground: 'by train, bus or car', self: 'their own way' } as Record<string, string>)[m] || 'not said';
-      chips.push(`Between the cities: ${word(b.between && b.between[0] && b.between[0].mode)} → ${word(between)}`);
+      const pair = b.cities.length === 2 ? 'Between the cities' : `${cityName(places, b.cities[hopAt].value)} to ${cityName(places, b.cities[hopAt + 1].value)}`;
+      chips.push(`${pair}: ${word(hop && hop.mode)} → ${word(between)}`);
       apply('between', between);
     }
     const t0 = b.travelers || { adults: 1, children: [] };
@@ -896,7 +939,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   if (!c.brief || !c.brief.destination) return err(c.onePage ? 'There is no trip yet to change. If they want one planned, call plan_trip; otherwise answer in words.' : 'There is no trip yet to change. Ask the traveler to write their trip on Home first.', label);
   input = hotelNightsInput(c, input);
   // UX-3 (H12): a place we don't have yet is looked up first (as the reading does), never sent to "Edit trip".
-  const places = [input.destination_city, input.origin_city].filter((x: any) => typeof x === 'string' && x.trim());
+  const places = [input.destination_city, input.origin_city, ...(Array.isArray(input.stops) ? input.stops.map((e: any) => e && e.op !== 'end' ? e.city : '') : [])].filter((x: any) => typeof x === 'string' && x.trim());
   if (places.length) { c.placeTool = true; await learnPlaces(c, places); }
   // UX-4 (H15): another place keeps the trip's dates and nights unless their words also move them (the model's reading:
   // dates_asked). Live, "instead of Lisbon let's do Madrid" came with Lisbon's 6 hotel nights read back as the trip's.

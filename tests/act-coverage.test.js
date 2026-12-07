@@ -11,7 +11,7 @@ import { localBackend } from '../src/ui/backend-local.js';
 import { pageControls, findControl, actVisible, actPerform, actKind, actEffect } from '../src/ui/act.js';
 import { recordTrip, tripEntry, TRIPS_KEY } from '../src/ui/trips.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';

@@ -1,7 +1,9 @@
 // ============================================================================
-// MULTI-CITY CURATION, phase 1 (spec R46–R52, decision #52).
+// TRIP COMPOSER (trip model P4/P5, decision 122; was src/curation/multi.js, spec R46–R52, decision #52).
 //
-//   runMultiCuration(input) → result      (a 2-city trip: out, between, home)
+//   runMultiCuration(input) → result      any trip that isn't a round trip to one place: up to 4 stops, each
+//                                          searched or their own place; flown out or not (stay-only), home or
+//                                          not (one-way), home from anywhere (open-jaw)
 //
 // The same checks as a 1-city trip, applied per part:
 //   - each flight leg gets F1–F5 on its own (F2 against the fastest on that
@@ -16,15 +18,16 @@
 // orchestrator gives the raw offers per leg and per city window.
 // ============================================================================
 
-import { normalizeFlight, normalizeStay, partySize } from './normalize.js';
-import { mergeCodeshares } from './codeshare.js';
-import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, sleepsUnstated, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from './checks.js';
-import { blockingCheck, countDrops, countStayDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from './engine.js';
-import { localDate, nightsBetween } from './time.js';
-import { effectiveConfig } from './prefs.js';
-import { isNearMiss, missCaveat, closestFlightOk } from './options.js';
-import { multiPlanTrade } from './tradeoff.js';
-import { fmtDuration, fmtMoney, earlyStartMin } from './time.js';
+import { tripStopsOf, ownStaysOf, flyFromOf, tripEndOf } from './stops.js';
+import { normalizeFlight, normalizeStay, partySize } from '../curation/normalize.js';
+import { mergeCodeshares } from '../curation/codeshare.js';
+import { flightFailures, stayFailures, fastestPerDirection, isSoft, softWish, pickable, sleepsUnstated, lowTierText, FLIGHT_TOGGLES, STAY_TOGGLES } from '../curation/checks.js';
+import { blockingCheck, countDrops, countStayDrops, relaxStep, expandPerWish, pairLabel, deadEnd } from '../curation/engine.js';
+import { localDate, nightsBetween } from '../curation/time.js';
+import { effectiveConfig } from '../curation/prefs.js';
+import { isNearMiss, missCaveat, closestFlightOk } from '../curation/options.js';
+import { multiPlanTrade } from '../curation/tradeoff.js';
+import { fmtDuration, fmtMoney, earlyStartMin } from '../curation/time.js';
 
 const SHORTLIST = 10; // per leg (spec R50)
 
@@ -34,15 +37,34 @@ export function cityBrief(brief, city, places) {
   return { ...brief, destination: { value: city, mark: 'read', ambiguous: null }, anchor: { value: c.anchor || c.name, mark: 'default', said: null } };
 }
 
-/** The legs of a 2-city trip, in order (R49). `between` ground / self → no flight between. */
+/**
+ * The trip in order, as the search and the composer read it (R49, trip model P5): the flight legs (key out / between
+ * / between3… / home, from, to, the day it flies) and every stop (its city, the leg that lands it or its fixed check-in
+ * day, its check-out day, own = their own place: no hotel). A hop by land or self-arranged is no leg.
+ */
+export function briefChain(brief, dates) {
+  const stops = tripStopsOf(brief).map((c) => c.value);
+  const own = ownStaysOf(brief);
+  const o = flyFromOf(brief);
+  const end = tripEndOf(brief);
+  const changes = (dates && dates.changes) || (dates && dates.change ? [dates.change] : []);
+  const legs = [];
+  const stays = [];
+  stops.forEach((c, i) => {
+    const checkIn = i === 0 ? dates.start : changes[i - 1];
+    const checkOut = i === stops.length - 1 ? dates.end : changes[i];
+    let leg = null;
+    if (i === 0 && o) { legs.push({ key: 'out', from: o, to: c, date: dates.start }); leg = legs.length - 1; }
+    else if (i > 0 && ((brief.between || [])[i - 1] || {}).mode === 'flight') { legs.push({ key: i === 1 ? 'between' : `between${i}`, from: stops[i - 1], to: c, date: checkIn }); leg = legs.length - 1; }
+    stays.push({ city: c, leg, checkIn, checkOut, own: own.has(c), ...(leg === null ? { fixedIn: checkIn } : {}) });
+  });
+  if (o && end && stops.length) legs.push({ key: 'home', from: stops[stops.length - 1], to: end, date: dates.end });
+  return { legs, stays };
+}
+
+/** The legs of a trip, in order (R49). A hop by land or self-arranged → no flight there. */
 export function multiLegs(brief, dates) {
-  const [c1, c2] = brief.cities.map((c) => c.value);
-  const o = brief.origin.value;
-  const mode = brief.between[0].mode;
-  const legs = [{ key: 'out', from: o, to: c1, date: dates.start }];
-  if (mode === 'flight') legs.push({ key: 'between', from: c1, to: c2, date: dates.change });
-  legs.push({ key: 'home', from: c2, to: o, date: dates.end });
-  return legs;
+  return briefChain(brief, dates).legs;
 }
 
 const legWindow = (checkIn, checkOut) => ({ check_in: checkIn, check_out: checkOut, nights: nightsBetween(checkIn, checkOut), key: `${checkIn}>${checkOut}` });
@@ -145,71 +167,52 @@ function evaluateCity(input, city, windows) {
 const cheapestIn = (stays) => stays.reduce((best, s) => (!best || s.total < best.total ? s : best), null);
 
 /**
- * Lowest price over every valid combination (R50). Parts are independent once
- * the windows are fixed by the inbound flights, so the minimum is the sum of
- * each part's minimum: (out flight + its city-1 stay) + (between flight or
- * nothing + its city-2 stay) + the cheapest flight home.
+ * The chain of steps for Lowest price (R50; trip model P3/P5), in trip order: per stop, its inbound flight's shortlist
+ * (or none after a hop by land, or at the start of a stay-only trip) with that window's cheapest stay (none when it is
+ * their own place); then the flight home, when there is one. Each option { flight, stay, total }. The beam
+ * (src/trip/units.js beamCompose) picks one per step; with no beam, each step's first cheapest (the same pick: steps
+ * don't constrain each other once each window comes from its own inbound flight).
  */
-function lowestPrice(legs, cities, dates, mode) {
-  // G3 (review 5): at the same price, the flight that doesn't leave at dawn first (the plan takes the first of a tie).
+export function lowestChain(legs, cities, dates, chain) {
   const shortlist = (l) => [...l.good].sort((a, b) => a.total - b.total || earlyStartMin(a) - earlyStartMin(b)).slice(0, SHORTLIST);
-  const [out, ...rest] = legs;
-  const between = mode === 'flight' ? rest[0] : null;
-  const home = rest[rest.length - 1];
-  const [city1, city2] = cities;
-  const bestPart = (flights, city, checkOut, fixedIn) => {
-    let best = null;
-    for (const f of flights) {
-      const w = legWindow(fixedIn || landing(f), checkOut);
-      if (w.nights < 1) continue; // a city with < 1 night is not a plan (AC97)
-      const s = cheapestIn(city.pickFor(w));
-      if (s && (!best || f.total + s.total < best.total)) best = { flight: f, stay: s, total: f.total + s.total };
-    }
-    return best;
-  };
-  const p1 = bestPart(shortlist(out), city1, dates.change);
-  let p2;
-  if (between) p2 = bestPart(shortlist(between), city2, dates.end);
-  else {
-    const s = cheapestIn(city2.pickFor(legWindow(dates.change, dates.end)));
-    p2 = s ? { flight: null, stay: s, total: s.total } : null;
-  }
-  const f3 = shortlist(home)[0] || null;
-  if (!p1 || !p2 || !f3) return null;
-  return { flights: [p1.flight, p2.flight, f3].filter(Boolean), stays: [p1.stay, p2.stay], total: p1.total + p2.total + f3.total, parts: [p1, p2], home: f3 };
-}
-
-/**
- * Trip model P3 (decision 122): the same Lowest price as a chain of steps, for the pipeline's composer (a beam,
- * src/trip/units.js beamCompose). One step per stay in trip order, each option its inbound flight (or none after a hop
- * by land) with that window's cheapest stay; then the flight home. Same shortlist, same order, so the beam's best is
- * lowestPrice's pick.
- */
-export function lowestChain(legs, cities, dates, mode) {
-  const shortlist = (l) => [...l.good].sort((a, b) => a.total - b.total || earlyStartMin(a) - earlyStartMin(b)).slice(0, SHORTLIST);
-  const [out, ...rest] = legs;
-  const between = mode === 'flight' ? rest[0] : null;
-  const home = rest[rest.length - 1];
-  const stayStep = (flights, city, checkOut) => {
+  const steps = [];
+  let k = 0;
+  for (const st of chain.stays) {
+    const city = st.own ? null : cities[k++];
+    if (!city && st.leg === null) continue; // their own place, reached by land: nothing to price
+    const flights = st.leg === null ? [null] : shortlist(legs[st.leg]);
     const opts = [];
     for (const f of flights) {
-      const w = legWindow(landing(f), checkOut);
-      if (w.nights < 1) continue;
+      if (!city) { opts.push({ flight: f, stay: null, total: f.total }); continue; }
+      const w = legWindow(f ? landing(f) : st.fixedIn, st.checkOut);
+      if (w.nights < 1) continue; // a stop with < 1 night is not a plan (AC97)
       const s = cheapestIn(city.pickFor(w));
-      if (s) opts.push({ flight: f, stay: s, total: f.total + s.total });
+      if (s) opts.push({ flight: f, stay: s, total: (f ? f.total : 0) + s.total });
     }
-    return opts;
-  };
-  const second = between ? stayStep(shortlist(between), cities[1], dates.end)
-    : [cheapestIn(cities[1].pickFor(legWindow(dates.change, dates.end)))].filter(Boolean).map((s) => ({ flight: null, stay: s, total: s.total }));
-  return [stayStep(shortlist(out), cities[0], dates.change), second, shortlist(home).map((f) => ({ flight: f, stay: null, total: f.total }))];
+    steps.push(opts);
+  }
+  const into = new Set(chain.stays.map((x) => x.leg).filter((x) => x !== null));
+  legs.forEach((l, i) => { if (!into.has(i)) steps.push(shortlist(l).map((f) => ({ flight: f, stay: null, total: f.total }))); });
+  return steps;
 }
 
-/** The chain composer's best (one option per step) in lowestPrice's shape, or null. */
+/** The first cheapest option per step (the beam's answer when steps don't constrain each other). */
+function firstCheapest(steps) {
+  const picks = [];
+  for (const st of steps) {
+    let best = null;
+    for (const o of st) if (!best || o.total < best.total) best = o;
+    if (!best) return null;
+    picks.push(best);
+  }
+  return { picks, total: picks.reduce((n, p) => n + p.total, 0) };
+}
+
+/** The composer's best (one option per step) as a plan's parts: flights in trip order, stays in trip order, or null. */
 function lowestFromChain(best) {
   if (!best) return null;
-  const [p1, p2, h] = best.picks;
-  return { flights: [p1.flight, p2.flight, h.flight].filter(Boolean), stays: [p1.stay, p2.stay], total: best.total, parts: [p1, p2], home: h.flight };
+  // Steps are in trip order and the only flight on a step of its own is the last one (home): flights come in leg order.
+  return { flights: best.picks.map((p) => p.flight).filter(Boolean), stays: best.picks.map((p) => p.stay).filter(Boolean), total: best.total };
 }
 
 // ---- Decision #65: alternatives for a 2-city trip ---------------------------
@@ -224,7 +227,7 @@ const mc_comfortOrder = (a, b) => mcStarsOf(b) - mcStarsOf(a) || mcScoreOf(b) - 
 const windowOf = (s) => legWindow(s.check_in_date, s.check_out_date);
 
 /** Build the 2 alternatives to Lowest price; each { key, label, flights, stays, total, caveats, misses, gain }. */
-function multiAlternatives(pick, legs, cities, dates, mode, brief, config, places) {
+function multiAlternatives(pick, legs, cities, dates, chain, brief, config, places) {
   const budget = (brief.budget && brief.budget.amount) || null;
   const cityName = (c) => places.cities[c.city].name;
   const legName = (l) => (l.key === 'home' ? 'flight home' : `flight to ${places.cities[l.to].name}`);
@@ -262,9 +265,10 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
   {
     const flightRank = (a, b) => a.stops_max - b.stops_max || a.journey_total_min - b.journey_total_min || a.total - b.total;
     const flightLegs = legs.filter((l) => l.good.length || l.flights.length);
+    const lands = new Set(chain.stays.filter((x) => !x.own && x.leg !== null).map((x) => x.leg));
     const chosen = flightLegs.map((l, i) => {
       const base = pick.flights[i];
-      const fits = (f) => i === flightLegs.length - 1 || landing(f) === landing(base); // keep each city's dates
+      const fits = (f) => !lands.has(i) || landing(f) === landing(base); // keep each searched stop's dates
       return best([l.good.filter(fits), l.flights.filter((f) => isNearMiss(f, brief) && fits(f))], flightRank) || base;
     });
     if (chosen.some((f, i) => f.id !== pick.flights[i].id)) {
@@ -300,7 +304,7 @@ function multiAlternatives(pick, legs, cities, dates, mode, brief, config, place
       break;
     }
   });
-  const home = legs[legs.length - 1];
+  const home = legs.length && legs[legs.length - 1].key === 'home' ? legs[legs.length - 1] : { good: [] };
   const nextHome = [...home.good].sort((a, b) => a.total - b.total).find((f) => f.id !== pick.flights[pick.flights.length - 1].id);
   if (nextHome) runners.push(make('other', 'Next lowest price', [...pick.flights.slice(0, -1), nextHome], pick.stays, 'the next lowest total, another flight home'));
   runners.sort((a, b) => a.total - b.total);
@@ -336,28 +340,28 @@ function closestPerLeg(legs, config) {
     .sort((a, b) => (a.failures || []).length - (b.failures || []).length || byTotal(a, b)).slice(0, CLOSE_PER_LEG));
 }
 
-/** Up to 3 closest 2-city plans, or [] when a part has no usable offer (the R51 dead end stays). */
-function multiClosest(legs, cities, dates, mode, brief, config, places) {
+/** Up to 3 closest plans, or [] when a part has no usable offer (the R51 dead end stays). Any number of legs and stops. */
+function multiClosest(legs, cities, dates, chain, brief, config, places) {
   const name = (k) => places.cities[k].name;
   const legLabel = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${name(l.to)}`);
-  const usable = closestPerLeg(legs, config);
+  const per = legs.length > 3 ? 3 : CLOSE_PER_LEG; // the combinations stay in the low thousands
+  const usable = closestPerLeg(legs, config).map((u) => u.slice(0, per));
   if (usable.some((u) => !u.length)) return [];
-  const [city1, city2] = cities;
-  const between = mode === 'flight';
-  const mids = between ? usable[1] : [null];
   const staysFor = (city, w) => (w.nights < 1 ? [] : [...city.pickFor(w)].sort(byTotal).slice(0, CLOSE_STAYS));
+  // Every combination of one flight per leg, then one stay per searched stop (its window from its own inbound flight).
+  let flightSets = [[]];
+  for (const u of usable) flightSets = flightSets.flatMap((fs) => u.map((f) => [...fs, f]));
   const combos = [];
-  for (const o of usable[0]) {
-    const s1 = staysFor(city1, legWindow(landing(o), dates.change));
-    for (const m of mids) {
-      const s2 = staysFor(city2, legWindow(m ? landing(m) : dates.change, dates.end));
-      for (const h of usable[usable.length - 1]) {
-        const flights = [o, m, h].filter(Boolean);
-        for (const a of s1) for (const c of s2) {
-          combos.push({ flights, stays: [a, c], fails: failCount(flights), total: flights.reduce((n, f) => n + f.total, 0) + a.total + c.total });
-        }
-      }
+  for (const flights of flightSets) {
+    let staySets = [[]];
+    let k = 0;
+    for (const st of chain.stays) {
+      if (st.own) continue;
+      const city = cities[k++];
+      const list = staysFor(city, legWindow(st.leg === null ? st.fixedIn : landing(flights[st.leg]), st.checkOut));
+      staySets = staySets.flatMap((ss) => list.map((x) => [...ss, x]));
     }
+    for (const stays of staySets) combos.push({ flights, stays, fails: failCount(flights), total: flights.reduce((n, f) => n + f.total, 0) + stays.reduce((n, x) => n + x.total, 0) });
   }
   combos.sort((a, b) => a.fails - b.fails || a.total - b.total);
   const fsig = (x) => x.flights.map((f) => f.id).join(',');
@@ -404,39 +408,43 @@ export function cityWindows(legFlights, checkOut, maxWindows, fixedIn) {
 }
 
 /**
- * Run the 2-city curation.
- * input = { brief, config, airports, places, now, dates: {start, change, end},
- *           legs: [{ key, from, to, date, raws }],          (from multiLegs + the search)
+ * Run the trip's curation (any shape but a round trip to one place).
+ * input = { brief, config, airports, places, now, dates: {start, changes, change, end},
+ *           legs: [{ key, from, to, date, raws }],          (briefChain's legs + the search)
  *           cityStays(city, window) → raw stays,            (searched by the orchestrator)
  *           maxWindows, skipRelaxations?,
- *           windows?,                                        (roadmap #27: [city 1 windows, city 2 windows], fixed)
- *           compose? }                                       (trip model P3: the chain composer for Lowest price)
+ *           windows?,                                        (roadmap #27: each searched stop's windows, fixed)
+ *           compose? }                                       (trip model: the chain composer for Lowest price)
  * A leg may carry `normalized` (flights from an earlier result) instead of `raws`.
  */
 export function runMultiCuration(input) {
   input = { ...input, config: effectiveConfig(input.config, input.brief) }; // Loop 10 (R65)
   const { brief, config, places } = input;
-  const mode = brief.between[0].mode;
+  const chain = briefChain(brief, input.dates);
   const legs = input.legs.map((l) => evaluateLeg(input, l));
-  const out = legs[0];
-  const between = mode === 'flight' ? legs[1] : null;
   const maxW = input.maxWindows || 2;
-  const [c1, c2] = brief.cities.map((c) => c.value);
   // Decision #65: a leg with no passing flight takes its stay windows from the flights closest mode may show.
   const inbound = (l) => (l.good.length || input.skipRelaxations ? l.good : l.flights.filter((f) => closestFlightOk(f, config)));
   // Roadmap #27: a night shift names the windows it searched (input.windows), so the kept flights' days lead.
   const fixed = Array.isArray(input.windows) ? input.windows : null;
-  const city1 = evaluateCity(input, c1, fixed ? fixed[0] : cityWindows(inbound(out), input.dates.change, maxW));
-  const city2 = evaluateCity(input, c2, fixed ? fixed[1] : between ? cityWindows(inbound(between), input.dates.end, maxW) : cityWindows([], input.dates.end, maxW, input.dates.change));
-  // Trip model P3: on the pipeline, Lowest price comes from its chain composer (input.compose); else as before.
-  const pick = input.compose ? lowestFromChain(input.compose(lowestChain(legs, [city1, city2], input.dates, mode))) : lowestPrice(legs, [city1, city2], input.dates, mode);
+  const searched = chain.stays.filter((x) => !x.own);
+  const cities = searched.map((st, k) => evaluateCity(input, st.city, fixed ? fixed[k] || []
+    : st.leg !== null ? cityWindows(inbound(legs[st.leg]), st.checkOut, maxW) : cityWindows([], st.checkOut, maxW, st.fixedIn)));
+  // Lowest price: the chain composer (input.compose, the beam) or each step's first cheapest.
+  const steps = lowestChain(legs, cities, input.dates, chain);
+  const pick = lowestFromChain(input.compose ? input.compose(steps) : firstCheapest(steps));
 
   const name = (k) => places.cities[k].name;
   const notes = [];
   // Soft wishes set aside per part (R50): the note names the leg or the city.
   for (const l of legs) for (const t of l.aside) notes.push({ code: 'soft_aside_leg', toggle: t, from: name(l.from), to: name(l.to) });
-  for (const c of [city1, city2]) for (const t of c.aside) notes.push({ code: 'city_note', city: name(c.city), anchor: c.brief.anchor.value, note: t.startsWith('unstated:') ? { code: 'unstated_ok', wish: t.slice(9) } : { code: 'soft_aside', toggle: t.startsWith('must_haves:') ? 'must_haves' : t, wish: t.startsWith('must_haves:') ? t.slice(11) : undefined, kind: 'stay', walk_min: config.toggles.walkable_max_walk_min, max_min: config.stay_checks.S1_max_minutes_to_anchor } });
-  if (mode !== 'flight') notes.push({ code: 'multi_between', mode, from: name(c1), to: name(c2), date: input.dates.change });
+  for (const c of cities) for (const t of c.aside) notes.push({ code: 'city_note', city: name(c.city), anchor: c.brief.anchor.value, note: t.startsWith('unstated:') ? { code: 'unstated_ok', wish: t.slice(9) } : { code: 'soft_aside', toggle: t.startsWith('must_haves:') ? 'must_haves' : t, wish: t.startsWith('must_haves:') ? t.slice(11) : undefined, kind: 'stay', walk_min: config.toggles.walkable_max_walk_min, max_min: config.stay_checks.S1_max_minutes_to_anchor } });
+  chain.stays.forEach((st, i) => {
+    const hop = i > 0 ? (brief.between || [])[i - 1] : null;
+    if (hop && hop.mode && hop.mode !== 'flight') notes.push({ code: 'multi_between', mode: hop.mode, from: name(chain.stays[i - 1].city), to: name(st.city), date: st.checkIn });
+  });
+  // Trip model P5: a stop at their own place (no hotel searched), said once each.
+  for (const st of chain.stays) if (st.own) notes.push({ code: 'own_stay', city: name(st.city), nights: nightsBetween(st.checkIn, st.checkOut) });
   const plans = [];
   if (pick) {
     plans.push({
@@ -444,20 +452,20 @@ export function runMultiCuration(input) {
       flights: pick.flights, stays: pick.stays, total: pick.total,
       per_person: Math.round(pick.total / partySize(brief)), delta: 0, caveats: [], misses: [],
     });
-    notes.push({ code: 'multi_one_way', count: pick.flights.length });
-    plans.push(...multiAlternatives(pick, legs, [city1, city2], input.dates, mode, brief, config, places));
+    if (pick.flights.length) notes.push({ code: 'multi_one_way', count: pick.flights.length });
+    plans.push(...multiAlternatives(pick, legs, cities, input.dates, chain, brief, config, places));
   }
   // Decision #65: nothing passes every check -> up to 3 closest plans (not inside relaxation trials:
   // they count plans that pass). The blocking part and the "Try this" rows are still computed below.
   let closest = false;
   if (!pick && !input.skipRelaxations) {
-    const near = multiClosest(legs, [city1, city2], input.dates, mode, brief, config, places);
+    const near = multiClosest(legs, cities, input.dates, chain, brief, config, places);
     if (near.length) { plans.push(...near); closest = true; notes.push({ code: 'multi_one_way', count: near[0].flights.length }); }
   }
 
   const parts = [
     ...legs.map((l) => ({ type: 'leg', key: l.key, from: l.from, to: l.to, toName: name(l.to), date: l.date, looked: l.flights.length, passed: l.good.length })),
-    ...[city1, city2].map((c) => ({ type: 'city', city: c.city, cityName: name(c.city), windows: c.windows.map((w) => w.key), looked: c.stays.length, passed: c.good.length })),
+    ...cities.map((c) => ({ type: 'city', city: c.city, cityName: name(c.city), windows: c.windows.map((w) => w.key), looked: c.stays.length, passed: c.good.length })),
   ];
   const result = {
     multi: true,
@@ -472,18 +480,18 @@ export function runMultiCuration(input) {
     parts,
     counts: {
       flights: { looked: legs.reduce((n, l) => n + l.flights.length, 0), passed: legs.reduce((n, l) => n + l.good.length, 0) },
-      stays: { looked: city1.stays.length + city2.stays.length, passed: city1.good.length + city2.good.length },
+      stays: { looked: cities.reduce((n, c) => n + c.stays.length, 0), passed: cities.reduce((n, c) => n + c.good.length, 0) },
     },
     // STAY-1: what each stay check removed, per source property type (counts only), for the run's log line.
-    stay_drops: countStayDrops([...city1.stays, ...city2.stays]),
+    stay_drops: countStayDrops(cities.flatMap((c) => c.stays)),
     dropped: [
       ...legs.flatMap((l) => countDrops(l.flights, 'flight', config, brief).map((d) => ({ ...d, part: `${name(l.from)} → ${name(l.to)}` }))),
-      ...[city1, city2].flatMap((c) => countDrops(c.stays, 'stay', config, c.brief).map((d) => ({ ...d, part: name(c.city) }))),
+      ...cities.flatMap((c) => countDrops(c.stays, 'stay', config, c.brief).map((d) => ({ ...d, part: name(c.city) }))),
     ],
-    set_aside: [...legs.flatMap((l) => l.aside), ...city1.aside, ...city2.aside],
+    set_aside: [...legs.flatMap((l) => l.aside), ...cities.flatMap((c) => c.aside)],
     suspended_toggles: [],
     legs: legs.map((l) => ({ key: l.key, from: l.from, to: l.to, date: l.date, flights: l.flights })),
-    cities: [city1, city2].map((c) => ({ city: c.city, windows: c.windows, stays: c.stays })),
+    cities: cities.map((c) => ({ city: c.city, windows: c.windows, stays: c.stays })),
     blocking: null,
     relaxations: [],
     dead_end: null,
@@ -492,13 +500,14 @@ export function runMultiCuration(input) {
 
   // R51: no plan (or only closest plans) → name the first part with no good option, in trip order.
   if (!plans.length || closest) {
-    const order = [
-      { kind: 'flight', part: out, label: { from: name(out.from), to: name(out.to) } },
-      { kind: 'stay', part: city1, label: { city: name(c1) } },
-      ...(between ? [{ kind: 'flight', part: between, label: { from: name(between.from), to: name(between.to) } }] : []),
-      { kind: 'stay', part: city2, label: { city: name(c2) } },
-      { kind: 'flight', part: legs[legs.length - 1], label: { from: name(legs[legs.length - 1].from), to: name(legs[legs.length - 1].to) } },
-    ];
+    const order = [];
+    let k = 0;
+    for (const st of chain.stays) {
+      if (st.leg !== null) { const l = legs[st.leg]; order.push({ kind: 'flight', part: l, label: { from: name(l.from), to: name(l.to) } }); }
+      if (!st.own) { const c = cities[k++]; order.push({ kind: 'stay', part: c, label: { city: name(c.city) } }); }
+    }
+    const home = legs.find((l) => l.key === 'home');
+    if (home) order.push({ kind: 'flight', part: home, label: { from: name(home.from), to: name(home.to) } });
     const first = order.find((o) => !o.part.good.length) || null;
     if (first) {
       const offers = first.kind === 'flight' ? first.part.flights : first.part.stays;

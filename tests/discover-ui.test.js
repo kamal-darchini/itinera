@@ -185,8 +185,8 @@ test('a changed home keeps the ideas with code\'s new lines; what we can\'t plan
   assert.equal(moved.cards[1].why, ideas.cards[1].why);
   assert.equal(homeIdeas(ideas, { id: OLD, from: { key: 'denver' } }), null);
   const b = (o) => ({ destination: { value: 'lisbon' }, extra_destinations: [], travelers: { adults: 2, children: [] }, dates: { nights: 5 }, ...o });
-  assert.deepEqual(unsupportedText(b({ unsupported: 'destinations', extra_destinations: ['Funchal', 'Aruba'] }), places), { text: 'I can plan up to 2 cities in one trip. Which one or two should we plan?', choices: ['Lisbon', 'Funchal', 'Aruba'] });
-  assert.equal(unsupportedText(b({ unsupported: 'cities', extra_destinations: ['Porto', 'Paris'] }), places).text, 'I can plan up to 2 cities in one trip. Which one or two should we plan?');
+  assert.deepEqual(unsupportedText(b({ unsupported: 'destinations', extra_destinations: ['Funchal', 'Aruba'] }), places), { text: 'I can plan up to 4 cities in one trip. Which should we plan?', choices: ['Lisbon', 'Funchal', 'Aruba'] });
+  assert.equal(unsupportedText(b({ unsupported: 'cities', extra_destinations: ['Porto', 'Paris'] }), places).text, 'I can plan up to 4 cities in one trip. Which should we plan?');
   assert.equal(unsupportedText(b({ unsupported: 'nights' }), places).text, 'Up to 21 nights per trip for now. How many nights should we plan?');
   assert.equal(unsupportedText(b({ unsupported: 'travelers' }), places).text, 'Up to 6 travelers in one trip for now. How many are going?');
   assert.match(unsupportedText(b({ unsupported: 'one_way' }), places).text, /^Round trips only/);
@@ -223,11 +223,11 @@ test('GUARD-1: ideas named in the chat → "let\'s do funchal" → "do a new tri
     send("let's do funchal");
     await until(() => reads.length === 1 && state() === 'asking', 'the reading of Funchal');
     const log = () => document.getElementById('askLog').textContent;
-    assert.doesNotMatch(log(), /up to 2 cities/);
+    assert.doesNotMatch(log(), /up to \d cities/);
     await tick(30);
     send('do a new trip for funchal');
     await until(() => reads.length === 2 && state() === 'asking', 'a new Funchal trip');
-    assert.doesNotMatch(log(), /already being set up|up to 2 cities/);
+    assert.doesNotMatch(log(), /already being set up|up to \d cities/);
     await tick(30);
     send('Feb 14 - 21');
     await until(() => asks.length === 4 && idle(), 'the dates');

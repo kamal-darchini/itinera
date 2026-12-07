@@ -91,6 +91,9 @@ export function ignavRequest(brief: Brief, places: any) {
 export function ignavOneWayRequest(brief: Brief, leg: FlightLeg, places: any) {
   const req: any = ignavRequest({ ...brief, gateway: undefined, origin: { value: leg.from }, destination: { value: leg.to }, dates: { ...brief.dates, start: leg.date } }, places);
   delete req.return_date;
+  // Trip model P5 (NOAIR per stop): a stop flown to another airport is searched there, in and out.
+  if (leg.from_airport && /^[A-Z]{3}$/.test(leg.from_airport)) req.origin = leg.from_airport;
+  if (leg.to_airport && /^[A-Z]{3}$/.test(leg.to_airport)) req.destination = leg.to_airport;
   return req;
 }
 

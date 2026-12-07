@@ -9,7 +9,7 @@
 // recorded. The keyword parser also drives the live chips while typing, so
 // typing never costs anything.
 
-import { parseTrip, finishBrief, CABINS, defaultHotelClass, readWindow, windowLabel } from '../../src/intake/parse.js';
+import { parseTrip, finishBrief, CABINS, defaultHotelClass, readWindow, windowLabel, MAX_CITIES } from '../../src/intake/parse.js';
 import { checkPrefs, MIN_CONNECTION_NOTE } from '../../src/curation/prefs.js';
 import { isSoft } from '../../src/curation/checks.js';
 import defaultConfig from '../../config/good-criteria.json' with { type: 'json' };
@@ -232,6 +232,23 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     r.destination.ambiguous = amb in places.ambiguous ? amb : null;
   }
   if (r.multi_city && Array.isArray(r.multi_city.cities)) r.multi_city.cities = r.multi_city.cities.map((c: any) => ({ ...c, city: resolve(c && c.city) ?? c?.city }));
+  // Trip model P5: the itinerary tokens (schema.ts MULTI_CITY_RULES) → the way between, own places, the end. Shape
+  // only: an unknown token or a place not on the map is dropped. A reading recorded before them keeps between_mode.
+  if (r.multi_city && typeof r.multi_city.itinerary === 'string') {
+    const mc = r.multi_city;
+    const own: string[] = [];
+    for (const raw of mc.itinerary.split(';')) {
+      const t = raw.trim();
+      const [k, v] = t.split('=').map((x: string) => x.trim());
+      const at = v ? resolve(v) : undefined;
+      if (k === 'by' && ['flight', 'ground', 'self'].includes(v) && mc.between_mode === undefined) mc.between_mode = v;
+      else if (t === 'one_way' || t === 'no_flights') mc.end = t;
+      else if (k === 'end' && typeof at === 'string') mc.end = at;
+      else if (k === 'own' && typeof at === 'string') own.push(at);
+    }
+    if (mc.between_mode === undefined) mc.between_mode = 'none';
+    mc.own_places = own;
+  }
 
   const b = structuredClone(base);
   let windowFellBack = false;
@@ -445,16 +462,17 @@ export function applyMultiCityReading(b: any, r: any, places: any) {
   delete b.cities;
   delete b.between;
   delete b.unsupported_reason;
+  applyItinerary(b, mc, cities, places);
   if (cities.length < 2) return;
   const names = cities.map((c: any) => places.cities[c.city].name);
   // Its cities are planned, not "other places": drop them from the PM-1 list and note.
   b.extra_destinations = b.extra_destinations.filter((n: string) => !names.includes(n));
   b.notes = b.notes.filter((n: string) => !/^We read \d+ destinations/.test(n));
-  if (cities.length > 2) {
-    // R48: up to 2 cities for now.
+  if (cities.length > MAX_CITIES) {
+    // Trip model P5: up to 4 stops (decision 122).
     b.extra_destinations = [...names.slice(1), ...b.extra_destinations];
     b.unsupported_reason = 'cities';
-    b.notes.push('Up to 2 cities for now.');
+    b.notes.push(`Up to ${MAX_CITIES} cities for now.`);
     return;
   }
   if (b.destination.value !== cities[0].city) b.destination = { value: cities[0].city, mark: 'read', ambiguous: null };
@@ -462,9 +480,27 @@ export function applyMultiCityReading(b: any, r: any, places: any) {
     value: c.city, nights: c.nights, mark: c.nights === null ? 'default' : 'read',
     anchor: { value: places.cities[c.city].anchor || places.cities[c.city].name, mark: 'default' },
   }));
-  if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities[0].nights + cities[1].nights;
+  if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities.reduce((n: number, c: any) => n + c.nights, 0);
   const said = typeof mc.between_said === 'string' && mc.between_said.trim() ? mc.between_said.trim().slice(0, 60) : null; // P0: no longer in the schema
-  b.between = [mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }];
+  // The way read applies to every hop (the text says it once); none read: each hop is asked (R47).
+  b.between = cities.slice(1).map(() => (mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }));
+}
+
+/**
+ * Trip model P5 (decision 122): the itinerary's shape from the reading, types only (the AI interprets the words):
+ * own places (stops with no hotel), no flight there (stay-only), one-way, or ending elsewhere (open-jaw).
+ * A reading without these fields (older recordings) keeps today's round trip.
+ */
+function applyItinerary(b: any, mc: any, cities: any[], places: any) {
+  delete b.own_stays;
+  delete b.trip_start;
+  delete b.trip_end;
+  const stops = cities.length >= 2 ? cities.map((c: any) => c.city) : [b.destination.value];
+  const own = (Array.isArray(mc.own_places) ? mc.own_places : []).filter((k: any) => typeof k === 'string' && stops.includes(k));
+  if (own.length) b.own_stays = [...new Set(own)];
+  if (mc.end === 'no_flights') b.trip_start = 'none';
+  else if (mc.end === 'one_way') b.trip_end = 'none';
+  else if (typeof mc.end === 'string' && mc.end in places.cities && mc.end !== (b.origin && b.origin.value) && mc.end !== stops[stops.length - 1]) b.trip_end = mc.end;
 }
 
 // ---- Loop 4 (spec R25–R27), one block so it merges cleanly ---------------------

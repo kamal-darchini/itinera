@@ -55,26 +55,34 @@ export function tripBar(plan, ctx) {
   let homeName = '';
   let end = null;
   if (plan.stays) {
-    const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
-    const [out, hop, home] = legs;
-    const od = out.flight && out.flight.directions[0];
-    homeName = od ? tbCity(od.from, ap) : '';
-    if (od) segs.push(tbFly(od, cities[0].name, 'leg:out', 'Flight'));
-    plan.stays.forEach((s, i) => {
-      if (i === 1) {
-        const hd = hop.flight && hop.flight.directions[0];
-        if (hd) segs.push(tbFly(hd, cities[1].name, 'leg:between', 'Flight'));
-        else {
-          const how = mode === 'ground' ? 'Train or bus' : 'On your own';
+    // Trip model P5: any shape, in trip order (out when it flies there, each hop, each stop, home when it flies back).
+    const P = multiParts(plan, ctx.brief, ctx.places);
+    const outLeg = P.legs.find((l) => l.key === 'out');
+    const od = outLeg && outLeg.flight && outLeg.flight.directions[0];
+    homeName = od ? tbCity(od.from, ap) : P.origin;
+    let hm = null;
+    let lastOut = '';
+    for (const it of P.order) {
+      if (it.leg) {
+        const l = it.leg;
+        const d = l.flight && l.flight.directions[0];
+        if (l.key === 'home') { hm = d; if (d) segs.push(tbFly(d, l.end === P.origin || !l.end ? homeName || tbCity(d.to, ap) : l.end, 'leg:home', l.short === 'Home' ? 'Flight home' : 'Flight')); continue; }
+        const to = P.stops[l.into];
+        if (d) segs.push(tbFly(d, to.name, `leg:${l.key}`, 'Flight'));
+        else if (l.none) {
+          const how = l.mode === 'ground' ? 'Train or bus' : 'On your own';
           segs.push({ kind: 'ground', weight: TB_FLY_WEIGHT, target: '', title: how, sub: 'not in this plan',
-            start: tbPoint(plan.stays[0].check_out_date), sr: `${how} to ${cities[1].name}, ${fmtDay(plan.stays[0].check_out_date)} (not in this plan)` });
+            start: tbPoint(lastOut), sr: `${how} to ${to.name}, ${fmtDay(lastOut)} (not in this plan)` });
         }
+      } else {
+        const st = it.stop;
+        const s = st.si >= 0 ? plan.stays[st.si] : { name: 'your own place', nights: st.nights, check_in_date: st.checkIn, check_out_date: st.checkOut };
+        segs.push(tbStay(s, st.name, st.si >= 0 ? `stay:${st.si}` : '', P.order.filter((x) => x.stop).indexOf(it) % 2));
+        lastOut = s.check_out_date;
       }
-      segs.push(tbStay(s, cities[i].name, `stay:${i}`, Math.min(i, 1)));
-    });
-    const hm = home.flight && home.flight.directions[0];
-    if (hm) segs.push(tbFly(hm, homeName || tbCity(hm.to, ap), 'leg:home', 'Flight home'));
-    end = hm ? tbPoint(localDate(hm.arr), homeName || tbCity(hm.to, ap)) : tbPoint(plan.stays[plan.stays.length - 1].check_out_date);
+    }
+    const lastStay = plan.stays.length ? plan.stays[plan.stays.length - 1].check_out_date : lastOut;
+    end = hm ? tbPoint(localDate(hm.arr), homeName || tbCity(hm.to, ap)) : tbPoint(lastOut || lastStay);
   } else {
     const [od, back] = plan.flight.directions;
     const s = plan.stay;

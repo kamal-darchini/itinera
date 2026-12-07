@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays, cabinOf, handoffButton, HANDOFF_PRICE_NOTE, HANDOFF_NO_LINK_TEXT } from '../src/curation/handoff.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { swapPart } from '../src/curation/pick.js';
 import { tripDates } from '../src/curation/tripcal.js';

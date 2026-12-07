@@ -9,7 +9,7 @@ import { routeTestHtml, onePageTestStart, tripPresentCount } from '../src/ui/app
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { swapPart } from '../src/curation/pick.js';
 import { planBlocks, blockIds } from '../src/trip/blocks.js';
@@ -23,9 +23,9 @@ const TWO_TEXT = 'From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar
 const CLASSIC = '<header class="site"><a class="mark" href="#/">Itinera</a><nav aria-label="Site"><a href="#/trips">Your trips</a></nav></header><main id="app"></main><div id="announce" aria-live="polite"></div>';
 const PAGE = '<header class="site"><a class="mark" href="#/" aria-label="Itinera, home">Itinera</a></header><main id="app"></main><footer class="foot opfoot"></footer><div class="srlive" id="announce" aria-live="polite"></div>';
 
-function twoCity(between = 'flight') {
+function twoCity(between = 'flight', shape = {}) {
   let b = parseTrip(TWO_TEXT, places, TODAY, { multiCity: true });
-  b = setBriefField(setBriefField(b, 'city_nights', [4, 3], places), 'between', between, places);
+  b = { ...setBriefField(setBriefField(b, 'city_nights', [4, 3], places), 'between', between, places), ...shape };
   const dates = multiCityDates(b);
   const legs = multiLegs(b, dates).map((l) => ({ ...l, raws: searchSampleOneWay(b, l, offers, airports, NOW) }));
   const result = runMultiCuration({ brief: b, config, airports, places, now: NOW, dates, legs, cityStays: (city, w) => sampleCityStays(cityBrief(b, city, places), city, w, offers, NOW), maxWindows: 2 });
@@ -109,5 +109,21 @@ test('one presenter on the one page: the plan\'s sections are the same, 1 and 2 
     const before = tripPresentCount();
     assert.equal(flat(onePage(trip, 'cheapest', true)), flat(off), `${name}: the same one page`);
     assert.ok(tripPresentCount() > before, `${name}: flag on, drawn by the one presenter`);
+  }
+});
+
+test('trip model P5: the one presenter draws the new shapes (one way, their own place, hotels only), classic and one page', () => {
+  const cases = [
+    ['one way', twoCity('flight', { trip_end: 'none' }), [/id="pLeg-out"/, /id="pLeg-between"/], [/id="pLeg-home"/]],
+    ['own place in Porto', twoCity('flight', { own_stays: ['porto'] }), [/id="pOwn-0"/, /Your own place\. No hotel searched\./, /Porto: your own place, 3 nights\. No hotel searched there\./, /Not booked here: your own place in Porto\./], [/id="pStay-1"/]],
+    ['hotels only', twoCity('ground', { trip_start: 'none' }), [/id="pStay-0"/, /id="pStay-1"/, /Lisbon and Porto, /], [/id="pLeg-/, /<h4>Flights<\/h4>/]],
+  ];
+  for (const [name, trip, has, hasNot] of cases) {
+    assert.ok(trip.result.plans.length, `${name}: a plan`);
+    for (const html of [classic(trip, 'cheapest', true), onePage(trip, 'cheapest', true)]) {
+      assert.ok(html.includes('id="bookBtn"') && !/planerr|undefined|NaN|\[object/.test(html), `${name}: a whole plan page`);
+      for (const re of has) assert.match(html, re, `${name}`);
+      for (const re of hasNot) assert.doesNotMatch(html, re, `${name}`);
+    }
   }
 });

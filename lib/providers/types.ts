@@ -65,7 +65,7 @@ export type FlightTrouble = { kind: 'timeout' | 'error'; where: string; message:
 export type FlightSearchOpts = { onCabinFallback?: (fact: CabinFallbackFact) => void; onTrouble?: (t: FlightTrouble) => void };
 
 /** One flight leg of a 2-city trip (R49). */
-export type FlightLeg = { key: string; from: string; to: string; date: string };
+export type FlightLeg = { key: string; from: string; to: string; date: string; from_airport?: string; to_airport?: string }; // P5: a stop's gateway
 
 export interface StaySource {
   name: string;

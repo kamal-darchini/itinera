@@ -16,7 +16,7 @@ const TODAY = '2026-11-16';
 async function twoCity() {
   const store = new MemoryStore();
   const { parseTrip, setBriefField, multiCityDates } = await import('../../src/intake/parse.js');
-  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/curation/multi.js');
+  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/trip/compose.js');
   const { searchSampleOneWay, sampleCityStays } = await import('../../src/search/sample-adapter.js');
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', data.places, TODAY, { multiCity: true });
   b = setBriefField(setBriefField(b, 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);

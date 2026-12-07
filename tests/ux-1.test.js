@@ -12,7 +12,7 @@ import { onePageTestStart, flightSameKey, carryWords, opAskHooks, versionsTestSt
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { parseTrip, setBriefField, multiCityDates, finishBrief } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { cityWindowFor } from '../src/curation/mix.js';
 import { landDays, landDate, oneCityNights, twoCityNights, leaveEarlierBrief, askedCityNights, cityChipWords, stayWindowLine, briefLead, shortWords } from '../src/curation/nights.js';

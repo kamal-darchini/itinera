@@ -24,7 +24,7 @@
 import { snapshotResult, saveSnapshot } from './trip.ts';
 import { configWithRelaxations } from '../src/curation/engine.js';
 import { normalizeFlight } from '../src/curation/normalize.js';
-import { cityBrief } from '../src/curation/multi.js';
+import { cityBrief } from '../src/trip/compose.js';
 import { isMultiCity } from '../src/intake/parse.js';
 import { currentSplit, searchedSplit, validSplit, sameSplit, shiftPlan, cityTwoWindows, rebuildSplit, splitShort } from '../src/curation/split.js';
 import { briefKey, lookup, remember } from './result-cache.ts';

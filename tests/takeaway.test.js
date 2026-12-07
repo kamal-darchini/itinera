@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTrip, setBriefField } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs } from '../src/trip/compose.js';
 import { planIcs, icsFileName, planSummaryText, icsEscape, icsFold, icsUtc, takeawayParty, sendSummary, sendFeedback, downloadIcs } from '../src/ui/takeaway.js';
 import { config, places, airports, NOW, TODAY, rawFlight, rawStay, seg, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 

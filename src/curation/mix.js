@@ -302,6 +302,12 @@ export function mixOneCity(result, ctx, place) {
 /** The stay window a 2-city part needs: city 1 from the out leg's landing day; city 2 from the between leg's (or the change day). */
 export function cityWindowFor(i, flights, dates, between) {
   const land = (f) => localDate(f.directions[f.directions.length - 1].arr);
+  // Trip model P5: `between` is the trip's chain (briefChain) for any shape: the i-th searched stop's window comes from
+  // the flight that lands it, or its fixed check-in day (after a hop by land, or with no flight there).
+  if (between && typeof between === 'object' && Array.isArray(between.stays)) {
+    const st = between.stays.filter((x) => !x.own)[i];
+    return { check_in: st.leg !== null && flights[st.leg] ? land(flights[st.leg]) : st.fixedIn, check_out: st.checkOut };
+  }
   if (i === 0) return { check_in: land(flights[0]), check_out: dates.change };
   return { check_in: between ? land(flights[1]) : dates.change, check_out: dates.end };
 }
@@ -310,7 +316,7 @@ export function cityWindowFor(i, flights, dates, between) {
 export function mixTwoCity(result, dates) {
   const plans = result.plans;
   const base = plans[0];
-  const between = base.flights.length === 3;
+  const between = dates && dates.chain ? dates.chain : base.flights.length === 3; // P5: the chain, when the page gives it
   const legs = (result.legs || []).map((l, i) => ({
     key: l.key, from: l.from, to: l.to,
     all: l.flights || [], // decision #74: every flight the leg found, for "See all"

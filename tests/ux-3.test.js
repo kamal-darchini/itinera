@@ -14,7 +14,7 @@ import { onePageTestStart, opAskHooks, versionsTestState } from '../src/ui/app.j
 import { askReset } from '../src/ui/chat.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { cabinButton } from '../src/curation/mix.js';
 import { cabinWords, diffLine, tileModel, boardModel, planCabins } from '../src/ui/versions.js';

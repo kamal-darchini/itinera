@@ -21,7 +21,7 @@ import { normStep, drawStep, flightTest, stepSchema } from '../src/curation/arra
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, runSample, NOW, TODAY } from './helpers.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');

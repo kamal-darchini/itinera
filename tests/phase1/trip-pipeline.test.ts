@@ -14,7 +14,7 @@ import { resetLearnedForTests } from '../../lib/places-learned.ts';
 import { parseTrip, setBriefField, answerAiQuestion } from '../../src/intake/parse.js';
 import { toTrip, buildTrip } from '../../src/trip/model.js';
 import { planUnits, onPipeline, pipelineShape, chainOf, beamCompose, toPlanResult, composePlans } from '../../src/trip/units.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../../src/trip/compose.js';
 import { multiCityDates } from '../../src/intake/parse.js';
 import { searchSampleOneWay, sampleCityStays } from '../../src/search/sample-adapter.js';
 import { chainPlan } from '../../lib/trip-search.ts';
@@ -74,10 +74,11 @@ test('planUnits: a 1-city round trip is one round-trip fare + one hotel stay aft
   assert.deepEqual(two.units.map((u: any) => [u.id, u.fare || u.after]), [['f1', 'one-way'], ['f2', 'one-way'], ['s1', 'f1'], ['s2', null]]);
   assert.deepEqual(two.lines.map((l: any) => l.mode), ['train']);
   assert.equal(onPipeline(two), false, '2 cities: not P2\'s shape');
-  assert.equal(pipelineShape(two), 'two', '2 cities: P3');
+  assert.equal(pipelineShape(two), 'chain', '2 cities: a chain of one-way fares (P5)');
   const own = planUnits(buildTrip({ start: 'seattle', end: 'same', stops: [{ place: 'lisbon', nights: 3, stay: 'own' }] }, {}, data.places));
   assert.deepEqual([own.units.map((u: any) => u.id), onPipeline(own), pipelineShape(own)], [['f1'], false, null], 'flight-only: no hotel unit (P5)');
-  assert.throws(() => composePlans(own, {}), /phase 3/);
+  assert.throws(() => composePlans(own, {}), /not composed/, 'a round-trip fare with no stay: searched as one-way fares (P5 chainPlan)');
+  assert.equal(pipelineShape(planUnits(buildTrip({ start: 'seattle', end: 'same', stops: [{ place: 'lisbon', nights: 3, stay: 'own' }] }, {}, data.places), { oneWay: true })), 'chain', 'flight-only as one-way fares (P5)');
 });
 
 // ---- Parity on recorded fixtures --------------------------------------------------------------------------------
@@ -244,7 +245,7 @@ test('P3 composer: on the sample 2-city trips, the beam gives today\'s plans exa
     const input = { brief: b, config, airports, places, now: NOW, dates, legs, cityStays: (city: string, w: any) => sampleCityStays(cityBrief(b, city, places), city, w, offers, NOW), maxWindows: 2 };
     const old = runMultiCuration(input);
     const plan = planUnits(toTrip(b, places), { windows: 2 });
-    assert.equal(pipelineShape(plan), 'two', between);
+    assert.equal(pipelineShape(plan), 'chain', between);
     const neu = composePlans(plan, input);
     assert.ok(old.plans.length > 0, `${between}: plans`);
     assert.deepEqual(JSON.parse(JSON.stringify(neu)), JSON.parse(JSON.stringify(old)), `${between}: the same result`);

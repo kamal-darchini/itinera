@@ -58,6 +58,7 @@ import { findStay, detailsHotelId, detailsLines, applyHotelDetails, cardPhotos }
 import { tripMonths, dayLabel } from '../curation/tripcal.js';
 import { tripBar } from '../curation/trip-bar.js';
 import { planBlocks, blockIds } from '../trip/blocks.js';
+import { briefChain } from '../trip/compose.js';
 import { flightCabinLabel, cabinFallbackText } from '../curation/cabin-label.js';
 import { arrivalOf, noFlightsText, airportSwitchText, flightAirportOf, flightSearchFailedText } from '../curation/airport.js';
 import { groupTrades, aiFits } from '../curation/tradeoff.js';
@@ -311,10 +312,16 @@ function briefChips(b) {
     const mark = [b.origin.mark, b.destination.mark].includes('inferred') ? 'inferred' : (b.origin.value && b.destination.value ? 'read' : 'default');
     // Loop 7: a 2-city trip reads "Seattle → Lisbon 4 → Porto 3" (nights per city once known).
     // Loop 8 (R54, L8-D1): a 2-city trip reads "Seattle → Lisbon → Porto → Seattle", then a chip per city.
-    const route = isMultiCity(b)
-      ? `${o || 'From?'} → ${b.cities.map((c) => cityName(c.value)).join(' → ')} → ${o || 'home'}`
-      : `${o || 'From?'} → ${d || 'To?'}`;
+    // Trip model P5: the trip as it is shaped: their own place said on its stop, no flight there (hotels only), one way,
+    // or ending in another city.
+    const keys = isMultiCity(b) ? b.cities.map((c) => c.value) : [b.destination.value];
+    const own = new Set(b.own_stays || []);
+    const named = keys.map((k, i) => `${isMultiCity(b) ? cityName(k) : d || 'To?'}${own.has(k) ? ' (own place)' : ''}`);
+    const back = b.trip_start === 'none' || b.trip_end === 'none' ? '' : b.trip_end ? ` → ${cityName(b.trip_end)}` : isMultiCity(b) ? ` → ${o || 'home'}` : '';
+    const route = `${b.trip_start === 'none' ? '' : `${o || 'From?'} → `}${named.join(' → ')}${back}`;
     chips.push({ id: 'route', text: route, mark });
+    if (b.trip_start === 'none') chips.push({ id: 'shape', text: 'Hotels only, no flights', mark: 'read' });
+    else if (b.trip_end === 'none') chips.push({ id: 'shape', text: 'One way', mark: 'read' });
     // NOAIR-2: flights that land elsewhere than the place asked are said in the summary ("Flights to Nice (NCE) · hotels in Toulon").
     const arr = !isMultiCity(b) && d ? arrivalNow(b) : null;
     if (arr) chips.push({ id: 'arrival', text: arr.summary, mark: 'read' });
@@ -325,6 +332,12 @@ function briefChips(b) {
       // Solid when read from the text, an outline when tapped here (L8-D1).
       chips.push({ id: 'between', text: `${cityName(b.cities[0].value)} → ${cityName(b.cities[1].value)}: ${how}`, mark: hop.mark === 'set' ? 'inferred' : hop.mark });
     }
+    // Trip model P5: each later hop that is answered, said the same way.
+    (isMultiCity(b) ? b.between || [] : []).slice(1).forEach((h, i) => {
+      if (!h || !h.mode) return;
+      const how = { flight: 'flight', ground: 'train or bus (not searched)', self: 'you arrange it' }[h.mode];
+      chips.push({ id: `between${i + 2}`, text: `${cityName(b.cities[i + 1].value)} → ${cityName(b.cities[i + 2].value)}: ${how}`, mark: h.mark === 'set' ? 'inferred' : h.mark });
+    });
   }
   // Decision #100: once the flights are on screen the chip says the hotel nights and, when you land a day later,
   // why ("Oct 1 – 8 · 6 nights in Lisbon, you land Sat Oct 2"); a 2-city split moved by the fix says its nights per city.
@@ -426,7 +439,8 @@ function nightsNow(b) {
   const dates = multiCityDates(b);
   const p0 = r.plans[0];
   if (!dates || !Array.isArray(p0.flights)) return null;
-  const between = st ? st.m.between : p0.flights.length === 3;
+  if (!isMultiCity(b) || (b.own_stays && b.own_stays.length)) return null; // trip model P5: one stop flown one way, or their own place: no nights split to show
+  const between = st ? st.m.between : chainDates(b).chain;
   const flights = st ? st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i]) || l.flights[0]) : p0.flights;
   if (flights.some((f) => !f || !Array.isArray(f.directions))) return null;
   return { two: twoCityNights(b, b.cities.map((c, i) => cityWindowFor(i, flights, dates, between)), flights[0]) };
@@ -1510,7 +1524,7 @@ function progressRows() {
   const guesses = briefGuesses(b);
   const p = S.progress;
   const plans = p.plans && p.plans.status === 'done' ? (p.plans.passed ? `${p.plans.passed} plan${p.plans.passed === 1 ? '' : 's'}` : 'None pass') : '';
-  if (isMultiCity(b)) {
+  if (chainBrief(b)) {
     // Loop 8 (R55): one row per part, in trip order; a hop with no flight stays as an ash row.
     const done = (e) => (!e ? 'todo' : e.status === 'running' ? 'now' : e.status === 'failed' ? 'failed' : 'done');
     const parts = multiSearchRows(b, DATA.places, multiCityDates(b), p, S.result).map((r) => ({ ...r, note: r.state === 'skip' ? '' : stepNote(r.note ? { note: r.note } : (r.passed === 0 ? { passed: 0 } : null), r.state) }));
@@ -1719,7 +1733,7 @@ function stripCells(plan, b, c) {
 
 /** P4-2, 2-city: "Stays: Lisbon 3 nights · Porto 3 nights", "Flights: 3 one-way flights". */
 function multiStripCells(plan, b, stays) {
-  const nights = plan.stays.reduce((s, x) => s + x.nights, 0);
+  const nights = plan.stays.reduce((s, x) => s + x.nights, 0) + (b.own_stays ? multiParts(plan, b, DATA.places).stops.filter((x) => x.own).reduce((n, x) => n + (x.nights || 0), 0) : 0); // P5: their own place counts too
   const airlines = [...new Set(plan.flights.map((f) => f.airline))].join(', ');
   // UX-3 (M14): the cabin of each flight, said where the flights are ("Premium economy on 1 of 3 flights").
   const cw = cabinWords(plan, b, DATA.places);
@@ -1727,7 +1741,7 @@ function multiStripCells(plan, b, stays) {
     { dt: 'When', dd: fmtDateRange(b.dates.start, b.dates.end), small: `${nights} nights` },
     { dt: 'Who', dd: travelersText(b) || '' },
     { dt: 'Stays', dd: plan.stays.map((s, i) => `${stays[i].city} ${s.nights} night${s.nights === 1 ? '' : 's'}`).join(' · '), small: plan.stays.map((s) => s.name).join(' · ') },
-    { dt: 'Flights', dd: `${plan.flights.length} one-way flights`, small: [cw && (cw.mixed || cw.key !== 'economy') ? cw.word : '', airlines].filter(Boolean).join(' · ') },
+    { dt: 'Flights', dd: plan.flights.length === 1 ? 'One-way flight' : plan.flights.length ? `${plan.flights.length} one-way flights` : 'None (not in this plan)', small: [cw && (cw.mixed || cw.key !== 'economy') ? cw.word : '', airlines].filter(Boolean).join(' · ') },
   ];
 }
 
@@ -2222,7 +2236,7 @@ function renderPlans() {
  */
 // Polish 1 (P1-9): terra means "the one" or "this costs you something"; notes that
 // only inform get an ash dot.
-const INFO_NOTES = new Set(['multi_one_way', 'multi_between', 'stay_shorter', 'repicked']);
+const INFO_NOTES = new Set(['multi_one_way', 'multi_between', 'own_stay', 'stay_shorter', 'repicked']);
 const noteInfo = (n) => (INFO_NOTES.has(n.code === 'city_note' && n.note ? n.note.code : n.code) ? ' info' : '');
 
 function nearFlightsHtml(t) {
@@ -2381,12 +2395,21 @@ function flightFactsHtml(body, n) {
 // Choose your flight, then your hotel; the suggested plans become one-tap pairings; a sticky
 // bar holds the pair, its total and "Review plan →" (the Plan page, with the existing swaps).
 
+/** Trip model P5: a trip searched part by part (2+ stops, their own place, no flight there, one way or ending elsewhere). */
+const chainBrief = (b) => Boolean(b && (isMultiCity(b) || (b.own_stays && b.own_stays.length) || b.trip_end || b.trip_start));
+
+/** Trip model P5: the trip's dates with its chain (briefChain), for the stay windows of any shape. */
+function chainDates(b) {
+  const d = multiCityDates(b);
+  return d ? { ...d, chain: briefChain(b, d) } : d;
+}
+
 /** The mix for the shown result, made once per result; the selection survives re-renders. */
 function mixState() {
   const r = S.result;
   if (S.mix && S.mix.for === r) return S.mix;
   if (r.multi) {
-    const m = mixTwoCity(r, multiCityDates(S.brief));
+    const m = mixTwoCity(r, chainDates(S.brief));
     // CABIN-2: each leg shows its own cabin (the search's to start), with its own loading and message.
     S.mix = { for: r, m, f: [...m.pick.flightIds], s: [...m.pick.stayIds], split: { pend: null, status: 'idle', msg: null }, cabins: m.legs.map(() => baseCabin(S.brief)), lpend: m.legs.map(() => null), lmsg: m.legs.map(() => null) };
   } else {
@@ -4177,7 +4200,7 @@ export function mixTestHtml(data, brief, result, setup) {
  */
 function nightsFixHtml(m, flights, dates) {
   const b = S.brief;
-  if (!dates || !isMultiCity(b)) return '';
+  if (!dates || !isMultiCity(b) || (b.own_stays && b.own_stays.length)) return ''; // P5: no split fix around their own place
   const tn = twoCityNights(b, m.cities.map((c, i) => cityWindowFor(i, flights, dates, m.between)), flights[0]);
   if (!tn.fix) return '';
   const names = b.cities.map((c) => cityName(c.value));
@@ -5654,7 +5677,7 @@ function renderTripPlan(key) {
           </div>` : ''}`)}
         </div>`;
   };
-  const flightsHtml = one ? roundCard(flightsB[0]) : `<div class="sect">
+  const flightsHtml = one ? roundCard(flightsB[0]) : !flightsB.length ? '' : `<div class="sect">
           <div class="sect-h"><h4>Flights</h4></div>
           <div class="tl">${planPart('multi:flights', () => flightsB.map(legCard).join(''))}</div>
         </div>`;
@@ -5682,9 +5705,12 @@ function renderTripPlan(key) {
             <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
           </div>` : ''))}
         </div>`;
+  // Trip model P5: a stop at their own place is a quiet card in trip order (nothing to book there).
+  const ownCard = (blk) => `<div class="mstay mown" id="${esc(blk.id)}"><h5 class="mcity">${esc(cityName(blk.place))}</h5><p class="small ash">Your own place. No hotel searched.</p></div>`;
+  const stayBlocks = blocks.filter((x) => x.kind === 'stay' || x.kind === 'own');
   const staysHtml = one ? stayCard(staysB[0]) : `<div class="sect">
-          <div class="sect-h"><h4>Stays</h4></div>
-          ${planPart('multi:stays', () => staysB.map(cityCard).join(''))}
+          <div class="sect-h"><h4>${staysB.length === 1 && stayBlocks.length === 1 ? 'Stay' : 'Stays'}</h4></div>
+          ${planPart('multi:stays', () => stayBlocks.map((x) => (x.kind === 'own' ? ownCard(x) : cityCard(x))).join(''))}
         </div>`;
 
   // The why line: on 1 city the AI's checked line when it agrees with the code-built trade-off (roadmap #2 (c), #59).
@@ -5695,7 +5721,7 @@ function renderTripPlan(key) {
     ? `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`
     : `<p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}`);
   // A hop by land is a line, not a booking: today's "Train or bus between" note (and the one-way note) on 2 cities.
-  const notes = one ? [] : planTry('multi:notes', () => multiNotesOrder(r.notes).filter((x) => x.code === 'multi_one_way' || x.code === 'multi_between'), []);
+  const notes = one ? [] : planTry('multi:notes', () => multiNotesOrder(r.notes).filter((x) => x.code === 'multi_one_way' || x.code === 'multi_between' || x.code === 'own_stay'), []);
   const breakdown = one ? () => breakdownRows(plan) : () => multiBreakdown(plan, b, places);
   const parts = {
     why: planPart(`${pre}why`, why),
@@ -6260,7 +6286,7 @@ function opOpenQuestions(b) {
 /** Hotfix (Kamal, live 2026-11-22): an answered field counts only while the brief still holds its answer (a later change can clear the nights split). */
 function opHasAnswer(b, id) {
   if (id === 'city_nights') return Array.isArray(b.cities) && b.cities.every((c) => Number.isInteger(c.nights));
-  if (id === 'between') return Boolean(b.between && b.between[0] && b.between[0].mode);
+  if (id === 'between') return Boolean(Array.isArray(b.between) && b.between.length && b.between.every((h) => h && h.mode)); // P5: every hop answered
   if (id === 'dates') return Boolean(b.dates && b.dates.start);
   if (id === 'travelers') return Boolean(b.travelers && Number.isInteger(b.travelers.adults));
   if (id === 'origin' || id === 'destination') return Boolean(b[id] && b[id].value);
@@ -6860,14 +6886,15 @@ function opReform(fn) {
 function opProgressChat() {
   if (!ONE || S.searchState !== 'running' || !S.brief) return;
   const b = S.brief;
-  const multi = isMultiCity(b);
+  const multi = chainBrief(b);
   let words = {};
   try {
     if (multi) {
+      // Trip model P5: every part of any shape, by its key (out, between, between2…, home).
       const mp = multiParts(null, b, DATA.places);
-      const origin = cityName(b.origin.value);
-      const [c1, c2] = mp.cities;
-      words = { legs: { out: { from: origin, to: c1.name }, between: { from: c1.name, to: c2.name }, home: { from: c2.name, to: origin } }, cities: Object.fromEntries(mp.cities.map((c) => [c.key, { name: c.name, anchor: c.anchor }])) };
+      const at = (i) => (mp.stops[i] ? mp.stops[i].name : mp.origin);
+      const legs = Object.fromEntries(mp.legs.map((l) => [l.key, l.key === 'out' ? { from: mp.origin, to: at(0) } : l.key === 'home' ? { from: at(mp.stops.length - 1), to: l.end || mp.origin } : { from: at(l.into - 1), to: at(l.into) }]));
+      words = { legs, cities: Object.fromEntries(mp.cities.map((c) => [c.key, { name: c.name, anchor: c.anchor }])) };
     } else words = { from: cityName(b.origin.value), to: cityName(b.destination.value), anchor: b.anchor && b.anchor.value, toAirport: opFlightsTo(b) };
   } catch { words = {}; }
   let lines = [];
@@ -6934,6 +6961,7 @@ function opSearchEnded() {
 function opNoFlightsAsk() {
   const nf = S.result && S.result.no_flights;
   if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
+  if (nf.for) S.brief = setBriefField(S.brief, 'airport_for', nf.for, DATA.places); // trip model P5: the stop asked about
   S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
   // The server's own options (the page's copy of a learned place may not have them yet, live: Zaragoza), and
   // NOAIR-3: its fact-checked order (cached fares from the origin; it only orders); unchecked, the AI's order stands.

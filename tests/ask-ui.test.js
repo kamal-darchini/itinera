@@ -15,7 +15,7 @@ import {
 import { routeTestHtml, askHooks } from '../src/ui/app.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { askSnapshot, cleanPage, estTokens, SNAP_CAP_TOKENS } from '../lib/ask/snapshot.ts';
 import { installFakeDom } from './fake-dom.js';

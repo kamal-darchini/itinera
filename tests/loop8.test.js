@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTrip, setBriefField, isMultiCity, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { noteText } from '../src/curation/present.js';
 import { cityChipWords } from '../src/curation/nights.js';
@@ -49,7 +49,8 @@ test('AC105: chips in R54 order; the between question has exactly three answers,
   assert.equal(q.helper, "We can add a flight to the plan. We don't search trains or buses yet.");
   assert.equal(b.questions.at(-1).id, 'between'); // where → when → who → split → between
   // The page: chips per city and per anchor, outline when nights are unknown; tapped between answer = outline.
-  assert.match(app, /`\$\{o \|\| 'From\?'\} → \$\{b\.cities\.map\(\(c\) => cityName\(c\.value\)\)\.join\(' → '\)\} → \$\{o \|\| 'home'\}`/);
+  // Trip model P5: the route is the trip's shape (home → stops → home on a round trip; the one page's golden shows it drawn).
+  assert.match(app, /const back = b\.trip_start === 'none' \|\| b\.trip_end === 'none' \? '' : b\.trip_end \? ` → \$\{cityName\(b\.trip_end\)\}` : isMultiCity\(b\) \? ` → \$\{o \|\| 'home'\}` : '';/);
   // Decision #100: the city chip says hotel nights (the brief's split less the days the flight out takes), and UX-1 (M7)
   // never "?": "nights to choose" while unknown.
   assert.match(app, /cityChipWords\(cityName\(c\.value\), asked\[i\]/);

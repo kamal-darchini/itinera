@@ -339,11 +339,13 @@ export const transferText = (t) => (t ? `${t.line}${t.est ? ' (AI estimate)' : '
 /** Each stay's transfer, in stay order (1 city: one; 2 cities: the first landing, then the hop). null where none. */
 export function planTransfers(plan, ctx) {
   if (plan.stays) {
-    const { legs } = multiParts(plan, ctx.brief, ctx.places);
-    const out = legs[0].flight && legs[0].flight.directions[0];
-    const hop = legs[1].flight && legs[1].flight.directions[0];
-    const keys = Array.isArray(ctx.brief && ctx.brief.cities) ? ctx.brief.cities.map((c) => c.value) : [];
-    return [out ? transferLine(out.to, plan.stays[0], out.arr, ctx, keys[0] || null) : null, hop ? transferLine(hop.to, plan.stays[1], hop.arr, ctx, keys[1] || null) : null];
+    // Each searched stop's transfer from the flight that lands it (none after a hop by land or with no flight there).
+    const { legs, stops } = multiParts(plan, ctx.brief, ctx.places);
+    return stops.filter((s) => !s.own).map((s) => {
+      const l = legs.find((x) => x.into === stops.indexOf(s) && x.flight);
+      const d = l && l.flight.directions[0];
+      return d ? transferLine(d.to, plan.stays[s.si], d.arr, ctx, s.key || null) : null;
+    });
   }
   const out = plan.flight && plan.flight.directions[0];
   return [out ? transferLine(out.to, plan.stay, out.arr, ctx) : null];
@@ -375,37 +377,45 @@ export function tripDays(plan, ctx) {
   return tdNumber(days, first.date);
 }
 
-/** 2 cities: Day 1 to city 1 (and its landing day); its days; the change day (between leg or on your own); city 2's days; home. */
+/**
+ * Any trip but a round trip to one place (trip model P5): Day 1 (the flight out, or the first check-in), each stop's
+ * days, each change day (a flight, or by land / on their own: not in this plan), the way home when it flies back.
+ */
 export function multiTripDays(plan, ctx) {
-  const { legs, cities, mode } = multiParts(plan, ctx.brief, ctx.places);
-  const out = legs[0].flight.directions[0];
-  const [s1, s2] = plan.stays;
+  const { legs, stops } = multiParts(plan, ctx.brief, ctx.places);
+  const into = (i) => legs.find((l) => l.into === i) || null;
+  const home = legs.find((l) => l.key === 'home');
+  const hd = home && home.flight ? home.flight.directions[0] : null;
+  const out = into(0) && into(0).flight ? into(0).flight.directions[0] : null;
+  const stayAt = (s) => (s.si >= 0 ? plan.stays[s.si] : null);
+  const first = dayOf(1, out ? localDate(out.dep) : (stayAt(stops[0]) || {}).check_in_date || stops[0].checkIn);
   // Kamal round 10: no "Leave home" line; Day 1 is the departure day.
-  const first = dayOf(1, localDate(out.dep));
   const days = [first];
   const xfer = planTransfers(plan, ctx);
-  const landed1 = tdFlight(days, first, out, ctx, 'Arrive in', true);
-  tdTransfer(landed1, xfer[0]);
-  tdCheckIn(days, landed1, s1);
-  days.push(tdNights(s1, cities[0].name));
-  const change = dayOf(0, s1.check_out_date);
-  days.push(change);
-  const hop = legs[1].flight ? legs[1].flight.directions[0] : null;
-  tdCheckOut(change, s1, hop, ctx);
-  let landed = change;
-  if (hop) {
-    landed = tdFlight(days, change, hop, ctx, 'Arrive in', true);
-    tdTransfer(landed, xfer[1]);
-  } else {
-    change.events.push({ time: '', text: `Get to ${cities[1].name} ${mode === 'ground' ? 'by train or bus' : 'on your own'} (not in this plan)`, plus: 0 });
-  }
-  tdCheckIn(days, landed, s2);
-  days.push(tdNights(s2, cities[1].name));
-  const home = legs[2].flight ? legs[2].flight.directions[0] : null;
-  const last = dayOf(0, s2.check_out_date);
-  tdCheckOut(last, s2, home, ctx);
-  if (home) tdFlight(days, last, home, ctx, 'Arrive home in', false);
-  days.push(last);
+  let day = first;
+  stops.forEach((s, i) => {
+    const l = into(i);
+    const d = l && l.flight ? l.flight.directions[0] : null;
+    if (d) {
+      day = tdFlight(days, day, d, ctx, 'Arrive in', true);
+      if (s.si >= 0) tdTransfer(day, xfer[s.si]);
+    } else if (l && l.none) {
+      day.events.push({ time: '', text: `Get to ${s.name} ${l.mode === 'ground' ? 'by train or bus' : 'on your own'} (not in this plan)`, plus: 0 });
+    }
+    const st = stayAt(s);
+    if (st) { tdCheckIn(days, day, st); days.push(tdNights(st, s.name)); }
+    else { day.events.push({ time: '', text: `Stay at your own place in ${s.name}`, plus: 0 }); days.push(tdNights({ name: 'your own place', nights: s.nights }, s.name)); }
+    const last = i === stops.length - 1;
+    const leave = dayOf(0, st ? st.check_out_date : s.checkOut);
+    const next = last ? hd : into(i + 1) && into(i + 1).flight ? into(i + 1).flight.directions[0] : null;
+    if (!last) days.push(leave);
+    if (st) tdCheckOut(leave, st, next, ctx);
+    if (last) {
+      if (hd) tdFlight(days, leave, hd, ctx, home.short === 'Home' ? 'Arrive home in' : 'Arrive in', false);
+      days.push(leave);
+    }
+    day = leave;
+  });
   return tdNumber(days, first.date);
 }
 

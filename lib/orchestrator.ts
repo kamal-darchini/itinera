@@ -25,7 +25,8 @@
 
 import { configWithRelaxations } from '../src/curation/engine.js';
 import { effectiveConfig } from '../src/curation/prefs.js';
-import { isMultiCity } from '../src/intake/parse.js';
+import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
+import { briefChain } from '../src/trip/compose.js';
 import type { Settings } from './settings.ts';
 import type { Budget } from './cost.ts';
 import type { Store, RunStep, RunRecord } from './store/types.ts';
@@ -303,11 +304,14 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   let cacheable = Boolean(cacheKey);
 
   // 0. Cost guard: the daily search cap.
-  // Loop 7 (R49): a 2-city search needs one Ignav call per leg; stop before any call if they don't fit today.
-  if (isMultiCity(brief) && !sources.sample) {
-    const legs = brief.between[0].mode === 'flight' ? 3 : 2;
-    if ((await budget.callsLeft('ignav')) < legs) {
-      emit({ type: 'blocked', reason: 'provider_cap', message: `Itinera has reached today's flight-search limit. A two-city trip needs ${legs} flight searches; try again tomorrow.` });
+  // Loop 7 (R49), trip model P5: a trip on one-way fares needs one Ignav call per flight; stop before any call if they
+  // don't fit today (a round trip to one place is one call, checked by the source's own guard).
+  const chainShape = isMultiCity(brief) || Boolean(brief.own_stays || brief.trip_end || brief.trip_start);
+  const chainDays = chainShape && !sources.sample ? multiCityDates(brief) : null;
+  if (chainDays) {
+    const legs = briefChain(brief, chainDays).legs.length;
+    if (legs > 1 && (await budget.callsLeft('ignav')) < legs) {
+      emit({ type: 'blocked', reason: 'provider_cap', message: `Itinera has reached today's flight-search limit. This trip needs ${legs} flight searches; try again tomorrow.` });
       return;
     }
   }
@@ -478,6 +482,7 @@ async function runChainSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   const vc = reuse.chain;
   const search = () => runTripChain(brief, vc.trip, vc, {
     sources, ctx: pctx, data, settings, config, started, now, runId, log, say, mark, timeline, stopped: () => stopped, priorPicks: priorP,
+    budget: deps.budget, fetch: deps.fetch,
     fail: reuse.fail,
     onRecheckLinks: (links) => { recheckLinks = links; },
     onLegsJudged: (judged) => {

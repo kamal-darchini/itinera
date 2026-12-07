@@ -22,7 +22,7 @@ import { localBackend } from '../src/ui/backend-local.js';
 import { normStep, drawStep, arrFlightFacts, arrHotelFacts, flightTest, neutralTitle, nonstopLine } from '../src/curation/arrange.js';
 import { cleanTrip, cleanSummary, readTrips, tripEntry, TRIPS_KEY, TP_SUM_MAX } from '../src/ui/trips.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';

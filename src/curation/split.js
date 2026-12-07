@@ -16,7 +16,7 @@
 // page for the split's words and the stepper's bounds.
 // ============================================================================
 
-import { runMultiCuration, cityWindows, multiLegs } from './multi.js';
+import { runMultiCuration, cityWindows, multiLegs } from '../trip/compose.js';
 import { localDate, known } from './time.js';
 import { multiCityDates, isMultiCity } from '../intake/parse.js';
 

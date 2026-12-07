@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTrip, setBriefField, isMultiCity, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs } from '../src/trip/compose.js';
 import { noteText, blockingSentence, deadEndLine, fewerLine, countsLine, relaxationRows } from '../src/curation/present.js';
 import { config, places, airports, NOW, TODAY, rawFlight, rawStay, seg } from './helpers.js';
 
@@ -38,14 +38,15 @@ test('AC93 (keyword fallback, decision #58): two cities are read; nights and the
   }
 });
 
-test('AC95a–e: 3 cities, 0 nights in a city (as answered), 22 nights, one-way → "not supported yet" with a reason; Rome is named as not in the prototype', () => {
+test('AC95a–e (trip model P5): 3 cities and one-way are trips now; 0 nights in a city (as answered) and 22 nights are not; Rome is named as not in the prototype', () => {
   const three = read('Seattle to Lisbon, Porto and Paris, Mar 3 – 10, 2 adults');
-  assert.deepEqual([three.unsupported, three.notes.at(-1)], ['cities', 'Up to 2 cities for now. Plan two of them here, or plan each part as its own trip.']);
+  assert.deepEqual([three.unsupported, three.cities.map((c) => c.value), three.between.length], [null, ['lisbon', 'porto', 'paris'], 2]);
+  assert.match(three.questions.map((q) => q.text).join(' | '), /How many nights in Lisbon, Porto and Paris\?/);
   const zero = setBriefField(read('Seattle to Lisbon and Porto, Mar 3 – 10, 2 adults'), 'city_nights', [7, 0], places);
   assert.equal(zero.unsupported, 'nights');
   assert.equal(read('Seattle to Lisbon and Porto, Mar 1 – 23, 2 adults').unsupported, 'nights');
   const oneWay = read('One way from Seattle to Lisbon and Porto, Mar 3 – 10, 2 adults');
-  assert.deepEqual([oneWay.unsupported, oneWay.notes.at(-1)], ['one_way', 'Two-city trips start and end at home for now.']);
+  assert.deepEqual([oneWay.unsupported, oneWay.trip_end], [null, 'none']);
   const rome = read('Lisbon and Rome from Seattle, Mar 12–16, 2 adults');
   assert.deepEqual([rome.unsupported, rome.notes], ['destinations', ['We read 2 destinations: Lisbon and Rome.']]);
 });
@@ -181,5 +182,5 @@ test('AC99b: every Porto stay has a shared bathroom (S4) → "No stay in Porto p
 });
 
 test('multiCityDates: out on the start date, the change date after city 1\'s nights, home on the end date', () => {
-  assert.deepEqual(multiCityDates(brief2()), DATES);
+  assert.deepEqual(multiCityDates(brief2()), { ...DATES, changes: [DATES.change] });
 });

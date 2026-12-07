@@ -32,9 +32,30 @@ async function claude(text: string, multi: any, extra: Record<string, string> = 
 }
 const cities = (a: number, b: number) => [{ city: 'lisbon', nights: a }, { city: 'porto', nights: b }];
 
+test('trip model P5 (Claude): the itinerary tokens give the way between, own places, one-way, stay-only and open-jaw; up to 4 stops', async () => {
+  const three = await claude('Seattle to Lisbon, Porto and Paris, Mar 3 – 10, 2 adults, train between', { cities: [{ city: 'lisbon', nights: 3 }, { city: 'Porto', nights: 2 }, { city: 'paris', nights: 2 }], itinerary: 'by=ground' });
+  assert.deepEqual([three.brief.cities.map((c: any) => c.value), three.brief.between.map((h: any) => h.mode), three.brief.unsupported], [['lisbon', 'porto', 'paris'], ['ground', 'ground'], null]);
+  const own = await claude(TEXT, { cities: cities(4, 3), itinerary: 'by=flight; own=Porto' });
+  assert.deepEqual([own.brief.own_stays, own.brief.between[0].mode], [['porto'], 'flight']);
+  const flightOnly = await claude('Seattle to Lisbon, Mar 3 – 10, staying with my sister', { cities: [], itinerary: 'own=lisbon' });
+  assert.deepEqual([flightOnly.brief.own_stays, flightOnly.brief.cities], [['lisbon'], undefined]);
+  const oneWay = await claude(TEXT, { cities: cities(4, 3), itinerary: 'by=flight;one_way' });
+  assert.equal(oneWay.brief.trip_end, 'none');
+  const stayOnly = await claude(TEXT, { cities: cities(4, 3), itinerary: 'by=ground;no_flights' });
+  assert.equal(stayOnly.brief.trip_start, 'none');
+  const jaw = await claude(TEXT, { cities: cities(4, 3), itinerary: 'by=flight;end=Paris' });
+  assert.equal(jaw.brief.trip_end, 'paris');
+  // Shape only: an unknown token or a place not on the map is dropped; nothing said → the way between is asked.
+  const odd = await claude(TEXT, { cities: cities(4, 3), itinerary: 'own=Atlantis;fly=maybe' });
+  assert.deepEqual([odd.brief.own_stays, odd.brief.between[0].mode], [undefined, null]);
+  const five = await claude(TEXT, { cities: [...cities(2, 1), { city: 'paris', nights: 1 }, { city: 'boston', nights: 1 }, { city: 'denver', nights: 2 }], itinerary: '' });
+  assert.equal(five.brief.unsupported, 'cities');
+});
+
 test('AC93d / AC94 (Claude): the template carries the meaning; nights per city and the way between come from the reading', async () => {
   const mc = buildRequest('x', TODAY, data.places, liveSettings()).output_config.format.schema.properties.multi_city;
-  assert.match(mc.properties.between_mode.description, /never guess/);
+  assert.equal(mc.properties.itinerary.type, 'string'); // trip model P5: the way between and the shape, as tokens
+  assert.match(JSON.stringify(buildRequest('x', TODAY, data.places, liveSettings())), /only if said, never guessed/);
   assert.match(mc.properties.cities.items.properties.nights.description, /-1 if not said/);
   const a = await claude(TEXT, { cities: cities(4, 3), between_mode: 'flight', between_said: 'fly between' });
   assert.equal(a.source, 'claude');

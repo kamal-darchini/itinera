@@ -129,10 +129,21 @@ export function checkGateway(raw, areas) {
  */
 /** @param {any} brief @param {any} [places] @returns {any} */
 export function gatewayOf(brief, places = null) {
-  if (!brief || !brief.gateway || (Array.isArray(brief.cities) && brief.cities.length > 1)) return null;
+  const key = airportPlaceOf(brief);
+  if (!brief || !brief.gateway || !key) return null;
   const a = brief.prefs && brief.prefs.area;
-  if (a && a.ai && a.spread) return checkGateway(brief.gateway, [a]);
-  return placeGateway(brief.gateway, places, brief.destination && brief.destination.value);
+  if (a && a.ai && a.spread && key === brief.destination.value && !brief.airport_for) return checkGateway(brief.gateway, [a]);
+  return placeGateway(brief.gateway, places, key);
+}
+
+/**
+ * NOAIR per stop (trip model P5): the place the brief's flight airport (its gateway, the airport questions) is about: the
+ * one destination; on a trip of 2+ stops, the stop brief.airport_for names (none named: no airport choice there).
+ */
+export function airportPlaceOf(brief) {
+  if (!brief || !brief.destination) return null;
+  if (!(Array.isArray(brief.cities) && brief.cities.length > 1)) return brief.destination.value || null;
+  return typeof brief.airport_for === 'string' && brief.cities.some((c) => c.value === brief.airport_for) ? brief.airport_for : null;
 }
 
 /** NOAIR-1/4: how the AI says the place is reached from that airport: whole positive minutes and a way, or nothing. */

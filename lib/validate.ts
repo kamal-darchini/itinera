@@ -16,9 +16,13 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   const fail = (m: string): never => { throw new BadBrief(m); };
   if (!input || typeof input !== 'object') fail('brief missing');
   const b = structuredClone(input);
-  if (!(b.origin?.value in places.cities)) fail('unknown origin');
+  // Trip model P5: a stay-only trip (no flight out or home) may have no origin.
+  if (b.trip_start !== undefined && b.trip_start !== 'none') fail('bad trip start');
+  const stayOnly = b.trip_start === 'none';
+  if (stayOnly && !b.origin?.value) b.origin = { value: null, mark: 'default' };
+  else if (!(b.origin?.value in places.cities)) fail('unknown origin');
   if (!(b.destination?.value in places.cities)) fail('unknown destination');
-  if (b.origin.value === b.destination.value) fail('origin equals destination');
+  if (b.origin.value === b.destination.value && !stayOnly) fail('origin equals destination');
   const d = b.dates || {};
   if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) fail('bad dates');
   d.nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
@@ -91,19 +95,35 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   if (b.cities !== undefined) {
     if (!opts.multiCity) fail('not supported: 2 cities');
     const s = b.cities;
-    if (!Array.isArray(s) || s.length !== 2 || s.some((x: any) => !x || !(x.value in places.cities) || !MARKS.has(x.mark))) fail('bad cities');
-    if (s[0].value !== b.destination.value || s[0].value === s[1].value || s.some((x: any) => x.value === b.origin.value)) fail('bad cities');
+    // Trip model P5 (decision 122): 2 to 4 stops, never the same place twice in a row.
+    if (!Array.isArray(s) || s.length < 2 || s.length > 4 || s.some((x: any) => !x || !(x.value in places.cities) || !MARKS.has(x.mark))) fail('bad cities');
+    if (s[0].value !== b.destination.value || s.some((x: any, i: number) => i > 0 && x.value === s[i - 1].value)) fail('bad cities');
     if (s.some((x: any) => !(Number.isInteger(x.nights) && x.nights >= 1))) fail('nights per city missing');
-    if (s[0].nights + s[1].nights !== d.nights || d.nights < 2) fail('nights per city must add up to the trip');
-    const hop = Array.isArray(b.between) && b.between.length === 1 ? b.between[0] : null;
+    if (s.reduce((n: number, x: any) => n + x.nights, 0) !== d.nights || d.nights < 2) fail('nights per city must add up to the trip');
+    const hops = Array.isArray(b.between) && b.between.length === s.length - 1 ? b.between : null;
     // R47: never a mode no one said or picked.
-    if (!hop || !['flight', 'ground', 'self'].includes(hop.mode) || !MARKS.has(hop.mark) || hop.mark === 'default') fail('how to get between the cities is not answered');
-    b.between = [{ mode: hop.mode, mark: hop.mark, said: typeof hop.said === 'string' ? hop.said.slice(0, 60) : null }];
+    if (!hops || hops.some((hop: any) => !hop || !['flight', 'ground', 'self'].includes(hop.mode) || !MARKS.has(hop.mark) || hop.mark === 'default')) fail('how to get between the cities is not answered');
+    b.between = hops.map((hop: any) => ({ mode: hop.mode, mark: hop.mark, said: typeof hop.said === 'string' ? hop.said.slice(0, 60) : null }));
     b.cities = s.map((x: any) => {
       const city = places.cities[x.value];
       return { value: x.value, nights: x.nights, mark: x.mark, anchor: { value: city.anchor || city.name, mark: 'default' } };
     });
   } else delete b.between;
+  // Trip model P5: their own place in some stops (no hotel searched there), and where the trip ends.
+  const stops = Array.isArray(b.cities) ? b.cities.map((c: any) => c.value) : [b.destination.value];
+  if (b.own_stays !== undefined) {
+    if (!Array.isArray(b.own_stays) || b.own_stays.some((k: any) => !stops.includes(k))) fail('bad own stays');
+    b.own_stays = [...new Set(b.own_stays)];
+    if (!b.own_stays.length) delete b.own_stays;
+  }
+  if (b.trip_end !== undefined) {
+    if (b.trip_end !== 'same' && b.trip_end !== 'none' && !(b.trip_end in places.cities)) fail('bad trip end');
+    if (stayOnly || b.trip_end === 'same' || b.trip_end === b.origin.value) delete b.trip_end;
+    else if (b.trip_end === stops[stops.length - 1]) fail('bad trip end');
+  }
+  if (!stayOnly) delete b.trip_start;
+  // NOAIR per stop (P5): the stop the airport question and gateway are about, only a stop of this trip.
+  if (b.airport_for !== undefined && !(typeof b.airport_for === 'string' && Array.isArray(b.cities) && b.cities.some((c: any) => c.value === b.airport_for))) delete b.airport_for;
   const out = finishBrief(b, places);
   if (out.unsupported) fail(`not supported: ${out.unsupported}`);
   // STOPS-1: the stops question belongs to the trip check (a preference, never required for the search).

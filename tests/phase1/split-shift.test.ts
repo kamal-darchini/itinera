@@ -68,7 +68,7 @@ test('#27: 5 · 2 makes exactly 1 Ignav call (the hop on the new day) and the Li
   assert.deepEqual(searchedSplit(b.brief), [4, 3], "the search's split stays on the brief");
   // The searched split's own mark is kept (here 'set': the test answered the nights question).
   assert.deepEqual(b.brief.cities.map((c: any) => [c.mark, c.base_mark]), [['set', 'set'], ['set', 'set']]);
-  assert.deepEqual(multiCityDates(b.brief), { start: '2027-03-03', change: '2027-03-08', end: '2027-03-10' });
+  assert.deepEqual(multiCityDates(b.brief), { start: '2027-03-03', change: '2027-03-08', changes: ['2027-03-08'], end: '2027-03-10' });
   assert.deepEqual([b.brief.dates.start, b.brief.dates.end, b.brief.dates.nights], ['2027-03-03', '2027-03-10', 7]);
   const ids = (res: any, k: string) => res.legs.find((l: any) => l.key === k).flights.map((f: any) => f.id).sort();
   assert.deepEqual(ids(b.result, 'out'), ids(result, 'out'), 'flights out are the same offers');

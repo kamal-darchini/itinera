@@ -21,7 +21,7 @@ import { SAMPLE_LABEL } from '../src/curation/labels.js';
 import { missCaveat } from '../src/curation/options.js';
 import { fmtMoney, fmtDuration } from '../src/curation/time.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { config, places, airports, offers, NOW, TODAY, runSample, makeBrief, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 

@@ -9,7 +9,7 @@ import { readingSchema } from '../../lib/intake/schema.ts';
 import { prefsFromList } from '../../lib/intake/index.ts';
 import { checkLayout } from '../../src/curation/layout.js';
 import { applyLayoutChoice, upgradeCabin, missCaveat, isNearMiss, defaultOptionOrder } from '../../src/curation/options.js';
-import { runMultiCuration, multiLegs } from '../../src/curation/multi.js';
+import { runMultiCuration, multiLegs } from '../../src/trip/compose.js';
 import { comparisonTable, whyText, fewerLine } from '../../src/curation/present.js';
 import { multiComparisonTable } from '../../src/trip/present.js';
 import { parseTrip, setBriefField } from '../../src/intake/parse.js';

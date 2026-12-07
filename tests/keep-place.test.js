@@ -10,7 +10,7 @@ import { readPlace, writePlace, cleanPlace, placeNote, sessionStore } from '../s
 import { mixTestHtml } from '../src/ui/app.js';
 import { LIST_STEP } from '../src/curation/rank.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { config, places, airports, offers, NOW, TODAY, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 

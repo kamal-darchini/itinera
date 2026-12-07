@@ -4,7 +4,7 @@
 import { parseTrip, sampleRouteFor, isMultiCity, multiCityDates } from '../intake/parse.js';
 import { searchSample, searchSampleOneWay, sampleCityStays } from '../search/sample-adapter.js';
 import { runCuration, configWithRelaxations, previewFlights } from '../curation/engine.js';
-import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief, previewLeg } from '../trip/compose.js';
 import { firstFlights } from '../curation/rank.js';
 import { normalizeFlight } from '../curation/normalize.js';
 import { currentSplit, validSplit, sameSplit, shiftPlan, cityTwoWindows, rebuildSplit } from '../curation/split.js';
@@ -66,7 +66,7 @@ export function localBackend(data, opts = {}) {
         }
         throw new Error(isMultiCity(brief) ? "Hotels in Porto didn't load from LiteAPI. Please try again in a minute." : "Hotels in Lisbon didn't load from LiteAPI. Please try again in a minute.");
       }
-      if (isMultiCity(brief)) return searchMulti(brief, opts, onProgress);
+      if (isMultiCity(brief) || brief.own_stays || brief.trip_end || brief.trip_start) return searchMulti(brief, opts, onProgress); // trip model P5: any chain
       const now = Date.now();
       const found = searchSample(brief, data.offers, data.airports, now);
       // Stays are searched per stay window (landing date → return departure, spec §4).

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { tripDays, multiTripDays, planTransfers, transferLine, transferText, lateArrival, beforeYouGo, ENTRY_SOURCES, LATE_ARRIVAL_TEXT } from '../src/curation/handoff.js';
 import { checkLayout } from '../src/curation/layout.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { config, places, airports, offers, NOW, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 

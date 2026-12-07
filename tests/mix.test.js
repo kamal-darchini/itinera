@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { mixOneCity, mixTwoCity, hotelPrice, hotelCard, flightCard, mapsUrl, cityWindowFor, cityPool, MIX_HOTELS, UNPRICED_TEXT } from '../src/curation/mix.js';
 import { flightTimeline } from '../src/curation/present.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { runMultiCuration, multiLegs, cityBrief } from '../src/curation/multi.js';
+import { runMultiCuration, multiLegs, cityBrief } from '../src/trip/compose.js';
 import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapter.js';
 import { config, places, airports, offers, NOW, TODAY, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
 

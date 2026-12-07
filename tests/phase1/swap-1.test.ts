@@ -22,7 +22,7 @@ const DEFAULTS = { nights: -1, start: '', end: '', adults: -1, children_ages: []
 /** A stored 2-city run, Lisbon 4 + Porto 3 (Mar 3–10 2027, flying between), from the sample offers: no provider call. */
 async function twoCity(store = new MemoryStore()) {
   const { parseTrip, setBriefField, multiCityDates } = await import('../../src/intake/parse.js');
-  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/curation/multi.js');
+  const { runMultiCuration, multiLegs, cityBrief } = await import('../../src/trip/compose.js');
   const { searchSampleOneWay, sampleCityStays } = await import('../../src/search/sample-adapter.js');
   let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults, about $6000.', data.places, TODAY, { multiCity: true });
   b = setBriefField(setBriefField(b, 'city_nights', [4, 3], data.places), 'between', 'flight', data.places);

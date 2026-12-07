@@ -34,6 +34,7 @@ const MODULES = [
   'src/curation/options.js',
   'src/curation/present.js',
   'src/curation/journey.js',
+  'src/trip/stops.js', // trip model P5: a brief's stops and ends
   'src/trip/present.js', // trip model P4: the segment presenter's parts (was src/curation/present-multi.js)
   'src/curation/handoff.js',
   'src/curation/hotel-details.js',
@@ -42,7 +43,7 @@ const MODULES = [
   'src/curation/trip-bar.js',
   'src/curation/layout.js',
   'src/curation/engine.js',
-  'src/curation/multi.js',
+  'src/trip/compose.js',
   'src/trip/model.js', // trip model P3: the one plan presenter's segment blocks
   'src/trip/units.js',
   'src/trip/blocks.js',

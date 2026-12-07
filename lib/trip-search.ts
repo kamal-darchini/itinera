@@ -19,7 +19,7 @@ import { previewFlights, stayDropsLine, flightDropsLine } from '../src/curation/
 import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
 import { planUnits, onPipeline, pipelineShape, chainOf, stayWindowsFor, composePlans, toPlanResult } from '../src/trip/units.js';
-import { multiLegs, cityBrief, previewLeg } from '../src/curation/multi.js';
+import { briefChain, cityBrief, previewLeg } from '../src/trip/compose.js';
 import { multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight } from '../src/curation/normalize.js';
 import { limiter } from './concurrency.ts';
@@ -345,21 +345,21 @@ function deferred() {
 }
 
 /**
- * The units of a 2-city brief's Trip, or null when the pipeline doesn't run it (it then runs the old way): a shape
- * that isn't 2 stays, or legs and dates that aren't exactly today's (multiLegs / multiCityDates), so the pipeline
- * never searches a different trip than runMultiSearch would.
+ * The units of any trip that isn't a round trip to one place (trip model P5), all on one-way fares, or null when the
+ * pipeline can't run it: a way between stops not answered, an unknown date, or legs and stops that aren't exactly
+ * the brief's own (briefChain), so the search never runs a different trip than the brief says.
  */
 export function chainPlan(trip: any, settings: Settings, brief: any) {
   if (!trip) return null;
-  const plan = planUnits(trip, { windows: settings.limits.stayWindowsPerSearch });
-  const chain: any = pipelineShape(plan) === 'two' ? chainOf(plan, trip) : null;
+  const plan = planUnits(trip, { windows: settings.limits.stayWindowsPerSearch, oneWay: true });
+  const chain: any = pipelineShape(plan) === 'chain' ? chainOf(plan, trip) : null;
   const dates = chain ? multiCityDates(brief) : null;
   if (!chain || !dates) return null;
-  const today = multiLegs(brief, dates);
-  const same = JSON.stringify(chain.legs.map(({ key, from, to, date }: any) => ({ key, from, to, date }))) === JSON.stringify(today)
-    && chain.stays.map((s: any) => s.city).join('|') === brief.cities.map((c: any) => c.value).join('|')
-    && chain.stays[0].checkOut === dates.change && chain.stays[1].checkOut === dates.end
-    && (chain.stays[1].leg !== null || chain.stays[1].fixedIn === dates.change);
+  const today = briefChain(brief, dates);
+  const searched = today.stays.filter((s: any) => !s.own);
+  const same = JSON.stringify(chain.legs.map(({ key, from, to, date }: any) => ({ key, from, to, date }))) === JSON.stringify(today.legs)
+    && chain.stays.length === searched.length
+    && chain.stays.every((s: any, i: number) => s.city === searched[i].city && s.checkOut === searched[i].checkOut && s.leg === searched[i].leg && (s.leg !== null || s.fixedIn === searched[i].fixedIn));
   return same ? { plan, chain, dates } : null;
 }
 
@@ -385,6 +385,9 @@ export type TripChainDeps = {
   onRecheckLinks: (links: Record<string, string>) => void;
   /** Every fare unit judged (each one's previewLeg answer, in trip order): the orchestrator starts the arrangement. */
   onLegsJudged: (judged: any[]) => void;
+  /** NOAIR per stop (P5): the run's metered budget and fetch, for the other airports' fact check. */
+  budget?: Budget;
+  fetch?: FetchLike;
 };
 
 /**
@@ -394,14 +397,17 @@ export type TripChainDeps = {
 export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain: any; dates: any }, p: TripChainDeps): Promise<any> {
   const { sources, ctx: pctx, data, settings, config, started, now, runId, log, say, mark, timeline } = p;
   const { plan: units, chain, dates } = cp;
-  const legs = chain.legs.map(({ key, from, to, date }: any) => ({ key, from, to, date }));
+  // Stay windows per searched stop: the setting for 1–2 stops, else 1 (the 400-hotel rule, spec §4).
+  const perStay = (units.units.find((u: any) => u.kind === 'stay') || { windows: settings.limits.stayWindowsPerSearch }).windows;
+  const legs = chain.legs.map(({ key, from, to, date, from_airport, to_airport }: any) => ({ key, from, to, date, ...(from_airport ? { from_airport } : {}), ...(to_airport ? { to_airport } : {}) }));
   const parallel = settings.parallelSearch;
   const legJudged: any[] = [];
   const priorP = p.priorPicks;
   // 1. The fare units, one one-way search each (each call through the cost guard inside the source).
-  if (!sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
+  if (legs.length && !sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
   const legRaws: any[][] = legs.map(() => []);
   const legFallback: (CabinFallbackFact | null)[] = legs.map(() => null); // CABIN-3: per leg that came back short
+  const legTrouble: any[] = []; // NOAIR-3: a timed-out or failed flight call, so an empty answer isn't "no flights"
   const part = (pt: string, status: 'running' | 'done' | 'failed', extra: any = {}) => say({ type: 'step', step: 'part', part: pt, status, ...extra });
   // North-star #6, part 2: each fare unit's first flights, sent in trip order. shown[i]: unit i's are out.
   const early: any[] = legs.map(() => undefined);
@@ -420,7 +426,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     const t = now();
     let raws: any[];
     try {
-      raws = await sources.flights.searchOneWay!(brief, leg, pctx, { onCabinFallback: (f) => { legFallback[i] = f; } });
+      raws = await sources.flights.searchOneWay!(brief, leg, pctx, { onCabinFallback: (f) => { legFallback[i] = f; }, onTrouble: (x: any) => { legTrouble.push(x); } });
     } catch (e: any) {
       noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
@@ -472,7 +478,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     };
     if (fixedIn) add(fixedIn);
     else for (const f of landings(raws) as any[]) add(f.directions[f.directions.length - 1].arr.slice(0, 10));
-    return [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key)).slice(0, settings.limits.stayWindowsPerSearch).map((c) => c.w);
+    return [...counts.values()].sort((a, b) => b.n - a.n || a.w.key.localeCompare(b.w.key)).slice(0, perStay).map((c) => c.w);
   };
   const cities: { city: string; leg: number | null; checkOut: string; fixedIn?: string }[] = chain.stays.map((s: any) => ({ city: s.city, leg: s.leg, checkOut: s.checkOut, ...(s.leg === null ? { fixedIn: s.fixedIn } : {}) }));
   const plan = cities.map((c) => ({ city: c.city, windows: [] as StayWindow[] }));
@@ -538,9 +544,9 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     brief, config, airports: data.airports, places: data.places, now: pctx.now, dates,
     legs: legs.map((l: any, i: number) => ({ ...l, raws: legRaws[i] })),
     cityStays: (city: string, w: StayWindow) => cache.get(`${city}|${w.key}`) || [],
-    maxWindows: settings.limits.stayWindowsPerSearch,
+    maxWindows: perStay,
   });
-  console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)} cities=2 plans=${result.plans.length}`); // STAY-1
+  console.log(`[run ${runId}] ${stayDropsLine(result.stay_drops)} cities=${cities.length} plans=${result.plans.length}`); // STAY-1
   console.log(pipelineLogLine(runId, units, plan.reduce((n, x) => n + x.windows.length, 0), result, trip));
   // Today's result shape: the facts the old path adds after the curation, in its order.
   (result.cities || []).forEach((c: any, i: number) => { c.hotels = varietyHotels(c.stays, { plans: result.plans, cityIndex: i }); });
@@ -566,5 +572,19 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
   say({ type: 'step', step: 'flights', status: 'done', looked: result.counts.flights.looked, passed: result.counts.flights.passed });
   say({ type: 'step', step: 'stays', status: 'done', looked: result.counts.stays.looked, passed: result.counts.stays.passed });
   say({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
+  // NOAIR per stop (trip model P5): no plan and a flight with no usable offer → ask about the other airports of that stop
+  // (the first such flight in trip order; a stop is asked about once at a time), as NOAIR-3/4 does for one place.
+  if (!result.plans.length && p.budget && p.fetch) {
+    const dry = (result.legs || []).find((l: any) => !(l.flights || []).some(usableOffer));
+    const stopKeys = chain.stays.map((s: any) => s.city);
+    const at = dry ? (stopKeys.includes(dry.to) ? dry.to : dry.from) : null;
+    if (at && stopKeys.length > 1) {
+      const view: any = { plans: [], flights: dry.flights || [], ...(result.search_failed ? { search_failed: result.search_failed } : {}) };
+      const asked = brief.airport_for === at ? brief : { ...brief, airport_for: at, no_flights: undefined, airport_options: undefined, airport_offer: undefined };
+      await settleNoFlights(view, asked, { runId, trouble: legTrouble, flightSource: sources.flights.name, liveSource: sources.flights.name, nearby: (sources as any).nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data });
+      if (view.no_flights) result.no_flights = { ...view.no_flights, for: at };
+      else if (view.search_failed && view.search_failed.options) result.search_failed = { ...view.search_failed, for: at };
+    }
+  }
   return result;
 }

@@ -38,22 +38,23 @@ export const LOOP4_RULES = [
 
 // ---- Loop 7a: multi-city (decision #52) -----------------------------------------
 const multiCitySchema = (_cities: string[]) => ({
-  type: 'object', additionalProperties: false, required: ['cities', 'between_mode'],
+  type: 'object', additionalProperties: false, required: ['cities', 'itinerary'],
   properties: {
-    // Decision #58: the meaning lives in these descriptions, not in code.
+    // Decision #58: the meaning lives in these descriptions and MULTI_CITY_RULES, not in code. Trip model P5: the way
+    // between cities and the trip's shape are one string of tokens (the P0 grammar guard allows no new property).
     cities: {
-      type: 'array', description: 'Every destination city of a trip that visits more than one, in the order the traveler will visit them (the first is destination.city). Empty for a one-city trip.',
+      type: 'array', description: 'Stops of a trip to 2+ cities, in visiting order (first = destination.city). [] for one city.',
       items: { type: 'object', additionalProperties: false, required: ['city', 'nights'], properties: {
         city: { type: 'string' },
-        nights: { type: 'integer', description: 'Nights in this city if said or implied ("4 nights in Lisbon and 3 in Porto"). Full days count as nights including the arrival night: "3 full days in Lisbon, a transition day, 2 full days in Porto" = Lisbon 4, Porto 3. -1 if not said.' },
+        nights: { type: 'integer', description: 'Nights there if said. Full days count as nights incl. arrival: "3 full days in Lisbon, a transition day, 2 full days in Porto" = 4 and 3. -1 if not said.' },
       } },
     },
-    between_mode: { type: 'string', enum: ['none', 'flight', 'ground', 'self'], description: 'How they get from one city to the next, only if the text says it: flight ("fly to Porto", "a flight between them"), ground (train, bus, drive, car), self ("we\'ll make our own way"). "none" when not said: never guess.' },
+    itinerary: { type: 'string' },
   },
 });
 export const MULTI_CITY_RULES = [
-  '- multi_city.cities: when the trip visits two or more destinations in order ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"), every destination city in visiting order (a key from the list below, or the city\'s English name), the first being destination.city, with its nights if said (else null). A single-destination trip: an empty list.',
-  '- multi_city.between_mode: how they get between the cities, only if the text says it: "fly to Porto", "a flight between them" → flight; "train", "bus", "drive", "by car", "rent a car" → ground; "we\'ll make our own way" → self; otherwise "none". Never guess.',
+  '- multi_city.cities: a trip to 2+ destinations ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"): every city in order (a key below or its English name), nights if said.',
+  '- multi_city.itinerary: tokens joined by ";", "" when none applies. "by=flight" ("fly to Porto"), "by=ground" (train, bus, car) or "by=self" (their own way): between the cities, only if said, never guessed. "one_way": no flight back. "no_flights": hotels only, no flight there. "end=<city>": the trip ends in a city that is not a stop. "own=<city>": they already have a place to stay there (no hotel searched), once per city.',
 ];
 
 // ---- Loop 10 (R63, decisions #57/#58): the traveler's own limits ---------------

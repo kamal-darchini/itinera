@@ -26,7 +26,7 @@
 import { packJson, snapshotResult } from './trip.ts';
 import { configWithRelaxations, judgeCabinFlights } from '../src/curation/engine.js';
 import { cabinFlightList } from '../src/curation/mix.js';
-import { previewLeg, multiLegs } from '../src/curation/multi.js';
+import { previewLeg, multiLegs } from '../src/trip/compose.js';
 import { isMultiCity, multiCityDates } from '../src/intake/parse.js';
 import { briefKey, lookup, remember } from './result-cache.ts';
 import { sourcesTag, type SearchDeps } from './orchestrator.ts';

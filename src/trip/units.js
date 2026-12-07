@@ -23,7 +23,7 @@
 import { staysOf, movesOf } from './model.js';
 import { normalizeFlight, stayWindow } from '../curation/normalize.js';
 import { runCuration } from '../curation/engine.js';
-import { runMultiCuration } from '../curation/multi.js';
+import { runMultiCuration } from '../trip/compose.js';
 
 /**
  * §4 step 1. Flight units first: a closed trip whose only flights are the way out and the way home, to and from the
@@ -46,7 +46,7 @@ export function planUnits(trip, opts = {}) {
     for (const m of ms) byMove.set(m.id, u.id);
   };
   // A round-trip fare flies home from where it landed (one place); out of one city and home from another is two one-ways.
-  const round = closed && flights.length === 2 && flights[0] === moves[0] && flights[1] === moves[moves.length - 1] && flights[0].to.place === flights[1].from.place;
+  const round = !opts.oneWay && closed && flights.length === 2 && flights[0] === moves[0] && flights[1] === moves[moves.length - 1] && flights[0].to.place === flights[1].from.place;
   if (round) fare('f1', 'round', flights);
   else flights.forEach((m, i) => fare(`f${i + 1}`, 'one-way', [m]));
   const stays = staysOf(trip);
@@ -89,46 +89,55 @@ export function stayWindowsFor(flights, brief, config, airports, max) {
 }
 
 /**
- * P3: the shapes the pipeline runs. 'one' = P2's round trip to one place. 'two' = two hotel stays on one-way fares:
- * out (lands stay 1), between (lands stay 2) when flown, home; by land or self-arranged between, stay 2 starts on the
- * change day (a line, no fare). Anything else (stay-only, flight-only, 3+ stays, open-jaw): null, the old way.
+ * The shapes the pipeline runs. 'one' = a round trip to one place (one round-trip fare + one hotel stay). 'chain' =
+ * any other trip on one-way fares (trip model P5): up to 4 stops, each searched or their own place; flown out or not,
+ * home or not, by land between; every stay unit after the fare unit that lands it or none (its dates come from the
+ * trip). null for a trip with a way between stops not answered yet (that is a question), or no unit at all.
  */
 export function pipelineShape(plan) {
   if (onPipeline(plan)) return 'one';
   const u = plan && Array.isArray(plan.units) ? plan.units : [];
   const fares = u.filter((x) => x.kind === 'fare');
-  const stays = u.filter((x) => x.kind === 'stay');
-  if (stays.length !== 2 || fares.some((f) => f.fare !== 'one-way' || f.moves.length !== 1)) return null;
-  const flown = fares.length === 3 && plan.lines.length === 0;
-  const byLand = fares.length === 2 && plan.lines.length === 1 && plan.lines[0].mode !== 'ask'; // an unanswered hop is a question
-  if (!flown && !byLand) return null;
-  return stays[0].after === fares[0].id && stays[1].after === (flown ? fares[1].id : null) ? 'two' : null;
+  if (!u.length || fares.some((f) => f.fare !== 'one-way' || f.moves.length !== 1)) return null;
+  if (plan.lines.some((l) => l.mode === 'ask')) return null;
+  return 'chain';
 }
 
 /**
- * A 2-city plan in trip order, as the search and today's composer read it: the fare units as legs (key out /
- * between / home, from and to places, the day it flies) and the stays as cities (the leg that lands it, or null
- * after a hop by land with its fixed check-in day; the day it ends). null when the plan isn't 'two' or a date is unknown.
+ * A trip in order, as the search and the composer read it: the fare units as legs (key out / between / between3… /
+ * home, from and to places, the day it flies) and the searched stays (the leg that lands it, or null after a hop by
+ * land or at the start of a stay-only trip, with its fixed check-in day; the day it ends). null when the plan isn't a
+ * chain or a date is unknown.
  */
 export function chainOf(plan, trip) {
-  if (pipelineShape(plan) !== 'two') return null;
+  if (pipelineShape(plan) !== 'chain') return null;
   const moves = movesOf(trip);
   const segs = trip.segments;
+  const stays = staysOf(trip);
   const fares = plan.units.filter((x) => x.kind === 'fare');
   const legs = fares.map((f) => {
     const i = moves.findIndex((m) => m.id === f.moves[0]);
     const m = moves[i];
-    return { key: i === 0 ? 'out' : i === moves.length - 1 ? 'home' : 'between', from: m.from.place, to: m.to.place, date: m.date, unit: f.id };
+    const at = segs.indexOf(m);
+    const into = segs[at + 1] && segs[at + 1].kind === 'stay' ? stays.indexOf(segs[at + 1]) : -1;
+    const key = i === 0 && trip.start ? 'out' : into < 0 ? 'home' : into === 1 ? 'between' : `between${into}`;
+    // NOAIR per stop (P5): a stop flown to another airport (its gateway) is searched there, both ways.
+    const gate = (s) => (s && s.kind === 'stay' ? s.airport || (s.gateway && s.gateway.airport) || '' : '');
+    const fa = gate(segs[at - 1]);
+    const ta = gate(segs[at + 1]);
+    return { key, from: m.from.place, to: m.to.place, date: m.date, unit: f.id, ...(fa ? { from_airport: fa } : {}), ...(ta ? { to_airport: ta } : {}) };
   });
-  const stays = plan.units.filter((x) => x.kind === 'stay').map((u) => {
+  const tripEnd = trip.dates && trip.dates.end;
+  const out = plan.units.filter((x) => x.kind === 'stay').map((u) => {
     const at = segs.findIndex((s) => s.id === u.stay);
     const before = segs[at - 1];
     const after = segs[at + 1];
     const leg = u.after ? fares.findIndex((f) => f.id === u.after) : null;
-    return { unit: u.id, city: u.place, leg, checkOut: after && after.date, ...(leg === null ? { fixedIn: before && before.date } : {}) };
+    const checkIn = before ? before.date : trip.dates && trip.dates.start;
+    return { unit: u.id, city: u.place, leg, checkOut: after ? after.date : tripEnd, ...(leg === null ? { fixedIn: checkIn } : {}) };
   });
-  const dated = [...legs.map((l) => l.date), ...stays.map((s) => s.checkOut)].every(Boolean) && stays.every((s) => s.leg !== null || s.fixedIn);
-  return dated ? { legs, stays } : null;
+  const dated = [...legs.map((l) => l.date), ...out.map((s) => s.checkOut)].every(Boolean) && out.every((s) => s.leg !== null || s.fixedIn);
+  return dated ? { legs, stays: out } : null;
 }
 
 /** §4 step 4: at most this many partial plans kept (each flight leg's shortlist of 10 is today's, in multi.js). */
@@ -163,8 +172,8 @@ export function beamCompose(steps, width = BEAM_WIDTH) {
  */
 export function composePlans(plan, input) {
   const shape = pipelineShape(plan);
-  if (shape === 'two') return runMultiCuration({ ...input, compose: (steps) => beamCompose(steps) });
-  if (shape !== 'one') throw new Error('trip pipeline: only a round trip to one place or 2 cities are composed (phase 3)');
+  if (shape === 'chain') return runMultiCuration({ ...input, compose: (steps) => beamCompose(steps) });
+  if (shape !== 'one') throw new Error('trip pipeline: this shape is not composed (a way between stops not answered, or nothing to book)');
   const { stayUnit, ...rest } = input;
   return runCuration({ ...rest, stays: [], searchStays: (w) => (stayUnit && stayUnit.get(w.key)) || [] });
 }
@@ -179,10 +188,10 @@ export function composePlans(plan, input) {
  * @param {any} [plan]
  */
 export function toPlanResult(result, trip, plan = null) {
-  const p = plan || planUnits(trip);
+  const p = plan || (pipelineShape(planUnits(trip)) === 'one' ? planUnits(trip) : planUnits(trip, { oneWay: true }));
   const shape = pipelineShape(p);
   if (!shape || !result || !Array.isArray(result.plans)) return null;
-  if (shape === 'two') {
+  if (shape === 'chain') {
     const fares = p.units.filter((u) => u.kind === 'fare');
     const stays = p.units.filter((u) => u.kind === 'stay');
     const whole = (x) => x && Array.isArray(x.flights) && x.flights.length === fares.length && Array.isArray(x.stays) && x.stays.length === stays.length;

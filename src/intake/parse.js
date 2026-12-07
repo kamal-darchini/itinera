@@ -9,6 +9,7 @@
 //   'set'       the traveler set it by hand on the brief (AC3)
 
 // AQ5: an area picked on its pref chip is looked up like the reading's.
+import { stopDates } from '../trip/stops.js';
 import { findArea, checkStayArea, checkGateway, SAME_REGION_KM, kmApart } from '../curation/prefs.js';
 import { airportQuestion, airportChoice, noFlightsQuestion } from '../curation/airport.js';
 
@@ -448,7 +449,7 @@ export function windowWeeks(window, nights, today) {
 //                   when the text doesn't say, intake asks.
 // A brief without `cities` is a 1-city trip, exactly as before.
 
-export const MAX_CITIES = 2;
+export const MAX_CITIES = 4; // trip model P5 (decision 122): up to 4 stops
 // Copy: docs/design/multi-city.md §A1 (final). "self" reads "I'll" for one traveler.
 export const BETWEEN_HELPER = "We can add a flight to the plan. We don't search trains or buses yet.";
 export function betweenOptions(brief) {
@@ -462,7 +463,7 @@ export function betweenOptions(brief) {
 export const BETWEEN_OPTIONS = betweenOptions(null);
 
 /** True for a 2-city brief. */
-export const isMultiCity = (brief) => Array.isArray(brief && brief.cities) && brief.cities.length === 2;
+export const isMultiCity = (brief) => Array.isArray(brief && brief.cities) && brief.cities.length >= 2;
 
 /**
  * Keyword fallback (decision #58): two supported destinations → a 2-city
@@ -475,10 +476,10 @@ export function readMultiCity(text, lower, brief, places) {
   if (!brief.destination.value || !second.length || known.length !== second.length) return;
   if (second.length + 1 > MAX_CITIES) {
     brief.unsupported_reason = 'cities';
-    brief.notes.push('Up to 2 cities for now. Plan two of them here, or plan each part as its own trip.');
+    brief.notes.push(`Up to ${MAX_CITIES} cities for now. Plan ${MAX_CITIES} of them here, or plan each part as its own trip.`);
     return;
   }
-  const keys = [brief.destination.value, second[0]];
+  const keys = [brief.destination.value, ...second];
   // Decision #58: nights per city and how to get between them are the Claude
   // reader's job (lib/intake/schema.ts, multi_city). This fallback reads only
   // the two cities and asks the rest; it never guesses.
@@ -487,12 +488,9 @@ export function readMultiCity(text, lower, brief, places) {
     anchor: { value: places.cities[k].anchor || places.cities[k].name, mark: 'default' },
   }));
   brief.extra_destinations = [];
-  brief.between = [{ mode: null, mark: 'default', said: null }];
-  // R48: a 2-city trip goes home at the end (no one-way or open-jaw trips yet).
-  if (/\bone[- ]way\b/.test(lower)) {
-    brief.unsupported_reason = 'one_way';
-    brief.notes.push('Two-city trips start and end at home for now.');
-  }
+  brief.between = keys.slice(1).map(() => ({ mode: null, mark: 'default', said: null }));
+  // Trip model P5: one-way is a shape now (no flight home). The Claude reader reads the rest (open-jaw, own places).
+  if (/\bone[- ]way\b/.test(lower)) brief.trip_end = 'none';
 }
 
 /** Up to 4 splits of a known total, each city ≥ 1 night: the even split first, then one and two nights either way. */
@@ -502,19 +500,30 @@ export function splitOptions(total, names) {
   return firsts.map((a) => ({ value: [a, total - a], label: `${a} in ${names[0]}, ${total - a} in ${names[1]}` }));
 }
 
+/** 3+ stops: the even split (the extra nights to the first stops), and the extra nights to the last ones. */
+function evenSplits(total, names) {
+  const n = names.length;
+  const base = Math.floor(total / n);
+  const extra = total - base * n;
+  const first = names.map((_, i) => base + (i < extra ? 1 : 0));
+  const last = names.map((_, i) => base + (i >= n - extra ? 1 : 0));
+  const label = (v) => v.map((k, i) => `${k} in ${names[i]}`).join(', ');
+  return (extra ? [first, last] : [first]).filter((v) => v.every((k) => k >= 1)).map((v) => ({ value: v, label: label(v) }));
+}
+
 /** The 2-city questions (R46, R47), asked after where and when; they count toward the ≤ 3 (R2). */
 export function multiCityQuestions(brief, places) {
   if (!isMultiCity(brief)) return [];
   const q = [];
   const names = brief.cities.map((c) => places.cities[c.value].name);
   const total = brief.dates.nights;
-  if (brief.cities.some((c) => c.nights === null) && total >= 2) {
-    q.push({ id: 'city_nights', text: `How many nights in ${names[0]} and in ${names[1]}?`, kind: 'choice', options: splitOptions(total, names) });
+  if (brief.cities.some((c) => c.nights === null) && total >= names.length) {
+    const text = names.length === 2 ? `How many nights in ${names[0]} and in ${names[1]}?` : `How many nights in ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}?`;
+    q.push({ id: 'city_nights', text, kind: 'choice', options: names.length === 2 ? splitOptions(total, names) : evenSplits(total, names) });
   }
-  if (!brief.between || !brief.between[0] || !brief.between[0].mode) {
-    // Kamal (#52): never assume how they get from one city to the next.
-    q.push({ id: 'between', text: `How will you get from ${names[0]} to ${names[1]}?`, helper: BETWEEN_HELPER, kind: 'choice', options: betweenOptions(brief) });
-  }
+  // Kamal (#52): never assume how they get from one city to the next. One hop at a time, in trip order.
+  const hop = names.slice(1).findIndex((_, i) => !brief.between || !brief.between[i] || !brief.between[i].mode);
+  if (hop >= 0) q.push({ id: 'between', text: `How will you get from ${names[hop]} to ${names[hop + 1]}?`, helper: BETWEEN_HELPER, kind: 'choice', options: betweenOptions(brief) });
   return q;
 }
 
@@ -527,7 +536,7 @@ export function fixMultiCity(brief) {
     if (brief.dates.nights - known >= 1) brief.cities = brief.cities.map((c) => (c.nights === null ? { ...c, nights: brief.dates.nights - known, mark: 'inferred' } : c));
   }
   if (brief.cities.every((c) => c.nights !== null)) {
-    const sum = brief.cities[0].nights + brief.cities[1].nights;
+    const sum = brief.cities.reduce((n, c) => n + c.nights, 0);
     if (!brief.dates.start) brief.dates.nights = sum;
     else if (sum !== brief.dates.nights && brief.cities.every((c) => c.nights >= 1)) brief.cities = brief.cities.map((c) => ({ ...c, nights: null, mark: 'default' }));
   }
@@ -537,16 +546,15 @@ export function fixMultiCity(brief) {
 export function multiCityReason(brief) {
   if (brief.unsupported_reason) return brief.unsupported_reason;
   if (!isMultiCity(brief)) return null;
+  if (brief.cities.length > MAX_CITIES) return 'cities';
   if (brief.cities.some((c) => c.nights !== null && c.nights < 1)) return 'nights';
   if (brief.dates.nights !== null && (brief.dates.nights < 2 || brief.dates.nights > 21)) return 'nights';
   return null;
 }
 
-/** The leg dates of a 2-city trip: out on the start date, the change date, home on the end date. */
+/** The trip's dates in order (trip model P5: any number of stops, src/trip/stops.js). */
 export function multiCityDates(brief) {
-  if (!isMultiCity(brief) || !brief.dates.start || brief.cities.some((c) => c.nights === null)) return null;
-  const change = addDaysIso(brief.dates.start, brief.cities[0].nights);
-  return { start: brief.dates.start, change, end: brief.dates.end };
+  return stopDates(brief);
 }
 
 // ---- Soft wishes (Loop 2, spec R22) ---------------------------------------------
@@ -873,7 +881,7 @@ export function airportOptions(value) {
 
 export function briefQuestions(brief, places) {
   const q = [];
-  if (!brief.origin.value) q.push({ id: 'origin', text: 'Where are you flying from?', kind: 'city' });
+  if (!brief.origin.value && brief.trip_start !== 'none') q.push({ id: 'origin', text: 'Where are you flying from?', kind: 'city' }); // P5: stay-only flies nowhere
   if (brief.destination.ambiguous) {
     const a = places.ambiguous[brief.destination.ambiguous];
     q.push({ id: 'destination', text: a.question, kind: 'choice', options: a.options.map((k) => ({ value: k, label: places.cities[k].name })) });
@@ -1103,7 +1111,7 @@ export function unsupportedText(brief, places) {
   const name = (k) => (k && places && places.cities && places.cities[k] ? places.cities[k].name : k);
   const firsts = Array.isArray(brief && brief.cities) && brief.cities.length ? brief.cities.map((c) => name(c.value)) : [name(brief && brief.destination && brief.destination.value)];
   const all = [...new Set([...firsts, ...((brief && brief.extra_destinations) || [])].filter((x) => typeof x === 'string' && x))];
-  return { text: 'I can plan up to 2 cities in one trip. Which one or two should we plan?', choices: all.slice(0, 3).filter((x) => x.length <= 24) };
+  return { text: `I can plan up to ${MAX_CITIES} cities in one trip. Which should we plan?`, choices: all.slice(0, 3).filter((x) => x.length <= 24) };
 }
 
 /**
@@ -1154,6 +1162,7 @@ export function setBriefField(brief, field, value, places) {
     }
     if (st) delete b.toggles.stay_style;
     delete b.gateway;
+    delete b.airport_for;
     delete b.airport_other;
     if (b.prefs && b.prefs.area && b.prefs.area.spread) { b.prefs = { ...b.prefs }; delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     const d0 = places.cities[b.cities[0].value] || {};
@@ -1162,8 +1171,35 @@ export function setBriefField(brief, field, value, places) {
     // Loop 7: "4 in Lisbon, 3 in Porto" from the nights question (value = [4, 3]).
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));
   } else if (field === 'between') {
-    // Loop 7: the traveler's answer to "How do you want to get from Lisbon to Porto?".
-    b.between = [{ mode: value, mark: 'set', said: null }];
+    // Loop 7: the traveler's answer to "How do you want to get from Lisbon to Porto?": the first hop not answered
+    // (trip model P5: one hop at a time, in trip order), else the first.
+    const hops = (Array.isArray(b.between) ? b.between : []).slice();
+    const n = Math.max(1, (Array.isArray(b.cities) ? b.cities.length : 2) - 1);
+    while (hops.length < n) hops.push({ mode: null, mark: 'default', said: null });
+    const i = Math.max(0, hops.findIndex((h) => !h || !h.mode));
+    hops[i] = { mode: value, mark: 'set', said: null };
+    b.between = hops.slice(0, n);
+  } else if (field === 'trip') {
+    // Trip model P5 (decision 122): a whole-trip edit (the chat's add / drop / reorder a stop, own place, where it
+    // ends), made on the Trip by editTrip and given back as views(): the stops, the hops, the shape and the dates.
+    const v = value || {};
+    const stops = Array.isArray(v.cities) && v.cities.length >= 2 ? v.cities : null;
+    const first = stops ? stops[0].value : v.destination && v.destination.value;
+    if (!first || !places.cities[first]) return finishBrief(b, places);
+    if (stops) {
+      b.cities = stops.map((c) => { const pc = places.cities[c.value] || {}; const was = (b.cities || []).find((x) => x.value === c.value); return { value: c.value, nights: c.nights, mark: 'set', anchor: (was && was.anchor) || { value: pc.anchor || pc.name || c.value, mark: 'default' } }; });
+      b.between = (v.between || []).map((h) => ({ mode: h && h.mode ? h.mode : null, mark: h && h.mode ? h.mark || 'set' : 'default', said: (h && h.said) || null }));
+    } else { delete b.cities; delete b.between; }
+    if (b.destination.value !== first) { b.destination = { value: first, mark: 'set', ambiguous: null }; delete b.gateway; delete b.no_flights; delete b.airport_offer; delete b.airport_options; }
+    if (v.own_stays && v.own_stays.length) b.own_stays = [...v.own_stays]; else delete b.own_stays;
+    if (v.trip_start === 'none') b.trip_start = 'none'; else delete b.trip_start;
+    if (v.trip_end) b.trip_end = v.trip_end; else delete b.trip_end;
+    if (v.origin && v.origin.value) b.origin = { value: v.origin.value, mark: v.origin.mark || 'set' };
+    if (v.dates && v.dates.start && v.dates.end) b.dates = { ...b.dates, start: v.dates.start, end: v.dates.end, nights: dayDiff(v.dates.start, v.dates.end), mark: 'set' };
+    else if (v.dates && Number.isInteger(v.dates.nights)) b.dates = { ...b.dates, nights: v.dates.nights };
+    delete b.unsupported_reason;
+    b.extra_destinations = [];
+    if (b.airport_for && !(b.cities || []).some((c) => c.value === b.airport_for)) { delete b.airport_for; delete b.no_flights; delete b.airport_options; delete b.airport_offer; if (b.gateway && b.gateway.for && b.gateway.for !== b.destination.value) delete b.gateway; }
   } else if (field === 'gateway') {
     // RESORT-2: the airport of a stay region (flights only), checked; none = the place's own.
     const g = b.prefs && b.prefs.area && b.prefs.area.spread ? checkGateway(value, [b.prefs.area]) : null;
@@ -1186,6 +1222,11 @@ export function setBriefField(brief, field, value, places) {
     // page's copy of the place. Types only (an IATA code, a city, a point); at most 3.
     const ok = airportOptions(value);
     if (ok.length) b.airport_options = ok; else delete b.airport_options;
+  } else if (field === 'airport_for') {
+    // NOAIR per stop (trip model P5): the stop with no usable flight (the server's no_flights.for); another stop starts over.
+    const ok = typeof value === 'string' && Array.isArray(b.cities) && b.cities.some((c) => c.value === value);
+    if (ok && b.airport_for !== value) { delete b.no_flights; delete b.airport_options; delete b.airport_offer; delete b.airport_nf_other; }
+    if (ok) b.airport_for = value; else delete b.airport_for;
   } else if (field === 'airport_nf_other') {
     // NOAIR-2: "Another airport": the second step names the AI's others (or the traveler types one).
     b.airport_nf_other = true;
@@ -1211,6 +1252,7 @@ export function setBriefField(brief, field, value, places) {
     // Picking one destination makes it a 1-city trip again.
     delete b.cities;
     delete b.between;
+    delete b.airport_for; // P5: the stop an airport question was about
     delete b.unsupported_reason;
     // Live fix (rev 00218): the other places read go too (the summary shows one place; they kept the trip unsearchable).
     b.extra_destinations = [];

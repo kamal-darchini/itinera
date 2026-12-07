@@ -946,7 +946,9 @@ export function noteText(note, brief) {
     case 'style_none': return `No ${note.many} passed our checks for your dates; these stays come closest.`; // RESORT-1
     case 'soft_aside': return softAsideText(note, brief);
     // Loop 7 (multi-city), copy from docs/design/multi-city.md §A.
-    case 'multi_one_way': return `Priced as ${note.count} one-way flights. One ticket for the whole trip can cost less; we didn't search for one.`;
+    case 'multi_one_way': return note.count === 1 ? 'Priced as a one-way flight.' : `Priced as ${note.count} one-way flights. One ticket for the whole trip can cost less; we didn't search for one.`;
+    // Trip model P5: a stop at their own place.
+    case 'own_stay': return `${note.city}: your own place, ${note.nights} night${note.nights === 1 ? '' : 's'}. No hotel searched there.`;
     case 'multi_between': return note.mode === 'self'
       ? `You get from ${note.from} to ${note.to} on ${fmtDay(note.date)} on your own. This plan has no transport that day.`
       : `You take a train or bus from ${note.from} to ${note.to} on ${fmtDay(note.date)}. We don't search those yet, so this plan has no transport that day.`;

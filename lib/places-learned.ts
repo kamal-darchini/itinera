@@ -8,7 +8,7 @@
 //   - template           a JSON schema whose field descriptions carry the meaning; Haiku fills it
 //   - cost guard         reserve the worst case, settle the real usage; the $ caps refuse with 0 calls
 //   - checked in code    IATA and country codes, a real IANA time zone, coordinates in range, the
-//                        airport within 150 km of the center and every area within 30 km of it
+//                        every area within 30 km of the center (NOAIR-4: no distance rule on airports; the AI judges)
 //   - kept               one document in run_results (`places_learned`), read once per instance;
 //                        a city already learned costs nothing again. A place not found is never kept
 // PLACE-1 (Kamal, live: "Aruba" refused as not a town with an airport): a place is anywhere a traveler flies to
@@ -47,8 +47,8 @@ export type Learned = { cities: Record<string, any>; airports: Record<string, an
 export const GROUND_MODES = ['train', 'bus', 'car', 'ferry'];
 /** NOAIR-1: at most this many other airports the traveler may pick instead. */
 export const OTHER_AIRPORTS_MAX = 2;
-/** NOAIR-3: the version of the bigger-airports template a learned place was looked up with. */
-export const AIR_V = 3;
+/** NOAIR-3/4: the version of the airports template a learned place was looked up with (4: own airport even when small). */
+export const AIR_V = 4;
 
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
@@ -61,12 +61,12 @@ export function citySchema() {
     additionalProperties: false,
     required: ['found', 'ask', 'name', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'other_airports', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
     properties: {
-      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when one commercial airport within about 150 km is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
+      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when it has its own airport with scheduled flights or one practical airport within reach (about 4 hours by train or road) is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como, Zaragoza), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
       ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
-      own_airport: { type: 'boolean', description: 'true when the place itself has a commercial airport with scheduled flights that its visitors fly into (Istanbul, Aruba, Maui, Madeira). false when visitors fly into an airport elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
-      airport: { type: 'string', description: 'IATA code of the main airport travelers use for this place, e.g. "IST", "AUA". When the place has no airport of its own: the closest practical one, judged by flights as well as distance (an airport with substantial scheduled service a little farther away beats a small regional one).' },
+      own_airport: { type: 'boolean', description: 'true when the place itself (or the town right next to it) has an airport with scheduled passenger flights, even a small one with few, domestic or seasonal flights (Istanbul, Aruba, Maui, Madeira, Toulon TLN, Zaragoza ZAZ): its flights are searched first. false only when no airport at the place has scheduled flights, so visitors fly in elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
+      airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the closest practical one, judged by flights as well as distance (an airport with substantial scheduled service a little farther away beats a small regional one).' },
       airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
@@ -86,7 +86,7 @@ export function citySchema() {
             tz: { type: 'string', description: 'Its IANA time zone.' },
             lat: { type: 'number' },
             lng: { type: 'number' },
-            minutes: { type: 'integer', description: 'The usual minutes from it to the place, door to door.' },
+            minutes: { type: 'integer', description: 'The usual minutes from it to the place by the usual way (mode), door to door. Only airports within about 4 hours by train or road.' },
             mode: { type: 'string', enum: GROUND_MODES },
           },
         },
@@ -107,7 +107,7 @@ export function citySystemPrompt(): string {
     'You fill in the travel facts of one place a traveler named, for a trip planner.',
     '- Only real places. An island, a resort area or a park area counts as much as a city: judge whether a traveler could fly there and stay. If you cannot place it with confidence, set found = false and leave the rest empty (0 for numbers).',
     '- Coordinates are decimal degrees, to 4 decimals.',
-    '- The airport is the one most travelers fly into for this place, even if it sits in a neighboring town.',
+    '- A place with its own airport with scheduled flights (even few) keeps that airport; bigger airports within about 4 hours go in other_airports with their ground time. A place with none gets the airport most travelers fly into, even in a neighboring town.',
   ].join('\n');
 }
 
@@ -160,7 +160,10 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   const search = typeof raw.search_code === 'string' && /^[A-Z]{3}$/.test(raw.search_code) && raw.search_code !== raw.airport ? raw.search_code : null;
   if (!validTz(raw.airport_tz)) return { error: 'bad_tz' };
   if (!inRange(raw.airport_lat, raw.airport_lng) || !inRange(raw.center_lat, raw.center_lng)) return { error: 'bad_coords' };
-  if (km(raw.airport_lat, raw.airport_lng, raw.center_lat, raw.center_lng) > 150) return { error: 'airport_too_far' };
+  // NOAIR-4 (Kamal: "drop the 150 km condition … the AI model owns everything"): no distance rule on any airport. The AI
+  // judges which airports fit and how far is reasonable (its ground time); code checks only the shape a search needs.
+  // An airport that turns out not to work shows in the search result. Other airports never fail the place.
+  const own = raw.own_airport !== false;
   const center = typeof raw.center === 'string' && raw.center.trim() && raw.center.length <= 60 ? raw.center.trim() : name;
   const areas: Record<string, any> = {};
   for (const a of Array.isArray(raw.areas) ? raw.areas : []) {
@@ -184,29 +187,29 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   // NOAIR-1: a place with no airport of its own keeps the AI's closest practical airport (the one above), its ground
   // time, and up to 2 others, each checked like any airport and within reach of the place. A reply that doesn't say
   // (an older template) is read as a place with its own airport: nothing is asked, as before.
-  city.own_airport = raw.own_airport !== false;
-  const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country, city)).filter(Boolean)
-    .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i).slice(0, OTHER_AIRPORTS_MAX);
-  if (!city.own_airport) city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
+  city.own_airport = own;
+  const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country)).filter(Boolean)
+    .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i);
+  if (!own) city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
   // NOAIR-2: a place whose own airport has limited service keeps the AI's bigger airports nearby (asked about only when
   // its own airport has no flights on the dates). Always an array once looked up with this template ([] = none).
   city.alt_airports = city.own_airport ? others : [];
-  if (city.alt_airports.length) city.air_v = AIR_V; // NOAIR-3: picked with the "substantial scheduled service" template
+  city.air_v = AIR_V; // NOAIR-3/4: looked up with this template (own airport even when small, others by ground time)
   return { key, city, airport };
 }
 
-/** NOAIR-1: the AI's ground time, checked: whole minutes (5 min to 10 h) and a known way; else none said. */
+/** NOAIR-1/4: the AI's ground time, checked for shape: whole positive minutes and a known way; else none said. */
 function ground(minutes: unknown, mode: unknown): { minutes: number; mode: string } {
-  const m = typeof minutes === 'number' && Number.isInteger(minutes) && minutes >= 5 && minutes <= 600 ? minutes : 0;
+  const m = typeof minutes === 'number' && Number.isInteger(minutes) && minutes > 0 ? minutes : 0;
   return { minutes: m, mode: m && typeof mode === 'string' && GROUND_MODES.includes(mode) ? mode : '' };
 }
 
-/** NOAIR-1: another airport the AI named for a place with none: real codes, a real zone, within 150 km of the place. */
-function checkOtherAirport(o: any, country: string, city: any): any | null {
+/** NOAIR-1/4: another airport the AI named, checked for shape only (a code, a zone, coordinates); how far is the AI's
+ *  call (its ground time). One that fails is dropped alone; the place never fails over it. */
+function checkOtherAirport(o: any, country: string): any | null {
   if (!o || typeof o !== 'object' || typeof o.airport !== 'string' || !/^[A-Z]{3}$/.test(o.airport) || !validTz(o.tz) || !inRange(o.lat, o.lng)) return null;
   const name = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim() : '';
   if (!name || name.length > 60 || /[<>{}]/.test(name)) return null;
-  if (km(o.lat, o.lng, city.anchor_lat, city.anchor_lng) > 150) return null;
   const why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : ''; // NOAIR-3: the AI's reason, shown as its words
   return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode), ...(why ? { why } : {}) };
 }
@@ -287,6 +290,15 @@ export function knownCity(places: any, name: string): string | null {
   if (places.cities[t]) return t;
   const hit = Object.entries(places.cities).find(([, c]: any) => lower(c.name) === t || (c.aliases || []).includes(t));
   return hit ? hit[0] : null;
+}
+
+/**
+ * A learned place to look up once more (its key kept): NOAIR-1 before "own airport?" was asked; NOAIR-2 before bigger
+ * airports nearby; NOAIR-3/4 filed as having no airport, or with bigger airports, before the "own airport even when
+ * small, others by ground time" template (Toulon was filed as none). Each refresh stamps air_v, so it happens once.
+ */
+export function staleLearned(c: any): boolean {
+  return Boolean(c && c.learned && (c.own_airport === undefined || !Array.isArray(c.alt_airports) || ((c.own_airport === false || c.alt_airports.length > 0) && c.air_v !== AIR_V)));
 }
 
 const inFlight = new Map<string, Promise<any>>();
@@ -411,7 +423,7 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     // NOAIR-2: so is one learned before we asked for bigger airports nearby (no alt_airports yet).
     const kc = known ? deps.data.places.cities[known] : null;
     // NOAIR-3: and one whose bigger airports were picked before the "substantial scheduled service" template (once).
-    const stale = kc && kc.learned && (kc.own_airport === undefined || !Array.isArray(kc.alt_airports) || (kc.alt_airports.length > 0 && kc.air_v !== AIR_V));
+    const stale = staleLearned(kc);
     if (known && !(stale && s.searchEnabled && s.keys.anthropic && looked < (deps.maxNew ?? MAX_NEW_CITIES))) { keys[lower(name)] = known; continue; }
     if (!s.searchEnabled || !s.keys.anthropic || looked >= (deps.maxNew ?? MAX_NEW_CITIES)) { failed.push(name); continue; }
     looked++;

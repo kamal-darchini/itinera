@@ -57,7 +57,7 @@ test('the lookup asks for the nearest airports with substantial scheduled servic
   assert.ok(p.other_airports.items.properties.why);
   const c: any = checkCity(TOULON, 'Toulon');
   assert.deepEqual(c.city.alt_airports.map((o: any) => [o.airport, o.why]), [['NCE', 'big international airport, many routes'], ['MRS', 'hub with European links']]);
-  assert.equal(c.city.air_v, 3, 'looked up with this template: not looked up again');
+  assert.equal(c.city.air_v, 4, 'looked up with this template: not looked up again');
   // Toulon has its own airport: nothing is asked before the search.
   assert.equal(trip(withToulon()).questions.some((q: any) => String(q.ai || '').startsWith('airport')), false);
 });

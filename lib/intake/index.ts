@@ -18,7 +18,7 @@ import type { Budget } from '../cost.ts';
 import type { FetchLike } from '../http.ts';
 import { readWithHaiku } from './haiku.ts';
 import { QUESTION_IDS } from './schema.ts';
-import { learnCities, learnPlace, knownCity, lower } from '../places-learned.ts';
+import { learnCities, learnPlace, knownCity, lower, staleLearned } from '../places-learned.ts';
 import { resolveStayArea, unmatchedStayWords, withStayArea } from '../stay-area.ts';
 import { readStayStyle, withStayStyle, widerNames, placeFromStyle, norm } from '../stay-style.ts';
 import type { Learned } from '../places-learned.ts';
@@ -44,13 +44,13 @@ export function unknownCityNames(r: any, places: any): string[] {
   return [...new Set(out)];
 }
 
-/** NOAIR-1: the trip's places learned before the lookup said whether they have an airport of their own (looked up once more). */
+/** NOAIR-1/4: the trip's places learned before the current airports template (looked up once more; see staleLearned). */
 export function staleDestinations(r: any, places: any): string[] {
   const out: string[] = [];
   const add = (v: unknown) => {
     const k = typeof v === 'string' && v.trim() ? knownCity(places, v) : null;
     const c = k ? places.cities[k] : null;
-    if (c && c.learned && c.own_airport === undefined) out.push(c.name);
+    if (staleLearned(c)) out.push(c.name); // NOAIR-4: and a place filed before the own-airport template (once)
   };
   if (!r || typeof r !== 'object') return out;
   add(r.destination?.city);

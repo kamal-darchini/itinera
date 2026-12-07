@@ -68,7 +68,7 @@ test('code still checks; a wide place with every area too far keeps its centre o
   assert.deepEqual([r.city.anchor, r.city.anchor_lat], ['Kihei', 20.7644]);
   assert.equal((checkCity({ ...PLACES.Aruba, airport: 'AUAX' }, 'Aruba') as any).error, 'bad_airport');
   assert.equal((checkCity({ ...PLACES.Aruba, airport_tz: 'America/Nowhere' }, 'Aruba') as any).error, 'bad_tz');
-  assert.equal((checkCity({ ...PLACES.Aruba, airport_lat: 18.43, airport_lng: -66.0 }, 'Aruba') as any).error, 'airport_too_far');
+  assert.equal((checkCity({ ...PLACES.Aruba, airport_lat: 18.43, airport_lng: -66.0 }, 'Aruba') as any).error, undefined); // NOAIR-4: no distance rule
 });
 
 test('too broad → the model\'s question; made up → none; neither is kept, so the next asking looks again', async () => {

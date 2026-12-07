@@ -22,7 +22,7 @@ const CINQUE = {
   ground_minutes: 75, ground_mode: 'train',
   other_airports: [
     { airport: 'GOA', city: 'Genoa', country: 'IT', tz: 'Europe/Rome', lat: 44.4133, lng: 8.8375, minutes: 90, mode: 'train' },
-    { airport: 'JFK', city: 'New York', country: 'US', tz: 'America/New_York', lat: 40.6413, lng: -73.7781, minutes: 60, mode: 'car' }, // not within reach: dropped
+    { airport: 'JFK', city: 'New York', country: 'US', tz: 'Mars/Olympus', lat: 40.6413, lng: -73.7781, minutes: 60, mode: 'car' }, // malformed (no real zone): dropped
   ],
   center: 'Vernazza', center_lat: 44.135, center_lng: 9.6847, center_aliases: [], areas: [{ name: 'Monterosso', lat: 44.1461, lng: 9.6548 }], aliases: ['cinque terre'], region: 'Europe',
 };
@@ -43,15 +43,15 @@ test('the lookup template asks whether the place has its own airport, the ground
   assert.deepEqual(p.other_airports.items.required, ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why']); // NOAIR-3: why
   const c: any = checkCity(CINQUE, 'Cinque Terre');
   assert.equal(c.city.own_airport, false);
-  assert.deepEqual(c.city.no_airport.options.map((o: any) => [o.airport, o.city, o.minutes, o.mode]), [['PSA', 'Pisa', 75, 'train'], ['GOA', 'Genoa', 90, 'train']], 'a far "other" airport is dropped');
+  assert.deepEqual(c.city.no_airport.options.map((o: any) => [o.airport, o.city, o.minutes, o.mode]), [['PSA', 'Pisa', 75, 'train'], ['GOA', 'Genoa', 90, 'train']], 'a malformed "other" airport is dropped');
   assert.equal(groundText(c.city.no_airport.options[0]), 'about 1h 15m by train');
   // A place with its own airport, or a reply in the older shape, is as before: nothing to ask.
   const lis: any = checkCity({ ...CINQUE, name: 'Funchal', own_airport: true, ground_minutes: 0, ground_mode: 'none', other_airports: [] }, 'Funchal');
   assert.deepEqual([lis.city.own_airport, lis.city.no_airport], [true, undefined]);
   const old: any = checkCity({ ...CINQUE, own_airport: undefined }, 'Cinque Terre');
   assert.deepEqual([old.city.own_airport, old.city.no_airport], [true, undefined]);
-  // Nonsense ground times are not shown.
-  const odd: any = checkCity({ ...CINQUE, ground_minutes: 4000, ground_mode: 'rocket' }, 'Cinque Terre');
+  // Ground times of the wrong shape are not shown.
+  const odd: any = checkCity({ ...CINQUE, ground_minutes: 7.5, ground_mode: 'rocket' }, 'Cinque Terre');
   assert.equal(groundText(odd.city.no_airport.options[0]), '');
 });
 

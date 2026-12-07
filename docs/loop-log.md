@@ -79,3 +79,6 @@ Kamal on 00255: "could not find any plan for Seattle to Toulon, France. should h
 
 ## 2026-12-06 · rev 00259 on next (no traffic, trip model on): NOAIR-3
 Search first and visibly; timeout ≠ no flights; big-airport alternatives checked against cached fares; traveler-named airport honored; city under airport on cards. npm test 1689/1692 (2 timing tests flaky under load, pass alone; 1 counted twice), tsc clean, health 200. Spend $0.
+
+## 2026-12-06 · rev 00260 on next (no traffic, trip model on): NOAIR-4
+Zaragoza no longer fails (airport_too_far) and Toulon is no longer filed as having no airport. Template: a small own airport with scheduled flights counts (TLN, ZAZ), searched first; bigger ones are kept with the AI's ground times. Per Kamal (via PL), there is no distance rule on airports at all, so code checks shape only, and a malformed alternative is dropped without failing the place. An AI-offered airport picked after no flights passes at any distance. Places filed before this template are re-learned once (AIR_V 4). Chat facts list the bigger airports with ride times before any search. Live lookups: Zaragoza → ZAZ (BCN, MAD 210 min train); Toulon → TLN (NCE 150, MRS 75). npm test 1703/1703 (worktree and image-build copy), tsc clean, health 200, ITINERA_TRIP_MODEL=true. Spend: 0 searches, 3 Haiku calls ~$0.001.

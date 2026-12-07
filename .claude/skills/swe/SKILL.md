@@ -19,7 +19,7 @@ You own **how it works**: code, tests, reliability, technical honesty. If the br
 - Write a template instead: a JSON schema whose field descriptions carry the meaning, filled by Haiku. Plain types, "" or -1 for "not said", no nullable unions; stay within `tests/phase1/schema-limits.test.ts` (≤12 union types, ≤24 optional properties).
 - Validate what comes back for types and ranges only (`lib/validate.ts`). Every interpretation is shown to the traveler and can be changed.
 - `src/intake/parse.js` is only the fallback when Claude is down. Don't grow it.
-- Hard limits stay in code only for facts and safety: prices, availability, source labels, cost caps.
+- Hard limits stay in code only for security, cost caps and provider facts (prices, availability, source labels). No judgment thresholds in code: no distance, size, count or time caps on what the AI decides, not even as a "safety" check (Kamal, 2026-12-07, after a 150 km airport check dropped Zaragoza). Code validates types and shapes only.
 
 ## How you work
 - Work in your own git worktree. Read only what the task needs.

@@ -1,11 +1,14 @@
 # Itinera roadmap
 
-## Now (Kamal, 2026-12-06): this list wins over everything below
-1. **Codeshare twins as one card.** The same plane sold under two airlines (same times, same flight) shows once, with both airline names; the cheaper fare is the one priced and booked.
-2. **Home example chips from the AI, not hard-coded.** The destination and origin chips on Home (today Lisbon / Mexico City / Osaka and Seattle / Denver / Boston, `src/ui/app.js`) come from the traveler's recent trips and home airport, or the AI's picks for the season; a fixed set only when neither is available.
-3. **A place with no airport.** When the place asked has no airport (e.g. Cinque Terre, Hallstatt, Banff), the AI finds the closest practical airport, says how far it is from the place, and asks the traveler if it works (Yes / another airport) before searching. Flights go to that airport; hotels stay in the place asked. Builds on RESORT-2's split (gateway airport for flights, stay region for hotels, #114).
+## Now (updated 2026-12-07): this list wins over everything below
+1. **NOAIR-4 (building):** a place's own airport is always searched first (Toulon, Zaragoza); the AI owns which alternative airports fit, with no distance rule in code; the chat answers "which is closer?".
+2. **Release to the main URL** after Kamal tests: codeshare twins, Home chips, no-airport places, NOAIR-2/3/4, the trip pipeline switched on (rev 00259 + NOAIR-4).
+3. **Trip model P4 + P5:** delete the old 1-city/2-city paths; open flight-only, stay-only, one-way, open-jaw and up to 4 stays; chat edits by block ("add a stop in Seville", "drop Porto"); the airport question per city on multi-stop trips.
+4. **UX review after the release** (#98), 0 paid searches.
 
+Done 2026-12-06: codeshare twins as one card, Home chips from the AI, places with no airport (NOAIR-1), trip model P1–P3.
 Dropped (Kamal, 2026-12-06): "Why this one?" + no-bias, "Is it doable?" + when to go, moving the chosen flight's group first, the cut-off labels (G13), the 2-city closest-plans fallback.
+Evals, guardrail policy, test and release discipline, observability: the frameworks session (docs/agentic/).
 
 ---
 

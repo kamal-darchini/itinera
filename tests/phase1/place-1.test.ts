@@ -59,11 +59,11 @@ test('Aruba, Maui, Madeira and Lake Como are placed under their own names, with 
   const c = d.data.places.cities;
   assert.deepEqual(['aruba', 'maui', 'madeira', 'lake_como'].map((k) => [c[k].name, c[k].airport, c[k].anchor]), [['Aruba', 'AUA', 'Palm Beach'], ['Maui', 'OGG', 'Kihei'], ['Madeira', 'FNC', 'Funchal'], ['Lake Como', 'MXP', 'Como']]);
   assert.equal(d.data.airports.MXP.city, 'Milan', 'the airport keeps its own city\'s name');
-  assert.deepEqual(Object.keys(c.maui.areas), ['kihei'], 'Hana is over 30 km away');
+  assert.deepEqual(Object.keys(c.maui.areas), ['kihei', 'hana'], 'no distance rule (2026-12-07): the AI\'s areas are kept');
 });
 
-test('code still checks; a wide place with every area too far keeps its centre only', () => {
-  const r: any = checkCity({ ...PLACES.Maui, areas: [pt('Hana', 20.7575, -155.9884)] }, 'Maui');
+test('code still checks types; a place whose areas have no point keeps its centre only', () => {
+  const r: any = checkCity({ ...PLACES.Maui, areas: [pt('Hana', 95, -155.9884)] }, 'Maui');
   assert.equal(r.city.areas, undefined);
   assert.deepEqual([r.city.anchor, r.city.anchor_lat], ['Kihei', 20.7644]);
   assert.equal((checkCity({ ...PLACES.Aruba, airport: 'AUAX' }, 'Aruba') as any).error, 'bad_airport');

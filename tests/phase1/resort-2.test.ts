@@ -98,8 +98,8 @@ test('"Bahamas" alone, not known yet: the decision gives the region and the airp
   assert.equal(car.brief.toggles.stay_style.strength, 'hard', 'their wish waits for the place they name');
   const two = await read('Nassau and Porto, a resort', (x) => { toNassau(x); x.other_places = [{ name: 'porto', role: 'destination' }]; }, { ...DECISION, said: 'a resort' });
   assert.deepEqual(two.brief.extra_destinations, ['Porto']);
-  const far = await read('a resort in the Bahamas', (x) => { x.destination.city = 'Bahamas'; x.destination.ambiguous = 'none'; }, { ...bah, gateway: { ...DECISION.gateway, lat: 47.4 } }, { nassau: false });
-  assert.equal(far.asked.includes('place'), true, 'a gateway out of reach is not believed: the place lookup as before');
+  const far = await read('a resort in the Bahamas', (x) => { x.destination.city = 'Bahamas'; x.destination.ambiguous = 'none'; }, { ...bah, gateway: { ...DECISION.gateway, airport: 'XX' } }, { nassau: false });
+  assert.equal(far.asked.includes('place'), true, 'a gateway with a bad code is not believed: the place lookup as before');
 });
 
 test('unsure: one question, nothing guessed; "a resort" applies the region and the airport, "a place in town" nothing', async () => {

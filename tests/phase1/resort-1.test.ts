@@ -103,7 +103,8 @@ test('guards: words they never wrote are our guess; unknown kinds, far or bad ar
   assert.equal(checkStyleReading({ intent: 'resort', kind: 'castle', strength: 'firm', said: 'x', areas: [] }, 'x'), null);
   const d = fresh();
   const st = (areas: any[]): any => ({ intent: 'resort', kind: 'resort', strength: 'lean', said: '', areas });
-  assert.equal(styleArea(st([{ name: 'Waikiki', lat: 21.28, lng: -157.83, radius_km: 3 }]), d.places, 'aruba'), null, 'not in Aruba');
+  assert.equal(styleArea(st([{ name: 'Waikiki', lat: 21.28, lng: -157.83, radius_km: 3 }]), d.places, 'aruba').name, 'Waikiki', 'no distance rule (2026-12-07): the AI\'s call');
+  assert.equal(styleArea(st([{ name: 'Waikiki', lat: 21.28, lng: 'x', radius_km: 3 }]), d.places, 'aruba'), null, 'not a point');
   assert.equal(styleArea(st([{ ...PALM, lat: 95 }, EAGLE]), d.places, 'aruba').name, 'Eagle Beach', 'the one that holds');
   assert.equal(checkStayArea({ ...PALM, spread: true, more: [{ ...EAGLE, radius_km: 400 }] }, d.places, 'aruba').more, undefined);
   const two = { destination: { value: 'aruba' }, cities: [{ value: 'aruba' }, { value: 'lisbon' }], toggles: {} };

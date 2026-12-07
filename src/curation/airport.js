@@ -13,7 +13,7 @@
 //
 // One destination for now: a 2-city trip keeps each city's closest airport (said on the plan's transfer line).
 
-import { placeGateway, groundOf, gatewayOf, checkGateway, GATEWAY_MAX_KM, kmApart } from './prefs.js';
+import { placeGateway, groundOf, gatewayOf, checkGateway } from './prefs.js';
 import { fmtDateRange } from './time.js';
 
 const AP_MODE_WORDS = { train: 'by train', bus: 'by bus', car: 'by car', ferry: 'by ferry' };
@@ -85,7 +85,7 @@ const apNorm = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 
 /**
  * An airport the traveler named (its code or its city) for a place with none of its own: one of the AI's options first,
- * then any airport we know within reach of the place (GATEWAY_MAX_KM). null when none matches (the chat asks again).
+ * then any airport we know by that code or city (no distance rule: they named it). null when none matches (the chat asks again).
  */
 export function findAirport(brief, places, airports, words) {
   const p = airportChoicesOf(brief, places, airports);
@@ -94,11 +94,10 @@ export function findAirport(brief, places, airports, words) {
   const code = /^[a-z]{3}$/.test(w) ? w.toUpperCase() : '';
   const hit = p.options.find((o) => o.airport === code || apNorm(o.city) === w || apNorm(apLabel(o)) === w);
   if (hit) return airportChoice(brief, places, hit);
-  const near = (a) => a && Number.isFinite(a.lat) && kmApart(a.lat, a.lng, p.city.anchor_lat, p.city.anchor_lng) <= GATEWAY_MAX_KM;
-  const known = Object.entries(airports || {}).filter(([c, a]) => /^[A-Z]{3}$/.test(c) && near(a) && (c === code || apNorm(a.city) === w));
+  const known = Object.entries(airports || {}).filter(([c, a]) => /^[A-Z]{3}$/.test(c) && a && Number.isFinite(a.lat) && (c === code || apNorm(a.city) === w));
   if (known.length !== 1) return null; // none, or a city with several airports: the chat asks which
   const [c, a] = known[0];
-  // NOAIR-3 (Kamal: "traveler may suggest another airport"): one they named is honored (named), checked within reach.
+  // NOAIR-3 (Kamal: "traveler may suggest another airport"): one they named is honored (named), checked for types only.
   return airportChoice(brief, places, { airport: c, city: a.city, country: a.country, tz: a.tz, lat: a.lat, lng: a.lng, minutes: 0, mode: '', named: true });
 }
 

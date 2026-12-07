@@ -948,7 +948,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
       console.log(`[ask] airport named by the traveler: ${g.airport} check=${r.line}`);
     }
     const offered = p.options.map((o: any) => `${o.city} (${o.airport})`).join(', ');
-    if (!g) return err(`"${airWords}" isn't an airport we can use for ${p.city.name} (it must be a real airport within 150 km of it); nothing changed. Say so in one line and offer ${offered}, or ask them for another.`, label);
+    if (!g) return err(`"${airWords}" isn't an airport we know; nothing changed. Say so in one line and offer ${offered}, or ask them for another.`, label);
     input = { ...input, flight_airport: g };
   }
   const r = briefOps(c.brief, input, c.data.places, c.data.config);

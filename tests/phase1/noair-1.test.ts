@@ -104,7 +104,7 @@ test('a place with its own airport is exactly as today: no question, no gateway,
   assert.equal(ignavRequest(forged, d.places).destination, 'LIS');
 });
 
-test('typed answers go through the chat: "Genoa" applies at once before the search; an airport out of reach changes nothing', async () => {
+test('typed answers go through the chat: "Genoa" applies at once before the search; an airport they name is taken at any distance', async () => {
   const d = withCinque();
   const b = trip(d);
   const settings = liveSettings();
@@ -119,10 +119,14 @@ test('typed answers go through the chat: "Genoa" applies at once before the sear
   // A typed yes to the airport offered settles it too.
   const y: any = await runTool('propose_brief_change', { flights_to_airport: 'PSA' }, ctx(b));
   assert.deepEqual(y.content.changes, ['Flights to the closest airport → Pisa (PSA)']);
-  // Out of reach (Lisbon's own airport, a known place): nothing changes, the model offers the AI's airports.
+  // No distance rule (2026-12-07): an airport they name is the AI's and their call, so Lisbon is taken as named.
   const far: any = await runTool('propose_brief_change', { flights_to_airport: 'Lisbon' }, ctx(b));
-  assert.equal(far.is_error, true);
-  assert.match(far.content.error || JSON.stringify(far.content), /Pisa \(PSA\), Genoa \(GOA\)/);
+  assert.notEqual(far.is_error, true);
+  assert.match(JSON.stringify(far.content.changes), /LIS/);
+  // Words that are no airport we know change nothing; the model offers the AI's airports.
+  const none: any = await runTool('propose_brief_change', { flights_to_airport: 'Atlantis' }, ctx(b));
+  assert.equal(none.is_error, true);
+  assert.match(none.content.error || JSON.stringify(none.content), /Pisa \(PSA\), Genoa \(GOA\)/);
   // The chat knows the two facts apart.
   const f: any = briefFacts(b, d.places);
   assert.deepEqual([f.place_has_no_airport, f.hotels_searched_in, f.flights_go_to], [true, 'Cinque Terre', 'PSA']);

@@ -106,10 +106,11 @@ test('HOTEL-1 (5): find any hotel of the results by name (accents, case, part of
 // ---- (6) where to stay -----------------------------------------------------------------------
 const LISBON_SUBURBS = { name: 'Suburbs of Lisbon', lat: 38.7104, lng: -9.1408, radius_km: 14, avoid_core_km: 4, said: 'in the suburbs' };
 
-test('HOTEL-1 (6): a stay area is checked against the city (≤ 30 km, radius 0.5–30) and shown as read', () => {
+test('HOTEL-1 (6): a stay area is checked for types and ranges (radius 0.5–30, no distance rule) and shown as read', () => {
   const ok = checkStayArea(LISBON_SUBURBS, data.places, 'lisbon');
   assert.deepEqual({ ...ok }, { value: 'ai', name: 'Suburbs of Lisbon', lat: 38.7104, lng: -9.1408, radius_km: 14, avoid_core_km: 4, said: 'in the suburbs', source: 'claude', ai: true });
-  assert.equal(checkStayArea({ ...LISBON_SUBURBS, lat: 41.15, lng: -8.61 }, data.places, 'lisbon'), null, 'Porto is not a part of Lisbon');
+  assert.equal(checkStayArea({ ...LISBON_SUBURBS, lat: 41.15, lng: -8.61 }, data.places, 'lisbon')!.lat, 41.15, 'where it lies is the AI\'s call (2026-12-07)');
+  assert.equal(checkStayArea({ ...LISBON_SUBURBS, lat: 95 }, data.places, 'lisbon'), null, 'not a point');
   assert.equal(checkStayArea({ ...LISBON_SUBURBS, radius_km: 80 }, data.places, 'lisbon'), null);
   assert.equal(checkStayArea({ ...LISBON_SUBURBS, name: '' }, data.places, 'lisbon'), null);
   assert.equal(stayAreaText(ok, 'Chiado'), 'Suburbs of Lisbon · 4–14 km from Chiado');
@@ -123,9 +124,9 @@ test('HOTEL-1 (6): the brief keeps it (setBriefField, the server check), measure
   assert.deepEqual(anchorPoint(data.places, b), { name: 'Suburbs of Lisbon', lat: 38.7104, lng: -9.1408, radius_km: 14, avoid_core_km: 4, ai: true });
   assert.equal(effectiveConfig(data.config, b).stay_checks.S1_max_minutes_to_anchor, 69, 'a hotel 14 km out by transit still passes');
   assert.match(prefChips(b).map((c: any) => c.text).join(' | '), /Suburbs of Lisbon · 4–14 km from the centre/);
-  // The browser sends it back: checked again (a far point is dropped).
+  // The browser sends it back: checked again (types; a bad point is dropped).
   assert.equal(sanitizePrefs(b.prefs, data.places, 'lisbon').area.radius_km, 14);
-  assert.equal(sanitizePrefs({ area: { ...b.prefs.area, lat: 40.4, lng: -3.7 } }, data.places, 'lisbon').area, undefined);
+  assert.equal(sanitizePrefs({ area: { ...b.prefs.area, lat: 'x' } }, data.places, 'lisbon').area, undefined);
   assert.equal(validateBrief(b, data.places, TODAY).prefs.area.name, 'Suburbs of Lisbon');
 });
 
@@ -165,7 +166,7 @@ test('HOTEL-1 (6): Claude places words the city list doesn\'t know (one call, th
   await resolveStayArea('in the suburbs', 'lisbon', deps);
   assert.equal(f.calls.length, 1, 'the same words again: no call');
   const far = await resolveStayArea('near the Prado', 'lisbon', deps);
-  assert.equal(far.area, null, 'a point 500 km away is not a part of Lisbon');
+  assert.equal(far.area!.name, 'Madrid', 'no distance rule (2026-12-07): the AI\'s place is kept');
   // The reading: words its list didn't match become the area; the "measured to the centre" note goes.
   const brief = { ...(await lisbonBrief()), anchor: { value: 'Chiado', mark: 'inferred', said: 'in the suburbs' }, notes: ['Distances are measured to Chiado, not "in the suburbs".'] };
   assert.equal(unmatchedStayWords(brief, { prefs: {} }), 'in the suburbs');

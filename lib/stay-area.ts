@@ -6,8 +6,8 @@
 //
 // Same pattern as the other Claude calls (decision #58): a template whose field descriptions carry the meaning
 // (how far "near" is for these words, how wide "the suburbs" are), the cost guard (reserve, settle), thinking off,
-// no retry. Code checks the answer (src/curation/prefs.js checkStayArea: the point within 30 km of the city's
-// centre, the radius 0.5–30 km). The hotel search then asks LiteAPI for hotels within that radius of that point
+// no retry. Code checks the answer (src/curation/prefs.js checkStayArea: types and ranges only, the radius
+// 0.5–30 km; whether the place belongs to the city is the AI's call). The hotel search then asks LiteAPI for hotels within that radius of that point
 // (its own latitude/longitude/radius), drops the core when asked, and measures walks and rides to that point.
 // Asked once per city and words per server instance (kept in memory); the reading and the chat both use it.
 
@@ -28,7 +28,7 @@ export function areaSchema() {
   return {
     type: 'object', additionalProperties: false, required: ['found', 'name', 'lat', 'lng', 'radius_km', 'avoid_core_km'],
     properties: {
-      found: { type: 'boolean', description: 'true when their words name a real place or kind of place in or around this city where hotels can be: a neighbourhood, a landmark, the beach, the suburbs. false when it is not in this city (another town more than 30 km away) or you cannot place it.' },
+      found: { type: 'boolean', description: 'true when their words name a real place or kind of place in or around this city where hotels can be: a neighbourhood, a landmark, the beach, the suburbs. false when it is not in or around this city (another town) or you cannot place it.' },
       name: { type: 'string', description: 'A short plain name for where they will stay, e.g. "Sagrada Família", "Barceloneta beach", "Suburbs of Barcelona". "" when not found.' },
       lat: { type: 'number', description: 'The centre of that place, decimal degrees, 4 decimals. For a ring around the city (the suburbs, outside the centre) the city centre.' },
       lng: { type: 'number' },

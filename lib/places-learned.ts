@@ -8,7 +8,7 @@
 //   - template           a JSON schema whose field descriptions carry the meaning; Haiku fills it
 //   - cost guard         reserve the worst case, settle the real usage; the $ caps refuse with 0 calls
 //   - checked in code    IATA and country codes, a real IANA time zone, coordinates in range, the
-//                        every area within 30 km of the center (NOAIR-4: no distance rule on airports; the AI judges)
+//                        every area the AI gives (no distance rule on airports or areas; the AI judges, 2026-12-07)
 //   - kept               one document in run_results (`places_learned`), read once per instance;
 //                        a city already learned costs nothing again. A place not found is never kept
 // PLACE-1 (Kamal, live: "Aruba" refused as not a town with an airport): a place is anywhere a traveler flies to
@@ -168,7 +168,6 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   const areas: Record<string, any> = {};
   for (const a of Array.isArray(raw.areas) ? raw.areas : []) {
     if (!a || typeof a.name !== 'string' || !a.name.trim() || a.name.length > 60 || !inRange(a.lat, a.lng)) continue;
-    if (km(a.lat, a.lng, raw.center_lat, raw.center_lng) > 30) continue; // not near this center (none left: the place keeps its center only)
     const k = lower(a.name);
     if (!areas[k] && Object.keys(areas).length < 5) areas[k] = { name: a.name.trim(), lat: round4(a.lat), lng: round4(a.lng) };
   }

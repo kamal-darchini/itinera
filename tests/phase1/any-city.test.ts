@@ -45,7 +45,7 @@ test('checkCity: a good Istanbul reply becomes a places.json-shaped city and an 
   assert.equal(r.city.anchor, 'Sultanahmet');
   assert.equal(r.city.learned, true);
   assert.ok(r.city.aliases.includes('constantinople'));
-  assert.deepEqual(Object.keys(r.city.areas), ['sultanahmet', 'beyoglu', 'karakoy']); // "Far away" (> 30 km) dropped
+  assert.deepEqual(Object.keys(r.city.areas), ['sultanahmet', 'beyoglu', 'karakoy', 'far away']); // no distance rule (2026-12-07): the AI's areas are kept
   assert.deepEqual(r.airport, { city: 'Istanbul', country: 'TR', tz: 'Europe/Istanbul', lat: 41.2753, lng: 28.7519 });
 });
 

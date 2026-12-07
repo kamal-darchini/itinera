@@ -56,7 +56,7 @@ export function cityAreas(places, cityKey) {
  * Where distances are measured to (R65, row 3): the area the traveler named, else the city's anchor. A named
  * area of the city's list takes its coordinates from places.json; HOTEL-1: a place the AI read from their words
  * ("near Sagrada Família", "the suburbs") carries its own point, radius and core, checked again here
- * (checkStayArea: within STAY_AREA_MAX_KM of the city's centre).
+ * (checkStayArea: types and ranges only; where it lies is the AI's call).
  */
 export function anchorPoint(places, brief, cityKey = brief.destination.value) {
   const c = places.cities[cityKey];
@@ -67,11 +67,8 @@ export function anchorPoint(places, brief, cityKey = brief.destination.value) {
   return a ? { name: a.name, lat: a.lat, lng: a.lng } : c ? { name: c.anchor || c.name, lat: c.anchor_lat, lng: c.anchor_lng } : null;
 }
 
-/** HOTEL-1: how far from the city's centre a stay area may lie, and the radius bounds. */
-export const STAY_AREA_MAX_KM = 30;
+/** HOTEL-1: the search radius bounds (the hotel provider's search range). Where the area lies is the AI's call (no km rule). */
 export const STAY_AREA_RADIUS = { min: 0.5, max: 30 };
-/** RESORT-1: a trip spread over an island or a coast: its resort areas may lie this far from the place's centre (RESORT-2: as far as its gateway airport may, 150 km). */
-export const SPREAD_AREA_MAX_KM = 150;
 /** RESORT-2: the stay region's other areas, beside the main one. */
 export const MORE_AREAS_MAX = 3;
 /** RESORT-2: a place this near a stay region's main area is the same stay (Bahamas read as Nassau). */
@@ -84,7 +81,8 @@ export const kmApart = (aLat, aLng, bLat, bLng) => {
 /**
  * HOTEL-1 (Kamal: "'suburbs of Barcelona' ignored"): the AI's reading of where to stay, checked by code.
  * raw: { name, lat, lng, radius_km, avoid_core_km, said?, source? } → the area pref ({ value: 'ai', …, ai: true }) or
- * null when the point is not within STAY_AREA_MAX_KM of this city's centre, or a number is out of bounds.
+ * null when a field has the wrong type or a number is out of range. No distance rule (Kamal, 2026-12-07: "Avoid putting
+ * hard rules"): the AI judges whether the place belongs to this city.
  */
 /** @returns {any} */
 export function checkStayArea(raw, places, cityKey) {
@@ -93,9 +91,7 @@ export function checkStayArea(raw, places, cityKey) {
   const name = typeof raw.name === 'string' ? raw.name.replace(/\s+/g, ' ').trim() : '';
   const { lat, lng } = raw;
   if (!name || name.length > 60 || /[<>{}]/.test(name) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  const off = kmApart(lat, lng, c.anchor_lat, c.anchor_lng);
   const spread = raw.spread === true;
-  if (off > (spread ? SPREAD_AREA_MAX_KM : STAY_AREA_MAX_KM)) return null;
   const radius = Number(raw.radius_km);
   if (!Number.isFinite(radius) || radius < STAY_AREA_RADIUS.min || radius > STAY_AREA_RADIUS.max) return null;
   const core = Number.isFinite(raw.avoid_core_km) && raw.avoid_core_km > 0 ? Math.min(raw.avoid_core_km, radius - 0.5) : 0;
@@ -109,15 +105,13 @@ export function checkStayArea(raw, places, cityKey) {
   };
 }
 
-/** RESORT-2: how far a stay region may be from its gateway airport (as a place from its airport). */
-export const GATEWAY_MAX_KM = 150;
 /**
- * The gateway airport as the AI named it, checked by code: an IATA code, a country, a real time zone, a point within
- * reach of the stay region's main area. It drives the flights only. null when anything fails (the place's own airport).
+ * The gateway airport as the AI named it, checked by code for types only: an IATA code, a country, a real time zone, a
+ * point. No distance rule (Kamal, 2026-12-07): how far is reasonable is the AI's call. It drives the flights only. null
+ * when anything fails (the place's own airport).
+ * @returns {any}
  */
-/** NOAIR-4: anyDistance = an airport the AI itself offered for the place (its distance is the AI's call, no km rule).
- * @returns {any} */
-export function checkGateway(raw, areas, anyDistance = false) {
+export function checkGateway(raw, areas) {
   const main = Array.isArray(areas) ? areas[0] : areas;
   if (!raw || typeof raw !== 'object' || !main || !Number.isFinite(main.lat) || !Number.isFinite(main.lng)) return null;
   const { airport, country, tz, lat, lng } = raw;
@@ -126,7 +120,6 @@ export function checkGateway(raw, areas, anyDistance = false) {
   if (!city || city.length > 60 || /[<>{}]/.test(city) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   if (typeof tz !== 'string' || !/^[A-Za-z_]+\/[A-Za-z_/-]+$/.test(tz)) return null;
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { return null; }
-  if (!anyDistance && kmApart(lat, lng, main.lat, main.lng) > GATEWAY_MAX_KM) return null;
   const g = groundOf(raw); // NOAIR-2: an airport picked after "no flights" keeps the AI's ground estimate
   return { airport, city, country, tz, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4, ...(g.minutes ? g : {}) };
 }
@@ -150,7 +143,7 @@ export function groundOf(raw) {
 /**
  * NOAIR-1 (Kamal: "if a location traveler searches does not have an airport, find the closest airport, ask traveler if
  * that airport works, but keep the hotel in the city/location the traveler requested"): the airport chosen for a place
- * with none of its own, checked again (a real airport within reach of the place), with the AI's ground estimate.
+ * with none of its own, checked again (a real airport, types only), with the AI's ground estimate.
  * Hotels never move: they are searched around the place as always. null when anything fails.
  */
 export function placeGateway(raw, places, key) {
@@ -160,9 +153,8 @@ export function placeGateway(raw, places, key) {
   // NOAIR-3 (Kamal: "traveler may suggest another airport"): an airport they named themselves (named), within reach.
   const named = Boolean(raw && raw.named === true);
   if (!raw || !city || !(city.no_airport || alt || named) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
-  // NOAIR-4 (Kamal: "drop the 150 km condition"): one of the place's own AI-offered airports passes at any distance.
-  const offered = [...(city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(Array.isArray(city.alt_airports) ? city.alt_airports : [])].some((o) => o && o.airport === raw.airport);
-  const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }], offered);
+  // NOAIR-4 / 2026-12-07: no distance rule on any airport (the AI's offer or the traveler's own pick); types only.
+  const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
   return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}) } : null;
 }
 

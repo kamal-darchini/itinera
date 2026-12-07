@@ -55,29 +55,47 @@ export function airportChoice(brief, places, o) {
 const apLabel = (o) => `${o.city} (${o.airport})`;
 
 /**
- * The trip check's airport question (before any search). Settled once an airport is chosen (by a tap, a typed answer
- * through the chat, or the chat's change); "Another airport" opens the second step with the AI's others. null = none.
+ * ASK-1 (Kamal: "Madrid is closer to Zaragoza"): the airports a question offers, each with its ride time and the AI's
+ * reason, in the AI's order (best first), so the traveler can judge. A cached-fare fact may join the reason; never reorders.
+ *   airportLine(o)   "Madrid (MAD), about 1h 20m by train (closer, many long-haul flights)"
+ *   airportPick(o)   the button: "Madrid (MAD) · 1h 20m", its detail "By train · closer, many long-haul flights"
+ */
+const airportWhyOf = (o) => {
+  const why = o && typeof o.why === 'string' ? o.why.trim() : '';
+  const seen = o && Number.isInteger(o.fares) && o.fares > 0 ? 'fares seen from your city' : '';
+  return [why, seen].filter(Boolean).join('; ');
+};
+export function airportLine(o) {
+  const g = groundText(o);
+  const w = airportWhyOf(o);
+  return `${fmtCode(o)}${g ? `, ${g}` : ''}${w ? ` (${w})` : ''}`;
+}
+function airportPick(o, value) {
+  const m = groundOf(o).minutes;
+  const how = m && groundOf(o).mode ? AP_MODE_WORDS[groundOf(o).mode] : ''; // the label has the time; the detail says how and why
+  const d = [how, airportWhyOf(o)].filter(Boolean).join(' · ');
+  const detail = d ? d[0].toUpperCase() + d.slice(1) : '';
+  return { label: `${fmtCode(o)}${m ? ` · ${fmtGround(m)}` : ''}`, ...(detail ? { detail } : {}), value };
+}
+const airportListWords = (opts) => opts.map(airportLine).join('; ');
+
+/**
+ * The trip check's airport question (before any search): every airport the AI offers, best first, each with its ride
+ * and reason; one tap picks it (a typed answer goes through the chat). ask_as: the AI's choice (popup or chat). null = none.
  */
 export function airportQuestion(brief, places) {
   const p = placeAirportsOf(brief, places);
   if (!p || placeGateway(brief.gateway, places, p.key)) return null;
   const done = brief.ai_answered || [];
-  const [first, ...others] = p.options;
-  const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key }]] } });
-  if (!brief.airport_other && !done.includes('airport')) {
-    const g = groundText(first);
-    return {
-      id: 'ai:airport', ai: 'airport', kind: 'choice',
-      text: `${p.city.name} has no airport. The closest practical one is ${apLabel(first)}${g ? `, ${g}` : ''}. Search flights to ${first.city}?`,
-      options: [pick(first, 'Yes'), { label: 'Another airport', value: { set: [['airport_other', true]] } }],
-    };
-  }
-  if (done.includes('airport_alt')) return null;
-  const said = others.map((o) => `${apLabel(o)}${groundText(o) ? `, ${groundText(o)}` : ''}`);
+  if (done.includes('airport') || done.includes('airport_alt')) return null;
+  const pick = (o) => airportPick(o, { set: [['flight_airport', { ...o, for: p.key }]] });
+  const one = p.options.length === 1;
   return {
-    id: 'ai:airport_alt', ai: 'airport_alt', kind: 'choice',
-    text: said.length ? `Which airport? ${said.join('; ')}. Or type another.` : `Which airport would you like to fly into? Type its name, or keep ${first.city}.`,
-    options: [...others.map((o) => pick(o, apLabel(o))), pick(first, `${apLabel(first)} after all`)],
+    id: 'ai:airport', ai: 'airport', kind: 'choice', ask_as: p.city.airports_ask_as || 'chat',
+    title: `${p.city.name} has no airport`,
+    lead: `Pick the airport to fly into; hotels stay in ${p.city.name}.`,
+    text: `${p.city.name} has no airport. ${one ? `The closest practical one is ${airportListWords(p.options)}. Search flights there?` : `Airports nearby, best first: ${airportListWords(p.options)}. Which should I search?`}`,
+    options: p.options.map(pick),
   };
 }
 
@@ -165,7 +183,8 @@ export function flightAirportOf(brief, places, airports = null) {
   return { airport: city.airport, city: (ap && ap.city) || city.name, country: city.country, tz: ap && ap.tz, lat: ap ? ap.lat : city.anchor_lat, lng: ap ? ap.lng : city.anchor_lng, minutes: 0, mode: '', key, place: city.name, own: true };
 }
 
-const fmtOpt = (o) => ({ airport: o.airport, city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng, minutes: groundOf(o).minutes, mode: groundOf(o).mode });
+const fmtOpt = (o) => ({ airport: o.airport, city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng, minutes: groundOf(o).minutes, mode: groundOf(o).mode,
+  ...(typeof o.why === 'string' && o.why ? { why: o.why } : {}), ...(Number.isInteger(o.fares) ? { fares: o.fares } : {}) });
 
 /** The airports this trip could fly to instead, the most useful first, less every airport already tried. */
 export function altAirportsOf(brief, places, airports = null, tried = []) {
@@ -179,14 +198,9 @@ export function altAirportsOf(brief, places, airports = null, tried = []) {
   // The server's own options after a search (brief.airport_options): the page may hold an older copy of a learned place
   // without them (live, Zaragoza: the server offered BCN and MAD, the page knew none and never asked).
   const sent = brief && Array.isArray(brief.airport_options) ? brief.airport_options : [];
-  const pool = [...all, ...sent];
-  const left = pool.filter((o, i) => o && !skip.has(o.airport) && pool.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
-  // NOAIR-3: the server's fact check (cached fares from the traveler's origin) ordered them (brief.airport_offer, codes).
-  // It only orders: an airport it found no cached fare for is still offered, after the others.
-  const offer = brief && Array.isArray(brief.airport_offer) ? brief.airport_offer : [];
-  if (!offer.length) return left;
-  const rank = (o) => { const i = offer.indexOf(o.airport); return i < 0 ? offer.length : i; };
-  return left.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o);
+  // ASK-1: the server's copy first (the AI's newest ranking, with the fare fact); the order is the AI's, never re-sorted.
+  const pool = [...sent, ...all];
+  return pool.filter((o, i) => o && !skip.has(o.airport) && pool.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
 }
 
 /** The airports a trip that found no flights may fly to (its question's options), or null. */
@@ -208,7 +222,9 @@ export function noFlightsFact(brief, places, airports = null) {
     const a = code === now.airport ? now : airports && airports[code];
     return { airport: code, city: (a && a.city) || code };
   };
-  return { place: now.place, tried: tried.map(label), options: altAirportsOf(brief, places, airports, tried).slice(0, 3) };
+  const city = places.cities[now.key];
+  // ASK-1: how the AI wants this place's airport question asked (popup or chat), carried to the page with the fact.
+  return { place: now.place, tried: tried.map(label), options: altAirportsOf(brief, places, airports, tried).slice(0, 3), ...(city && city.airports_ask_as ? { ask_as: city.airports_ask_as } : {}) };
 }
 
 /** The "no plan" words when no airport near the place had flights: the airports tried, named. */
@@ -221,30 +237,24 @@ export function noFlightsText(fact) {
 
 /**
  * The question after a search with no usable flight (the trip check's component, answered by code). Its id counts the
- * airports tried, so a second "no flights" asks again. "Another airport" opens the second step with the others.
+ * airports tried, so a second "no flights" asks again. ASK-1: every airport left, best first (the AI's order), each with
+ * its ride and reason, one tap each; ask_as is the AI's choice (popup or chat).
  */
 export function noFlightsQuestion(brief, places, airports = null) {
   const p = noFlightsOf(brief, places, airports);
   if (!p) return null;
   const n = p.tried.length;
   const done = brief.ai_answered || [];
-  const [first, ...others] = p.options;
-  const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key, offered: true }]] } });
-  if (!brief.airport_nf_other && !done.includes(`airport_nf${n}`)) {
-    const g = groundText(first);
-    // NOAIR-3 (Kamal: "search the flight first, if no flight found, then ask"): the question says the search happened.
-    return {
-      id: `ai:airport_nf${n}`, ai: `airport_nf${n}`, kind: 'choice',
-      text: `I searched flights to ${fmtCode(p.now)}${datesWords(brief)} and found none. ${fmtCode(first)} is ${n > 1 ? 'another big airport nearby' : 'the nearest big airport'}${g ? `, ${g}` : ''}. Search flights to ${first.city}?`,
-      options: [pick(first, 'Yes'), { label: 'Another airport', value: { set: [['airport_nf_other', true]] } }],
-    };
-  }
-  if (done.includes(`airport_nf${n}_alt`)) return null;
-  const said = others.map((o) => `${fmtCode(o)}${groundText(o) ? `, ${groundText(o)}` : ''}`);
+  if (done.includes(`airport_nf${n}`) || done.includes(`airport_nf${n}_alt`)) return null;
+  const pick = (o) => airportPick(o, { set: [['flight_airport', { ...o, for: p.key, offered: true }]] });
+  const one = p.options.length === 1;
+  // NOAIR-3 (Kamal: "search the flight first, if no flight found, then ask"): the question says the search happened.
   return {
-    id: `ai:airport_nf${n}_alt`, ai: `airport_nf${n}_alt`, kind: 'choice',
-    text: said.length ? `Which airport? ${said.join('; ')}. Or type another.` : `Which airport would you like to fly into? Type its name, or take ${first.city}.`,
-    options: [...others.map((o) => pick(o, fmtCode(o))), pick(first, `${fmtCode(first)} after all`)],
+    id: `ai:airport_nf${n}`, ai: `airport_nf${n}`, kind: 'choice', ask_as: (p.city && p.city.airports_ask_as) || 'chat',
+    title: `No flights to ${fmtCode(p.now)}`,
+    lead: `I searched flights${datesWords(brief)} and found none. Pick an airport nearby to search instead; hotels stay in ${p.now.place}.`,
+    text: `I searched flights to ${fmtCode(p.now)}${datesWords(brief)} and found none. ${one ? `${n > 1 ? 'Another' : 'The nearest'} big airport is ${airportListWords(p.options)}. Search flights there?` : `Airports nearby, best first: ${airportListWords(p.options)}. Which should I search?`}`,
+    options: p.options.map(pick),
   };
 }
 

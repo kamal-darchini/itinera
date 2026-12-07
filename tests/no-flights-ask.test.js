@@ -49,9 +49,10 @@ test('no flights to the trip\'s airport, both other airports checked at 0 fares:
     searches[0].resolve({ result, sample: true, now: NOW, runId: RUN });
     await until(() => /found none/.test(document.getElementById('askLog').textContent), 'the airport question');
     const log = document.getElementById('askLog').textContent;
-    assert.match(log, /Porto \(OPO\) is the nearest big airport/);
-    assert.match(log, /Search flights to Porto\?/);
-    const yesBtn = () => [...document.querySelectorAll('#askLog button, #askLog [role="radio"], #askLog label')].find((x) => /^Yes\b/.test(x.textContent.trim()));
+    // ASK-1: every airport left, the AI's order, each with its ride; one tap each.
+    assert.match(log, /Airports nearby, best first: Porto \(OPO\)/);
+    assert.match(log, /Which should I search\?/);
+    const yesBtn = () => [...document.querySelectorAll('#askLog button, #askLog [role="radio"], #askLog label')].find((x) => /^Porto \(OPO\)/.test(x.textContent.trim()));
     try { await until(() => yesBtn(), 'a Yes button', 1500); } catch (e) { console.log(document.getElementById('askLog').innerHTML.slice(-1500)); throw e; }
     const yes = yesBtn();
     yes.click();

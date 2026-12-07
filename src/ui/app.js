@@ -77,6 +77,7 @@ import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDig
 // PROFILE-1 (docs/specs/profile.md): what Itinera knows about the traveler, owner-only (lib/prefs.ts).
 import { applyProfile, profileOverrides, profileQuestions, learnProposal, rankedForText, profileRank, profileOp, PROFILE_INTRO, profileField, profileValue, fieldText, cleanProfile } from '../curation/profile.js';
 import { profilePageHtml, readEditor, profileDialogHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
+import { askPopupHtml } from './ask-popup.js';
 import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, ideasClosedHtml, closeIdea, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -6539,6 +6540,77 @@ async function opLoadTheme() {
 }
 
 
+// ---- ASK-1: the AI's big questions as one calm popup (the question stays in the chat too) -------------------------
+// Kamal: "Can we ask AI to decide if a question/clarification is big, then it pops a window ... we don't have to manage
+// one by one." Any question carrying the AI's ask_as: popup (a trip-check question, the airport question, a chat reply)
+// opens this dialog; a tap goes down the same path as the chat's buttons, typed words as if typed. No list of questions.
+const AQ = { open: null, popped: [] };
+
+/** spec: { key, title, lead, options: [{ label, detail }], onPick(i, label), onWords(text) }. Once per key. */
+function opAskPopup(spec) {
+  if (!spec || typeof document === 'undefined' || !spec.key || AQ.popped.includes(spec.key)) return;
+  if (opById('pfDlg') || (AQ.open && AQ.open.key === spec.key)) return; // never on top of another dialog
+  AQ.popped.push(spec.key);
+  opAskPopupClose(false);
+  const dlg = document.createElement('dialog');
+  dlg.id = 'aqDlg';
+  dlg.className = 'pdlg pfdlg aqdlg';
+  dlg.setAttribute('aria-labelledby', 'aqTitle');
+  if (spec.lead) dlg.setAttribute('aria-describedby', 'aqLead');
+  dlg.innerHTML = askPopupHtml(spec);
+  document.body.appendChild(dlg);
+  AQ.open = { key: spec.key, spec, opener: document.activeElement };
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); opAskPopupClose(true); });
+  dlg.addEventListener('click', (e) => {
+    const t = e.target && e.target.closest ? e.target.closest('[data-aqopt], [data-aq="close"]') : null;
+    if (!t) return;
+    if (t.hasAttribute('data-aqopt')) {
+      const i = Number(t.getAttribute('data-aqopt'));
+      const o = (spec.options || [])[i];
+      opAskPopupClose(false);
+      if (o && spec.onPick) spec.onPick(i, o.label);
+    } else opAskPopupClose(true);
+  });
+  const form = dlg.querySelector('[data-aqform]');
+  if (form) form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const w = String((dlg.querySelector('[data-aqfree]') || {}).value || '').trim();
+    if (!w) return;
+    opAskPopupClose(false);
+    if (spec.onWords) spec.onWords(w); else askSendWords(w);
+  });
+  try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
+  const first = dlg.querySelector('[data-aqopt], [data-aqfree]');
+  if (first) first.focus();
+}
+/** Close the popup; back = focus returns where it was (Close, Esc). The question stays in the chat. */
+function opAskPopupClose(back) {
+  const dlg = typeof document !== 'undefined' ? opById('aqDlg') : null;
+  const was = AQ.open;
+  AQ.open = null;
+  if (dlg) { try { dlg.close(); } catch { /* gone */ } dlg.remove(); }
+  if (back && was && was.opener && was.opener.isConnected !== false && was.opener.focus) was.opener.focus();
+}
+/** A trip question the AI marked ask_as: popup: its title and short line, its options with their details. */
+function opPopQuestion(q) {
+  if (!q || q.ask_as !== 'popup') return;
+  const opts = q.kind === 'choice' && Array.isArray(q.options) ? q.options : [];
+  opAskPopup({
+    key: `q:${q.id}|${q.text}`,
+    title: q.title || '',
+    lead: q.lead || q.text,
+    options: opts.map((o) => ({ label: o.label, detail: o.detail || '' })),
+    // The same path as the question's buttons in the chat (opPick), while it is still the question asked.
+    onPick: (i, label) => { if (OP.asking && OP.asking.id === q.id) opPick(OP.asking, { opt: i }, label); },
+  });
+}
+/** A trip question asked in the chat (its buttons under it), and as a popup when the AI said so. */
+function opAskQuestion(q, words) {
+  askEndWidget('question');
+  askSay(words, { widget: 'question', ctx: opQuestionText(q) });
+  opPopQuestion(q);
+}
+
 /** A question as one chat turn: its words, and its options said in words (no buttons, AC-N5). */
 function opQuestionText(q) {
   const labels = (q.options || []).map((o) => o.label).filter(Boolean);
@@ -6609,8 +6681,7 @@ function opAfterBrief() {
     OP.promise = qs.length === 1 && BACKEND.canSearch(b).ok;
     if (!OP.asked.includes(q.id)) OP.asked.push(q.id);
     opDraw();
-    askEndWidget('question');
-    askSay(same ? `${ONE_MORE_TEXT} ${q.text}` : q.text, { widget: 'question', ctx: opQuestionText(q) });
+    opAskQuestion(q, same ? `${ONE_MORE_TEXT} ${q.text}` : q.text);
     return;
   }
   OP.asking = null;
@@ -6963,17 +7034,16 @@ function opNoFlightsAsk() {
   if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
   if (nf.for) S.brief = setBriefField(S.brief, 'airport_for', nf.for, DATA.places); // trip model P5: the stop asked about
   S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
-  // The server's own options (the page's copy of a learned place may not have them yet, live: Zaragoza), and
-  // NOAIR-3: its fact-checked order (cached fares from the origin; it only orders); unchecked, the AI's order stands.
+  // The server's own options (the page's copy of a learned place may not have them yet, live: Zaragoza), in the AI's
+  // order (ASK-1: the cached-fare check only adds a fact to each, never reorders), with its ride and reason.
   S.brief = setBriefField(S.brief, 'airport_options', nf.options, DATA.places);
-  if (nf.checked) S.brief = setBriefField(S.brief, 'airport_offer', nf.options.map((o) => o.airport), DATA.places);
   const q = opOpenQuestions(S.brief).find((x) => String(x.ai || '').startsWith('airport_nf'));
   if (!q) return false;
   OP.asking = q;
   opSaveDraft();
   askProgressEnd(''); // NOAIR-3: the search's finished lines stay ("No flights came back to Toulon (TLN)…"), then the question
-  askEndWidget('question');
-  askSay(q.text, { widget: 'question', ctx: opQuestionText(q) });
+  // ASK-1: asked as the AI said (its place lookup's ask_as; the server's copy when the page's is older).
+  opAskQuestion(q.ask_as || !nf.ask_as ? q : { ...q, ask_as: nf.ask_as }, q.text);
   return true;
 }
 
@@ -9209,6 +9279,7 @@ export function opAskHooks() {
   const redraw = () => { if (!S.result) return; if (OP.chosen) opDrawPlan(OP.chosen); else opDrawSteps({ hold: true }); };
   return {
     state: opState,
+    popup: opAskPopup, // ASK-1: a chat reply the AI marked as big
     ctx() {
       const st = opState();
       const screen = st === 'plan' ? 'plan' : st === 'results' ? 'plans' : st === 'page' ? (S.result ? 'plans' : 'home') : st === 'empty' || st === 'reading' ? 'home' : 'trip';
@@ -9784,8 +9855,7 @@ function startOnePage() {
   else if (draft) {
     const q = opOpenQuestions(S.brief)[0] || null;
     OP.asking = q;
-    if (q) askEndWidget('question');
-    if (q) askSay(q.text, { widget: 'question', ctx: opQuestionText(q) }); else opAfterBrief();
+    if (q) opAskQuestion(q, q.text); else opAfterBrief();
   }
   opLoadTheme();
   opLoadStars(); // STAR-1

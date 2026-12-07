@@ -821,6 +821,7 @@ async function askTakeReply(b, c, message) {
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
+  askPopReply(turn, b); // ASK-1: the AI said this question is big
   const notes = await askApply(b.actions, c);
   // Compare plans (#97): the code-made line under a versions proposal ("2 new searches · 96 left today").
   if (ASK.one && b.proposal && typeof b.proposal.note === 'string' && b.proposal.note) notes.push(b.proposal.note);
@@ -866,12 +867,40 @@ function askAgainClick(e) {
   const c = e.target && e.target.closest ? e.target.closest('[data-askchoice]') : null;
   if (c && !ASK.pending) {
     e.preventDefault();
-    const word = c.getAttribute('data-askchoice');
-    const last = ASK.turns[ASK.turns.length - 1];
-    const kind = String(word || '').toLowerCase();
-    if (last && last.role === 'itinera' && last.place && (kind === 'compare' || kind === 'replace')) { const place = last.place; delete last.place; askSend(word, { tap_place: { choice: kind, place } }); return; }
-    askSend(word);
+    askAnswerChoice(c.getAttribute('data-askchoice'));
   }
+}
+
+/** A reply button tapped (under the reply, or in ASK-1's popup): the traveler's answer, in their words. */
+function askAnswerChoice(word) {
+  if (ASK.pending) return;
+  const last = ASK.turns[ASK.turns.length - 1];
+  const kind = String(word || '').toLowerCase();
+  if (last && last.role === 'itinera' && last.place && (kind === 'compare' || kind === 'replace')) { const place = last.place; delete last.place; askSend(word, { tap_place: { choice: kind, place } }); return; }
+  askSend(word);
+}
+
+/**
+ * ASK-1: a reply the AI marked ask_as: popup also opens the page's popup (the reply stays in the chat): its words, its
+ * reply buttons or the proposal's "Yes, …" / "Not now", and an answer in their words; each goes the chat's own way.
+ */
+function askPopReply(turn, b) {
+  if (!ASK.one || !b || b.ask_as !== 'popup' || !ASK.hooks || !ASK.hooks.popup) return;
+  const lead = (turn.parts || []).map((p) => String(p.text || '')).join(' ').trim();
+  if (!lead) return;
+  const yes = turn.proposal && turn.proposal.id && turn.widget !== 'datesprop' ? String(turn.proposal.yes || 'Yes').slice(0, 40) : '';
+  const options = yes ? [{ label: yes }, { label: ASK_COPY.notNow }] : (turn.choices || []).map((c) => ({ label: c }));
+  ASK.hooks.popup({
+    key: `r:${ASK.turns.indexOf(turn)}:${lead.slice(0, 40)}`,
+    title: '',
+    lead,
+    options,
+    onPick: (i, label) => {
+      if (yes) { if (i === 0) { if (ASK.hooks.tapYes) ASK.hooks.tapYes(); askTapYes(yes); } else askNotNow(); return; }
+      askAnswerChoice(label);
+    },
+    onWords: (w) => askSend(w),
+  });
 }
 
 /** resend: words sent for the traveler (Try again, a tapped reply); extra: what goes with them (UX-2: tap_yes). */

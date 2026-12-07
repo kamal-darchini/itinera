@@ -10,6 +10,7 @@ import { STYLE_KINDS } from '../../src/curation/style.js';
 import { ARR_BASES, ARR_GROUP_BY_ALL, ARR_REST } from '../../src/curation/arrange.js';
 import { VERSION_ROWS } from '../../src/ui/versions.js';
 import { CARD_FACT_KEYS } from '../../src/curation/card-facts.js';
+import { ASK_AS, ASK_AS_DESC } from '../../src/curation/ask-as.js';
 import { PROFILE_KEYS } from '../../src/curation/profile.js';
 
 // The filter ids are the page's own chips (src/curation/rank.js FLIGHT_FILTERS, hotelFilters, HOTEL_SORTS).
@@ -352,6 +353,8 @@ export function askReplySchema(o: { onePage?: boolean } = {}) {
       heard: { type: 'string', enum: [...ASK_HEARD], description: 'Their latest message: question (answer it, change nothing); trip (they describe their trip or answer a trip question); change (change, move or do something on the page); other.' },
       // UX-2 (Kamal: compare places): a short choice the page shows as reply buttons ("Compare" / "Replace").
       choices: { type: 'array', items: { type: 'string' }, description: 'When you ask them to choose: 2-3 short replies they can tap (e.g. ["Compare", "Replace"]); [] otherwise.' },
+      // ASK-1 (Kamal: "ask AI to decide if a question/clarification is big, then it pops a window"): the AI's call, per reply.
+      ask_as: { type: 'string', enum: [...ASK_AS], description: `When your reply asks the traveler something: ${ASK_AS_DESC} chat when your reply asks nothing.` },
       // UX-3 (H12): a place they asked for must have a tool's answer behind the reply (checked in code: lib/ask/loop.ts).
       place_asked: str('A place their latest message asks to go to, compare or swap into this trip (a city, a pair, a home city), as they wrote it; "" when none (a question about a place is "").'),
       // UX-2 (H6): the versions the parts say are proposed or started in this reply, checked against what the tools did.

@@ -140,7 +140,7 @@ test('Check your trip: the chip menu and the date panel keep Tab inside; Esc clo
 
 test('photos and compare pop-ups are modal <dialog>s: focus stays inside, Esc closes, focus returns to the opener', () => {
   // PROFILE-2 adds the first-time questions' dialog (focus back to where it was: tests/profile-2.test.js).
-  assert.equal((app.match(/dlg\.showModal\(\);/g) || []).length, 3);
+  assert.equal((app.match(/dlg\.showModal\(\);/g) || []).length, 4); // ASK-1: the AI's big questions (opAskPopup)
   assert.equal((app.match(/if \(opener && opener\.isConnected\) opener\.focus\(\);/g) || []).length, 2);
   assert.match(app, /const back = st\.opener && st\.opener\.isConnected !== false && st\.opener\.focus \? st\.opener : null;\n  if \(back\) back\.focus\(\);/);
 });

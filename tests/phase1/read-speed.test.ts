@@ -261,7 +261,7 @@ test('READ-1 city lookup, entry page and city guide: no thinking, the fixed prom
     assert.equal(req.max_tokens, cap);
     assert.equal(req.output_config.format.type, 'json_schema');
   }
-  assert.deepEqual([CITY_MAX_TOKENS, ENTRY_MAX_TOKENS, GUIDE_MAX_TOKENS], [900, 300, 1200]);
+  assert.deepEqual([CITY_MAX_TOKENS, ENTRY_MAX_TOKENS, GUIDE_MAX_TOKENS], [1400, 300, 1200]);
 });
 
 test('READ-1 the entry lookup logs one timing line (ok, neutral or why not)', async () => {

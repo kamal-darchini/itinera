@@ -873,7 +873,10 @@ export function airportOptions(value) {
     const city = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
     if (!city || /[<>{}]/.test(city) || !Number.isFinite(o.lat) || !Number.isFinite(o.lng) || Math.abs(o.lat) > 90 || Math.abs(o.lng) > 180) continue;
     ok.push({ airport: o.airport, city, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : '', tz: typeof o.tz === 'string' ? o.tz.slice(0, 40) : '',
-      lat: o.lat, lng: o.lng, minutes: Number.isInteger(o.minutes) && o.minutes > 0 ? o.minutes : 0, mode: ['train', 'bus', 'car', 'ferry'].includes(o.mode) ? o.mode : '' });
+      lat: o.lat, lng: o.lng, minutes: Number.isInteger(o.minutes) && o.minutes > 0 ? o.minutes : 0, mode: ['train', 'bus', 'car', 'ferry'].includes(o.mode) ? o.mode : '',
+      // ASK-1: the AI's reason for its rank, and the cached-fare fact (a count, -1 = unchecked), shown with the option.
+      ...(typeof o.why === 'string' && o.why.trim() ? { why: o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) } : {}),
+      ...(Number.isInteger(o.fares) && o.fares >= -1 ? { fares: o.fares } : {}) });
     if (ok.length >= 3) break;
   }
   return ok;
@@ -997,9 +1000,11 @@ export function mergeAiQuestions(code, brief) {
     if (!item || !AI_ASK[item.id] || seen.has(item.id) || done.has(item.id)) continue;
     seen.add(item.id);
     const same = out.find((q) => q.id === (CODE_ID[item.id] || item.id));
-    if (same) { if (!REQUIRED_IDS.has(same.id) && item.ask) same.text = item.ask; continue; }
+    // ASK-1: the AI's choice of how to ask (popup or chat) goes with the question, its own or the code's for the same thing.
+    const how = item.ask_as === 'popup' ? { ask_as: 'popup' } : {};
+    if (same) { if (!REQUIRED_IDS.has(same.id) && item.ask) same.text = item.ask; Object.assign(same, how); continue; }
     const options = aiQuestionOptions(item.id, brief);
-    if (options) out.push({ id: `ai:${item.id}`, ai: item.id, text: item.ask || AI_ASK[item.id], kind: 'choice', options });
+    if (options) out.push({ id: `ai:${item.id}`, ai: item.id, text: item.ask || AI_ASK[item.id], kind: 'choice', options, ...how });
   }
   return out.slice(0, 3);
 }

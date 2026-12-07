@@ -4,7 +4,7 @@
 // a big airport, traveler may suggest another airport." Stubs and recorded fixtures only: no paid call.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCity, mergeLearned, placeAirports, citySchema, resetLearnedForTests } from '../../lib/places-learned.ts';
+import { checkCity, mergeLearned, placeAirports, citySchema, resetLearnedForTests, AIR_V } from '../../lib/places-learned.ts';
 import { validateBrief } from '../../lib/validate.ts';
 import { runSearch } from '../../lib/orchestrator.ts';
 import { chooseSources } from '../../lib/providers/index.ts';
@@ -58,12 +58,12 @@ test('the lookup asks for the nearest airports with substantial scheduled servic
   assert.ok(p.other_airports.items.properties.why);
   const c: any = checkCity(TOULON, 'Toulon');
   assert.deepEqual(c.city.alt_airports.map((o: any) => [o.airport, o.why]), [['NCE', 'big international airport, many routes'], ['MRS', 'hub with European links']]);
-  assert.equal(c.city.air_v, 4, 'looked up with this template: not looked up again');
+  assert.equal(c.city.air_v, AIR_V, 'looked up with this template: not looked up again');
   // Toulon has its own airport: nothing is asked before the search.
   assert.equal(trip(withToulon()).questions.some((q: any) => String(q.ai || '').startsWith('airport')), false);
 });
 
-test('fact check: cached fares from the origin order the other airports, never hide one (0 fares everywhere too); unchecked keeps the AI order', async () => {
+test('fact check (ASK-1): cached fares from the origin add a fact, never reorder or hide (0 fares everywhere too); the AI order always stands', async () => {
   const d = withToulon();
   const b = trip(d);
   const opts = altAirportsOf(b, d.places, d.airports, []);
@@ -72,32 +72,37 @@ test('fact check: cached fares from the origin order the other airports, never h
   const deps = (nearby: any) => ({ nearby, budget: budgetFor(settings).budget, fetch: fakeFetch([]).fn as any, now: NOW, data: d });
   const s1 = nearbyStub({ NCE: 0, MRS: 7 });
   const r1 = await rankAirports(opts, b, deps(s1));
-  assert.deepEqual(r1.options.map((o: any) => [o.airport, o.fares]), [['MRS', 7], ['NCE', 0]], 'Marseille first; Nice (no cached fares) still offered: the check only orders');
+  assert.deepEqual(r1.options.map((o: any) => [o.airport, o.fares]), [['NCE', 0], ['MRS', 7]], 'the AI order exactly; the count is a fact');
   // Live (Zaragoza, rev 00260): every airport at 0 cached fares: all still offered, in the AI's order.
   const r0 = await rankAirports(opts, b, deps(nearbyStub({ NCE: 0, MRS: 0 })));
   assert.deepEqual([r0.checked, r0.options.map((o: any) => [o.airport, o.fares])], [true, [['NCE', 0], ['MRS', 0]]]);
   assert.deepEqual(s1.calls, ['SEA-NCE-2027-05', 'SEA-MRS-2027-05'], 'one free call per airport, from the traveler\'s origin');
   const r2 = await rankAirports(opts, b, deps(nearbyStub({ NCE: 12, MRS: 30 })));
-  assert.deepEqual(r2.options.map((o: any) => o.airport), ['MRS', 'NCE'], 'ordered by the cached fares');
+  assert.deepEqual(r2.options.map((o: any) => o.airport), ['NCE', 'MRS'], 'never ordered by the cached fares');
   const r3 = await rankAirports(opts, b, deps(nearbyStub({ NCE: 'error', MRS: 'error' })));
   assert.deepEqual([r3.checked, r3.options.map((o: any) => o.airport)], [false, ['NCE', 'MRS']], 'unchecked: the AI order stands');
   const r4 = await rankAirports(opts, b, deps(null));
   assert.equal(r4.checked, false);
-  // The page keeps the checked order (brief.airport_offer) for its question; validate keeps codes only.
+  // An older page's brief.airport_offer (a fare-checked order) no longer reorders: the AI's order stands.
   let nb: any = setBriefField(b, 'no_flights', ['TLN'], d.places);
   nb = setBriefField(nb, 'airport_offer', ['MRS'], d.places);
   const q: any = noFlightsQuestion(nb, d.places, d.airports);
-  assert.deepEqual(noFlightsOf(nb, d.places, d.airports)!.options.map((o: any) => o.airport), ['MRS', 'NCE'], 'the order only');
+  assert.deepEqual(noFlightsOf(nb, d.places, d.airports)!.options.map((o: any) => o.airport), ['NCE', 'MRS'], 'the AI order');
   // The page's copy of a learned place may not hold its airports (live: Zaragoza): the server's options ask anyway.
   const stale: any = structuredClone(d.places);
   delete stale.cities.toulon.alt_airports;
   const sb = setBriefField(setBriefField(nb, 'airport_options', [{ ...TOULON_NCE, fares: 0 }], stale), 'airport_offer', ['NCE'], stale);
   const sq: any = noFlightsQuestion(sb, stale, d.airports);
-  assert.match(sq.text, /Nice \(NCE\) is the nearest big airport/);
+  assert.match(sq.text, /The nearest big airport is Nice \(NCE\), about 1h 30m by car/);
   const picked = answerAiQuestion(sb, sb.questions.find((x: any) => x.id === sq.id), 0, stale);
   assert.equal(picked.gateway.airport, 'NCE', 'Yes flies to Nice although the page\'s place doesn\'t list it');
   assert.deepEqual(validateBrief(sb, d.places, DAY).airport_options.map((o: any) => o.airport), ['NCE'], 'validate keeps the options (types only)');
-  assert.equal(q.text, 'I searched flights to Toulon (TLN) for May 13 – 22 and found none. Marseille (MRS) is the nearest big airport, about 1h by car. Search flights to Marseille?');
+  // ASK-1: each airport with its ride and the AI's reason, so the traveler can judge; its button says the ride too.
+  assert.equal(q.text, 'I searched flights to Toulon (TLN) for May 13 – 22 and found none. Airports nearby, best first: Nice (NCE), about 1h 30m by car (big international airport, many routes); Marseille (MRS), about 1h by car (hub with European links). Which should I search?');
+  assert.deepEqual(q.options.map((o: any) => [o.label, o.detail]), [['Nice (NCE) · 1h 30m', 'By car · big international airport, many routes'], ['Marseille (MRS) · 1h', 'By car · hub with European links']]);
+  // The server's cached-fare fact joins the reason line (never the order).
+  const fq: any = noFlightsQuestion(setBriefField(nb, 'airport_options', [{ ...TOULON_NCE, fares: 0 }, { ...(d.places.cities.toulon.alt_airports[1]), fares: 7 }], d.places), d.places, d.airports);
+  assert.deepEqual(fq.options.map((o: any) => o.detail), ['By car', 'By car · hub with European links; fares seen from your city'], 'the server\'s copy first');
   assert.deepEqual(validateBrief({ ...nb, airport_offer: ['MRS', 'bad', 7] }, d.places, DAY).airport_offer, ['MRS']);
   assert.equal(setBriefField(nb, 'dates', { start: '2027-06-01', end: '2027-06-08' }, d.places).airport_offer, undefined, 'new dates: checked again');
 });

@@ -39,7 +39,7 @@ beforeEach(() => resetLearnedForTests());
 test('the lookup template asks whether the place has its own airport, the ground time and the others; code checks them', () => {
   const p: any = citySchema().properties;
   assert.match(p.own_airport.description, /Cinque Terre, Hallstatt, Banff/);
-  assert.match(p.airport.description, /closest practical one/);
+  assert.match(p.airport.description, /best one for a traveler flying in from far away/); // ASK-1
   assert.deepEqual(p.other_airports.items.required, ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why']); // NOAIR-3: why
   const c: any = checkCity(CINQUE, 'Cinque Terre');
   assert.equal(c.city.own_airport, false);
@@ -60,8 +60,10 @@ test('the trip check asks before any search: Yes keeps Pisa for the flights, the
   const b = trip(d);
   assert.equal(b.destination.value, 'cinque_terre');
   const air = q(b, 'ai:airport');
-  assert.equal(air.text, 'Cinque Terre has no airport. The closest practical one is Pisa (PSA), about 1h 15m by train. Search flights to Pisa?');
-  assert.deepEqual(air.options.map((o: any) => o.label), ['Yes', 'Another airport']);
+  // ASK-1: every airport the AI offers, in its order, each with its ride time, one tap each.
+  assert.equal(air.text, 'Cinque Terre has no airport. Airports nearby, best first: Pisa (PSA), about 1h 15m by train; Genoa (GOA), about 1h 30m by train. Which should I search?');
+  assert.deepEqual(air.options.map((o: any) => o.label), ['Pisa (PSA) · 1h 15m', 'Genoa (GOA) · 1h 30m']);
+  assert.deepEqual([air.title, air.ask_as], ['Cinque Terre has no airport', 'chat'], 'no ask_as from the AI: asked in the chat');
   const yes = answerAiQuestion(b, air, 0, d.places);
   assert.equal(q(yes, 'ai:airport'), undefined, 'answered: not asked again');
   assert.deepEqual([yes.gateway.airport, yes.gateway.for, yes.gateway.minutes], ['PSA', 'cinque_terre', 75]);
@@ -71,14 +73,10 @@ test('the trip check asks before any search: Yes keeps Pisa for the flights, the
   assert.equal(v.anchor.value, 'Vernazza', 'hotels are searched around the place asked');
 });
 
-test('"Another airport" names the AI\'s others; Genoa is picked: flights to GOA, the plan says the ride as the AI\'s estimate', () => {
+test('the AI\'s second airport, Genoa, is picked: flights to GOA, the plan says the ride as the AI\'s estimate', () => {
   const d = withCinque();
   const b = trip(d);
-  const other = answerAiQuestion(b, q(b, 'ai:airport'), 1, d.places);
-  const alt = q(other, 'ai:airport_alt');
-  assert.equal(alt.text, 'Which airport? Genoa (GOA), about 1h 30m by train. Or type another.');
-  assert.deepEqual(alt.options.map((o: any) => o.label), ['Genoa (GOA)', 'Pisa (PSA) after all']);
-  const genoa = answerAiQuestion(other, alt, 0, d.places);
+  const genoa = answerAiQuestion(b, q(b, 'ai:airport'), 1, d.places);
   assert.equal(airportQuestion(genoa, d.places), null);
   const v = validateBrief(genoa, d.places, DAY);
   assert.equal(ignavRequest(v, d.places).destination, 'GOA');

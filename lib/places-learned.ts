@@ -32,8 +32,9 @@ import type { Store } from './store/types.ts';
 import type { EntrySource } from './entry-sources.ts';
 import { lookupEntry } from './entry-sources.ts';
 import { ENTRY_SOURCES } from '../src/curation/handoff.js';
+import { ASK_AS, ASK_AS_DESC, askAsOf } from '../src/curation/ask-as.js';
 
-export const CITY_MAX_TOKENS = 900;
+export const CITY_MAX_TOKENS = 1400; // ASK-1: + airports_compared (~150-250 tokens); 900 was reached once
 export const CITY_TIMEOUT_MS = 12_000;
 /** At most this many new cities per reading of the traveler's words. */
 export const MAX_NEW_CITIES = 3;
@@ -47,8 +48,9 @@ export type Learned = { cities: Record<string, any>; airports: Record<string, an
 export const GROUND_MODES = ['train', 'bus', 'car', 'ferry'];
 /** NOAIR-1: at most this many other airports the traveler may pick instead. */
 export const OTHER_AIRPORTS_MAX = 2;
-/** NOAIR-3/4: the version of the airports template a learned place was looked up with (4: own airport even when small). */
-export const AIR_V = 4;
+/** NOAIR-3/4: the version of the airports template a learned place was looked up with (4: own airport even when small;
+ *  5: ASK-1, the other airports ranked best-first for a traveler from far away, each with a realistic ride and a reason). */
+export const AIR_V = 5;
 
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
@@ -59,38 +61,43 @@ export function citySchema() {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['found', 'ask', 'name', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'other_airports', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
+    required: ['found', 'ask', 'name', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'airport_why', 'airports_compared', 'other_airports', 'airports_ask_as', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
     properties: {
       found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when it has its own airport with scheduled flights or one practical airport within reach (about 4 hours by train or road) is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como, Zaragoza), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
       ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
       own_airport: { type: 'boolean', description: 'true when the place itself (or the town right next to it) has an airport with scheduled passenger flights, even a small one with few, domestic or seasonal flights (Istanbul, Aruba, Maui, Madeira, Toulon TLN, Zaragoza ZAZ): its flights are searched first. false only when no airport at the place has scheduled flights, so visitors fly in elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
-      airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the closest practical one, judged by flights as well as distance (an airport with substantial scheduled service a little farther away beats a small regional one).' },
+      airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the best one for a traveler flying in from far away, judged by the realistic ride to the place and by its flights (an airport with substantial scheduled service a little farther away beats a small regional one).' },
       airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
       airport_lat: { type: 'number' },
       airport_lng: { type: 'number' },
-      ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the usual time in minutes from that airport to the place by the usual way visitors go (ground_mode), door to door. 0 when own_airport is true.' },
+      ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the realistic time in minutes from that airport to the place by the fastest way most visitors take (ground_mode; a high-speed train where there is one), door to door. 0 when own_airport is true.' },
       ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
+      airport_why: { type: 'string', description: 'Only when own_airport is false: a few words on why that airport is the best pick, e.g. "closest by train, many long-haul flights". "" when own_airport is true.' },
+      // ASK-1: written before other_airports, so their ranks and ride times follow from it (not kept; the ranks are).
+      airports_compared: { type: 'string', description: 'Before other_airports (or "" when there are none): for each candidate airport, its realistic ride to the place leg by leg with minutes (airport to the station, the train by the real timetable, on to the center), the door-to-door total, and its long-haul service; then the ranking and why. other_airports then follows this ranking with these totals.' },
       other_airports: {
-        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, the most useful first, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): the 1 or ${OTHER_AIRPORTS_MAX} nearest airports with substantial scheduled service (many routes, international or hub connections), with their ground time (for Toulon: Nice NCE, Marseille MRS); never another small or regional airport. [] when the place's airport has wide service (Istanbul, Lisbon).`,
+        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): the 1 or ${OTHER_AIRPORTS_MAX} nearest airports with substantial scheduled service (many routes, international or hub connections), with their ground time (for Toulon: Nice NCE, Marseille MRS); never another small or regional airport. Ranked best-first for a traveler flying in from far away (often a long-haul flight with a connection): weigh the realistic ride to the place against how well the airport is connected (long-haul routes, a hub); the planner keeps your order. [] when the place's airport has wide service (Istanbul, Lisbon).`,
         items: {
           type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why'],
           properties: {
             airport: { type: 'string', description: 'Its IATA code.' },
-            why: { type: 'string', description: 'NOAIR-3: a few words on why it is a good pick, e.g. "big international airport, many routes".' },
+            why: { type: 'string', description: 'At most 8 words on why it ranks where it does, compared with the others, e.g. "shortest ride by high-speed train, many long-haul flights" or "biggest hub, but a longer ride".' },
             city: { type: 'string', description: 'What travelers call where it is: "Genoa".' },
             country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of its country.' },
             tz: { type: 'string', description: 'Its IANA time zone.' },
             lat: { type: 'number' },
             lng: { type: 'number' },
-            minutes: { type: 'integer', description: 'The usual minutes from it to the place by the usual way (mode), door to door. Only airports within about 4 hours by train or road.' },
+            minutes: { type: 'integer', description: 'The realistic minutes from it to the place by the fastest way most visitors take (mode), door to door: the airport link to the station, the train, and on to the center. Use the real timetable: high-speed trains (AVE, TGV, Frecciarossa, ICE) often cover 300 km in about 1.5 hours. Only airports within about 4 hours by train or road.' },
             mode: { type: 'string', enum: GROUND_MODES },
           },
         },
       },
+      // ASK-1: decided after the airports are listed (the question it is about).
+      airports_ask_as: { type: 'string', enum: ASK_AS, description: `How the planner asks the traveler to pick one of these airports. When own_airport is true it asks only after a search found no flights to the place's own airport: the trip is stuck until the traveler picks one, and they may be looking at the empty results, not the chat. When own_airport is false it asks before any search, while the traveler is still describing the trip. ${ASK_AS_DESC}` },
       center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet"; for an island or an area, the town or beach most visitors stay near, e.g. "Palm Beach" in Aruba.' },
       center_lat: { type: 'number' },
       center_lng: { type: 'number' },
@@ -107,7 +114,7 @@ export function citySystemPrompt(): string {
     'You fill in the travel facts of one place a traveler named, for a trip planner.',
     '- Only real places. An island, a resort area or a park area counts as much as a city: judge whether a traveler could fly there and stay. If you cannot place it with confidence, set found = false and leave the rest empty (0 for numbers).',
     '- Coordinates are decimal degrees, to 4 decimals.',
-    '- A place with its own airport with scheduled flights (even few) keeps that airport; bigger airports within about 4 hours go in other_airports with their ground time. A place with none gets the airport most travelers fly into, even in a neighboring town.',
+    '- A place with its own airport with scheduled flights (even few) keeps that airport; bigger airports within about 4 hours go in other_airports with their realistic ground time, ranked best-first for a traveler flying in from far away, each with its reason. Rank by the whole trip: when two airports both have long-haul service, the one with the shorter, simpler ride to the place comes first; a bigger hub ranks first only when it offers clearly more long-haul flights. A place with none gets the airport most travelers fly into, even in a neighboring town.',
   ].join('\n');
 }
 
@@ -189,10 +196,13 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   city.own_airport = own;
   const others = (Array.isArray(raw.other_airports) ? raw.other_airports : []).map((o: any) => checkOtherAirport(o, raw.country)).filter(Boolean)
     .filter((o: any, i: number, a: any[]) => o.airport !== raw.airport && a.findIndex((x: any) => x.airport === o.airport) === i);
-  if (!own) city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode) }, ...others] };
+  const mainWhy = typeof raw.airport_why === 'string' ? raw.airport_why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  if (!own) city.no_airport = { options: [{ airport: raw.airport, ...airport, ...ground(raw.ground_minutes, raw.ground_mode), ...(mainWhy ? { why: mainWhy } : {}) }, ...others] };
   // NOAIR-2: a place whose own airport has limited service keeps the AI's bigger airports nearby (asked about only when
   // its own airport has no flights on the dates). Always an array once looked up with this template ([] = none).
   city.alt_airports = city.own_airport ? others : [];
+  // ASK-1: how the AI wants the airport question asked (popup or chat); the page shows it that way.
+  if (!own || others.length) city.airports_ask_as = askAsOf(raw.airports_ask_as);
   city.air_v = AIR_V; // NOAIR-3/4: looked up with this template (own airport even when small, others by ground time)
   return { key, city, airport };
 }
@@ -209,7 +219,7 @@ function checkOtherAirport(o: any, country: string): any | null {
   if (!o || typeof o !== 'object' || typeof o.airport !== 'string' || !/^[A-Z]{3}$/.test(o.airport) || !validTz(o.tz) || !inRange(o.lat, o.lng)) return null;
   const name = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim() : '';
   if (!name || name.length > 60 || /[<>{}]/.test(name)) return null;
-  const why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) : ''; // NOAIR-3: the AI's reason, shown as its words
+  const why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; // NOAIR-3: the AI's reason, shown as its words
   return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode), ...(why ? { why } : {}) };
 }
 

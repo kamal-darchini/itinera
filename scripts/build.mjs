@@ -73,6 +73,7 @@ const MODULES = [
   'src/ui/motion.js',
   'src/ui/versions.js',
   'src/ui/profile-page.js',
+  'src/ui/ask-popup.js',
   'src/ui/chat.js',
   'src/ui/app.js',
 ];

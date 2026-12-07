@@ -414,12 +414,12 @@ export function applyQuestionsReading(b: any, r: any, text = '') {
   if (r.questions === undefined) return;
   if (!Array.isArray(r.questions)) throw new Error('bad questions');
   const said = new Set(String(text).match(/\d+/g) || []);
-  const out: Array<{ id: string; ask: string | null }> = [];
+  const out: Array<{ id: string; ask: string | null; ask_as?: string }> = [];
   for (const q of r.questions) {
     if (!q || !QUESTION_IDS.includes(q.id) || out.some((o) => o.id === q.id)) continue; // AQ3: unknown or duplicate → dropped
     let ask = typeof q.ask === 'string' ? q.ask.trim() : '';
     if (!ask || ask.length > 90 || (ask.match(/\d+/g) || []).some((n: string) => !said.has(n))) ask = '';
-    out.push({ id: q.id, ask: ask || null });
+    out.push({ id: q.id, ask: ask || null, ...(q.ask_as === 'popup' ? { ask_as: 'popup' } : {}) }); // ASK-1: popup or chat, the AI's call
   }
   b.ai_questions = out.slice(0, 3);
 }

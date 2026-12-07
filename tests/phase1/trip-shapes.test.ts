@@ -169,7 +169,7 @@ test('P5 airport per stop (NOAIR-3/4): no flight to the 2nd stop → the questio
   b = setBriefField(b, 'no_flights', r.result.no_flights.tried.map((t: any) => t.airport), d.places);
   b = setBriefField(b, 'airport_options', r.result.no_flights.options, d.places);
   const q = b.questions.find((x: any) => String(x.ai || '').startsWith('airport_nf'));
-  assert.match(q.text, /found none\. Beauvais \(BVA\) is the nearest big airport/);
+  assert.match(q.text, /found none\. The nearest big airport is Beauvais \(BVA\)/);
   const [field, value] = q.options[0].value.set[0];
   b = setBriefField(b, field, value, d.places);
   assert.deepEqual([b.gateway.airport, b.gateway.for], ['BVA', 'paris']);

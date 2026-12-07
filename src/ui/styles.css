@@ -2729,3 +2729,16 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
 .pfdbtns{display:flex;justify-content:flex-end;align-items:center;gap:var(--s-5)}
 .pfdbtns .ul{min-height:44px;display:inline-flex;align-items:center}
 .pfdfoot{margin:0;color:var(--ash)}
+
+/* ASK-1: one calm dialog for any question the AI marks as big (PROFILE-2's frame): the options as quiet rows, best first,
+   each with its detail line (the ride and the reason); an answer in their words below. */
+.aqopts{display:flex;flex-direction:column;gap:var(--s-2)}
+.aqopt{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s-1);width:100%;min-height:44px;padding:var(--s-3) var(--s-4);text-align:left;font:inherit;color:var(--ink);background:var(--sheet);border:0;border-radius:var(--r-m);box-shadow:var(--ring);cursor:pointer}
+.aqopt:hover{box-shadow:var(--ring-strong)}
+.aqfirst{box-shadow:var(--ring-ink)}
+.aqlabel{font-size:var(--fs-body);font-weight:500;font-variant-numeric:tabular-nums}
+.aqdetail{font-size:var(--fs-meta);color:var(--ash)}
+.aqfree{display:flex;flex-direction:column;gap:var(--s-2);margin:0}
+.aqfreel{font-size:var(--fs-meta);color:var(--ash)}
+.aqfreerow{display:flex;gap:var(--s-2);align-items:center}
+.aqfreerow .askin{min-height:44px}

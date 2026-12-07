@@ -71,7 +71,7 @@ test('a place learned before this template is looked up once more (it lacks the 
   assert.equal(calls, 1, 'once per place');
 });
 
-test('no flights to TLN: the page asks "Search flights to Nice?" (Yes / Another airport); Yes sends flights to NCE, hotels stay in Toulon', () => {
+test('no flights to TLN: the page offers Nice and Marseille, best first, each with its ride; Nice sends flights to NCE, hotels stay in Toulon', () => {
   const d = withToulon();
   const b0 = trip(d);
   const fact: any = noFlightsFact(b0, d.places, d.airports);
@@ -79,8 +79,10 @@ test('no flights to TLN: the page asks "Search flights to Nice?" (Yes / Another 
   assert.deepEqual(fact.options.map((o: any) => o.airport), ['NCE', 'MRS']);
   const b = setBriefField(b0, 'no_flights', ['TLN'], d.places);
   const q = nfQ(b);
-  assert.equal(q.text, 'I searched flights to Toulon (TLN) for Mar 3 – 10 and found none. Nice (NCE) is the nearest big airport, about 1h 30m by car. Search flights to Nice?'); // NOAIR-3: the search is said
-  assert.deepEqual(q.options.map((o: any) => o.label), ['Yes', 'Another airport']);
+  // NOAIR-3: the search is said. ASK-1: every airport left, the AI's order, each with its ride time.
+  assert.equal(q.text, 'I searched flights to Toulon (TLN) for Mar 3 – 10 and found none. Airports nearby, best first: Nice (NCE), about 1h 30m by car; Marseille (MRS), about 1h by car. Which should I search?');
+  assert.deepEqual(q.options.map((o: any) => o.label), ['Nice (NCE) · 1h 30m', 'Marseille (MRS) · 1h']);
+  assert.equal(q.title, 'No flights to Toulon (TLN)');
   const yes = answerAiQuestion(b, q, 0, d.places);
   assert.equal(nfQ(yes), undefined, 'answered: not asked again');
   const v = validateBrief(yes, d.places, DAY);
@@ -97,17 +99,15 @@ test('no flights to TLN: the page asks "Search flights to Nice?" (Yes / Another 
   assert.equal(arrivalOf(trip(d), d.places, d.airports), null, 'flights to the place\'s own airport: nothing extra said');
 });
 
-test('"Another airport" names Marseille; a typed "Marseille" is found; if Nice also has none, Marseille is offered; with none left the airports tried are named', () => {
+test('Marseille is the second button; a typed "Marseille" is found; if Nice also has none, Marseille is offered; with none left the airports tried are named', () => {
   const d = withToulon();
   const b = setBriefField(trip(d), 'no_flights', ['TLN'], d.places);
-  const other = answerAiQuestion(b, nfQ(b), 1, d.places);
-  const alt = nfQ(other);
-  assert.equal(alt.text, 'Which airport? Marseille (MRS), about 1h by car. Or type another.');
-  assert.deepEqual(alt.options.map((o: any) => o.label), ['Marseille (MRS)', 'Nice (NCE) after all']);
+  const mrs2 = answerAiQuestion(b, nfQ(b), 1, d.places);
+  assert.equal(gatewayOf(validateBrief(mrs2, d.places, DAY), d.places).airport, 'MRS');
   assert.equal(findAirport(b, d.places, d.airports, 'Marseille').airport, 'MRS', 'typed answers go through the chat');
   // Nice had no flights either: the next question offers Marseille.
   const nce = setBriefField(answerAiQuestion(b, nfQ(b), 0, d.places), 'no_flights', ['TLN', 'NCE'], d.places);
-  assert.match(nfQ(nce).text, /^I searched flights to Nice \(NCE\) for Mar 3 – 10 and found none\. Marseille \(MRS\) is another big airport nearby/);
+  assert.match(nfQ(nce).text, /^I searched flights to Nice \(NCE\) for Mar 3 – 10 and found none\. Another big airport is Marseille \(MRS\), about 1h by car\. Search flights there\?$/);
   // None left: no question, and the no-plan words name the airports tried.
   const mrs = setBriefField(answerAiQuestion(nce, nfQ(nce), 0, d.places), 'no_flights', ['TLN', 'NCE', 'MRS'], d.places);
   assert.equal(nfQ(mrs), undefined);

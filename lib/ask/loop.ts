@@ -112,7 +112,7 @@ const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ st
 const RUN_RE = /^[0-9a-f-]{36}$/;
 
 /** The reply template's types and sizes, checked in code (G2, G3 come after). null = not a reply. */
-export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[]; place_asked?: string };
+export type AskReply = { parts: { text: string; source: string }[]; cites: { kind: string; id: string }[]; change_said: string; heard?: string; versions_said?: { start: string; end: string }[]; choices?: string[]; place_asked?: string; ask_as?: string };
 export function readReply(text: string): AskReply | null {
   let raw: any;
   try { raw = JSON.parse(text); } catch { return null; }
@@ -132,7 +132,9 @@ export function readReply(text: string): AskReply | null {
   const choices = Array.isArray(raw.choices) ? [...new Set(raw.choices.filter((x: any) => typeof x === 'string').map((x: string) => x.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x: string) => x && x.length <= 24))].slice(0, 3) as string[] : [];
   // UX-3 (H12): the place their message asks for (the model's reading), checked against the tools that ran (placeBacked).
   const place = typeof raw.place_asked === 'string' ? raw.place_asked.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}), ...(place ? { place_asked: place } : {}) };
+  // ASK-1: popup or chat, the AI's call (types only).
+  const askAs = raw.ask_as === 'popup' ? { ask_as: 'popup' } : {};
+  return { parts, cites, change_said, ...(heard ? { heard } : {}), ...(vs.length ? { versions_said: vs } : {}), ...(choices.length >= 2 ? { choices } : {}), ...(place ? { place_asked: place } : {}), ...askAs };
 }
 
 /**
@@ -456,7 +458,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   await stepLog(deps.store, ctx.runId, log, 'done', now);
   return {
     status: 200,
-    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal, deps.data.places) : null, ...(onePage && !ctx.proposal && !ctx.actions.length && (ctx.placeAsk || reply.choices) ? { choices: ctx.placeAsk ? ctx.placeAsk.choices : reply.choices, ...(ctx.placeAsk && ctx.placeAsk.place ? { place_ask: ctx.placeAsk.place } : {}) } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}), ...(ctx.learned ? { learned: ctx.learned } : {}) },
+    body: { parts: checked.parts, cites, actions: ctx.actions, proposal: ctx.proposal ? proposalOut(ctx.proposal, deps.data.places) : null, ...(onePage && !ctx.proposal && !ctx.actions.length && (ctx.placeAsk || reply.choices) ? { choices: ctx.placeAsk ? ctx.placeAsk.choices : reply.choices, ...(ctx.placeAsk && ctx.placeAsk.place ? { place_ask: ctx.placeAsk.place } : {}) } : {}), tools: log.tools, ...(onePage && reply.heard ? { heard: reply.heard } : {}), ...(onePage && reply.ask_as === 'popup' ? { ask_as: 'popup' } : {}), ...(ctx.confirm ? { confirm: ctx.confirm } : {}), ...(ctx.learned ? { learned: ctx.learned } : {}) },
     log,
   };
 }

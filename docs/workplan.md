@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-07: rev 00262 on `next` (no traffic)**: trip model P4 (one search path; old 1-city/2-city paths and the flag removed) + P5 (one-way, open-jaw, flight-only, hotels-only, up to 4 stops; chat edits by stop; the airport question per stop), the Zaragoza fix (other airports always asked; cached fares only order them), and no distance rules on AI judgments. Not live-checked signed in. Main is 00252. Waiting on Kamal: test 00262, say release. Known gaps: flight-only round trip priced as two one-ways; no chat progress lines for hotels-only; one stop at a time can take another airport.
+
 - **2026-12-07: rev 00260 on `next` (no traffic, ITINERA_TRIP_MODEL=true)**: NOAIR-4 (own airport always searched first, Toulon TLN / Zaragoza ZAZ; no distance rule, the AI owns alternatives; wrongly filed places re-learned; the chat knows the bigger airports and ride times) on top of 00259. Main is 00252. Waiting on Kamal: test 00260, say release. Next: trip model P4+P5, plus removing the last distance thresholds (named airport, resort gateway, hotel area 30 km).
 
 - **2026-12-06: rev 00259 on `next` (no traffic, ITINERA_TRIP_MODEL=true)**: NOAIR-3 (search the place's own airport first and say so; a timeout is a failed search with Try again, not "no flights"; alternatives are big airports checked against cached fares; an airport the traveler names is searched; city under each airport on flight cards) on top of trip model P1–P3, NOAIR-2, codeshare, Home chips. Main is 00252. Waiting on Kamal: test 00259, say release. Then P4 (delete the old paths). The frameworks workstream runs in its own session.

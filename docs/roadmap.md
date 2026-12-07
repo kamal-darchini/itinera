@@ -1,9 +1,9 @@
 # Itinera roadmap
 
 ## Now (updated 2026-12-07): this list wins over everything below
-1. **NOAIR-4 (building):** a place's own airport is always searched first (Toulon, Zaragoza); the AI owns which alternative airports fit, with no distance rule in code; the chat answers "which is closer?".
+1. ~~**NOAIR-4**~~ done (rev 00260). a place's own airport is always searched first (Toulon, Zaragoza); the AI owns which alternative airports fit, with no distance rule in code; the chat answers "which is closer?".
 2. **Release to the main URL** after Kamal tests: codeshare twins, Home chips, no-airport places, NOAIR-2/3/4, the trip pipeline switched on (rev 00259 + NOAIR-4).
-3. **Trip model P4 + P5:** delete the old 1-city/2-city paths; open flight-only, stay-only, one-way, open-jaw and up to 4 stays; chat edits by block ("add a stop in Seville", "drop Porto"); the airport question per city on multi-stop trips.
+3. ~~**Trip model P4 + P5**~~ built (rev 00262, on `next`): delete the old 1-city/2-city paths; open flight-only, stay-only, one-way, open-jaw and up to 4 stays; chat edits by block ("add a stop in Seville", "drop Porto"); the airport question per city on multi-stop trips.
 4. **UX review after the release** (#98), 0 paid searches.
 
 Done 2026-12-06: codeshare twins as one card, Home chips from the AI, places with no airport (NOAIR-1), trip model P1–P3.

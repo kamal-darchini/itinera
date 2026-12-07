@@ -57,7 +57,7 @@ async function parity(name: string, brief: any, d: any = data, routes: Routes = 
   assert.deepEqual(neu.calls, old.calls, `${name}: the same provider calls, in the same order`);
   assert.deepEqual(neu.steps, old.steps, `${name}: the same stored steps`);
   // The memory line's heap numbers and the stories call's wall-clock ms are the machine's, not the search's.
-  const drop = (l: string[]) => l.filter((x) => !/trip pipeline:|^\[trip\]/.test(x)).map((x) => x.replace(/(peak_heap_mb|heap_mb|rss_mb)=\d+/g, '$1=n').replace(/^(\[stories\] \d+ new )\d+ ms/, '$1n ms'));
+  const drop = (l: string[]) => l.filter((x) => !/trip pipeline:|^\[trip\]/.test(x)).map((x) => x.replace(/(peak_heap_mb|heap_mb|heap_limit_mb|rss_mb)=\d+/g, '$1=n').replace(/^(\[stories\] \d+ new )\d+ ms/, '$1n ms'));
   assert.deepEqual(drop(neu.lines), drop(old.lines), `${name}: the same log lines (plus the pipeline's own)`);
   assert.equal(neu.lines.filter((x) => units.test(x)).length, 1, `${name}: searched on the pipeline`);
   assert.equal(old.lines.some((x) => /trip pipeline/.test(x)), false, `${name}: flag off, nothing new`);

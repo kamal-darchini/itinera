@@ -115,7 +115,8 @@ async function resumeRun(runId, t) {
  */
 export function takeLearned(data, learned) {
   if (!learned || !data || !data.places) return;
-  for (const [k, c] of Object.entries(learned.cities || {})) if (!data.places.cities[k]) data.places.cities[k] = c;
+  // A learned place the server looked up again (NOAIR-4: its airports) replaces the page's older copy.
+  for (const [k, c] of Object.entries(learned.cities || {})) if (!data.places.cities[k] || data.places.cities[k].learned) data.places.cities[k] = c;
   for (const [code, a] of Object.entries(learned.airports || {})) if (data.airports && !data.airports[code]) data.airports[code] = a;
   // North-star #9: the official entry page for a new country, looked up with the city.
   for (const [cc, e] of Object.entries(learned.entry || {})) { const kept = (data.places.entry_sources ||= {}); if (!kept[cc]) kept[cc] = e; }

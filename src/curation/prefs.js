@@ -152,10 +152,12 @@ export function placeGateway(raw, places, key) {
   const alt = city && raw && Array.isArray(city.alt_airports) && city.alt_airports.some((o) => o && o.airport === raw.airport);
   // NOAIR-3 (Kamal: "traveler may suggest another airport"): an airport they named themselves (named), within reach.
   const named = Boolean(raw && raw.named === true);
-  if (!raw || !city || !(city.no_airport || alt || named) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
+  // After "no flights": an airport the server offered (its own list, which the page may not hold yet).
+  const offered = Boolean(raw && raw.offered === true);
+  if (!raw || !city || !(city.no_airport || alt || named || offered) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
   // NOAIR-4 / 2026-12-07: no distance rule on any airport (the AI's offer or the traveler's own pick); types only.
   const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
-  return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}) } : null;
+  return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}), ...(offered ? { offered: true } : {}) } : null;
 }
 
 /** HOTEL-1: the stay area in words, as the page shows its interpretation ("Suburbs of Barcelona · 4–15 km from the centre"). */

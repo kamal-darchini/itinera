@@ -32,8 +32,9 @@ function originCode(brief: any, places: any): string {
 
 /**
  * The other airports, fact-checked: each with the count of cached fares from the origin for the trip's months
- * (fares: n, or -1 when it couldn't be checked). Ordered by that count (the AI's order breaks ties); with evidence for
- * one, the ones with none are dropped. Never throws; at most AIRPORT_CHECK_MAX free calls.
+ * (fares: n, or -1 when it couldn't be checked). Ordered by that count (the AI's order breaks ties). The check only
+ * orders: it never hides an airport (Kamal, 2026-12-07: no hard rules; a cache with 0 fares is no proof of no flights,
+ * live: Zaragoza's BCN and MAD both showed 0 and the traveler was never asked). Never throws; at most AIRPORT_CHECK_MAX free calls.
  */
 export async function rankAirports(options: any[], brief: any, deps: AirportCheckDeps): Promise<{ options: any[]; checked: boolean; line: string }> {
   const list = (Array.isArray(options) ? options : []).slice(0, AIRPORT_CHECK_MAX);
@@ -50,9 +51,7 @@ export async function rankAirports(options: any[], brief: any, deps: AirportChec
   }));
   const line = list.map((o, i) => `${o.airport}=${counts[i] < 0 ? '?' : counts[i]}`).join(' ');
   if (counts.every((n) => n < 0)) return { options: list, checked: false, line: `${line} (unchecked)` };
-  const best = Math.max(...counts);
   const ranked = list.map((o, i) => ({ o: { ...o, fares: counts[i] }, n: counts[i], i }))
-    .filter((x) => best <= 0 || x.n > 0) // evidence for one: the ones with none (or unknown) go
     .sort((a, b) => b.n - a.n || a.i - b.i)
     .map((x) => x.o);
   return { options: ranked, checked: true, line };

@@ -11,8 +11,8 @@ import { chooseSources } from '../../lib/providers/index.ts';
 import { runTool } from '../../lib/ask/tools.ts';
 import { rankAirports } from '../../lib/no-flights.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
-import { parseTrip, setBriefField } from '../../src/intake/parse.js';
-import { altAirportsOf, flightSearchFailedText, noFlightsQuestion } from '../../src/curation/airport.js';
+import { parseTrip, setBriefField, answerAiQuestion } from '../../src/intake/parse.js';
+import { altAirportsOf, flightSearchFailedText, noFlightsQuestion, noFlightsOf } from '../../src/curation/airport.js';
 import { searchChatLines } from '../../src/curation/present.js';
 import { flightCard } from '../../src/curation/mix.js';
 import { normalizeFlight } from '../../src/curation/normalize.js';
@@ -36,6 +36,7 @@ const withToulon = () => {
   d.airports.AVN = { city: 'Avignon', country: 'FR', tz: 'Europe/Paris', lat: 43.9073, lng: 4.9018 }; // a small airport within reach
   return d;
 };
+const TOULON_NCE = { airport: 'NCE', city: 'Nice', country: 'FR', tz: 'Europe/Paris', lat: 43.6584, lng: 7.2159, minutes: 90, mode: 'car' };
 const trip = (d: any) => parseTrip('Seattle to Toulon, May 13 to 22 2027, 2 adults', d.places, DAY);
 /** A cached-fare source answering per destination: a count of fares, or a thrown error. */
 const nearbyStub = (counts: Record<string, number | 'error'>) => ({
@@ -62,7 +63,7 @@ test('the lookup asks for the nearest airports with substantial scheduled servic
   assert.equal(trip(withToulon()).questions.some((q: any) => String(q.ai || '').startsWith('airport')), false);
 });
 
-test('fact check: cached fares from the origin order the other airports; one with none is dropped when another has some; unchecked keeps the AI order', async () => {
+test('fact check: cached fares from the origin order the other airports, never hide one (0 fares everywhere too); unchecked keeps the AI order', async () => {
   const d = withToulon();
   const b = trip(d);
   const opts = altAirportsOf(b, d.places, d.airports, []);
@@ -71,7 +72,10 @@ test('fact check: cached fares from the origin order the other airports; one wit
   const deps = (nearby: any) => ({ nearby, budget: budgetFor(settings).budget, fetch: fakeFetch([]).fn as any, now: NOW, data: d });
   const s1 = nearbyStub({ NCE: 0, MRS: 7 });
   const r1 = await rankAirports(opts, b, deps(s1));
-  assert.deepEqual(r1.options.map((o: any) => [o.airport, o.fares]), [['MRS', 7]], 'Nice shows no fares: dropped; Marseille first');
+  assert.deepEqual(r1.options.map((o: any) => [o.airport, o.fares]), [['MRS', 7], ['NCE', 0]], 'Marseille first; Nice (no cached fares) still offered: the check only orders');
+  // Live (Zaragoza, rev 00260): every airport at 0 cached fares: all still offered, in the AI's order.
+  const r0 = await rankAirports(opts, b, deps(nearbyStub({ NCE: 0, MRS: 0 })));
+  assert.deepEqual([r0.checked, r0.options.map((o: any) => [o.airport, o.fares])], [true, [['NCE', 0], ['MRS', 0]]]);
   assert.deepEqual(s1.calls, ['SEA-NCE-2027-05', 'SEA-MRS-2027-05'], 'one free call per airport, from the traveler\'s origin');
   const r2 = await rankAirports(opts, b, deps(nearbyStub({ NCE: 12, MRS: 30 })));
   assert.deepEqual(r2.options.map((o: any) => o.airport), ['MRS', 'NCE'], 'ordered by the cached fares');
@@ -83,9 +87,49 @@ test('fact check: cached fares from the origin order the other airports; one wit
   let nb: any = setBriefField(b, 'no_flights', ['TLN'], d.places);
   nb = setBriefField(nb, 'airport_offer', ['MRS'], d.places);
   const q: any = noFlightsQuestion(nb, d.places, d.airports);
+  assert.deepEqual(noFlightsOf(nb, d.places, d.airports)!.options.map((o: any) => o.airport), ['MRS', 'NCE'], 'the order only');
+  // The page's copy of a learned place may not hold its airports (live: Zaragoza): the server's options ask anyway.
+  const stale: any = structuredClone(d.places);
+  delete stale.cities.toulon.alt_airports;
+  const sb = setBriefField(setBriefField(nb, 'airport_options', [{ ...TOULON_NCE, fares: 0 }], stale), 'airport_offer', ['NCE'], stale);
+  const sq: any = noFlightsQuestion(sb, stale, d.airports);
+  assert.match(sq.text, /Nice \(NCE\) is the nearest big airport/);
+  const picked = answerAiQuestion(sb, sb.questions.find((x: any) => x.id === sq.id), 0, stale);
+  assert.equal(picked.gateway.airport, 'NCE', 'Yes flies to Nice although the page\'s place doesn\'t list it');
+  assert.deepEqual(validateBrief(sb, d.places, DAY).airport_options.map((o: any) => o.airport), ['NCE'], 'validate keeps the options (types only)');
   assert.equal(q.text, 'I searched flights to Toulon (TLN) for May 13 – 22 and found none. Marseille (MRS) is the nearest big airport, about 1h by car. Search flights to Marseille?');
   assert.deepEqual(validateBrief({ ...nb, airport_offer: ['MRS', 'bad', 7] }, d.places, DAY).airport_offer, ['MRS']);
   assert.equal(setBriefField(nb, 'dates', { start: '2027-06-01', end: '2027-06-08' }, d.places).airport_offer, undefined, 'new dates: checked again');
+});
+
+// Live (Zaragoza, rev 00260): no flights to the place's airport, and the cached-fare check finds 0 fares for every other
+// airport: the result still offers them all (in the AI's order) and the log says so. The trip pipeline (one path).
+test('search: 0 flights to the trip\'s airport and 0 cached fares to each other airport → every other airport still offered', async () => {
+  const d: any = { ...data, ...structuredClone({ places: data.places, airports: data.airports }) };
+  const OTH = { airport: 'OPO', city: 'Porto', country: 'PT', tz: 'Europe/Lisbon', lat: 41.2481, lng: -8.6814, minutes: 180, mode: 'train' };
+  d.places.cities.lisbon.alt_airports = [XLS, OTH];
+  for (const o of [XLS, OTH]) d.airports[o.airport] = d.airports[o.airport] || { city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng };
+  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_TRIP_MODEL: 'true' });
+  const { budget, store } = budgetFor(settings);
+  const SEA_LIS = recorded('ignav-sea-lis.json');
+  const TP = 'https://api.travelpayouts.com/aviasales/v3/prices_for_dates';
+  const f = fakeFetch([
+    { match: (u: string) => u === RT, respond: () => ({ body: { ...SEA_LIS, itineraries: [] } }) },
+    { match: (u: string) => u.startsWith(TP), respond: () => ({ body: { success: true, currency: 'usd', data: [] } }) },
+    ...providerRoutes().filter((r) => !r.match(RT, {}) && !r.match(`${TP}?x`, {})),
+  ]);
+  let t = NOW;
+  const events: any[] = [];
+  const logs: string[] = [];
+  const was = console.log;
+  console.log = (...a: any[]) => { logs.push(a.join(' ')); };
+  try {
+    await runSearch(await lisbonBrief(), {}, { settings, budget, store, sources: chooseSources(settings, { ITINERA_LITEAPI_BOOKING_URL: 'https://stays.example/h/{hotelId}' } as any), fetch: f.fn as any, data: d, now: () => t++, newId: () => 'run-zero' } as any, (e) => events.push(e));
+  } finally { console.log = was; }
+  const result = events.find((e) => e.type === 'result')?.result;
+  assert.equal(result.plans.length, 0);
+  assert.deepEqual(result.no_flights.options.map((o: any) => o.airport), ['XLS', 'OPO'], 'both offered, the AI order');
+  assert.ok(logs.some((l) => /no usable flights: tried=LIS offered=XLS,OPO .*check=XLS=0 OPO=0/.test(l)), logs.filter((l) => /no usable|check/.test(l)).join(' | '));
 });
 
 // ---- The search: a timeout is not "no flights" (both paths: today's and the trip model's) -------------------------------

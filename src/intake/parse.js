@@ -857,6 +857,20 @@ export function finishBrief(brief, places) {
 }
 
 /** At most 3 questions, in the order where, when, who (design §4.2). */
+/** Airport options as sent by the server (types only): { airport, city, country, tz, lat, lng, minutes, mode }, ≤ 3. */
+export function airportOptions(value) {
+  const ok = [];
+  for (const o of Array.isArray(value) ? value : []) {
+    if (!o || typeof o !== 'object' || typeof o.airport !== 'string' || !/^[A-Z]{3}$/.test(o.airport) || ok.some((x) => x.airport === o.airport)) continue;
+    const city = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!city || /[<>{}]/.test(city) || !Number.isFinite(o.lat) || !Number.isFinite(o.lng) || Math.abs(o.lat) > 90 || Math.abs(o.lng) > 180) continue;
+    ok.push({ airport: o.airport, city, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : '', tz: typeof o.tz === 'string' ? o.tz.slice(0, 40) : '',
+      lat: o.lat, lng: o.lng, minutes: Number.isInteger(o.minutes) && o.minutes > 0 ? o.minutes : 0, mode: ['train', 'bus', 'car', 'ferry'].includes(o.mode) ? o.mode : '' });
+    if (ok.length >= 3) break;
+  }
+  return ok;
+}
+
 export function briefQuestions(brief, places) {
   const q = [];
   if (!brief.origin.value) q.push({ id: 'origin', text: 'Where are you flying from?', kind: 'city' });
@@ -1167,6 +1181,11 @@ export function setBriefField(brief, field, value, places) {
     // NOAIR-3: the other airports the server's fact check kept (cached fares from the origin), in its order.
     const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
     if (codes.length) b.airport_offer = [...new Set(codes)].slice(0, 3); else delete b.airport_offer;
+  } else if (field === 'airport_options') {
+    // The server's own options after "no flights" (its no_flights.options), kept so the question never depends on the
+    // page's copy of the place. Types only (an IATA code, a city, a point); at most 3.
+    const ok = airportOptions(value);
+    if (ok.length) b.airport_options = ok; else delete b.airport_options;
   } else if (field === 'airport_nf_other') {
     // NOAIR-2: "Another airport": the second step names the AI's others (or the traveler types one).
     b.airport_nf_other = true;
@@ -1199,7 +1218,7 @@ export function setBriefField(brief, field, value, places) {
     b.extra_destinations = [];
     // RESORT-1: the kind of stay guessed from the old place goes with it (the traveler's own words stay).
     // RESORT-2: the same place picked again, or the town of its stay region (the chat's "just Nassau"), keeps the decision made for it.
-    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; }
+    if (!samePlace) { delete b.gateway; delete b.stay_ask; delete b.airport_other; delete b.no_flights; delete b.airport_offer; delete b.airport_options; delete b.airport_nf_other; }
     if (!samePlace && b.toggles.stay_style && b.toggles.stay_style.lean) delete b.toggles.stay_style;
     if (!samePlace && b.prefs && b.prefs.area && b.prefs.area.spread) { delete b.prefs.area; b.anchor = { value: null, mark: 'default', said: null }; }
     // RESORT-2: just the place of a 2-place trip their resort wish was about (said in words): the wish applies there.
@@ -1211,7 +1230,7 @@ export function setBriefField(brief, field, value, places) {
   } else if (field === 'dates') {
     // R60 (AC115): a pick keeps the stated window, so the date panel reopens in Weeks mode.
     b.dates = { start: value.start, end: value.end, nights: dayDiff(value.start, value.end), mark: 'set', ...(b.dates && b.dates.window ? { window: b.dates.window } : {}) };
-    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_offer; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
+    if (!b.dates.start || !brief.dates || brief.dates.start !== b.dates.start || brief.dates.end !== b.dates.end) { delete b.no_flights; delete b.airport_offer; delete b.airport_options; delete b.airport_nf_other; } // NOAIR-2: "on these dates"
   } else if (field === 'travelers') {
     b.travelers = { adults: value.adults, children: value.children || [], mark: 'set', ages_missing: (value.children || []).some((a) => a === null) }; // null = age still to ask (AQ1)
   } else if (field === 'budget') b.budget = { amount: value || null, mark: 'set' };

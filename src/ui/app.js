@@ -6531,7 +6531,9 @@ function opLoadDraft() {
 const OP_DISCUSS = "Let's discuss it in chat";
 function opQuestionWidget(box) {
   const q = OP.asking;
-  if (!box || !q || S.result || !S.brief) { if (box) box.remove(); return; }
+  // NOAIR-2: the airport question after a search with no flights is asked over that (plan-less) result: its buttons show.
+  const overResult = S.result && !(S.result.no_flights && !S.result.plans.length && String(q && q.ai || '').startsWith('airport_nf'));
+  if (!box || !q || overResult || !S.brief) { if (box) box.remove(); return; }
   const b = S.brief;
   const i = b.questions.indexOf(b.questions.find((x) => x.id === q.id && x.text === q.text));
   if (i < 0) { box.remove(); return; }
@@ -7152,7 +7154,9 @@ function opNoFlightsAsk() {
   const nf = S.result && S.result.no_flights;
   if (!nf || !Array.isArray(nf.tried) || !nf.options || !nf.options.length || !S.brief) return false;
   S.brief = setBriefField(S.brief, 'no_flights', nf.tried.map((t) => t.airport), DATA.places);
-  // NOAIR-3: the server's fact-checked order (cached fares from the origin); unchecked, the AI's order stands.
+  // The server's own options (the page's copy of a learned place may not have them yet, live: Zaragoza), and
+  // NOAIR-3: its fact-checked order (cached fares from the origin; it only orders); unchecked, the AI's order stands.
+  S.brief = setBriefField(S.brief, 'airport_options', nf.options, DATA.places);
   if (nf.checked) S.brief = setBriefField(S.brief, 'airport_offer', nf.options.map((o) => o.airport), DATA.places);
   const q = opOpenQuestions(S.brief).find((x) => String(x.ai || '').startsWith('airport_nf'));
   if (!q) return false;

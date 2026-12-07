@@ -1,7 +1,7 @@
 // A brief sent back by the browser is untrusted: check every field the search
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
-import { finishBrief, CABINS, defaultHotelClass, isMultiCity } from '../src/intake/parse.js';
+import { finishBrief, CABINS, defaultHotelClass, isMultiCity, airportOptions } from '../src/intake/parse.js';
 import { sanitizePrefs, gatewayOf } from '../src/curation/prefs.js';
 import { checkStyle } from '../src/curation/style.js';
 
@@ -75,6 +75,9 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   // NOAIR-3: the other airports the server's fact check kept, in its order (IATA codes only).
   const offer = Array.isArray(b.airport_offer) ? [...new Set(b.airport_offer.filter((c: any) => typeof c === 'string' && /^[A-Z]{3}$/.test(c)))].slice(0, 3) : [];
   if (offer.length) b.airport_offer = offer; else delete b.airport_offer;
+  // The server's own options after "no flights" (types only), so the question never depends on the page's places.
+  const sent = airportOptions(b.airport_options);
+  if (sent.length) b.airport_options = sent; else delete b.airport_options;
   b.extra_destinations = [];
   b.notes = Array.isArray(b.notes) ? b.notes.filter((n: any) => typeof n === 'string').slice(0, 5) : [];
   b.text = typeof b.text === 'string' ? b.text.slice(0, 1000) : '';

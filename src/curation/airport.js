@@ -176,13 +176,17 @@ export function altAirportsOf(brief, places, airports = null, tried = []) {
   const own = ap ? [{ airport: city.airport, city: ap.city || city.name, country: ap.country || city.country, tz: ap.tz, lat: ap.lat, lng: ap.lng, minutes: 0, mode: '' }] : [];
   const all = [...own, ...(city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(Array.isArray(city.alt_airports) ? city.alt_airports : [])];
   const skip = new Set([now.airport, ...tried]);
-  const left = all.filter((o, i) => o && !skip.has(o.airport) && all.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
-  // NOAIR-3: the server's fact check (cached fares from the traveler's origin) ordered them and dropped the ones with no
-  // sign of service (brief.airport_offer, codes); unchecked, the AI's order stands.
+  // The server's own options after a search (brief.airport_options): the page may hold an older copy of a learned place
+  // without them (live, Zaragoza: the server offered BCN and MAD, the page knew none and never asked).
+  const sent = brief && Array.isArray(brief.airport_options) ? brief.airport_options : [];
+  const pool = [...all, ...sent];
+  const left = pool.filter((o, i) => o && !skip.has(o.airport) && pool.findIndex((x) => x && x.airport === o.airport) === i).map(fmtOpt);
+  // NOAIR-3: the server's fact check (cached fares from the traveler's origin) ordered them (brief.airport_offer, codes).
+  // It only orders: an airport it found no cached fare for is still offered, after the others.
   const offer = brief && Array.isArray(brief.airport_offer) ? brief.airport_offer : [];
   if (!offer.length) return left;
-  const kept = offer.map((c) => left.find((o) => o.airport === c)).filter(Boolean);
-  return kept.length ? kept : left;
+  const rank = (o) => { const i = offer.indexOf(o.airport); return i < 0 ? offer.length : i; };
+  return left.map((o, i) => ({ o, i })).sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i).map((x) => x.o);
 }
 
 /** The airports a trip that found no flights may fly to (its question's options), or null. */
@@ -225,7 +229,7 @@ export function noFlightsQuestion(brief, places, airports = null) {
   const n = p.tried.length;
   const done = brief.ai_answered || [];
   const [first, ...others] = p.options;
-  const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key }]] } });
+  const pick = (o, text) => ({ label: text, value: { set: [['flight_airport', { ...o, for: p.key, offered: true }]] } });
   if (!brief.airport_nf_other && !done.includes(`airport_nf${n}`)) {
     const g = groundText(first);
     // NOAIR-3 (Kamal: "search the flight first, if no flight found, then ask"): the question says the search happened.

@@ -115,8 +115,9 @@ export const GATEWAY_MAX_KM = 150;
  * The gateway airport as the AI named it, checked by code: an IATA code, a country, a real time zone, a point within
  * reach of the stay region's main area. It drives the flights only. null when anything fails (the place's own airport).
  */
-/** @returns {any} */
-export function checkGateway(raw, areas) {
+/** NOAIR-4: anyDistance = an airport the AI itself offered for the place (its distance is the AI's call, no km rule).
+ * @returns {any} */
+export function checkGateway(raw, areas, anyDistance = false) {
   const main = Array.isArray(areas) ? areas[0] : areas;
   if (!raw || typeof raw !== 'object' || !main || !Number.isFinite(main.lat) || !Number.isFinite(main.lng)) return null;
   const { airport, country, tz, lat, lng } = raw;
@@ -125,7 +126,7 @@ export function checkGateway(raw, areas) {
   if (!city || city.length > 60 || /[<>{}]/.test(city) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   if (typeof tz !== 'string' || !/^[A-Za-z_]+\/[A-Za-z_/-]+$/.test(tz)) return null;
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { return null; }
-  if (kmApart(lat, lng, main.lat, main.lng) > GATEWAY_MAX_KM) return null;
+  if (!anyDistance && kmApart(lat, lng, main.lat, main.lng) > GATEWAY_MAX_KM) return null;
   const g = groundOf(raw); // NOAIR-2: an airport picked after "no flights" keeps the AI's ground estimate
   return { airport, city, country, tz, lat: Math.round(lat * 1e4) / 1e4, lng: Math.round(lng * 1e4) / 1e4, ...(g.minutes ? g : {}) };
 }
@@ -141,9 +142,9 @@ export function gatewayOf(brief, places = null) {
   return placeGateway(brief.gateway, places, brief.destination && brief.destination.value);
 }
 
-/** NOAIR-1: how the AI says the place is reached from that airport: minutes (5 min to 10 h) and a way, or nothing. */
+/** NOAIR-1/4: how the AI says the place is reached from that airport: whole positive minutes and a way, or nothing. */
 export function groundOf(raw) {
-  const m = raw && Number.isInteger(raw.minutes) && raw.minutes >= 5 && raw.minutes <= 600 ? raw.minutes : 0;
+  const m = raw && Number.isInteger(raw.minutes) && raw.minutes > 0 ? raw.minutes : 0;
   return { minutes: m, mode: m && raw && ['train', 'bus', 'car', 'ferry'].includes(raw.mode) ? raw.mode : '' };
 }
 /**
@@ -159,7 +160,9 @@ export function placeGateway(raw, places, key) {
   // NOAIR-3 (Kamal: "traveler may suggest another airport"): an airport they named themselves (named), within reach.
   const named = Boolean(raw && raw.named === true);
   if (!raw || !city || !(city.no_airport || alt || named) || raw.for !== key || !Number.isFinite(city.anchor_lat)) return null;
-  const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }]);
+  // NOAIR-4 (Kamal: "drop the 150 km condition"): one of the place's own AI-offered airports passes at any distance.
+  const offered = [...(city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(Array.isArray(city.alt_airports) ? city.alt_airports : [])].some((o) => o && o.airport === raw.airport);
+  const g = checkGateway(raw, [{ lat: city.anchor_lat, lng: city.anchor_lng }], offered);
   return g ? { ...g, ...groundOf(raw), for: key, ...(named ? { named: true } : {}) } : null;
 }
 

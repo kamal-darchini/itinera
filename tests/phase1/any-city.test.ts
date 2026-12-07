@@ -56,7 +56,7 @@ test('checkCity refuses what it cannot vouch for', () => {
   assert.equal(bad({ airport: 'ISTA' }), 'bad_airport');
   assert.equal(bad({ airport_tz: 'Mars/Olympus' }), 'bad_tz');
   assert.equal(bad({ country: 'Turkey' }), 'bad_country');
-  assert.equal(bad({ airport_lat: 39.9, airport_lng: 32.85 }), 'airport_too_far'); // Ankara
+  assert.equal(bad({ airport_lat: 39.9, airport_lng: 32.85 }), undefined); // NOAIR-4: no distance rule on airports (the AI judges)
   assert.equal(bad({ center_lat: 0, center_lng: 0 }), 'bad_coords');
   assert.equal((checkCity(null, 'x') as any).error, 'invalid_output');
 });

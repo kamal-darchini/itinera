@@ -125,6 +125,7 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
     // NOAIR-1: a place with no airport of its own: flights to the chosen (or the AI's closest) airport, hotels in the place.
     ...noAirportFacts(b, places),
     ...noFlightsFacts(b, places),
+    ...biggerAirportsFacts(b, places),
     // GUARD-1: other places read from their words, and a trip outside the hard limits, as facts the model explains.
     other_places: Array.isArray(b.extra_destinations) && b.extra_destinations.length ? b.extra_destinations.slice(0, 4).map((x: any) => str(x, 40)) : null,
     cant_plan_yet: typeof b.unsupported === 'string' && b.unsupported ? str(b.unsupported, 20) : null,
@@ -196,6 +197,23 @@ function noAirportFacts(b: any, places: any): Record<string, any> {
     place_has_no_airport: true, hotels_searched_in: txt(p.city.name, 60), flights_go_to: (chosen || p.options[0]).airport, airport_chosen_by_traveler: Boolean(chosen),
     // The ride is the AI's estimate (say so); its minutes are here as a number, so the facts check vouches for them.
     airports_offered: p.options.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
+  };
+}
+
+/**
+ * NOAIR-4: a place with its own (small) airport, before any failed search: its airport, searched first, and the bigger
+ * airports nearby with the AI's ground times, so "which is closer to Zaragoza?" is answered from the stored facts.
+ */
+function biggerAirportsFacts(b: any, places: any): Record<string, any> {
+  if (!b || !b.destination || (Array.isArray(b.cities) && b.cities.length > 1) || placeAirportsOf(b, places) || noFlightsOf(b, places) || gatewayOf(b, places)) return {};
+  if (Array.isArray(b.no_flights) && b.no_flights.length) return {};
+  const city = places && places.cities ? places.cities[b.destination.value] : null;
+  const alts = city && !city.no_airport && Array.isArray(city.alt_airports) ? city.alt_airports : [];
+  if (!alts.length) return {};
+  const txt = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>]/g, ' ').slice(0, max) : '');
+  return {
+    own_airport_searched_first: txt(city.airport, 3),
+    bigger_airports_nearby: alts.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
   };
 }
 

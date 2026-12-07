@@ -52,10 +52,10 @@ export async function saveSnapshot(store: Store, runId: string, result: unknown,
  *   200 { id, status:'done', checked_at, sample, relaxations, text, brief, result, price_change }
  *   404 { reason:'missing' }            no such run
  *   409 { reason:'unfinished'|'failed'|'not_kept', status }   a run with nothing to reopen
- * Trip model P1 (decision 122): with `tripModel`, the 200 body also carries `trip`, the kept brief as segments
- * (toTrip(oldBrief), so every old trip opens: 1-city, 2-city, resort, no-airport). Nothing reads it yet.
+ * Trip model (decision 122): the 200 body also carries `trip`, the kept brief as segments (toTrip(oldBrief), so every
+ * old trip opens: 1-city, 2-city, resort, no-airport, and the new shapes).
  */
-export async function readTrip(store: Store, id: string, opts: { tripModel?: boolean; places?: any } = {}): Promise<{ status: number; body: any }> {
+export async function readTrip(store: Store, id: string, opts: { places?: any } = {}): Promise<{ status: number; body: any }> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return { status: 404, body: { reason: 'missing', message: 'No such trip.' } };
   const run = await store.getRun(id);
   if (!run) return { status: 404, body: { reason: 'missing', message: 'No such trip.' } };
@@ -75,6 +75,6 @@ export async function readTrip(store: Store, id: string, opts: { tripModel?: boo
       ...(run.version_of ? { version_of: run.version_of } : {}),
       // G2 (review 5): a sample's stored note on how its sentence was read (data in the sample file, never made up here).
       ...((run as any).read_note ? { read_note: String((run as any).read_note) } : {}), ...(run.lazy_layout ? { lazy_layout: true } : {}),
-      ...(opts.tripModel && run.brief ? { trip: tripOf(run.brief, opts.places || null).trip } : {}) },
+      ...(run.brief ? { trip: tripOf(run.brief, opts.places || null).trip } : {}) },
   };
 }

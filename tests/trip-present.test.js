@@ -1,8 +1,7 @@
-// Trip model P3 (decision 122, docs/specs/trip-model.md §4 step 5): one plan presenter for any trip (src/ui/app.js
-// renderTripPlan, behind ITINERA_TRIP_MODEL), drawn from the plan's segment blocks (src/trip/blocks.js).
-// Snapshot parity: every plan of the sample trips is drawn twice through route() in tests/fake-dom.js, flag off (today's
-// renderPlan / renderMultiPlan) and flag on (the one presenter), and the pages must be the same markup (whitespace runs
-// from the templates' indentation aside: they render the same), on the classic page and on the one page.
+// Trip model (decision 122, docs/specs/trip-model.md §4 step 5): one plan presenter for any trip (src/ui/app.js
+// renderTripPlan), drawn from the plan's segment blocks (src/trip/blocks.js). Snapshot regression: every plan of the
+// sample trips must be the markup the old renderPlan / renderMultiPlan drew (recorded once with the old code,
+// tests/golden.js; whitespace runs aside), on the classic page and on the one page.
 // Fixtures only: no calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +14,7 @@ import { searchSampleOneWay, sampleCityStays } from '../src/search/sample-adapte
 import { swapPart } from '../src/curation/pick.js';
 import { planBlocks, blockIds } from '../src/trip/blocks.js';
 import { installFakeDom } from './fake-dom.js';
+import { golden } from './golden.js';
 import { config, places, airports, offers, NOW, TODAY, runSample, LISBON_TEXT, LISBON_DATES, OSAKA_TEXT } from './helpers.js';
 
 const DATA = { config, places, airports, offers };
@@ -37,7 +37,7 @@ const oneCity = (text = LISBON_TEXT, dates = LISBON_DATES) => ({ ...runSample(te
 function classic(trip, key, on, extra = {}) {
   const dom = installFakeDom(CLASSIC);
   try {
-    return routeTestHtml({ data: DATA, backend: localBackend(DATA), tripModel: on }, `#/trip/${RUN}/plan/${key}`, { brief: trip.brief, result: trip.result, runId: RUN, now: NOW, text: trip.text, sample: true, ...extra });
+    return routeTestHtml({ data: DATA, backend: localBackend(DATA) }, `#/trip/${RUN}/plan/${key}`, { brief: trip.brief, result: trip.result, runId: RUN, now: NOW, text: trip.text, sample: true, ...extra });
   } finally { dom.restore(); }
 }
 /** The plan as the one page shows it (its sections, harvested from the plan page), flag on or off. */
@@ -46,18 +46,17 @@ function onePage(trip, key, on) {
   askReset();
   localStorage.setItem('itinera.theme', 'classic');
   try {
-    onePageTestStart({ data: DATA, backend: localBackend(DATA), onePage: true, tripModel: on }, `#/trip/${RUN}/plan/${key}`, { brief: trip.brief, result: trip.result, runId: RUN, now: NOW, text: trip.text, sample: true, checkedAt: new Date(NOW).toISOString() });
+    onePageTestStart({ data: DATA, backend: localBackend(DATA), onePage: true }, `#/trip/${RUN}/plan/${key}`, { brief: trip.brief, result: trip.result, runId: RUN, now: NOW, text: trip.text, sample: true, checkedAt: new Date(NOW).toISOString() });
     return document.getElementById('op').innerHTML;
   } finally { dom.restore(); }
 }
 const flat = (html) => html.replace(/\s+/g, ' ');
 
-function same(trip, name, extra = {}) {
+async function same(trip, name, extra = {}) {
   assert.ok(trip.result.plans.length >= 2, `${name}: more than one plan to compare`);
   for (const p of trip.result.plans) {
+    const off = await golden(`present ${name} ${p.key}`, () => classic(trip, p.key, false, extra));
     const before = tripPresentCount();
-    const off = classic(trip, p.key, false, extra);
-    assert.equal(tripPresentCount(), before, `${name} ${p.key}: flag off never draws the new presenter`);
     const on = classic(trip, p.key, true, extra);
     assert.equal(tripPresentCount(), before + 1, `${name} ${p.key}: flag on draws it`);
     assert.ok(off.includes('class="planview') && !/planerr|undefined|\[object/.test(off), `${name} ${p.key}: a whole plan page`);
@@ -81,34 +80,33 @@ test('blocks: 1 city is one round-trip fare and one stay; 2 cities are the legs 
   assert.equal(planBlocks(null, one.brief, places), null);
 });
 
-test('one presenter, 1 city (N = 1): every plan looks exactly as today; a swapped stay too', () => {
+test('one presenter, 1 city (N = 1): every plan looks exactly as today; a swapped stay too', async () => {
   const one = oneCity();
-  same(one, 'Lisbon');
-  same(oneCity(OSAKA_TEXT, { start: '2027-04-03', end: '2027-04-10' }), 'Osaka (2 adults, 2 children, nonstop only)');
+  await same(one, 'Lisbon');
+  await same(oneCity(OSAKA_TEXT, { start: '2027-04-03', end: '2027-04-10' }), 'Osaka (2 adults, 2 children, nonstop only)');
   const p = one.result.plans[0];
   const other = one.result.stays.find((s) => s.id !== p.stay.id);
   const swapped = { cheapest: swapPart(p, 'stay', other, one.brief, p.total, one.result.staysFor) };
-  const off = classic(one, 'cheapest', false, { swaps: swapped });
+  const off = await golden('present Lisbon swapped', () => classic(one, 'cheapest', false, { swaps: swapped }));
   assert.match(off, /Your plan/);
   assert.equal(flat(classic(one, 'cheapest', true, { swaps: swapped })), flat(off), 'a swapped stay: "Your plan" and its change note');
   // The AI layout (decision #59): its checked why line and its order of the sections.
   const laid = { ...one, result: { ...one.result, layout: { why_lines: { cheapest: 'Close to the river and the lowest total.' }, plan_page: ['why', 'stays', 'flight_timeline', 'breakdown'] } } };
-  const offL = classic(laid, 'cheapest', false);
+  const offL = await golden('present Lisbon laid out', () => classic(laid, 'cheapest', false));
   assert.match(offL, /Close to the river/);
   assert.ok(offL.indexOf('id="pStay"') < offL.indexOf('id="pFlight"'), 'the stay first, as laid out');
-  same(laid, 'Lisbon, laid out by the AI');
+  await same(laid, 'Lisbon, laid out by the AI');
 });
 
-test('one presenter, 2 cities (N = 2): every plan looks exactly as today, by flight, by land and self-arranged between', () => {
-  for (const between of ['flight', 'ground', 'self']) same(twoCity(between), `2 cities ${between}`);
+test('one presenter, 2 cities (N = 2): every plan looks exactly as today, by flight, by land and self-arranged between', async () => {
+  for (const between of ['flight', 'ground', 'self']) await same(twoCity(between), `2 cities ${between}`);
 });
 
-test('one presenter on the one page: the plan\'s sections are the same, 1 and 2 cities', () => {
+test('one presenter on the one page: the plan\'s sections are the same, 1 and 2 cities', async () => {
   for (const [name, trip] of [['1 city', oneCity()], ['2 cities', twoCity()]]) {
-    const before = tripPresentCount();
-    const off = onePage(trip, 'cheapest', false);
+    const off = await golden(`present one page ${name}`, () => onePage(trip, 'cheapest', false));
     assert.match(off, /id="bookBtn"/);
-    assert.equal(tripPresentCount(), before, `${name}: flag off, the old pages`);
+    const before = tripPresentCount();
     assert.equal(flat(onePage(trip, 'cheapest', true)), flat(off), `${name}: the same one page`);
     assert.ok(tripPresentCount() > before, `${name}: flag on, drawn by the one presenter`);
   }

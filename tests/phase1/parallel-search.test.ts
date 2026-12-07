@@ -11,7 +11,7 @@ import { liteapiStays, LITEAPI_BUSY_PAUSE_MS } from '../../lib/providers/liteapi
 import { readSettings } from '../../lib/settings.ts';
 import { validateBrief } from '../../lib/validate.ts';
 import { parseTrip, setBriefField, multiCityDates } from '../../src/intake/parse.js';
-import { multiSearchRows } from '../../src/curation/present-multi.js';
+import { multiSearchRows } from '../../src/trip/present.js';
 import { searchChatLines } from '../../src/curation/present.js';
 import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
 

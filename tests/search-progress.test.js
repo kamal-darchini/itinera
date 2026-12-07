@@ -16,7 +16,7 @@ import { readTrips } from '../src/ui/trips.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, LISBON_TEXT, LISBON_DATES, runSample, NOW, TODAY } from './helpers.js';
 import { parseTrip, setBriefField, multiCityDates } from '../src/intake/parse.js';
-import { multiSearchRows } from '../src/curation/present-multi.js';
+import { multiSearchRows } from '../src/trip/present.js';
 
 const DATA = { config, places, airports, offers };
 const realSetTimeout = globalThis.setTimeout;

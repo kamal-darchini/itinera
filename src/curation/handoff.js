@@ -20,7 +20,7 @@ import { partySize } from './normalize.js';
 import { flightCabinLabel } from './cabin-label.js';
 import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource, hotelHint } from './present.js';
 import { leaveHomeTime, minusMinutes } from './journey.js';
-import { multiParts } from './present-multi.js';
+import { multiParts } from '../trip/present.js';
 import { placeTransfer, arrivalOf, groundText } from './airport.js';
 
 export const HANDOFF_PRICE_NOTE = 'Prices may differ there; check the total before paying.';

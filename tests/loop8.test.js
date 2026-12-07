@@ -14,7 +14,7 @@ import { cityChipWords } from '../src/curation/nights.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiFlightSummary, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle,
-} from '../src/curation/present-multi.js';
+} from '../src/trip/present.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { config, places, airports, offers, NOW } from './helpers.js';
 
@@ -167,7 +167,7 @@ test('AC109: (a) header, change day with the Porto flight, 3 flight groups, a st
   assert.match(jb.find((r) => r.day === 'Sun Mar 7').text, /Get to Porto on your own \(not in this plan\)\./);
   assert.ok(multiBreakdown(b.plan, b.b, places).some((r) => r.item === 'Lisbon to Porto' && r.amount === 'Not included (you arrange it)'));
   assert.equal(multiFlightGroups(b.plan, b.b, places, b.ctx).length, 2);
-  assert.match(app, /if \(S\.result && S\.result\.multi\) \{ renderMultiPlan\(key\); return; \}/);
+  assert.match(app, /if \(renderTripPlan\(key\)\) return; \/\/ trip model \(decision 122\): one presenter for every trip/);
 });
 
 // ---- AC110: the Book panel ------------------------------------------------------------------

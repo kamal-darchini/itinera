@@ -109,7 +109,7 @@ test('search: 0 flights to the trip\'s airport and 0 cached fares to each other 
   const OTH = { airport: 'OPO', city: 'Porto', country: 'PT', tz: 'Europe/Lisbon', lat: 41.2481, lng: -8.6814, minutes: 180, mode: 'train' };
   d.places.cities.lisbon.alt_airports = [XLS, OTH];
   for (const o of [XLS, OTH]) d.airports[o.airport] = d.airports[o.airport] || { city: o.city, country: o.country, tz: o.tz, lat: o.lat, lng: o.lng };
-  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_TRIP_MODEL: 'true' });
+  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav' });
   const { budget, store } = budgetFor(settings);
   const SEA_LIS = recorded('ignav-sea-lis.json');
   const TP = 'https://api.travelpayouts.com/aviasales/v3/prices_for_dates';
@@ -132,7 +132,7 @@ test('search: 0 flights to the trip\'s airport and 0 cached fares to each other 
   assert.ok(logs.some((l) => /no usable flights: tried=LIS offered=XLS,OPO .*check=XLS=0 OPO=0/.test(l)), logs.filter((l) => /no usable|check/.test(l)).join(' | '));
 });
 
-// ---- The search: a timeout is not "no flights" (both paths: today's and the trip model's) -------------------------------
+// ---- The search: a timeout is not "no flights" -------------------------------
 const RT = 'https://ignav.com/api/fares/round-trip';
 const XLS = { airport: 'XLS', city: 'Setúbal', country: 'PT', tz: 'Europe/Lisbon', lat: 38.52, lng: -8.89, minutes: 45, mode: 'car' };
 function lisbonWithAlt() {
@@ -142,7 +142,7 @@ function lisbonWithAlt() {
   return d;
 }
 async function search(d: any, brief: any, on: boolean, firstTimesOut: boolean) {
-  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ...(on ? { ITINERA_TRIP_MODEL: 'true' } : {}) });
+  const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav' });
   const { budget, store } = budgetFor(settings);
   const SEA_LIS = recorded('ignav-sea-lis.json');
   let n = 0;
@@ -162,8 +162,9 @@ async function search(d: any, brief: any, on: boolean, firstTimesOut: boolean) {
   return { ignavCalls: n, result: events.find((e) => e.type === 'result')?.result, logs };
 }
 
-for (const on of [false, true]) {
-  const path = on ? 'trip model' : 'today\'s path';
+{ // trip model P4: one path
+  const on = true;
+  const path = 'one path';
   test(`search (${path}): Ignav timed out, its retry brought 0 back → "the search failed" with Try again and the other airport, never "found none"`, async () => {
     const d = lisbonWithAlt();
     const b = await lisbonBrief();

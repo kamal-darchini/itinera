@@ -112,7 +112,7 @@ test('PLAN-1 · a part that throws shows one short note, the rest still draws, a
     assert.ok($('#bookBtn'), 'Book is there');
     assert.ok(x.reports.length >= 1, 'reported');
     const r = x.reports[0];
-    assert.match(r.where, /^plan:stay/);
+    assert.match(r.where, /^plan:(stay|book)/, 'the part that read the broken stay');
     assert.match(r.message, /room|undefined/);
     assert.doesNotMatch(JSON.stringify(x.reports), /Lisbon|Seattle|\$\d|adults|11111111/, 'no trip, no price, no run id');
   } finally { x.dom.restore(); }

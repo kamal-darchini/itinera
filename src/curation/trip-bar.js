@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { localDate, fmtDay, fmtDuration } from './time.js';
-import { multiParts } from './present-multi.js';
+import { multiParts } from '../trip/present.js';
 
 /** A flight's or hop's share of the bar, against a stay's nights. */
 export const TB_FLY_WEIGHT = 1.75;

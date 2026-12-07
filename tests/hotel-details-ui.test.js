@@ -105,8 +105,7 @@ test('#78: UI wiring: pop-up loading line then facts, Plan page asks once, share
   assert.match(app, /if \(html\) box\.innerHTML = html; else box\.remove\(\); \/\/ a failure shows nothing extra/);
   assert.match(app, /const HOTEL_INFO = new Map\(\)/);
   assert.match(app, /if \(had\) return had\.promise;/, 'two taps at once share one request; a reopen uses the tab cache');
-  assert.match(app, /planHotelInfo\(\[plan\.stay\], \(\) => renderPlan\(key\)\)/);
-  assert.match(app, /planHotelInfo\(plan\.stays \|\| \[\], \(\) => renderMultiPlan\(key\)\)/);
+  assert.match(app, /planHotelInfo\(staysB\.map\(\(x\) => x\.offer\), \(\) => renderPlan\(key\)\)/);
   assert.match(app, /BACKEND\.hotelDetails\(S\.runId, id\)/);
   assert.match(app, /!S\.sample && detailsHotelId\(s\)/, 'never on sample data');
   assert.match(remote, /fetch\(`\/api\/hotel\/\$\{encodeURIComponent\(runId\)\}\/\$\{encodeURIComponent\(hotelId\)\}`/);

@@ -14,7 +14,7 @@ import {
   comparisonTable, flightTable, stayTable, breakdownRows, bookPanel, howWePicked, countsLine, fewerLine,
   searchFailure, travelerMessage, briefProblem,
 } from '../src/curation/present.js';
-import { multiComparisonTable, multiBookPanel, multiStayRows, multiFlightGroups, multiBreakdown } from '../src/curation/present-multi.js';
+import { multiComparisonTable, multiBookPanel, multiStayRows, multiFlightGroups, multiBreakdown } from '../src/trip/present.js';
 import { handoffBlocks, multiHandoffBlocks, tripDays, multiTripDays } from '../src/curation/handoff.js';
 import { hotelWindowLine, NO_HOTEL_PASSES_TEXT, UNPRICED_TEXT, hotelPrice } from '../src/curation/mix.js';
 import { SAMPLE_LABEL } from '../src/curation/labels.js';

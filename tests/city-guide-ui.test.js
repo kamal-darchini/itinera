@@ -14,9 +14,8 @@ const local = fs.readFileSync(path.join(ROOT, 'src/ui/backend-local.js'), 'utf8'
 
 test('#25: one card per city on both Plan pages, under Before you go, wired once each', () => {
   // PLAN-1: each part drawn on its own (planPart / planTry).
-  assert.match(app, /tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)\) \+ planPart\('guides', \(\) => cityGuidesHtml\(\[b\.destination\.value\]\)\)/, '1 city: the destination');
-  assert.match(app, /\$\{planPart\('multi:guides', \(\) => cityGuidesHtml\(\(b\.cities \|\| \[\]\)\.map\(\(x\) => x\.value\)\)\)\}/, '2 cities: one per city');
-  assert.equal((app.match(/wireCityGuides\(\)\); \/\/ roadmap #25/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
+  assert.match(app, /planPart\(`\$\{pre\}guides`, \(\) => cityGuidesHtml\(staysB\.map\(\(x\) => x\.place\)\)\)/, 'one card per stay, in trip order');
+  assert.equal((app.match(/wireCityGuides\(\)\); \/\/ roadmap #25/g) || []).length, 1); // one presenter (renderTripPlan, trip model P4)
 });
 
 test('#25: a closed disclosure labelled AI; it loads only when opened, once per city per tab', () => {

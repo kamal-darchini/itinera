@@ -74,7 +74,6 @@ export type Settings = {
    * (src/trip/model.js) and logs its shape, and a reopened trip carries it. Nothing searched or shown reads it.
    * Off unless exactly "true".
    */
-  tripModel: boolean;
   /**
    * L7-T2: the token for POST /api/runs/:id/rating (a secret, like the keys).
    * Unset → rating is off. Never printed or logged.
@@ -151,7 +150,6 @@ export function readSettings(env: Env = process.env): Settings {
     aiLayout: env.ITINERA_AI_LAYOUT === 'true',
     multiCity: env.ITINERA_MULTI_CITY === 'true',
     parallelSearch: env.ITINERA_PARALLEL_SEARCH !== 'false',
-    tripModel: env.ITINERA_TRIP_MODEL === 'true',
     adminToken: key(env, 'ITINERA_ADMIN_TOKEN'),
     ratingOpen: env.ITINERA_RATING_OPEN === 'true',
   };

@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     return jsonError(400, e instanceof BadBrief ? `This trip can't be searched: ${e.message}.` : 'Bad request.');
   }
   // Trip model P1 (decision 122): the trip as segments, logged by shape only (no places or dates); nothing reads it yet.
-  if (deps.settings.tripModel) console.log(tripOf(brief, deps.data.places).line);
+  console.log(tripOf(brief, deps.data.places).line);
   const user = chatUser(req.headers.get('cookie'));
   const version = body?.version ? cleanVersionAsk(body.version, user) : null;
   if (body?.version && !version) return jsonError(400, 'This version can\'t be searched.');

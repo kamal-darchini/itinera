@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runMultiCuration, multiLegs } from '../../src/curation/multi.js';
 import { fewerLine, titleFor } from '../../src/curation/present.js';
-import { multiComparisonTable, multiWhy, multiPlansSub } from '../../src/curation/present-multi.js';
+import { multiComparisonTable, multiWhy, multiPlansSub } from '../../src/trip/present.js';
 import { parseTrip, setBriefField } from '../../src/intake/parse.js';
 import { rawStay, rawFlight, seg, config, places, airports, NOW, TODAY } from '../helpers.js';
 

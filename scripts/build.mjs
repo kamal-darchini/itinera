@@ -34,7 +34,7 @@ const MODULES = [
   'src/curation/options.js',
   'src/curation/present.js',
   'src/curation/journey.js',
-  'src/curation/present-multi.js',
+  'src/trip/present.js', // trip model P4: the segment presenter's parts (was src/curation/present-multi.js)
   'src/curation/handoff.js',
   'src/curation/hotel-details.js',
   'src/curation/card-facts.js',

@@ -68,13 +68,13 @@ test('Share menu: Esc closes and returns focus to Share; arrows, Home and End mo
   assert.match(m, /document\.querySelectorAll\('\.shmenu'\)\.forEach\(\(x\) => \{ if \(x !== m\) close\(x, false\); \}\)/);
   assert.match(app, /wireShare\(\);\n\s*wireShareMenu\(\);/);
   // Back to plans stays its own button.
-  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
+  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}/g) || []).length, 1); // one presenter (renderTripPlan, trip model P4)
 });
 
 test('Plan title: the date range never wraps mid-range (1 and 2 cities)', () => {
   // PLAN-1: each title is drawn on its own (planTry), the same markup.
-  assert.match(app, /, <span class="nowrap">\$\{esc\(fmtDateRange\(b\.dates\.start, b\.dates\.end\)\)\}<\/span>`, 'Your plan'\)\}<\/h3>/);
-  assert.match(app, /<h3 tabindex="-1">\$\{planTry\('multi:title', \(\) => rangeTitleHtml\(head\.title, fmtDateRange\(b\.dates\.start, b\.dates\.end\)\), 'Your plan'\)\}<\/h3>/);
+  assert.match(app, /, <span class="nowrap">\$\{esc\(range\)\}<\/span>`, 'Your plan'\)/);
+  assert.match(app, /planTry\('multi:title', \(\) => rangeTitleHtml\(/);
   assert.match(block, /\.nowrap\{white-space:nowrap\}/);
 });
 
@@ -92,7 +92,7 @@ test('Route changes: scroll to the top (Plans restores its kept place), fade onl
 test('Plan page copy: "for 1", no "Hotels" subtitle, "Use a different stay", "Hotel class 2★", "Private bathroom", "Checked 2 h ago" with the provider as its title', () => {
   assert.equal(partyTotalLine(1, 900), 'for 1');
   assert.match(fn('stayHeadHtml'), /row\.type && !\/\^hotels\?\$\/i\.test\(row\.type\)/);
-  assert.match(app, /: `Use a different \$\{part\}`;/);
+  assert.match(app, /: 'Use a different stay'; \/\/ D-04/);
   assert.doesNotMatch(app, /Swap in another plan's/);
   assert.match(fn('stayAltHtml'), /`Hotel class \$\{esc\(row\.class_cell\.main\)\}`/);
   assert.match(fn('stayFactsHtml'), /\$\{isClass\(x\) \? '' : sub\(planWords\(x\.sub\)\)\}/);

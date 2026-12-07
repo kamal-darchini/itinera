@@ -217,8 +217,8 @@ test('editTrip: move:set changes a hop\'s mode or a flight\'s airport; trip:set 
   assert.deepEqual([home.trip.start.place, home.trip.end.place], ['boston', 'boston'], 'a round trip stays round');
 });
 
-// ---- 4. Saved trips open (readTrip) and the flag ------------------------------------------------------------------
-test('readTrip: a kept run of every shape opens with its Trip behind the flag, and exactly as today without it', async () => {
+// ---- 4. Saved trips open (readTrip) -----------------------------------------------------------------------------
+test('readTrip: a kept run of every shape opens with its Trip; the kept brief is unchanged', async () => {
   const store = new MemoryStore();
   const ids = Object.keys(B).map((_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
   for (const [i, k] of Object.keys(B).entries()) {
@@ -226,13 +226,10 @@ test('readTrip: a kept run of every shape opens with its Trip behind the flag, a
     assert.equal(await saveSnapshot(store, ids[i], { plans: [] }, { checkedAt: Date.parse('2026-11-16T00:00:00Z'), sample: true }), true);
   }
   for (const [i, k] of Object.keys(B).entries()) {
-    const off = await readTrip(store, ids[i]);
-    assert.equal(off.status, 200);
-    assert.equal('trip' in off.body, false, 'flag off: the body is as today');
-    const on = await readTrip(store, ids[i], { tripModel: true, places });
+    const on = await readTrip(store, ids[i], { places });
+    assert.equal(on.status, 200);
     assert.deepEqual(chain(on.body.trip), EXPECT[k].chain, k);
     assert.deepEqual(on.body.brief, B[k], 'the kept brief is unchanged');
   }
-  assert.equal(readSettings({}).tripModel, false);
-  assert.equal(readSettings({ ITINERA_TRIP_MODEL: 'true' }).tripModel, true);
+  assert.equal('tripModel' in readSettings({ ITINERA_TRIP_MODEL: 'true' }), false, 'no flag: one path');
 });

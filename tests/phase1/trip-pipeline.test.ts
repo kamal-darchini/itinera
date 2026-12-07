@@ -1,7 +1,7 @@
-// Trip model P2 and P3 (decision 122, docs/specs/trip-model.md §4): 1-city and 2-city trips searched as units behind
-// ITINERA_TRIP_MODEL. Parity: each shape is searched twice on recorded fixtures, flag off (today's path) and flag on (the pipeline),
-// and everything a traveler or the log could see must be the same: every event (first flights, steps, the result with
-// its plans, prices, labels and counts), every provider call and its body, and the run's stored steps.
+// Trip model (decision 122, docs/specs/trip-model.md §4): every trip is searched as units, the one path (P4). Regression:
+// each shape searched on recorded fixtures must give exactly what the old 1-city and 2-city paths gave (recorded once with
+// the old code, tests/golden.js): every event (first flights, steps, the result with its plans, prices, labels and
+// counts), every provider call and its body, and the run's stored steps.
 // Stubs and recorded fixtures only: no paid call, no Claude call.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +18,7 @@ import { runMultiCuration, multiLegs, cityBrief } from '../../src/curation/multi
 import { multiCityDates } from '../../src/intake/parse.js';
 import { searchSampleOneWay, sampleCityStays } from '../../src/search/sample-adapter.js';
 import { chainPlan } from '../../lib/trip-search.ts';
+import { golden, plain } from '../golden.js';
 import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded, providerRoutes, lisbonBrief } from './helpers.ts';
 
 const RT = 'https://ignav.com/api/fares/round-trip';
@@ -30,7 +31,7 @@ type Routes = () => any[];
 /** One search with the flag off or on: its events, its provider calls (url + body) and its stored steps; logs kept aside. */
 async function once(brief: any, d: any, routes: Routes, env: Record<string, string>, on: boolean, sample = false, keep: { store?: any; budget?: any; id?: string; at?: number } = {}) {
   resetStoriesForTests();
-  const settings = liveSettings({ ...env, ...(on ? { ITINERA_TRIP_MODEL: 'true' } : {}) });
+  const settings = liveSettings(env);
   const { budget, store } = keep.store ? { budget: keep.budget, store: keep.store } : budgetFor(settings);
   const id = keep.id || 'run-p2';
   const f = fakeFetch(routes());
@@ -50,8 +51,8 @@ async function once(brief: any, d: any, routes: Routes, env: Record<string, stri
 }
 /** Both paths; asserts they match and returns them (the new one's result for shape checks). */
 async function parity(name: string, brief: any, d: any = data, routes: Routes = providerRoutes, env: Record<string, string> = {}, units = /trip pipeline: units=f1:round,s1:stay /) {
-  const old = await once(brief, d, routes, env, false);
-  const neu = await once(brief, d, routes, env, true);
+  const old = await golden(`pipeline ${name}`, () => once(brief, d, routes, env, false));
+  const neu = plain(await once(brief, d, routes, env, true));
   assert.deepEqual(neu.events, old.events, `${name}: the same events (first flights, steps, the result)`);
   assert.deepEqual(neu.calls, old.calls, `${name}: the same provider calls, in the same order`);
   assert.deepEqual(neu.steps, old.steps, `${name}: the same stored steps`);
@@ -106,8 +107,9 @@ test('parity: Ignav fails → the cached fares, labelled; every stay window fail
   await parity('ignav down', await lisbonBrief(), data, down, env);
   const RATES = 'https://api.liteapi.travel/v3.0/hotels/rates';
   const noHotels = () => [{ match: (u: string) => u === RATES, respond: () => ({ status: 500, body: {} }) }, ...providerRoutes().filter((r) => !r.match(RATES, {}))];
-  const old = await once(await lisbonBrief(), data, noHotels, env, false);
-  const neu = await once(await lisbonBrief(), data, noHotels, env, true);
+  const lb = await lisbonBrief();
+  const old = await golden('pipeline lisbon no hotels', () => once(lb, data, noHotels, env, false));
+  const neu = plain(await once(lb, data, noHotels, env, true));
   assert.deepEqual([neu.events, neu.calls, neu.status], [old.events, old.calls, old.status]);
 });
 
@@ -157,8 +159,9 @@ test('parity: NOAIR-2, no flights to the trip\'s airport (the ask) and after Yes
 });
 
 test('parity: the sample data (no keys, no calls)', async () => {
-  const old = await once(await lisbonBrief(), data, () => [], {}, false, true);
-  const neu = await once(await lisbonBrief(), data, () => [], {}, true, true);
+  const lb = await lisbonBrief();
+  const old = await golden('pipeline lisbon sample', () => once(lb, data, () => [], {}, false, true));
+  const neu = plain(await once(lb, data, () => [], {}, true, true));
   assert.deepEqual([neu.events, neu.calls, neu.steps], [old.events, old.calls, old.steps]);
   assert.equal(neu.calls.length, 0);
   assert.ok(neu.lines.some((x) => /trip pipeline: units=f1:round,s1:stay /.test(x)));
@@ -276,32 +279,32 @@ test('parity P3: a fare unit fails, every hotel window fails, one window fails',
   // before the next run, so the hotel-type cache each run starts cold with isn't filled by the one before.
   const settle = () => new Promise((r) => setTimeout(r, 30));
   const legDown = twoRoutes({ leg: (b) => (b.origin === 'OPO' ? { status: 500, body: {} } : null) });
-  const a = await once(twoBrief(), data, legDown, TWO_ENV, false);
+  const a = await golden('pipeline 2 cities leg down', () => once(twoBrief(), data, legDown, TWO_ENV, false));
   await settle();
-  const b = await once(twoBrief(), data, legDown, TWO_ENV, true);
+  const b = plain(await once(twoBrief(), data, legDown, TWO_ENV, true));
   await settle();
   assert.deepEqual([b.events, b.calls, b.steps, b.status], [a.events, a.calls, a.steps, a.status]);
   assert.equal(a.status, 'failed');
   const noHotels = twoRoutes({ rates: () => ({ status: 500, body: {} }) });
-  const c = await once(twoBrief(), data, noHotels, TWO_ENV, false);
+  const c = await golden('pipeline 2 cities no hotels', () => once(twoBrief(), data, noHotels, TWO_ENV, false));
   await settle();
-  const d = await once(twoBrief(), data, noHotels, TWO_ENV, true);
+  const d = plain(await once(twoBrief(), data, noHotels, TWO_ENV, true));
   await settle();
   assert.deepEqual([d.events, d.calls, d.steps, d.status], [c.events, c.calls, c.steps, c.status]);
   let n = 0;
   const oneDown = twoRoutes({ rates: () => (++n === 2 ? { status: 500, body: {} } : { body: recorded('real-liteapi-rates.json') }) });
-  const e = await once(twoBrief(), data, oneDown, TWO_ENV, false);
+  const e = await golden('pipeline 2 cities one window down', () => once(twoBrief(), data, oneDown, TWO_ENV, false));
   await settle();
   n = 0;
-  const f = await once(twoBrief(), data, oneDown, TWO_ENV, true);
+  const f = plain(await once(twoBrief(), data, oneDown, TWO_ENV, true));
   assert.deepEqual([f.events, f.calls, f.steps, f.status], [e.events, e.calls, e.steps, e.status]);
 });
 
 test('parity P3: the sample data (no keys, no calls), by flight and by land', async () => {
   for (const between of ['flight', 'ground']) {
     const env = { ITINERA_MULTI_CITY: 'true' };
-    const old = await once(twoBrief(between), data, () => [], env, false, true);
-    const neu = await once(twoBrief(between), data, () => [], env, true, true);
+    const old = await golden(`pipeline 2 cities sample ${between}`, () => once(twoBrief(between), data, () => [], env, false, true));
+    const neu = plain(await once(twoBrief(between), data, () => [], env, true, true));
     assert.deepEqual([neu.events, neu.calls, neu.steps], [old.events, old.calls, old.steps]);
     assert.equal(neu.calls.length, 0);
     assert.ok(neu.lines.some((x) => (between === 'flight' ? TWO_UNITS : BY_LAND).test(x)), 'on the pipeline');
@@ -319,13 +322,13 @@ test('parity P3: a repeat search re-checks a leg\'s missing flight by id (the st
   const without = twoRoutes({ extra: [{ match: (u: string) => u === BL, respond: () => ({ body: { itinerary: (({ ignav_id, ...x }: any) => x)(LATE), booking_options: LIVE.booking_options } }) }] });
   const env = { ...TWO_ENV, ITINERA_RESULT_CACHE_MIN: '0' };
   const run = async (on: boolean) => {
-    const settings = liveSettings({ ...env, ...(on ? { ITINERA_TRIP_MODEL: 'true' } : {}) });
+    const settings = liveSettings(env);
     const kept = budgetFor(settings);
     await once(twoBrief(), data, withLate, env, on, false, { ...kept, id: '00000000-0000-4000-8000-000000000001', at: NOW });
     return once(twoBrief(), data, without, env, on, false, { ...kept, id: '00000000-0000-4000-8000-000000000002', at: NOW + 60_000 });
   };
-  const old = await run(false);
-  const neu = await run(true);
+  const old = await golden('pipeline 2 cities recheck', () => run(false));
+  const neu = plain(await run(true));
   assert.deepEqual(neu.events, old.events);
   assert.deepEqual(neu.calls, old.calls);
   assert.deepEqual(neu.steps, old.steps);

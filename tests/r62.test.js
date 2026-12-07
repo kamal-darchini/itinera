@@ -192,7 +192,7 @@ test('#65: the stay is a grouped fact sheet with every fact and honesty label of
   // Same facts as the old column heads (Cancellation -> Free cancellation; the name is the stay's header).
   const RENAMED = { 'Free cancellation': 'Cancellation' };
   assert.deepEqual([...labels.map((l) => RENAMED[l] || l), 'Stay'].sort(), [...st.headers].sort());
-  assert.match(app, /\$\{stayHeadHtml\(st\.current, cityName\(b\.destination\.value\)\)\}/); // decision #72: + the city for the Maps link
+  assert.match(app, /\$\{stayHeadHtml\(st\.current, cityNames\[0\]\)\}/); // decision #72: + the city for the Maps link
   const flat = JSON.stringify(groups);
   for (const v of [st.current.to_anchor.sub, st.current.class_cell.sub, st.current.source.main, st.current.source.sub, st.current.total.sub].filter(Boolean)) assert.ok(flat.includes(JSON.stringify(v).slice(1, -1)), v);
   assert.match(st.current.to_anchor.sub, /our estimate/);

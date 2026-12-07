@@ -11,7 +11,7 @@ import { checkLayout } from '../../src/curation/layout.js';
 import { applyLayoutChoice, upgradeCabin, missCaveat, isNearMiss, defaultOptionOrder } from '../../src/curation/options.js';
 import { runMultiCuration, multiLegs } from '../../src/curation/multi.js';
 import { comparisonTable, whyText, fewerLine } from '../../src/curation/present.js';
-import { multiComparisonTable } from '../../src/curation/present-multi.js';
+import { multiComparisonTable } from '../../src/trip/present.js';
 import { parseTrip, setBriefField } from '../../src/intake/parse.js';
 import { makeBrief, nonstop, rawStay, rawFlight, seg, curate, config, places, airports, NOW, TODAY } from '../helpers.js';
 import { data, liveSettings, budgetFor, fakeFetch, providerRoutes, lisbonBrief, recorded } from './helpers.ts';

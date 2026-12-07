@@ -100,7 +100,7 @@ test('#15 (Designer audit): button words say what they do; the provider is named
   assert.doesNotMatch(app.slice(app.indexOf('function handoffHtml('), app.indexOf('function tripCalHtml(')), /NO_LINK_TEST_TEXT|test mode/);
   assert.match(app, /function link\(l\)[\s\S]{0,200}target="_blank" rel="noopener"/);
   assert.match(app, /function handoffHtml\(/);
-  assert.equal((app.match(/handoffHtml\(/g) || []).length, 4); // defined once, used on the 1-city and 2-city plan and by the one presenter (P3)
+  assert.equal((app.match(/handoffHtml\(/g) || []).length, 2); // defined once, used by the one presenter (trip model P4)
 });
 
 test('#15: a mixed pick (another flight swapped in) and a cabin flight (#73) hand off what was picked', () => {
@@ -205,8 +205,7 @@ test('#16: the calendar agrees with the days: Day 1 is its first day, the landin
 });
 
 test('#16: the page: a list with headings, the AI layout\'s "journey" slot (after the summary), tokens only, prints on one page', () => {
-  assert.match(app, /journey: planPart\('journey', \(\) => tripDaysHtml\(tripDays\(plan, \{ \.\.\.c, places: DATA\.places \}\), tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)\)\)/);
-  assert.match(app, /tripDaysHtml\(multiTripDays\(/);
+  assert.match(app, /journey: planPart\(`\$\{pre\}journey`, \(\) => tripDaysHtml\(one \? tripDays\(plan, cp\) : multiTripDays\(plan, c\), tripCalHtml\(plan, cityNames\)\)\)/);
   assert.match(app, /<ol class="tdays"/);
   assert.match(app, /<h5 class="tdh5">/);
   const block = css.slice(css.indexOf('/* ===== Roadmap #15 and #16'));

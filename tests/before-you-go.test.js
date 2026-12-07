@@ -129,17 +129,16 @@ test('#28: 2 cities in one country: one entry line', () => {
 test('#28 (page): the card sits under Day by day on both plan pages, can be hidden (remembered, storage in try/catch), prints with Day by day', () => {
   // Kamal round 11: Before you go sits at the bottom of both plan pages.
   // PLAN-1: each part drawn on its own (planPart / planTry), in the same place.
-  assert.match(app, /planParts\[id\]\)\.join\('\\n\\n        '\)\}\n        \$\{byg \? planPart\('before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
-  assert.match(app, /<\/details>`\)\}\n        \$\{byg \? planPart\('multi:before-you-go', \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
-  assert.equal((app.match(/wireBeforeGo\(byg\)/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
+  assert.match(app, /parts\[id\]\)\.join\('\\n\\n        '\)\}\n        \$\{byg \? planPart\(`\$\{pre\}before-you-go`, \(\) => beforeGoHtml\(byg\)\) : ''\}\n      <\/div>/);
+  assert.equal((app.match(/wireBeforeGo\(byg\)/g) || []).length, 1); // one presenter (renderTripPlan, trip model P4)
   assert.match(app, /try \{ return localStorage\.getItem\(BYG_KEY\) === '1'; \} catch \{ return false; \}/);
   assert.match(app, /try \{ if \(hide\) localStorage\.setItem\(BYG_KEY, '1'\); else localStorage\.removeItem\(BYG_KEY\); \} catch/);
   assert.match(app, /data-byg="hide"/);
   assert.match(app, /data-byg="show"/);
   assert.match(app, /target="_blank" rel="noopener">\$\{esc\(x\.link\.text\)\}/);
   // #24 on the stay sheets (1 city and each 2-city stay).
-  assert.match(app, /\$\{planPart\('transfer', \(\) => transferHtml\(planTransfers\(plan, \{ \.\.\.c, places: DATA\.places \}\)\[0\]\)\)\}/);
-  assert.match(app, /\$\{transferHtml\(xfers\[i\]\)\}/);
+  assert.match(app, /\$\{planPart\('transfer', \(\) => transferHtml\(planTransfers\(plan, cp\)\[0\]\)\)\}/);
+  assert.match(app, /\$\{transferHtml\(xfers\[blk\.index\]\)\}/);
   const block = css.slice(css.indexOf('/* ===== Roadmap #24 (airport to hotel) and #28'));
   assert.ok(block.length > 100);
   assert.doesNotMatch(block, /#[0-9a-f]{3,6}\b|rgb\(/i);

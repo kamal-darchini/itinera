@@ -42,8 +42,8 @@ test('2 cities across a month end: Lisbon then Porto as separate stays, with the
 });
 
 test('the Plan page: calendar beside Day by day (1 and 2 cities), city names on each stay, legend per city; no Leave home', () => {
-  assert.match(app, /tripCalHtml\(plan, \[cityName\(b\.destination\.value\)\]\)/);
-  assert.match(app, /tripCalHtml\(plan, \(b\.cities \|\| \[\]\)\.map\(\(x\) => cityName\(x\.value\)\)\)/);
+  assert.match(app, /tripCalHtml\(plan, cityNames\)/);
+  assert.match(app, /const cityNames = staysB\.map\(\(x\) => cityName\(x\.place\)\);/);
   assert.match(app, /<span class="tccity" aria-hidden="true">/);
   assert.match(app, /Nights in \$\{n\}/);
   assert.match(css, /\.tcm td\.tcs1\{background:color-mix/);
@@ -51,7 +51,7 @@ test('the Plan page: calendar beside Day by day (1 and 2 cities), city names on 
 });
 
 test('Kamal round 10: a clear Back to plans button at the top of both Plan pages; it goes back in history when it came from Plans', () => {
-  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 3); // + renderTripPlan, the trip model's one presenter (P3, behind its flag; P4 removes the other two)
+  assert.equal((app.match(/\$\{backToPlansHtml\(\)\}\n      <div class="ph">/g) || []).length, 1); // one presenter (renderTripPlan, trip model P4)
   assert.match(app, /if \(t && t\.closest\('\[data-backplans\]'\)\) \{ backToPlans\(\); return; \}/);
   // Kamal: always lands on Plans; no history.back().
   assert.doesNotMatch(app.slice(app.indexOf('function backToPlans'), app.indexOf('function backToPlans') + 900), /history\.back\(\)/);

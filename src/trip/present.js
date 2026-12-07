@@ -8,16 +8,16 @@
 // their own (brief.between[0].mode 'ground' | 'self'). Nothing here reads the
 // traveler's words (decision #58): every fact is a brief or result field.
 
-import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, addDays, nightsBetween } from './time.js';
-import { priceLabel, viewLink, bookLink, hotelLink } from './labels.js';
-import { partySize } from './normalize.js';
-import { hasScore } from './checks.js';
+import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtDateRange, localDate, addDays, nightsBetween } from '../curation/time.js';
+import { priceLabel, viewLink, bookLink, hotelLink } from '../curation/labels.js';
+import { partySize } from '../curation/normalize.js';
+import { hasScore } from '../curation/checks.js';
 import {
   stopsText, stayDistanceText, terrainNote, isZeroBagEstimate, ZERO_BAGS_TEXT, classCell, reviewText, bathroomText, sleepsNote,
   cancellationText, refundableAtSameHotel, refundableText, freshness, sawText, notConfirmedText, askHotelText,
   CHILD_AS_ADULT_TEXT, NO_LINK_TEST_TEXT, timelineLine, directionAirline, closestWhy, joinItems, caveatSplit, stayExtras, priceSource, hotelHint,
-} from './present.js';
-import { leaveHomeTime, minusMinutes } from './journey.js';
+} from '../curation/present.js';
+import { leaveHomeTime, minusMinutes } from '../curation/journey.js';
 
 const MC_COUNT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
 

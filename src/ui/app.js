@@ -35,7 +35,7 @@ import { missCaveat, isNearMiss } from '../curation/options.js';
 import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy, multiParts,
-} from '../curation/present-multi.js';
+} from '../trip/present.js';
 import { priceKeyLine, priceLabel } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap, hotelMap } from '../curation/minimap.js';
@@ -83,9 +83,6 @@ let DATA = null;
 let BACKEND = null;
 // ITINERA_ONE_PAGE (startApp env.onePage). Off: every line below behaves exactly as before.
 let ONE = false;
-// ITINERA_TRIP_MODEL (startApp env.tripModel, decision 122 P3): the plan page drawn by the one segment presenter
-// (renderTripPlan). Off: renderPlan / renderMultiPlan exactly as before.
-let TRIP = false;
 
 // ---- State -------------------------------------------------------------------
 
@@ -4310,7 +4307,6 @@ export function routeTestHtml(env, hash, state = {}) {
   DATA = env.data;
   BACKEND = env.backend;
   ONE = env.onePage === true;
-  TRIP = env.tripModel === true;
   S.config = DATA.config;
   S.sample = BACKEND.sample;
   Object.assign(S, { swaps: {}, bookOpen: false, routeName: null }, state);
@@ -5465,108 +5461,9 @@ function wireCityGuides() {
   }
 }
 
-/**
- * Loop 8 (R57, R58; Designer L8-D4, L8-D5): the plan page for a 2-city trip.
- * Its own function, so the 1-city page (and its flight timeline, R62) is untouched.
- * Phase 2 shows Lowest price only, so there are no swaps here yet (L9).
- */
 /** A plan title whose date range ends it: the range is one unbreakable span. */
 function rangeTitleHtml(title, range) {
   return title.endsWith(range) ? `${esc(title.slice(0, title.length - range.length))}<span class="nowrap">${esc(range)}</span>` : esc(title);
-}
-
-function renderMultiPlan(key) {
-  if (ONE && !OP.harvesting) { opDrawPlan(key); return; }
-  clearTimers();
-  const r = S.result;
-  const plan = r.plans.find((p) => p.key === key) ? currentPlan(key) : null; // decision #72: a mixed pair is a swap
-  if (!plan) { location.hash = plansHash(S.runId); return; }
-  const b = S.brief;
-  const places = DATA.places;
-  const c = { ...ctx(), places, result: r };
-  const n = partyCount(b);
-  // PLAN-1: every part is drawn on its own (planTry / planPart): one that throws says so and the rest still draws.
-  const head = planTry('multi:head', () => multiPlanHeader(plan, b, places, travelersText(b)), { title: '' });
-  const notes = planTry('multi:notes', () => multiNotesOrder(r.notes).filter((x) => x.code === 'multi_one_way' || x.code === 'multi_between'), []);
-  const flights = planTry('multi:flights', () => multiFlightGroups(plan, b, places, c), null);
-  const stays = planTry('multi:stays', () => multiStayRows(plan, b, places, c), null);
-  const book = planTry('multi:book', () => multiBookPanel(plan, b, places, c), { rows: [], lead: '', note: '' });
-  // Decision #65: each leg is one horizontal timeline; each leg is its own ticket, so its fare facts sit under it.
-  // Kamal round 11: each leg is its own card (as on the 1-city page), headed by where it goes.
-  const legCabin = (g) => flightCabinLabel((plan.flights || []).find((f) => f.id === g.id) || {}, b); // Kamal round 6
-  const flightGroup = (g) => { const [legName, ...legRest] = String(g.caption).split(' · '); return `<div class="tld tdir" id="pLeg-${esc(g.key)}">
-    <p class="tdh">${esc(legName)}</p>
-    <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}${legCabin(g) ? `<span class="tlcab"> · ${esc(legCabin(g))}</span>` : ''}</p>
-    ${lineHtml(g.line, g.caption)}
-    <dl class="ffacts">
-      <div><dt>Fare for ${esc(String(n))}</dt><dd class="num pprice"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
-      <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
-      <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
-    </dl>
-  </div>`; };
-  // Polish 2: each stay under its city; "To Chiado" like a 1-city plan (fallback: "To your place").
-  const xfers = planTry('multi:transfers', () => planTransfers(plan, c), []); // roadmap #24: the first landing, then the hop between cities
-  const byg = planTry('multi:before-you-go', () => beforeYouGo(plan, c), null); // roadmap #28
-  const stayBlock = (x, i) => {
-    const y ={ ...x, stay: { ...x.stay, main: x.stay.main.replace(`${x.city} · `, '') },
-      to_anchor: x.anchor ? { ...x.to_anchor, sub: x.to_anchor.sub.replace(`to ${x.anchor} · `, '') } : x.to_anchor };
-    return `<div class="mstay" id="pStay-${i}"><h5 class="mcity">${esc(x.city)}</h5>${stayHeadHtml(x, x.city)}${stayFactsHtml(stayFacts(y, x.anchor ? `To ${x.anchor}` : 'To your place', 'Total, incl. taxes'))}${transferHtml(xfers[i])}</div>`;
-  };
-  PHOTO_ROWS = new Map((stays || []).map((x) => [x.id, { ...x, maps: mapsFor(x, x.city) }]));
-  app().innerHTML = `
-  <div class="planview">
-    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
-    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      ${backToPlansHtml()}
-      <div class="ph"><span class="small" style="color:${plan.key === 'cheapest' && !plan.custom ? 'var(--terra)' : 'var(--ink)'};font-weight:500">${esc(plan.label)}</span>${planHeadActs(key)}</div>
-      <div class="pbody">
-        <h3 tabindex="-1">${planTry('multi:title', () => rangeTitleHtml(head.title, fmtDateRange(b.dates.start, b.dates.end)), 'Your plan')}</h3>
-        ${planPart('multi:trip-bar', () => tripSpanHtml(tripBar(plan, c), { 'leg:out': 'pLeg-out', 'leg:between': 'pLeg-between', 'leg:home': 'pLeg-home', 'stay:0': 'pStay-0', 'stay:1': 'pStay-1' }))}
-        ${planPart('multi:strip', () => tripStripHtml(multiStripCells(plan, b, stays || [])))}
-        <span class="r13">${esc(R13_LABEL)}</span>${planPart('multi:stale', () => planStaleHtml())}
-        ${planPart('multi:why', () => `<p class="pwhy">${nwText(multiWhy(plan, b, places, DATA.airports))}</p>${planCaveatsHtml(plan)}`)}
-        ${planPart('multi:notes', () => notes.map((x) => `<p class="small${noteInfo(x)}" style="margin-top:10px"><span class="dotnote"></span>${esc(noteText(x, b))}</p>`).join(''))}
-
-        ${planPart('multi:journey', () => tripDaysHtml(multiTripDays(plan, c), tripCalHtml(plan, (b.cities || []).map((x) => cityName(x.value)))))}
-        ${planPart('multi:guides', () => cityGuidesHtml((b.cities || []).map((x) => x.value)))}
-
-        <div class="sect">
-          <div class="sect-h"><h4>Flights</h4></div>
-          <div class="tl">${planPart('multi:flights', () => flights.map(flightGroup).join(''))}</div>
-        </div>
-
-        <div class="sect">
-          <div class="sect-h"><h4>Stays</h4></div>
-          ${planPart('multi:stays', () => stays.map(stayBlock).join(''))}
-        </div>
-
-        ${planPart('multi:costs', () => `<details class="brk"><summary class="ul">Price breakdown</summary>
-          <table class="tbl stack"><caption class="sr">Price breakdown</caption>
-            <tbody>${multiBreakdown(plan, b, places).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
-          </table>
-        </details>`)}
-        ${byg ? planPart('multi:before-you-go', () => beforeGoHtml(byg)) : ''}
-      </div>
-
-      <div class="book multi${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
-        ${bookHeadHtml(book.rows.length)}
-        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
-        ${planPart('multi:handoff', () => handoffHtml(multiHandoffBlocks(plan, c)))}
-        ${book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
-        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
-      </div></div>
-      <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(planTry('multi:covers', () => totalCovers(plan, b.budget, planCabinPhrase(plan)), ''))}</span>` : ''}</small></p>
-        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
-      </div>
-    </div>
-  </div>`;
-  planTry('multi:wire-book', () => wireBook());
-  planTry('multi:wire-trip-bar', () => wireTripSpan());
-  if (byg) planTry('multi:wire-before-you-go', () => wireBeforeGo(byg));
-  planTry('multi:wire-guides', () => wireCityGuides()); // roadmap #25
-  planTry('multi:wire-photos', () => wirePhotos());
-  planTry('multi:details', () => planHotelInfo(plan.stays || [], () => renderMultiPlan(key))); // decision #78: once per stay
 }
 
 /**
@@ -5599,6 +5496,36 @@ function wireTripSpan() {
     to.focus({ preventScroll: true });
     scrollToSection(el);
   }));
+}
+
+/** Designer audit: the drawer's head: its title and a × Close at the top-right. */
+function bookHeadHtml(steps) {
+  return `<div class="bookhd"><h3 class="bookh">Book in ${steps} steps</h3><button class="bookx" type="button" data-bookclose aria-label="Close"><span aria-hidden="true">×</span></button></div>`;
+}
+
+// Polish 1 (P1-1): the Book drawer opens on screen wherever the reader is; focus moves
+// into it and Esc or × closes it. Designer audit: while it is open the sticky plan bar
+// is hidden (it would cover the drawer); the drawer then sits at the bottom of the screen.
+function wireBook() {
+  const btn = document.getElementById('bookBtn');
+  const drawer = document.getElementById('book');
+  const panel = drawer.closest('.panel');
+  const setOpen = (open, focus) => {
+    S.bookOpen = open;
+    drawer.classList.toggle('open', open);
+    panel.classList.toggle('bookon', open);
+    btn.setAttribute('aria-expanded', String(open));
+    drawer.inert = !open; // roadmap #21: a closed drawer's links are never reached by Tab
+    if (!focus) return;
+    if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
+  };
+  if (S.bookOpen) setOpen(true, false);
+  btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
+  drawer.querySelector('[data-bookclose]').addEventListener('click', () => setOpen(false, true));
+  drawer.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); return; }
+    if (S.bookOpen) trapTab(drawer, e); // roadmap #21: Tab stays in the open drawer (Esc or × leaves it)
+  });
 }
 
 /**
@@ -5642,166 +5569,20 @@ function scrollToSection(el) {
   requestAnimationFrame(step);
 }
 
-/** Designer audit: the drawer's head: its title and a × Close at the top-right. */
-function bookHeadHtml(steps) {
-  return `<div class="bookhd"><h3 class="bookh">Book in ${steps} steps</h3><button class="bookx" type="button" data-bookclose aria-label="Close"><span aria-hidden="true">×</span></button></div>`;
-}
-
-// Polish 1 (P1-1): the Book drawer opens on screen wherever the reader is; focus moves
-// into it and Esc or × closes it. Designer audit: while it is open the sticky plan bar
-// is hidden (it would cover the drawer); the drawer then sits at the bottom of the screen.
-function wireBook() {
-  const btn = document.getElementById('bookBtn');
-  const drawer = document.getElementById('book');
-  const panel = drawer.closest('.panel');
-  const setOpen = (open, focus) => {
-    S.bookOpen = open;
-    drawer.classList.toggle('open', open);
-    panel.classList.toggle('bookon', open);
-    btn.setAttribute('aria-expanded', String(open));
-    drawer.inert = !open; // roadmap #21: a closed drawer's links are never reached by Tab
-    if (!focus) return;
-    if (open) { const lead = drawer.querySelector('.lead'); if (lead) lead.focus({ preventScroll: true }); } else btn.focus();
-  };
-  if (S.bookOpen) setOpen(true, false);
-  btn.addEventListener('click', () => setOpen(!S.bookOpen, true));
-  drawer.querySelector('[data-bookclose]').addEventListener('click', () => setOpen(false, true));
-  drawer.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && S.bookOpen) { e.preventDefault(); setOpen(false, true); return; }
-    if (S.bookOpen) trapTab(drawer, e); // roadmap #21: Tab stays in the open drawer (Esc or × leaves it)
-  });
-}
-
 function renderPlan(key) {
   if (ONE && !OP.harvesting) { opDrawPlan(key); return; }
-  if (TRIP && renderTripPlan(key)) return; // trip model P3 (decision 122): one presenter for 1 and 2 cities
-  if (S.result && S.result.multi) { renderMultiPlan(key); return; } // Loop 8 (R57)
-  clearTimers();
-  if (!S.result || !S.result.plans.find((p) => p.key === key)) { location.hash = S.result ? plansHash(S.runId) : '#/'; return; }
-  const b = S.brief;
-  const plans = S.result.plans;
-  const plan = currentPlan(key);
-  const c = ctx();
-  const n = partyCount(b);
-  // PLAN-1 (Kamal: "The Plan page is blank now"): every part is drawn on its own (planTry / planPart). One that throws
-  // says so in a short note and is reported to the server log (no personal data); the rest of the plan still draws.
-  const ft = planTry('flight-table', () => flightTable(plan, plans, c), null);
-  const st = planTry('stay-table', () => stayTable(plan, plans, c), null);
-  const book = planTry('book', () => bookPanel(plan, { brief: b, config: S.config, now: S.now, sample: S.sample }), { rows: [], lead: '', note: '' }); // L4-D3
-  // Toggle copy (D-04): "Show the Fastest plan's flight", or "Show other plans' flight" when the rows come from several plans.
-  const toggleText = (part) => {
-    const from = [...new Set(swapOptions(plan, plans, part, S.result.staysFor).flatMap((o) => o.in_plans))];
-    if (!from.length) return '';
-    return from.length === 1 ? `Swap in the ${from[0]} plan's ${part}` : `Use a different ${part}`;
-  };
-  const sOther = planTry('stay-toggle', () => toggleText('stay'), '');
-  const estimates = [plan.flight, plan.stay].some((o) => o.price_type === 'estimate');
-  const shown = plans.find((p) => p.key === key);
-  // D-03: once a part differs from the opened plan, it is no longer that named plan.
-  const headerLabel = ['flight', 'stay'].some((part) => plan[part].id !== shown[part].id) ? 'Your plan' : plan.label;
-  const headerColor = shown.key === 'cheapest' && headerLabel === shown.label ? 'var(--terra)' : 'var(--ink)';
-  const changedParts = ['flight', 'stay'].filter((part) => plan[part].id !== shown[part].id).length;
-  const changeNote = changedParts && plan.delta !== 0
-    ? `${plan.delta > 0 ? '+' : '−'}${fmtMoney(Math.abs(plan.delta))} vs. ${plans[0].label}` : ''; // UX-1 (L4): no "the other part is unchanged"
-
-  const L = S.result.layout || null; // decision #59: the AI layout plan orders these sections
-  const aiLine = L && L.why_lines && L.why_lines[plan.key]; // a checked line in the traveler's terms (numbers only from the data)
-  // Roadmap #2 (c): an alternative leads with its code-built trade-off; the AI line shows only when it agrees.
-  const aiWhy = plan.tradeoff && !plan.closest ? (aiLine && aiAgrees(aiLine, plan.tradeoff) ? `${plan.tradeoff.line}. ${aiLine}` : null) : aiLine;
-  const byg = planTry('before-you-go', () => beforeYouGo(plan, { ...c, places: DATA.places }), null); // roadmap #28
-  const planParts = {
-    // Roadmap #16: the AI layout's "journey" slot (day by day) is the trip timeline; by default right after the why line.
-    journey: planPart('journey', () => tripDaysHtml(tripDays(plan, { ...c, places: DATA.places }), tripCalHtml(plan, [cityName(b.destination.value)]))) + planPart('guides', () => cityGuidesHtml([b.destination.value])),
-    why: planPart('why', () => `${aiWhy && headerLabel === plan.label ? `<p class="pwhy">${nwText(aiWhy)}</p>` : `${headerLabel === plan.label ? `<p class="pwhy">${nwText(whyText(plan, b, DATA.airports))}</p>` : ''}`}${planCaveatsHtml(plan)}`),
-    flight_timeline: `<div class="sect" id="pFlight">
-          <div class="sect-h"><h4>Flight</h4></div>
-          ${planPart('flight', () => `${estimates ? '<p class="small info"><span class="dotnote"></span>Ranked on estimated prices.</p>' : ''}
-          ${timelineHtml(ft.timeline, flightCabinLabel(plan.flight, b))}
-          ${flightFactsHtml(ft.current, n)}
-          ${ft.others.length ? `<div class="fother">
-            <h5>Flights from your other plans</h5>
-            <ul class="srows">${ft.others.map((o) => flightAltHtml(o, n)).join('')}</ul>
-          </div>` : ''}`)}
-        </div>`,
-    stays: `<div class="sect" id="pStay">
-          <div class="sect-h"><h4>Stay</h4>${sOther ? `<span class="acts"><button class="ul" type="button" data-alts="hT" aria-expanded="false" data-closed="${esc(sOther)}">${esc(sOther)}</button></span>` : ''}</div>
-          ${planPart('stay', () => `${stayHeadHtml(st.current, cityName(b.destination.value))}
-          ${stayFactsHtml(stayFacts(st.current, st.headers[3], st.headers[st.headers.length - 1]))}`)}
-          ${planPart('transfer', () => transferHtml(planTransfers(plan, { ...c, places: DATA.places })[0]))}
-          ${planPart('stay-others', () => (st.others.length ? `<div class="salts" id="hT"><h5>Stays from your other plans</h5>
-            <ul class="srows">${st.others.map((o) => stayAltHtml(o, st.headers[3], st.headers[st.headers.length - 1])).join('')}</ul>
-          </div>` : ''))}
-        </div>`,
-    breakdown: planPart('costs', () => `<details class="brk"><summary class="ul">Price breakdown</summary>
-          <table class="tbl stack"><caption class="sr">Price breakdown</caption>
-            <tbody>${breakdownRows(plan).map((x) => `<tr><td class="head">${esc(x.item)}</td><td class="r num" data-l="">${esc(x.amount)}</td></tr>`).join('')}</tbody>
-          </table>
-        </details>`),
-  };
-  const order = planTry('order', () => layoutSections(L, 'plan_page'), ['why', 'journey', 'flight_timeline', 'stays', 'breakdown', 'book']);
-  app().innerHTML = `
-  <div class="planview">
-    <aside class="ghostrail" aria-hidden="true"><p>Your trip</p><p style="margin-top:8px">${esc(S.text.slice(0, 60))}${S.text.length > 60 ? '…' : ''}</p></aside>
-    <div class="panel" role="region" aria-label="${esc(plan.label)} plan">
-      ${backToPlansHtml()}
-      <div class="ph"><span class="small" style="color:${headerColor};font-weight:500">${esc(headerLabel)}</span>${planPart('head-acts', () => planHeadActs(key))}</div>
-      <div class="pbody">
-        <h3 tabindex="-1">${planTry('title', () => `${esc(cityName(b.origin.value))} to ${esc(cityName(b.destination.value))}, <span class="nowrap">${esc(fmtDateRange(b.dates.start, b.dates.end))}</span>`, 'Your plan')}</h3>
-        ${planPart('trip-bar', () => tripSpanHtml(tripBar(plan, { ...c, places: DATA.places }), { flight: 'pFlight', stay: 'pStay' }))}
-        ${planPart('strip', () => tripStripHtml(stripCells(plan, b, c)))}
-        <span class="r13">${esc(R13_LABEL)}</span>${planPart('stale', () => planStaleHtml())}
-        ${order.filter((id) => id in planParts).map((id) => planParts[id]).join('\n\n        ')}
-        ${byg ? planPart('before-you-go', () => beforeGoHtml(byg)) : ''}
-      </div>
-
-      <div class="book${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
-        ${bookHeadHtml(book.rows.length)}
-        <p class="lead" tabindex="-1">${esc(book.lead)}</p>
-        ${planPart('handoff', () => handoffHtml(handoffBlocks(plan, { ...c, places: DATA.places })))}
-        <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
-      </div></div>
-      <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(planTry('covers', () => totalCovers(plan, b.budget, planCabinPhrase(plan)), ''))}</span>` : ''}</small><span class="chgd" id="chg">${esc(changeNote)}</span></p>
-        <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
-      </div>
-    </div>
-  </div>`;
-
-  app().querySelectorAll('[data-alts]').forEach((btn) => btn.addEventListener('click', () => {
-    const tbl = document.getElementById(btn.dataset.alts);
-    const open = tbl.classList.toggle('showalts');
-    btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Hide' : btn.dataset.closed;
-  }));
-  app().querySelectorAll('[data-choose]').forEach((btn) => btn.addEventListener('click', () => {
-    const [part, id] = btn.dataset.choose.split(':');
-    const pool = part === 'flight' ? S.result.flights : S.result.stays;
-    const offer = pool.find((o) => o.id === id);
-    const cheapestTotal = S.result.plans[0].total;
-    const next = swapPart(currentPlan(key), part, offer, b, cheapestTotal, S.result.staysFor);
-    S.swaps[key] = next;
-    renderPlan(key);
-    const what = part === 'flight' ? `Flight changed to ${offer.airline}` : `Stay changed to ${offer.name}`;
-    const diff = next.delta === 0 ? '' : `, ${next.delta > 0 ? 'plus' : 'minus'} ${fmtMoney(Math.abs(next.delta))}`;
-    announce(`${what}. Total ${fmtMoney(next.total)}${diff}.`);
-  }));
-  planTry('wire-book', () => wireBook());
-  planTry('wire-trip-bar', () => wireTripSpan());
-  if (byg) planTry('wire-before-you-go', () => wireBeforeGo(byg));
-  planTry('wire-guides', () => wireCityGuides()); // roadmap #25
-  PHOTO_ROWS = new Map(st ? [st.current, ...st.others].map((x) => [x.id, { ...x, maps: mapsFor(x, cityName(b.destination.value)) }]) : []);
-  planTry('wire-photos', () => wirePhotos());
-  planTry('details', () => planHotelInfo([plan.stay], () => renderPlan(key))); // decision #78: once, for the plan's stay
+  if (renderTripPlan(key)) return; // trip model (decision 122): one presenter for every trip
+  // The plan's parts couldn't be laid out (a kept result this page can't read): say so, with the way back.
+  const app = document.getElementById('app');
+  if (app) app.innerHTML = `<section class="planview">${planErrHtml()}<p><a class="btn ghost" href="${esc(plansHash(S.runId))}">Back to the plans</a></p></section>`;
 }
 
-// ---- Trip model P3: one plan presenter (decision 122, docs/specs/trip-model.md §4 step 5) ---------------------------
-// With ITINERA_TRIP_MODEL, the plan page for any trip is drawn here from the plan's segment blocks (src/trip/blocks.js):
+// ---- Trip model: one plan presenter (decision 122, docs/specs/trip-model.md §4 step 5) ------------------------------
+// The plan page for any trip is drawn here from the plan's segment blocks (src/trip/blocks.js):
 // one shell (head, title, trip bar, strip, why, notes, day by day, guides, Flights, Stays, costs, before you go, the
 // Book drawer and the total), one Flights section drawn from the flight blocks and one Stays section from the stay
-// blocks, one set of wiring. N = 1 draws today's 1-city page and N = 2 today's 2-city page (tests/trip-present.test.js
-// compares both with renderPlan / renderMultiPlan). The per-part helpers are still present.js / present-multi.js /
-// handoff.js; P4 folds them in and removes renderMultiPlan.
-// → false when the plan isn't one of the pipeline's shapes (renderPlan then draws it the old way).
+// blocks, one set of wiring. N = 1 draws the 1-city page and N = 2 the 2-city page exactly as the old pages did
+// (tests/trip-present.test.js, against their recorded markup). → false when the plan's blocks can't be made.
 let TRIP_DRAWN = 0;
 /** Tests only: how many plan pages the one presenter has drawn. */
 export const tripPresentCount = () => TRIP_DRAWN;
@@ -9987,7 +9768,6 @@ export function onePageTestStart(env, hash, state = {}) {
   DATA = env.data;
   BACKEND = env.backend;
   ONE = true;
-  TRIP = env.tripModel === true;
   Object.assign(HP, { places: null, loading: null });
   S.config = DATA.config;
   S.sample = BACKEND.sample;
@@ -10921,7 +10701,6 @@ export function startApp(env) {
   S.config = DATA.config;
   S.sample = BACKEND.sample;
   ONE = env.onePage === true;
-  TRIP = env.tripModel === true;
   initTheme();
   if (ONE) { startOnePage(); return; }
   window.addEventListener('hashchange', route);

@@ -108,7 +108,7 @@ test('trap: Tab past the last control goes to the first, Shift+Tab before the fi
 });
 
 test('Book drawer: inert while closed (its links are not in the Tab order), Tab stays inside while open, Esc and × return to Book', () => {
-  assert.equal((app.match(/id="book"\$\{S\.bookOpen \? '' : ' inert'\}>/g) || []).length, 3); // 1 city, 2 cities and the one presenter (P3)
+  assert.equal((app.match(/id="book"\$\{S\.bookOpen \? '' : ' inert'\}>/g) || []).length, 1); // one presenter (renderTripPlan, trip model P4)
   const wb = fn('wireBook');
   assert.match(wb, /drawer\.inert = !open;/);
   assert.match(wb, /if \(S\.bookOpen\) trapTab\(drawer, e\);/);

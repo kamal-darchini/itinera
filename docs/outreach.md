@@ -14,7 +14,7 @@ _Owner: PL. Written 2026-12-05. Kamal sends everything himself; nothing here is 
 | 6 | LiteAPI: confirm the terms allow an outside viewer to see rates | Kamal (email) | open |
 | 7 | Yes/no on deleting the 8 old DEMO-1 sample documents | Kamal | open |
 | 8 | Optional: a 90-second screen recording of the path below, in case the link isn't opened | Kamal | open |
-| 9 | This week's build (one trip model for any shape, airport fallbacks, AI-chosen popups) lands on `next`; Kamal tests it and opens both samples as the guest in a private window; PL promotes it | worker / Kamal / PL | building |
+| 9 | This week's build (one trip model for any shape, airport fallbacks, AI-chosen popups) lands on `next`; Kamal tests it and opens both samples as the guest in a private window; PL promotes it | worker / Kamal / PL | done (rev 00266 live, 2026-12-08) |
 
 ## 2. The 2-minute demo path (what the guest should see)
 

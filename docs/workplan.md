@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-08: rev 00266 is STABLE and on the MAIN URL** (Kamal tested and said release): one trip model for any shape (P1–P5), airport fallbacks NOAIR-1–4, AI-ranked airports and AI-chosen popups (ASK-1/2), STUCK-2, codeshare twins, Home chips, "Thinking…". Guest login carries over (logins bound at :latest). Rollback: `--to-revisions itinera-00252-zax=100`. Next: Kamal sends the OpenAI note (docs/outreach.md); UX review of this release (#98).
+
 - **2026-12-08: rev 00266 on `next` (no traffic)**: chat waiting line "Thinking…" + STUCK-2 (an answered stuck question clears the page's notice and buttons by any path; the other-airport tap sends offered) on top of 00264. Main is 00252. Waiting on Kamal: test 00266, say release; then he sends the OpenAI note.
 
 - **2026-12-07: rev 00264 on `next` (no traffic)**: ASK-1 + ASK-2 (AI-ranked airports with ride times; place lookup on Haiku 5.5 with thinking, $0.001/place, Madrid first for Zaragoza; one small Haiku call after no flights writes the question and picks popup or chat; `ask_as` on trip-reading questions; one generic popup) on top of trip model P4+P5. Guest samples open on the one path (page test). Main is 00252. Waiting on Kamal: test 00264 incl. the guest samples in a private window, say release; then he sends the OpenAI note (docs/outreach.md).

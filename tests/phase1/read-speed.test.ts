@@ -250,18 +250,19 @@ test('READ-1 a reply tool with an unreadable template is an error, never a made-
 
 // ---- The city lookup, the entry page, the city guide -------------------------------------------------
 
-test('READ-1 city lookup, entry page and city guide: no thinking, the fixed prompt cached, sane caps', () => {
+test('READ-1 city lookup, entry page and city guide: the fixed prompt cached, sane caps; no thinking except the city lookup (PLACE-2)', () => {
   const s = liveSettings();
   const city: any = buildCityRequest('Istanbul', s);
   const entry: any = buildEntryRequest('TR', s);
   const guide: any = buildGuideRequest(guideInput({ text: 'walkable', dates: { start: '2027-02-20' } }, 'lisbon', data.places), s);
   for (const [req, cap] of [[city, CITY_MAX_TOKENS], [entry, ENTRY_MAX_TOKENS], [guide, GUIDE_MAX_TOKENS]] as const) {
-    assert.deepEqual(req.thinking, { type: 'disabled' });
+    assert.deepEqual(req.thinking, { type: req === city ? 'adaptive' : 'disabled' });
     assert.deepEqual(req.system[0].cache_control, CACHED);
     assert.equal(req.max_tokens, cap);
     assert.equal(req.output_config.format.type, 'json_schema');
   }
-  assert.deepEqual([CITY_MAX_TOKENS, ENTRY_MAX_TOKENS, GUIDE_MAX_TOKENS], [1400, 300, 1200]);
+  assert.deepEqual([CITY_MAX_TOKENS, ENTRY_MAX_TOKENS, GUIDE_MAX_TOKENS], [6000, 300, 1200]);
+  assert.equal(city.output_config.effort, 'medium'); // PLACE-2: Haiku thinks before it ranks the airports
 });
 
 test('READ-1 the entry lookup logs one timing line (ok, neutral or why not)', async () => {

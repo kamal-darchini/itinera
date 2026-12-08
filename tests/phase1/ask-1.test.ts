@@ -45,9 +45,12 @@ test('the lookup template ranks the other airports for a traveler from far away,
   assert.deepEqual(p.airports_ask_as.enum, ['chat', 'popup']);
   assert.ok(citySchema().required.includes('airports_ask_as') && citySchema().required.includes('airport_why'));
   // Places learned with the older template (Zaragoza, Toulon: alternatives without ranks or reasons) are looked up once more.
-  assert.equal(AIR_V, 5);
+  // PLACE-2: and the ones looked up without thinking (v5), once more.
+  assert.equal(AIR_V, 6);
   assert.equal(staleLearned({ learned: true, own_airport: true, alt_airports: [{ airport: 'BCN' }], air_v: 4 }), true);
-  assert.equal(staleLearned({ learned: true, own_airport: true, alt_airports: [{ airport: 'MAD' }], air_v: 5 }), false);
+  assert.equal(staleLearned({ learned: true, own_airport: true, alt_airports: [{ airport: 'MAD' }], air_v: 5 }), true);
+  assert.equal(staleLearned({ learned: true, own_airport: true, alt_airports: [{ airport: 'MAD' }], air_v: 6 }), false);
+  assert.equal(staleLearned({ learned: true, own_airport: true, alt_airports: [], air_v: 5 }), false, 'a place with wide service is not looked up again');
 });
 
 test('Zaragoza: no flights to ZAZ asks Madrid first (the AI\'s order), each with its ride and reason; the fare check never reorders', () => {
@@ -71,9 +74,8 @@ test('Zaragoza: no flights to ZAZ asks Madrid first (the AI\'s order), each with
 });
 
 test('the trip reading\'s questions carry the AI\'s ask_as onto the question asked (its own or the code\'s for the same thing)', () => {
-  // The reading's template is at its grammar ceiling (tests/phase1/schema-limits.test.ts: 59 properties = the last one
-  // proven live), so its questions don't carry ask_as yet; the plumbing below takes it once a live call proves the room.
-  assert.equal((readingSchema(data.places) as any).properties.questions.items.properties.ask_as, undefined);
+  // STUCK-1: the reading's questions now carry ask_as (a live reading with 59 properties was accepted, 2026-12-07).
+  assert.deepEqual((readingSchema(data.places) as any).properties.questions.items.properties.ask_as.enum, ['chat', 'popup']);
   const b: any = {};
   applyQuestionsReading(b, { questions: [{ id: 'budget', ask: 'Any budget?', ask_as: 'popup' }, { id: 'cabin', ask: 'Which cabin?', ask_as: 'chat' }, { id: 'walk', ask: 'Walk?', ask_as: 'nonsense' }] });
   assert.deepEqual(b.ai_questions, [{ id: 'budget', ask: 'Any budget?', ask_as: 'popup' }, { id: 'cabin', ask: 'Which cabin?' }, { id: 'walk', ask: 'Walk?' }]);

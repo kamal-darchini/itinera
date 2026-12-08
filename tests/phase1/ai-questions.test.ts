@@ -46,7 +46,7 @@ test('AQ4: questions is a plain list of {id (enum of the 10 types), ask}: no uni
   const s: any = buildRequest('x', TODAY, places, liveSettings()).output_config.format.schema;
   assert.ok(s.required.includes('questions'));
   assert.equal(s.properties.questions.type, 'array');
-  assert.deepEqual(s.properties.questions.items.required, ['id', 'ask']);
+  assert.deepEqual(s.properties.questions.items.required, ['id', 'ask', 'ask_as']); // STUCK-1: popup or chat, the AI's call per question
   assert.deepEqual(s.properties.questions.items.properties.id.enum, QUESTION_IDS);
   assert.equal(QUESTION_IDS.length, 11); // + seats (Kamal: the fare with seat selection)
   assert.equal(s.properties.questions.items.properties.ask.type, 'string');

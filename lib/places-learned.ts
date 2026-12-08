@@ -34,8 +34,14 @@ import { lookupEntry } from './entry-sources.ts';
 import { ENTRY_SOURCES } from '../src/curation/handoff.js';
 import { ASK_AS, ASK_AS_DESC, askAsOf } from '../src/curation/ask-as.js';
 
-export const CITY_MAX_TOKENS = 1400; // ASK-1: + airports_compared (~150-250 tokens); 900 was reached once
-export const CITY_TIMEOUT_MS = 12_000;
+// PLACE-2 (Kamal, 2026-12-07, "Yes, both"): the place lookup thinks first (Haiku 5.5, adaptive thinking). Without it the
+// ASK-1 Zaragoza lookups were unstable (Madrid first 3/4, ride times 105-240 min, "3 hours by AVE"). Measured 2026-12-07,
+// 2 runs each: Haiku + thinking put Madrid first (AVE 80 min) and Marseille first (train 60 min) every time at ~$0.001;
+// Sonnet 5.5 (no thinking) was no better on the same places at ~$0.009. Runs once per place, ever.
+// Thinking counts against max_tokens: 1.7k-2.3k measured in all, so room for a long one.
+export const CITY_MAX_TOKENS = 6000;
+export const CITY_TIMEOUT_MS = 40_000; // 7-12 s measured with thinking
+export const CITY_EFFORT = 'medium';
 /** At most this many new cities per reading of the traveler's words. */
 export const MAX_NEW_CITIES = 3;
 export const LEARNED_DOC = 'places_learned';
@@ -50,7 +56,7 @@ export const GROUND_MODES = ['train', 'bus', 'car', 'ferry'];
 export const OTHER_AIRPORTS_MAX = 2;
 /** NOAIR-3/4: the version of the airports template a learned place was looked up with (4: own airport even when small;
  *  5: ASK-1, the other airports ranked best-first for a traveler from far away, each with a realistic ride and a reason). */
-export const AIR_V = 5;
+export const AIR_V = 6; // 6: PLACE-2, looked up with thinking (the places looked up with the weak ranking, once more)
 
 const AREA = {
   type: 'object', additionalProperties: false, required: ['name', 'lat', 'lng'],
@@ -85,7 +91,7 @@ export function citySchema() {
           type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why'],
           properties: {
             airport: { type: 'string', description: 'Its IATA code.' },
-            why: { type: 'string', description: 'At most 8 words on why it ranks where it does, compared with the others, e.g. "shortest ride by high-speed train, many long-haul flights" or "biggest hub, but a longer ride".' },
+            why: { type: 'string', description: 'At most 8 words on why it ranks where it does, compared with the others, e.g. "shortest ride by high-speed train, many long-haul flights" or "biggest hub, but a longer ride". No times or numbers: minutes carries the ride.' },
             city: { type: 'string', description: 'What travelers call where it is: "Genoa".' },
             country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of its country.' },
             tz: { type: 'string', description: 'Its IANA time zone.' },
@@ -125,9 +131,9 @@ export function buildCityRequest(name: string, s: Settings) {
     // Cached: a reading can look up 3 cities one after another with the same prompt and template.
     system: [{ type: 'text', text: citySystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: `Place: ${String(name).slice(0, 60)}` }],
-    // READ-1: facts to fill in, no thinking (measured on 8 places: the same airports and centers, ~2.2 s).
-    thinking: { type: 'disabled' },
-    output_config: { format: { type: 'json_schema', schema: citySchema() } },
+    // PLACE-2: thinking on (READ-1 had it off; the airport ranking and ride times need it). Once per place.
+    thinking: { type: 'adaptive' },
+    output_config: { effort: CITY_EFFORT, format: { type: 'json_schema', schema: citySchema() } },
   };
 }
 
@@ -219,7 +225,8 @@ function checkOtherAirport(o: any, country: string): any | null {
   if (!o || typeof o !== 'object' || typeof o.airport !== 'string' || !/^[A-Z]{3}$/.test(o.airport) || !validTz(o.tz) || !inRange(o.lat, o.lng)) return null;
   const name = typeof o.city === 'string' ? o.city.replace(/\s+/g, ' ').trim() : '';
   if (!name || name.length > 60 || /[<>{}]/.test(name)) return null;
-  const why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; // NOAIR-3: the AI's reason, shown as its words
+  let why = typeof o.why === 'string' ? o.why.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : ''; // NOAIR-3: the AI's reason, shown as its words
+  if (/\d/.test(why)) why = ''; // PLACE-2: a time in the words could contradict minutes (live: "about 2.5 hours by AVE" beside 150 min)
   return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode), ...(why ? { why } : {}) };
 }
 

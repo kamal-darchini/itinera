@@ -95,7 +95,9 @@ test('P0: an Anthropic HTTP 400 logs the API error type and message (no headers,
 //   serialized 5,538 chars · 122 enum values · 59 properties · 15 objects.
 // Every number must stay UNDER those, so the grammar is smaller than the
 // largest one we know works. Raise a ceiling only after a live call proves it.
-const LAST_WORKING = { len: 5538, enumValues: 122, props: 59, objects: 15 };
+// 2026-12-07 (STUCK-1, ask_as on the questions): a live reading with 59 properties (5,208 chars, 101 enum values,
+// 13 objects) was accepted, so the properties ceiling moves to 60 (59 proven).
+const LAST_WORKING = { len: 5538, enumValues: 122, props: 60, objects: 15 };
 
 function grammarSize(schema: any) {
   let enumValues = 0;

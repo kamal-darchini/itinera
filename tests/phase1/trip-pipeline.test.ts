@@ -47,7 +47,9 @@ async function once(brief: any, d: any, routes: Routes, env: Record<string, stri
     await runSearch(structuredClone(brief), {}, { settings, budget, store, sources: sample ? { ...chooseSources(readSettings({}), {}), sample: true } : chooseSources(settings, { ...BOOK, ...env } as any), fetch: f.fn as any, data: d, now: () => t++, newId: () => id } as any, (e) => events.push(e));
   } finally { console.log = log; console.error = error; }
   const run: any = await store.getRun(id);
-  return { events, calls: f.calls.map((c) => ({ url: c.url, body: c.init && c.init.body ? String(c.init.body) : '' })), steps: run ? run.steps : [], status: run && run.status, lines: [...lines, ...err] };
+  // STUCK-1's one AI call after a search with no flights (tests/phase1/stuck-1.test.ts) is not a provider call: set aside.
+  const stuck = (c: any) => c.url.includes('anthropic.com') && String((c.init && c.init.body) || '').includes('without a usable flight');
+  return { events, calls: f.calls.filter((c) => !stuck(c)).map((c) => ({ url: c.url, body: c.init && c.init.body ? String(c.init.body) : '' })), steps: run ? run.steps : [], status: run && run.status, lines: [...lines, ...err].filter((x) => !/^\[stuck\]/.test(x)) };
 }
 /** Both paths; asserts they match and returns them (the new one's result for shape checks). */
 async function parity(name: string, brief: any, d: any = data, routes: Routes = providerRoutes, env: Record<string, string> = {}, units = /trip pipeline: units=f1:round,s1:stay /) {

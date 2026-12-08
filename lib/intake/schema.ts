@@ -10,6 +10,8 @@
 // the reading is checked, so the rest of the code is unchanged.
 // tests/phase1/schema-limits.test.ts keeps it under the limits.
 
+import { ASK_AS, ASK_AS_DESC } from '../../src/curation/ask-as.js';
+
 const MARK = { type: 'string', enum: ['read', 'inferred', 'default'] };
 // 'soft' = asked for with soft wording ("nonstop if possible"): read, but set aside if nothing passes (R22).
 const TOGGLE = { type: 'string', enum: ['off', 'read', 'soft', 'inferred'] };
@@ -84,9 +86,11 @@ export const QUESTION_IDS = ['dates', 'travelers', 'children_ages', 'nights_spli
 // Kamal: "ask if user wants the price of the fare with seat selection". When to ask is Claude's call (#57, #58).
 const QUESTIONS_SCHEMA = {
   type: 'array',
-  items: { type: 'object', additionalProperties: false, required: ['id', 'ask'], properties: {
+  items: { type: 'object', additionalProperties: false, required: ['id', 'ask', 'ask_as'], properties: {
     id: { type: 'string', enum: QUESTION_IDS, description: 'seats: whether they want to choose seats (often extra on basic fares); ask when it matters, e.g. a couple or family who will want to sit together, or a long flight, and seats are not in prefs.' },
     ask: { type: 'string' },
+    // ASK-1/STUCK-1: popup or chat, the AI's call per question (the shared meaning; a live reading proved the room, 2026-12-07).
+    ask_as: { type: 'string', enum: [...ASK_AS], description: ASK_AS_DESC },
   } },
 };
 export const QUESTIONS_RULES = [

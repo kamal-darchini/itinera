@@ -7042,9 +7042,41 @@ function opNoFlightsAsk() {
   OP.asking = q;
   opSaveDraft();
   askProgressEnd(''); // NOAIR-3: the search's finished lines stay ("No flights came back to Toulon (TLN)…"), then the question
-  // ASK-1: asked as the AI said (its place lookup's ask_as; the server's copy when the page's is older).
-  opAskQuestion(q.ask_as || !nf.ask_as ? q : { ...q, ask_as: nf.ask_as }, q.text);
+  // STUCK-1: the AI read this moment (the server's one call after the search): its line and popup or chat. When that
+  // call failed: the chat, with a notice on the page (opStuckNotice), never a popup by rule.
+  const ai = opStuckAsk(nf);
+  const asked = ai ? { ...q, ask_as: ai.ask_as, text: ai.line, lead: ai.line } : { ...q, ask_as: 'chat' };
+  OP.asking = asked;
+  opAskQuestion(asked, asked.text);
   return true;
+}
+
+/** STUCK-1: the AI's { line, ask_as } on a no-flights or failed-search outcome, checked for shape; null when it has none. */
+function opStuckAsk(fact) {
+  const a = fact && fact.ask;
+  return a && typeof a.line === 'string' && a.line.trim() ? { line: a.line.trim(), ask_as: a.ask_as === 'popup' ? 'popup' : 'chat' } : null;
+}
+
+/** STUCK-1: the fallback's visible notice on the results (the AI's call failed, so the question is only in the chat). */
+function opStuckNotice(r) {
+  const nf = r && r.no_flights;
+  if (!nf || opStuckAsk(nf) || !Array.isArray(nf.options) || !nf.options.length) return '';
+  return `<p class="note opstuck" role="status">${esc(`${noFlightsText(nf)} Pick an airport to search instead in the chat.`)}</p>`;
+}
+
+/** STUCK-1: a failed flight search the AI said to ask as a popup: Try again, or its first other airport (the pane's buttons). */
+function opStuckPopup(r) {
+  const sf = r && r.search_failed;
+  const ai = sf && opStuckAsk(sf);
+  if (!ai || ai.ask_as !== 'popup') return;
+  const alt = Array.isArray(sf.options) ? sf.options[0] : null;
+  opAskPopup({
+    key: `sf:${S.runId || ''}|${ai.line}`,
+    title: "We couldn't finish this search",
+    lead: ai.line,
+    options: [{ label: 'Try again', detail: '' }, ...(alt ? [{ label: `Search flights to ${alt.city}`, detail: '' }] : [])],
+    onPick: (i) => { if (!S.result || !S.brief) return; if (i === 0) opAskHooks().searchWith([], 'Try again', true); else if (alt) opSearchAltAirport(alt.airport); },
+  });
 }
 
 /** NOAIR-3: the other airport offered after a failed flight search, searched once (the traveler's own tap). */
@@ -7063,6 +7095,8 @@ function opTradeoffLine() {
   const r = S.result;
   const failed = r && !r.plans.length ? searchFailedOf(r) : '';
   const fx = failed ? flightSearchFailedText(r.search_failed, S.brief) : ''; // NOAIR-3: never "found none" after a timeout
+  const ai = failed ? opStuckAsk(r.search_failed) : null; // STUCK-1: the AI's words for this moment
+  if (ai) { opStuckPopup(r); return `${ai.line} Tap a button, or tell me.`; }
   if (fx) return `${fx} Tap a button, or tell me.`;
   if (failed) return `This search couldn't finish: ${failed}. Tap Try again, or say "try again".`;
   if (r && !r.plans.length && r.no_flights) return `${noFlightsText(r.no_flights)} Say what to change.`; // NOAIR-2: the airports tried, named
@@ -7188,7 +7222,7 @@ function opPlansTableHtml(chosen) {
     const rows = relaxationRows(r.relaxations);
     const dead = deadEndLine(r);
     return `<h2 class="oph" tabindex="-1">${esc(titleFor(0))}</h2>
-      <p class="ash opsub">${esc(blockingSentence(r.blocking))}</p>
+      <p class="ash opsub">${esc(blockingSentence(r.blocking))}</p>${opStuckNotice(r)}
       ${rows.length ? `<table class="tbl stack opdead"><caption class="sr">Changes that would find plans</caption>
         <thead><tr><th scope="col">Try</th><th scope="col" class="r">Plans</th><th scope="col" class="r">From</th></tr></thead>
         <tbody>${rows.map((x) => `<tr><td class="head">${esc(x.try)}</td><td class="r num" data-l="Plans">${esc(x.plans)}</td><td class="r num" data-l="From">${esc(x.from)}</td></tr>`).join('')}</tbody>

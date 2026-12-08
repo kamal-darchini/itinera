@@ -314,7 +314,7 @@ export async function runTripPipeline(brief: any, trip: any, plan: any, p: TripP
   }
   // NOAIR-2: no usable flight to the trip's airport is never a bare "no plan": the page asks first.
   // NOAIR-3: a failed search is not "no flights"; the other airports are fact-checked (cached fares, free) first.
-  await settleNoFlights(result, brief, { runId, trouble: fare.trouble, flightSource: fare.source, liveSource: sources.flights.name, nearby: sources.nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data });
+  await settleNoFlights(result, brief, { runId, trouble: fare.trouble, flightSource: fare.source, liveSource: sources.flights.name, nearby: sources.nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data, settings: p.settings });
   await log({ step: 'plans', status: 'done', ms: now() - t, looked: result.counts.flights.looked + result.counts.stays.looked, passed: result.plans.length });
   emit({ type: 'step', step: 'plans', status: 'done', passed: result.plans.length });
   return result;
@@ -581,7 +581,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     if (at && stopKeys.length > 1) {
       const view: any = { plans: [], flights: dry.flights || [], ...(result.search_failed ? { search_failed: result.search_failed } : {}) };
       const asked = brief.airport_for === at ? brief : { ...brief, airport_for: at, no_flights: undefined, airport_options: undefined, airport_offer: undefined };
-      await settleNoFlights(view, asked, { runId, trouble: legTrouble, flightSource: sources.flights.name, liveSource: sources.flights.name, nearby: (sources as any).nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data });
+      await settleNoFlights(view, asked, { runId, trouble: legTrouble, flightSource: sources.flights.name, liveSource: sources.flights.name, nearby: (sources as any).nearby || null, budget: p.budget, fetch: p.fetch, now: now(), data, settings: p.settings });
       if (view.no_flights) result.no_flights = { ...view.no_flights, for: at };
       else if (view.search_failed && view.search_failed.options) result.search_failed = { ...view.search_failed, for: at };
     }

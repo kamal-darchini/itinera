@@ -29,20 +29,15 @@ _Owner: PL. Written 2026-12-05. Kamal sends everything himself; nothing here is 
 
 ## 3. The message (draft for Kamal to edit)
 
-**Subject:** A traveler-side trip planner built on agents: 2 minutes to try
+**Subject:** Agentic travel, built by a lean team: 2 minutes to try
 
 Hi [first name],
 
-I'm Kamal Darchini. Over the last few weeks I built Itinera, a travel planner where the AI acts for the traveler: it reads a trip the way a person describes it ("late Feb or early March, walkable, not too many layovers with the kids"), searches real flights and hotels, and lays out a few complete plans you can compare side by side.
+I'm Kamal Darchini. I believe building agentic travel is mostly about knowing what travelers want and turning that into the right workflow for them: how they describe a trip, how they compare options, where they need to be asked and where they want the AI to just decide. The building itself can be done by a lean team that knows the product and uses agents to develop.
 
-A few choices I think matter for travel in an assistant:
-- **The AI interprets and code checks facts.** Claude reads what the traveler means and sets every threshold from their words. Prices, availability and times come only from providers, and any number the AI says is checked against them before it's shown.
-- **Any trip shape.** One model for every trip: one city, several stops, one-way, open-jaw, flights only or hotels only. If a place has no airport, or its small airport has no flights, the AI suggests the best nearby one and asks.
-- **Compare first.** Every "what if" (another week, another city, premium economy) becomes a version on one board, not a new search that loses the last one.
-- **Traveler-side.** No commissions, no ranking for a partner. Your picks and preferences are yours and come with you to the next trip.
+Over the past few weeks I've been doing exactly that, and Itinera is the result. It reads a trip the way a person says it ("late Feb or early March, walkable, not too many layovers with the kids"), searches real flights and hotels, and lays out a few complete plans to compare side by side. It handles any trip shape (one city, several stops, one-way, flights or hotels only), and when a place has no good airport it suggests the best nearby one and asks. The AI interprets; code checks every price and time against the providers. I built it as product lead directing a small team of AI agents.
 
-It runs on Cloud Run with real flight and hotel APIs. I built it with a small team of AI agents that I directed as product lead. It has two sample trips that open instantly:
-
+Two sample trips open instantly:
 [link] · username: guest-openai · password sent separately
 
 I'd love 20 minutes to hear how you think about travel in ChatGPT, and where something like this fits.
@@ -50,7 +45,7 @@ I'd love 20 minutes to hear how you think about travel in ChatGPT, and where som
 Kamal
 [LinkedIn] · [email]
 
-_Notes for Kamal: send the password by a different channel. Fill in the bracketed parts. If you'd rather not name the model, change "Claude" to "the model"; leaving it in is more honest._
+_Notes for Kamal: send the password by a different channel. Fill in the bracketed parts._
 
 ## 4. Likely questions and short answers
 

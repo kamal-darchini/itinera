@@ -1348,6 +1348,7 @@ function startSearch(o = {}) {
 
 /** A search begins on the page (a new one, or one picked up by its run id after a reload). */
 function searchBegins() {
+  if (ONE) opStuckDone(); // STUCK-2: a new search of this trip ends the stuck question (notice, buttons, popup)
   const token = ++S.searchToken;
   S.result = null;
   S.progress = {};
@@ -6559,8 +6560,8 @@ function opAskPopup(spec) {
   if (spec.lead) dlg.setAttribute('aria-describedby', 'aqLead');
   dlg.innerHTML = askPopupHtml(spec);
   document.body.appendChild(dlg);
-  AQ.open = { key: spec.key, spec, opener: document.activeElement };
-  dlg.addEventListener('cancel', (e) => { e.preventDefault(); opAskPopupClose(true); });
+  AQ.open = { key: spec.key, spec, opener: document.activeElement, stuck: spec.stuck === true };
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); const stuck = AQ.open && AQ.open.stuck; opAskPopupClose(true); if (stuck) opStuckDone(); });
   dlg.addEventListener('click', (e) => {
     const t = e.target && e.target.closest ? e.target.closest('[data-aqopt], [data-aq="close"]') : null;
     if (!t) return;
@@ -6569,7 +6570,7 @@ function opAskPopup(spec) {
       const o = (spec.options || [])[i];
       opAskPopupClose(false);
       if (o && spec.onPick) spec.onPick(i, o.label);
-    } else opAskPopupClose(true);
+    } else { const stuck = AQ.open && AQ.open.stuck; opAskPopupClose(true); if (stuck) opStuckDone(); }
   });
   const form = dlg.querySelector('[data-aqform]');
   if (form) form.addEventListener('submit', (e) => {
@@ -6600,6 +6601,7 @@ function opPopQuestion(q) {
     title: q.title || '',
     lead: q.lead || q.text,
     options: opts.map((o) => ({ label: o.label, detail: o.detail || '' })),
+    stuck: String(q.ai || '').startsWith('airport_nf'), // STUCK-2: the no-flights question
     // The same path as the question's buttons in the chat (opPick), while it is still the question asked.
     onPick: (i, label) => { if (OP.asking && OP.asking.id === q.id) opPick(OP.asking, { opt: i }, label); },
   });
@@ -7061,7 +7063,26 @@ function opStuckAsk(fact) {
 function opStuckNotice(r) {
   const nf = r && r.no_flights;
   if (!nf || opStuckAsk(nf) || !Array.isArray(nf.options) || !nf.options.length) return '';
-  return `<p class="note opstuck" role="status">${esc(`${noFlightsText(nf)} Pick an airport to search instead in the chat.`)}</p>`;
+  if (OP.stuckDone === r) return '';
+  return `<p class="note opstuck" role="status" data-stuck="1">${esc(`${noFlightsText(nf)} Pick an airport to search instead in the chat.`)}</p>`;
+}
+
+/**
+ * STUCK-2 (Kamal, live on 00264: he answered the Zaragoza question in the chat, Madrid was searched, and the page's
+ * notice and its buttons stayed): a stuck question is one thing with one lifecycle. Answered by any path (a popup
+ * tap or Close, a chat button, typed words that lead to a proposal or a search) or a new search of this trip: the
+ * page's notice and its buttons go and the popup closes. The chat keeps the history. Kept per result (a redraw of
+ * the same result doesn't bring it back; a new result is a new moment).
+ */
+const OP_STUCK_DONE = 'What to try next is in the chat.';
+const OP_STUCK_DONE_HTML = `<p class="ash opsub">${OP_STUCK_DONE}</p>`;
+function opStuckDone() {
+  if (S.result) OP.stuckDone = S.result;
+  if (AQ.open && AQ.open.stuck) opAskPopupClose(false);
+  if (typeof document === 'undefined') return;
+  for (const el of [...document.querySelectorAll('[data-stuck]')]) {
+    if (el.getAttribute('data-stuck') === '2') { const p = document.createElement('p'); p.className = 'ash opsub'; p.textContent = OP_STUCK_DONE; el.replaceWith(p); } else el.remove();
+  }
 }
 
 /** STUCK-1: a failed flight search the AI said to ask as a popup: Try again, or its first other airport (the pane's buttons). */
@@ -7075,6 +7096,7 @@ function opStuckPopup(r) {
     title: "We couldn't finish this search",
     lead: ai.line,
     options: [{ label: 'Try again', detail: '' }, ...(alt ? [{ label: `Search flights to ${alt.city}`, detail: '' }] : [])],
+    stuck: true,
     onPick: (i) => { if (!S.result || !S.brief) return; if (i === 0) opAskHooks().searchWith([], 'Try again', true); else if (alt) opSearchAltAirport(alt.airport); },
   });
 }
@@ -7084,7 +7106,7 @@ function opSearchAltAirport(code) {
   const sf = S.result && S.result.search_failed;
   const o = sf && Array.isArray(sf.options) ? sf.options.find((x) => x.airport === code) : null;
   if (!o || !S.brief || !S.brief.destination) return;
-  const value = { ...o, for: S.brief.destination.value };
+  const value = { ...o, for: S.brief.destination.value, offered: true }; // the server's own offer (as the no-flights question's)
   if (!setBriefField(S.brief, 'flight_airport', value, DATA.places).gateway) return;
   askEcho(`Search flights to ${o.city} (${o.airport})`);
   opAskHooks().searchWith([{ field: 'flight_airport', value }], `Flights to ${o.city}`, false);
@@ -7214,9 +7236,11 @@ function opPlansTableHtml(chosen) {
     // NOAIR-3: a flight search that timed out names the airport, and offers the nearest big one beside Try again.
     const fx = flightSearchFailedText(r.search_failed, S.brief);
     const alt = fx && Array.isArray(r.search_failed.options) ? r.search_failed.options[0] : null;
+    // STUCK-2: once the question is answered (any path), its notice and buttons are gone; the chat keeps the history.
+    if (OP.stuckDone === r) return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>${OP_STUCK_DONE_HTML}`;
     return `<h2 class="oph" tabindex="-1">We couldn't finish this search</h2>
-      <p class="ash opsub">${esc(fx || `${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
-      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button>${alt ? ` <button class="btn sm ghost" type="button" data-opalt="${esc(alt.airport)}" data-paid="the search">Search flights to ${esc(alt.city)} →</button>` : ''}</p>`;
+      <div class="opstuckblk" data-stuck="2"><p class="ash opsub">${esc(fx || `${failed[0].toUpperCase()}${failed.slice(1)}, so there was nothing to plan with.`)}</p>
+      <p class="mnext"><button class="btn sm" type="button" data-opretry="1" data-paid="the search">Try again →</button>${alt ? ` <button class="btn sm ghost" type="button" data-opalt="${esc(alt.airport)}" data-paid="the search">Search flights to ${esc(alt.city)} →</button>` : ''}</p></div>`;
   }
   if (!r.plans.length) {
     const rows = relaxationRows(r.relaxations);
@@ -9314,6 +9338,7 @@ export function opAskHooks() {
   return {
     state: opState,
     popup: opAskPopup, // ASK-1: a chat reply the AI marked as big
+    stuckDone: opStuckDone, // STUCK-2: a reply that proposes or searches answers the stuck question
     ctx() {
       const st = opState();
       const screen = st === 'plan' ? 'plan' : st === 'results' ? 'plans' : st === 'page' ? (S.result ? 'plans' : 'home') : st === 'empty' || st === 'reading' ? 'home' : 'trip';

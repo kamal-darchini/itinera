@@ -821,6 +821,9 @@ async function askTakeReply(b, c, message) {
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
+  // STUCK-2: a reply that proposes a new search or runs one answers the page's stuck question (no flights, a failed
+  // search): its notice, buttons and popup go (before this reply's own popup, if any).
+  if (ASK.one && ASK.hooks.stuckDone && (b.proposal || (b.actions || []).some((x) => x && (x.type === 'search' || x.type === 'versions')))) ASK.hooks.stuckDone();
   askPopReply(turn, b); // ASK-1: the AI said this question is big
   const notes = await askApply(b.actions, c);
   // Compare plans (#97): the code-made line under a versions proposal ("2 new searches · 96 left today").

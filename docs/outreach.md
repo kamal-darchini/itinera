@@ -29,7 +29,7 @@ _Owner: PL. Written 2026-12-05. Kamal sends everything himself; nothing here is 
 
 ## 3. The message (draft for Kamal to edit)
 
-**Subject:** Agentic travel, built by a lean team: 2 minutes to try
+**Subject:** Agentic travel, built by a lean team
 
 Hi [first name],
 
@@ -37,15 +37,18 @@ I'm Kamal Darchini. I believe building agentic travel is mostly about knowing wh
 
 Over the past few weeks I've been doing exactly that, and Itinera is the result. It reads a trip the way a person says it ("late Feb or early March, walkable, not too many layovers with the kids"), searches real flights and hotels, and lays out a few complete plans to compare side by side. It handles any trip shape (one city, several stops, one-way, flights or hotels only), and when a place has no good airport it suggests the best nearby one and asks. The AI interprets; code checks every price and time against the providers. I built it as product lead directing a small team of AI agents.
 
-Two sample trips open instantly:
+If you're curious, two sample trips open instantly, no setup:
 [link] · username: guest-openai · password sent separately
 
-I'd love 20 minutes to hear how you think about travel in ChatGPT, and where something like this fits.
+No need to reply; I just thought you'd find it interesting.
 
 Kamal
 [LinkedIn] · [email]
 
-_Notes for Kamal: send the password by a different channel. Fill in the bracketed parts._
+_Notes for Kamal: send the password by a different channel. Fill in the bracketed parts. No ask for his time (Kamal, 2026-12-07)._
+
+**LinkedIn connection note (≤300 characters):**
+> Hi [name], I believe agentic travel is about knowing what travelers want and building the right workflow, with a lean team using agents. I did that these past weeks: Itinera turns a trip in plain words into comparable plans from real flights and hotels. Happy to share a link if useful.
 
 ## 4. Likely questions and short answers
 

@@ -1,14 +1,14 @@
 # Itinera roadmap
 
-## Now (updated 2026-12-07): this list wins over everything below
-1. ~~**NOAIR-4**~~ done (rev 00260). a place's own airport is always searched first (Toulon, Zaragoza); the AI owns which alternative airports fit, with no distance rule in code; the chat answers "which is closer?".
-2. **Release to the main URL** after Kamal tests: codeshare twins, Home chips, no-airport places, NOAIR-2/3/4, the trip pipeline switched on (rev 00259 + NOAIR-4).
-3. ~~**Trip model P4 + P5**~~ built (rev 00262, on `next`): delete the old 1-city/2-city paths; open flight-only, stay-only, one-way, open-jaw and up to 4 stays; chat edits by block ("add a stop in Seville", "drop Porto"); the airport question per city on multi-stop trips.
-4. **UX review after the release** (#98), 0 paid searches.
+## Now (updated 2026-12-08): this list wins over everything below
+Live: rev 00266 (trip model P1–P5, NOAIR-1–4, ASK-1/2, STUCK-2).
+1. **UX review 6** of rev 00266 (#98): waiting on Kamal's choice (keyless now, or he adds the key to `.env.local`).
+2. **Flight search reliability:** Ignav round-trip calls time out at 15 s often (TLN, ZAZ, NCE runs); a timeout now shows as a failed search, but travelers still lose a search. Look at the timeout, the retry and a cached-fare fallback.
+3. **Chat speed:** "try Madrid" took 18 s (3 rounds, an unbacked claim). Fewer rounds for simple yes/answers.
+4. **Trip model gaps:** a flight-only round trip is priced as two one-ways; hotels-only shows no chat progress lines; only one stop at a time can switch airports.
+5. Queue under 3 after these: a PM worker proposes the next items toward #67.
 
-Done 2026-12-06: codeshare twins as one card, Home chips from the AI, places with no airport (NOAIR-1), trip model P1–P3.
-Dropped (Kamal, 2026-12-06): "Why this one?" + no-bias, "Is it doable?" + when to go, moving the chosen flight's group first, the cut-off labels (G13), the 2-city closest-plans fallback.
-Evals, guardrail policy, test and release discipline, observability: the frameworks session (docs/agentic/).
+Waiting on Kamal: sending the OpenAI note; LiteAPI terms; yes/no on the 8 old DEMO-1 samples and the `profile-1` worktree; a paid re-capture of the demo samples (G8).
 
 ---
 

@@ -23,6 +23,8 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-07: rev 00264 on `next` (no traffic)**: ASK-1 + ASK-2 (AI-ranked airports with ride times; place lookup on Haiku 5.5 with thinking, $0.001/place, Madrid first for Zaragoza; one small Haiku call after no flights writes the question and picks popup or chat; `ask_as` on trip-reading questions; one generic popup) on top of trip model P4+P5. Guest samples open on the one path (page test). Main is 00252. Waiting on Kamal: test 00264 incl. the guest samples in a private window, say release; then he sends the OpenAI note (docs/outreach.md).
+
 - **2026-12-07: rev 00262 on `next` (no traffic)**: trip model P4 (one search path; old 1-city/2-city paths and the flag removed) + P5 (one-way, open-jaw, flight-only, hotels-only, up to 4 stops; chat edits by stop; the airport question per stop), the Zaragoza fix (other airports always asked; cached fares only order them), and no distance rules on AI judgments. Not live-checked signed in. Main is 00252. Waiting on Kamal: test 00262, say release. Known gaps: flight-only round trip priced as two one-ways; no chat progress lines for hotels-only; one stop at a time can take another airport.
 
 - **2026-12-07: rev 00260 on `next` (no traffic, ITINERA_TRIP_MODEL=true)**: NOAIR-4 (own airport always searched first, Toulon TLN / Zaragoza ZAZ; no distance rule, the AI owns alternatives; wrongly filed places re-learned; the chat knows the bigger airports and ride times) on top of 00259. Main is 00252. Waiting on Kamal: test 00260, say release. Next: trip model P4+P5, plus removing the last distance thresholds (named airport, resort gateway, hotel area 30 km).

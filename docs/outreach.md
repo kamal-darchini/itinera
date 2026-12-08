@@ -14,6 +14,7 @@ _Owner: PL. Written 2026-12-05. Kamal sends everything himself; nothing here is 
 | 6 | LiteAPI: confirm the terms allow an outside viewer to see rates | Kamal (email) | open |
 | 7 | Yes/no on deleting the 8 old DEMO-1 sample documents | Kamal | open |
 | 8 | Optional: a 90-second screen recording of the path below, in case the link isn't opened | Kamal | open |
+| 9 | This week's build (one trip model for any shape, airport fallbacks, AI-chosen popups) lands on `next`; Kamal tests it and opens both samples as the guest in a private window; PL promotes it | worker / Kamal / PL | building |
 
 ## 2. The 2-minute demo path (what the guest should see)
 
@@ -36,6 +37,7 @@ I'm Kamal Darchini. Over the last few weeks I built Itinera, a travel planner wh
 
 A few choices I think matter for travel in an assistant:
 - **The AI interprets and code checks facts.** Claude reads what the traveler means and sets every threshold from their words. Prices, availability and times come only from providers, and any number the AI says is checked against them before it's shown.
+- **Any trip shape.** One model for every trip: one city, several stops, one-way, open-jaw, flights only or hotels only. If a place has no airport, or its small airport has no flights, the AI suggests the best nearby one and asks.
 - **Compare first.** Every "what if" (another week, another city, premium economy) becomes a version on one board, not a new search that loses the last one.
 - **Traveler-side.** No commissions, no ranking for a partner. Your picks and preferences are yours and come with you to the next trip.
 
@@ -52,7 +54,8 @@ _Notes for Kamal: send the password by a different channel. Fill in the brackete
 
 ## 4. Likely questions and short answers
 
-- **Which model?** Claude Haiku for every reading and chat turn, with cached prompts. About $0.002 per chat turn.
+- **Which model?** Claude Haiku for every reading and chat turn, with cached prompts (about $0.002 per chat turn); a stronger model once per new place for airports and ride times.
+- **Who decides what the page asks?** The AI. Each question carries whether it's big enough for a popup or just a line in the chat; one generic popup draws any of them. Code keeps hard rules only for security, cost caps and provider facts.
 - **Where does the data come from?** Ignav (flights), LiteAPI (hotels and rates), Travelpayouts (cached fares for ideas).
 - **How do you stop made-up prices?** The chat reply is a tool with declared fields; code checks each claimed action against what actually ran, and checks money, times, durations and ratings against the providers' data before showing them.
 - **How much did it cost to build and run?** Caps in code: $2/day, $50/month on Anthropic, 100 searches/day.

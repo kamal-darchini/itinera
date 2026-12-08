@@ -40,7 +40,7 @@ export const ASK_COPY = {
   title: 'Ask Itinera',
   placeholder: 'Ask about anything on this page',
   label: 'AI answer',
-  waiting: 'Reading this page…',
+  waiting: 'Thinking…',
   send: 'Send',
   close: 'Close Ask',
   empty: 'Ask about anything on this page, or say what you would like changed. Nothing is searched unless you say yes to it here.',

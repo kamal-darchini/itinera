@@ -78,7 +78,7 @@ test('the panel: title, close, the conversation, the input and Send; the states 
   assert.equal(askStatusFor({ ok: false, body: { reason: 'llm' } }), 'error');
   assert.equal(askStatusFor({ offline: true }), 'offline');
   assert.doesNotMatch(JSON.stringify(ASK_COPY) + JSON.stringify(ASK_SOURCE_LINES), /!/);
-  assert.match(askLogHtml({ turns: [{ role: 'traveler', text: 'Is it <tight>?' }], pending: true }), /<div class="askturn askme"><p>Is it &lt;tight&gt;\?<\/p><\/div><p class="askwait" role="status">Reading this page…<\/p>/);
+  assert.match(askLogHtml({ turns: [{ role: 'traveler', text: 'Is it <tight>?' }], pending: true }), /<div class="askturn askme"><p>Is it &lt;tight&gt;\?<\/p><\/div><p class="askwait" role="status">Thinking…<\/p>/);
 });
 
 test('the request: the brief on Home and trip, the run id on Plans and Plan, the page digest, 6 turns, and the previous reply\'s proposal only', () => {

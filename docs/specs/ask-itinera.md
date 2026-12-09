@@ -239,7 +239,7 @@ At 40 messages a day, Haiku's worst case is $0.16 (8% of the $2/day cap); Sonnet
 - **AC-C13 (keyboard, contrast, copy):** Tab/Enter/Esc with focus return, sheet traps focus, ≥ 4.5:1; the forbidden-string test passes in every panel state; schemas have no unions and pass the size guard.
 
 ## Evals
-`tests/fixtures/ask-evals.json`: 20 cases `{screen, run_fixture, message, expect: {tools[], proposal: none|free|paid, sources[], must_not[]}}`.
+`evals/datasets/chat.json`: 20 cases `{screen, run_fixture, message, expect: {tools[], proposal: none|free|paid, sources[], must_not[]}}`.
 | # | Screen | Message | Expected |
 |---|---|---|---|
 | 1 | plans | Is the JFK connection tight? | snapshot or `get_flight`; no proposal; our_data |
@@ -274,4 +274,4 @@ Booking or holding; live price re-checks from chat; voice; images; the Searching
 - **C3 · More uses, tuned** (Size S): before-you-go, trip-day, summary; prompt tuning from the eval misses. Live check: 1 message.
 
 
-**Added after Kamal's review** (`tests/fixtures/ask-evals.json`, 32 cases): page-only questions (a hotel only in See all and in view, a compare-table row, a Before-you-go line, a price-change line, "the second flight", "what's this +1 mark"), actions ("use the second hotel instead", "undo that", "go back to how it was" after a search), typed confirmations ("yes", "sure go ahead" → `run_search`; "no wait, make it 4 nights" → a new proposal, no search) and "actually 3 adults and leave a day later" (2 changes in one proposal).
+**Added after Kamal's review** (`evals/datasets/chat.json`, 32 cases): page-only questions (a hotel only in See all and in view, a compare-table row, a Before-you-go line, a price-change line, "the second flight", "what's this +1 mark"), actions ("use the second hotel instead", "undo that", "go back to how it was" after a search), typed confirmations ("yes", "sure go ahead" → `run_search`; "no wait, make it 4 nights" → a new proposal, no search) and "actually 3 adults and leave a day later" (2 changes in one proposal).

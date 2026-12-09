@@ -1,4 +1,5 @@
-import { type Grader, all, same } from './types.ts';
+// Code grader, dimension `actions`: do the page actions match, and nothing searches unasked. Scores one case run.
+import { type Grader, all, same } from '../types.ts';
 
 export default {
   dimension: 'actions',

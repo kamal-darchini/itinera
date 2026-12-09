@@ -1,4 +1,5 @@
-import { type Grader, all, same } from './types.ts';
+// Code grader, dimension `cites`: is every cited id a real option or place. Scores one case run.
+import { type Grader, all, same } from '../types.ts';
 
 /** The cites the model sent in its final reply (reply tool input, or a JSON text reply). */
 function rawCites(resp: any): string[] {

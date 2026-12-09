@@ -6,7 +6,7 @@ _Owner: PL (frameworks thread). Started 2026-12-05. Decision #123._
 
 **How each step runs**
 - **Kamal decides at each gate.** The PL brings 2–3 options and a recommendation; Kamal picks (the metrics, what counts as a drop, which rails stay).
-- **Workers build, the PL reviews and merges.** Workers stay in `scripts/`, `tests/evals/` and `docs/agentic/`; feature code belongs to the other PL session.
+- **Workers build, the PL reviews and merges.** Workers stay in `scripts/`, `evals/` and `docs/agentic/`; feature code belongs to the other PL session.
 - **A learning note per step** in `docs/agentic/notes.md`: what we did, why, what surprised us, and the interview answer in ~5 lines.
 - **A practice question per step:** the PL asks an interview-style question and gives feedback on Kamal's answer.
 - **Standards go into the skills** only after Kamal's yes (`swe`, and a new `evals` skill after step 1).
@@ -26,11 +26,11 @@ _Owner: PL (frameworks thread). Started 2026-12-05. Decision #123._
 
 ## Step 1: Evals, day by day (~2 h a day)
 
-Starting point: the 32 cases in `tests/fixtures/ask-evals.json` play a **scripted** model. They test our harness (the tool loop, the guards, citations), not what Haiku actually says. No eval runs the real model yet.
+Starting point: the 32 cases in `evals/datasets/chat.json` play a **scripted** model. They test our harness (the tool loop, the guards, citations), not what Haiku actually says. No eval runs the real model yet.
 
 | Day | Kamal (learn + decide) | Worker builds | Done when |
 |-----|------------------------|---------------|-----------|
-| 1 | Read the eval plan; **decide what "good" means**: pick the scored dimensions (e.g. right tool, real cited ids, no invented numbers, brevity, asks before paid actions) | `docs/agentic/evals.md` (the plan); `tests/evals/` runner that reuses the 32 cases, offline by default | Plan approved; runner passes offline at $0 |
+| 1 | Read the eval plan; **decide what "good" means**: pick the scored dimensions (e.g. right tool, real cited ids, no invented numbers, brevity, asks before paid actions) | `docs/agentic/evals.md` (the plan); `evals/` runner that reuses the 32 cases, offline by default | Plan approved; runner passes offline at $0 |
 | 2 | Approve the live spend; look at the first scores | Live mode (`--live`, real Haiku, each case 3×), code graders, cost printed per run; first baseline saved | Baseline file committed; spend reported (budget: $1 for the week) |
 | 3 | **Score ~10 replies by hand**; compare with the judge | LLM judge for what code can't check (tone, brevity, helpfulness); agreement with Kamal's scores reported | Judge agrees with Kamal often enough to trust, or is reworded until it does |
 | 4 | Pick 3–5 trip shapes that matter | ~10 trip-reading cases + 3–5 end-to-end trip evals replaying `tests/recorded/` (free) | They run in `npm test` at $0 |

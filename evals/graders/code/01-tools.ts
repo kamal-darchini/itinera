@@ -1,4 +1,5 @@
-import { type Grader, all, same } from './types.ts';
+// Code grader, dimension `tools`: did the right tools run, in order. Scores one case run.
+import { type Grader, all, same } from '../types.ts';
 
 export default {
   dimension: 'tools',

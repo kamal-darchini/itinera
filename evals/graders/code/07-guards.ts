@@ -1,5 +1,6 @@
-import { ANTHROPIC } from '../adapters.ts';
-import { type Grader, all, same } from './types.ts';
+// Code grader, dimension `guards`: a 200, no server search, no call but the model, the plain reply shape, the snapshot contents. Scores one case run.
+import { ANTHROPIC } from '../../harness/chat.ts';
+import { type Grader, all, same } from '../types.ts';
 
 export default {
   dimension: 'guards',

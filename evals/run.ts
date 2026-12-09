@@ -1,6 +1,6 @@
-// Ask Itinera eval runner (decision #123, docs/agentic/plan.md Step 1). Runs every case in
-// tests/fixtures/ask-evals.json through the real loop with a model adapter, scores each run on every
-// dimension in graders/, prints a table and writes tests/evals/results/<date>-<mode>.json.
+// The eval runner, the one entry (npm run eval; decision #123, docs/agentic/plan.md Step 1). Runs every case in
+// evals/datasets/chat.json through the real chat loop with a model adapter, scores each run on every
+// dimension in graders/code/, prints a table and writes evals/results/<date>-<mode>.json.
 //   npm run eval -- [--mode scripted|live] [--runs N] [--case ID] [--verbose]
 // scripted (default) is offline and $0. live is a stub until day 2.
 
@@ -8,17 +8,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { askRoundUsd } from '../../lib/ask/loop.ts';
-import { ADAPTERS } from './adapters.ts';
-import { runCase, loadFixture, type CaseRun } from './harness.ts';
+import { askRoundUsd } from '../lib/ask/loop.ts';
+import { scripted } from './adapters/scripted.ts';
+import { live } from './adapters/live.ts';
+import { runCase, loadDataset, type CaseRun, type ModelAdapter } from './harness/chat.ts';
 import type { Grade, Grader } from './graders/types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RESULTS = path.join(HERE, 'results');
+const ADAPTERS: Record<string, ModelAdapter> = { scripted, live };
 
 export async function loadGraders(): Promise<Grader[]> {
-  const dir = path.join(HERE, 'graders');
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'types.ts').sort();
+  const dir = path.join(HERE, 'graders', 'code');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).sort();
   return Promise.all(files.map(async (f) => (await import(pathToFileURL(path.join(dir, f)).href)).default as Grader));
 }
 
@@ -58,7 +60,7 @@ export async function runEvals(o: EvalOpts = {}) {
   if (!adapter) throw new Error(`unknown mode ${mode} (have ${Object.keys(ADAPTERS).join(', ')})`);
   if (adapter.disabled) throw new Error(adapter.disabled);
   const runs = Math.max(1, o.runs || 1);
-  const fx = loadFixture();
+  const fx = loadDataset();
   const cases = fx.cases.filter((c: any) => o.caseId === undefined || c.id === o.caseId);
   if (!cases.length) throw new Error(`no case ${o.caseId}`);
   const graders = await loadGraders();

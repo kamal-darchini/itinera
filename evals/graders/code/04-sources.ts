@@ -1,4 +1,5 @@
-import { type Grader, all, same } from './types.ts';
+// Code grader, dimension `sources`: is each reply part labelled with the right source. Scores one case run.
+import { type Grader, all, same } from '../types.ts';
 
 export default {
   dimension: 'sources',

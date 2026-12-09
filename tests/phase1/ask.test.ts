@@ -3,96 +3,30 @@
 // and any other URL fails the test (no search, no provider call).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runSearch } from '../../lib/orchestrator.ts';
-import { chooseSources } from '../../lib/providers/index.ts';
-import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
-import { packJson, snapshotResult } from '../../lib/trip.ts';
 import { askItinera, askRoundUsd, buildAskRequest, readReply, changeBacked, NOT_CHANGED_TEXT, ASK_MAX_TOKENS } from '../../lib/ask/loop.ts';
 import { askTools, askReplySchema, askSystemPrompt } from '../../lib/ask/schema.ts';
 import { askSnapshot, estTokens, cleanPage, SNAP_CAP_TOKENS } from '../../lib/ask/snapshot.ts';
 import { briefOps, runTool } from '../../lib/ask/tools.ts';
 import { buildEvidence, checkParts, unvouched, LEFT_OUT_TEXT } from '../../lib/ask/guard.ts';
-import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json, recorded } from './helpers.ts';
+import { data, NOW, budgetFor, fakeFetch, never, liveSettings, recorded } from './helpers.ts';
+// The stored Seattle → Lisbon run, the one-message call and the scripted model are shared with the eval runner.
+import { ID, ANTHROPIC, DAY, loadDataset, storedRun, askChat, runCase, type AskOpts as ChatOpts } from '../../evals/harness/chat.ts';
+import { scripted, scriptedSession } from '../../evals/adapters/scripted.ts';
 
-const ID = '11111111-2222-4333-8444-555555555555';
-const ANTHROPIC = 'https://api.anthropic.com/v1/messages';
-const DAY = new Date(NOW).toISOString().slice(0, 10);
-const EVALS = json('tests/fixtures/ask-evals.json').cases;
+const EVALS = loadDataset().cases;
 
-/** A finished Seattle → Lisbon search (sample data, 0 calls) kept in a memory store under ID. */
-async function storedRun(o: { live?: boolean; liteapiStay?: string } = {}) {
-  const store = new MemoryStore();
-  const settings = readSettings({});
-  const { budget } = budgetFor(settings, store);
-  let n = 0;
-  const events: any[] = [];
-  const brief = await lisbonBrief();
-  await runSearch(brief, { relaxations: [] }, { settings, budget, store, sources: chooseSources(settings, {}), fetch: fakeFetch([never]).fn as any, data, now: () => NOW + (n++), newId: () => ID }, (e) => events.push(e));
-  if (o.live || o.liteapiStay) store.runs.get(ID)!.sample = false;
-  if (o.liteapiStay) {
-    // One stay as a live LiteAPI hotel, so get_hotel reaches the listing (lib/hotel-details.ts).
-    const snap = (await store.getResult(ID))!;
-    const r = snapshotResult(snap);
-    for (const list of Object.values<any>(r.stays_by_window)) for (const s of list) if (s.id === o.liteapiStay) { s.source = 'LiteAPI'; s.hotel_id = 'lp1'; }
-    await store.saveResult({ ...snap, json: packJson(JSON.stringify(r)) });
-  }
-  const result = events.find((e) => e.type === 'result').result;
-  return { store, brief, result };
-}
-
-const schemaDefaults: Record<string, any> = {
-  filter_current_results: { flight_filters: [], hotel_filters: [], hotel_sort: 'rec', max_total_usd: -1 },
-  propose_brief_change: { nights: -1, start: '', end: '', adults: -1, children_ages: [], children_mode: 'unchanged', origin_city: '', destination_city: '', city_nights: [], cabin: 'unchanged', budget_usd: -1, area: '', toggles: [], hotel_min_stars: -1, prefs: [] },
-};
 const usage = (req: any) => {
   // As the API would bill it: the system prompt + tools are the cached prefix, the rest is new.
   const prefix = estTokens({ system: req.system, tools: req.tools });
   return { input_tokens: Math.max(0, estTokens(req) - prefix), cache_read_input_tokens: prefix, cache_creation_input_tokens: 0, output_tokens: 250 };
 };
-const textReply = (reply: any, req: any) => ({ body: { content: [{ type: 'text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }], stop_reason: 'end_turn', usage: usage(req) } });
-/** The snapshot the model was sent (the first user message's first block). */
-const sentSnapshot = (req: any) => JSON.parse(req.messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
 
-/** A model that plays a script, one entry per round. Records every request it gets. */
-function scriptedModel(script: any[], extra: any[] = []) {
-  const reqs: any[] = [];
-  let i = 0;
-  let k = 0;
-  const f = fakeFetch([
-    ...extra,
-    { match: (u) => u === ANTHROPIC, respond: async (_u, init) => {
-      const req = JSON.parse(init.body);
-      reqs.push(req);
-      const step = script[Math.min(i++, script.length - 1)];
-      if (step.status) return { status: step.status, body: { error: { type: 'x', message: 'stub' } } };
-      if (step.wait) {
-        await new Promise((res, rej) => {
-          const t = setTimeout(res, step.wait);
-          init.signal?.addEventListener('abort', () => { clearTimeout(t); const e = new Error('aborted'); e.name = 'AbortError'; rej(e); });
-        });
-      }
-      if (step.raw) return textReply(step.raw, req);
-      if (step.tools) {
-        const pending = sentSnapshot(req).pending_proposal || '';
-        return { body: { content: step.tools.map((t: any) => ({ type: 'tool_use', id: `tu_${++k}`, name: t.name, input: JSON.parse(JSON.stringify({ ...(schemaDefaults[t.name] || {}), ...t.input }).replace(/"\$pending"/g, JSON.stringify(pending))) })), stop_reason: 'tool_use', usage: usage(req) } };
-      }
-      return textReply(step.reply, req);
-    } },
-  ]);
-  return { fn: f.fn, calls: f.calls, reqs };
-}
-
-type AskOpts = { screen: string; message: string; script: any[]; env?: Record<string, string>; store?: MemoryStore; brief?: any; picked?: any; changes?: any[]; extra?: any[]; roundMs?: number; withRun?: boolean; page?: any; turns?: any[]; last_proposal_id?: string; now?: number };
+type AskOpts = ChatOpts & { script: any[] };
+/** One message with a model that plays `script`; m.reqs is every model request, m.calls every network call. */
 async function ask(o: AskOpts) {
-  const settings = liveSettings(o.env || {});
-  const store = o.store || (await storedRun()).store;
-  const { budget } = budgetFor(settings, store);
-  const m = scriptedModel(o.script, o.extra);
-  const withRun = o.withRun ?? (o.screen === 'plans' || o.screen === 'plan');
-  const r = await askItinera({ screen: o.screen, message: o.message, run_id: withRun ? ID : undefined, brief: o.brief, picked: o.picked, changes: o.changes, page: o.page, turns: o.turns, last_proposal_id: o.last_proposal_id, today: '2026-11-16' },
-    { settings, budget, store, fetch: m.fn as any, sources: { sample: false }, data, env: o.env || {}, now: () => o.now ?? NOW, roundMs: o.roundMs });
-  return { r, m, store, budget };
+  const out = await askChat(scriptedSession(o.script, usage), o);
+  return { r: out.r, m: { reqs: out.session.reqs, calls: out.calls }, store: out.store, budget: out.budget };
 }
 
 /** A reply that proposed a search, then the traveler's answer to it (the tab sends the proposal id). */
@@ -105,13 +39,13 @@ async function proposeThen(store: MemoryStore, first: { message: string; script:
 
 // ---- The evals (AC-C14) --------------------------------------------------------------------------
 
-const PAGES = json('tests/fixtures/ask-evals.json').pages;
+const PAGES = loadDataset().pages;
 for (const c of EVALS) {
   test(`eval ${c.id} · ${c.screen} · "${c.message}"`, async () => {
-    const { store, brief } = await storedRun({ live: c.id === 12 });
-    const before = await store.getCounter(`searches_${DAY}`);
-    const opts: AskOpts = { screen: c.screen, message: c.message, script: c.script, store, brief: c.screen === 'trip' || c.screen === 'home' ? brief : undefined, picked: { ...(c.picked || {}), ...(c.plan_key ? { plan_key: c.plan_key } : {}) }, changes: c.changes, page: c.page ? PAGES[c.page] : undefined, withRun: c.screen === 'plans' || c.screen === 'plan' };
-    const { r, m } = c.before ? (await proposeThen(store, c.before, opts)).two : await ask(opts);
+    // Same setup as the eval runner (evals/harness/chat.ts runCase); m.calls covers the `before` message too.
+    const run = await runCase(c, scripted, PAGES);
+    const { r, store, searchesBefore: before } = run;
+    const m = { reqs: run.session.reqs, calls: run.calls };
     const e = c.expect;
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.log.tools, e.tools, 'tools executed');

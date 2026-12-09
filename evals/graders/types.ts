@@ -1,6 +1,6 @@
-// A grader scores one dimension of one case run. Add a dimension: drop a new NN-name.ts file in this
-// folder whose default export is a Grader (run.ts loads every file here except this one, in name order).
-import type { CaseRun } from '../harness.ts';
+// What a grader is: it scores one dimension of one case run. Add a dimension: drop a new NN-name.ts file in
+// graders/code/ whose default export is a Grader (run.ts loads every file there, in name order).
+import type { CaseRun } from '../harness/chat.ts';
 
 /** score 0–1 (1 = pass), reason short and human. null = this case doesn't test the dimension. */
 export type Grade = { score: number; reason: string } | null;

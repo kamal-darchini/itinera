@@ -1,4 +1,5 @@
-import { type Grader, all } from './types.ts';
+// Code grader, dimension `proposal`: is the kind of change right (none / free / paid), with the right chips. Scores one case run.
+import { type Grader, all } from '../types.ts';
 
 /** none = nothing changes; free = applied at once (filter, choose, undo…); paid = a search proposal or a search after a yes. */
 export const kindOf = (proposal: string, actions: string[]) => (proposal === 'paid' || actions.includes('search') ? 'paid' : actions.length ? 'free' : 'none');

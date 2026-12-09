@@ -1,5 +1,6 @@
+// Code grader, dimension `facts`: did the facts guard drop exactly what it should, with no stray price or time. Scores one case run.
 import { LEFT_OUT_TEXT } from '../../../lib/ask/guard.ts';
-import { type Grader, all } from './types.ts';
+import { type Grader, all } from '../types.ts';
 
 export default {
   dimension: 'facts',

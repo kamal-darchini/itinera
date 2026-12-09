@@ -8,3 +8,4 @@ dist
 docs
 agents
 .claude
+evals/results

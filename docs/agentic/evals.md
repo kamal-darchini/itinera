@@ -1,6 +1,6 @@
 # Eval plan (step 1)
 
-_Owner: PL (frameworks thread). Decision #123. Status: draft, waiting on Kamal's pick of dimensions._
+_Owner: PL (frameworks thread). Decision #123. Status: dimensions decided (#125); day 2 next._
 
 ## What we have, what's missing
 - `evals/datasets/chat.json`: 32 chat cases. Today they play a **scripted** model, so they test our harness (tool loop, guards, citations), not what Haiku decides. They stay as harness tests.
@@ -42,4 +42,4 @@ We score the **model** before the guards and the **system** after them. Example:
 What today's graders already cover of the candidates: S1 (facts), S3 (proposal + no search), Q1 (tools), Q2 (cites). Still to write: S2 (honest actions), Q3 (brevity), Q5 (judge). Gaps: no case runs in one-page mode (`ITINERA_ONE_PAGE` off), which is how the main URL runs.
 
 ## Decisions log
-- _(day 1)_ Dimensions: pending Kamal.
+- 2026-12-08 (#125): Kamal took the recommended 6: S1, S2, S3 (safety, hard gate) and Q1, Q3, Q5 (quality, scored). Still to write: S2 and Q3 graders (code), Q5 judge (day 3).

@@ -39,4 +39,5 @@ Starting point: the 32 cases in `evals/datasets/chat.json` play a **scripted** m
 **Cost:** live runs only from day 2, capped at **$1 for the week**, each run's spend reported. Exact cost per run is measured on day 2.
 
 ## Status
-- 2026-12-05: plan saved. Next: day 1 on Kamal's "start".
+- 2026-12-05: plan saved.
+- 2026-12-08: eval day 1 done: runner in `evals/` (scripted, $0), dimensions decided (#125), learning note in notes.md. Next: day 2, live mode (needs Kamal's OK for the $1 week budget).

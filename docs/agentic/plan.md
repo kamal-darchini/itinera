@@ -28,16 +28,22 @@ _Owner: PL (frameworks thread). Started 2026-12-05. Decision #123._
 
 Starting point: the 32 cases in `evals/datasets/chat.json` play a **scripted** model. They test our harness (the tool loop, the guards, citations), not what Haiku actually says. No eval runs the real model yet.
 
-| Day | Kamal (learn + decide) | Worker builds | Done when |
+Process: Anthropic's agent playbook (docs/agentic/process.md, #126). Two changes from it: the bar is locked **before** the first live score, and the golden set comes from **real** conversations.
+
+| Day | Kamal (learn + decide) | Worker / PL builds | Done when |
 |-----|------------------------|---------------|-----------|
-| 1 | Read the eval plan; **decide what "good" means**: pick the scored dimensions (e.g. right tool, real cited ids, no invented numbers, brevity, asks before paid actions) | `docs/agentic/evals.md` (the plan); `evals/` runner that reuses the 32 cases, offline by default | Plan approved; runner passes offline at $0 |
-| 2 | Approve the live spend; look at the first scores | Live mode (`--live`, real Haiku, each case 3×), code graders, cost printed per run; first baseline saved | Baseline file committed; spend reported (budget: $1 for the week) |
-| 3 | **Score ~10 replies by hand**; compare with the judge | LLM judge for what code can't check (tone, brevity, helpfulness); agreement with Kamal's scores reported | Judge agrees with Kamal often enough to trust, or is reworded until it does |
-| 4 | Pick 3–5 trip shapes that matter | ~10 trip-reading cases + 3–5 end-to-end trip evals replaying `tests/recorded/` (free) | They run in `npm test` at $0 |
-| 5 | **Set the gate**: what score drop blocks a release; practice question; write the learning note | `npm run eval`; the gate line in the `swe` skill (after his yes); draft `evals` skill | Gate in the release path; notes.md step 1 written |
+| 1 ✓ | Picked the 6 dimensions (#125) | Runner in `evals/`, scripted mode, $0 | Done 2026-12-08 |
+| 2 | **Lock the bar:** targets per dimension, the critical-errors list, what the agent may do alone / with a yes / never | PL: `docs/agentic/ard-chat.md` (the chat agent's requirements: scope, tools, rails, entitlements, acceptance criteria) | Kamal signs the criteria, $0 |
+| 3 | Approve the live spend; read the first scores | Live mode (real Haiku, 3 trials, one-page mode on as in production), S2 and Q3 graders, full traces kept; first baseline | Baseline committed; spend reported |
+| 4 | Say yes or no to using his own chats | Golden set v1 from real conversations, frozen as the agent saw them, a why per case, 20% held out; the 32 stay as the attack set | Set versioned and locked |
+| 5 | **Score ~10 replies by hand** | LLM judge for Q5; agreement with Kamal's scores | Judge trusted, or reworded until it is |
+| 6 | Review the failure groups; approve the fix | One hillclimb loop: read traces, group failures, fix the top one (a prompt change goes through the feature session), rerun all; gate line in the `swe` skill; draft `evals` skill | Score up with no regression; notes.md step 1 written |
+
+Trip-reading evals (the 5 reading cases) follow the same pattern right after this week.
 
 **Cost:** live runs only from day 2, capped at **$1 for the week**, each run's spend reported. Exact cost per run is measured on day 2.
 
 ## Status
 - 2026-12-05: plan saved.
-- 2026-12-08: eval day 1 done: runner in `evals/` (scripted, $0), dimensions decided (#125), learning note in notes.md. Next: day 2, live mode (needs Kamal's OK for the $1 week budget).
+- 2026-12-08: eval day 1 done: runner in `evals/` (scripted, $0), dimensions decided (#125), learning note in notes.md. 
+- 2026-12-08: aligned with Anthropic's agent playbook (process.md, #126): bar locked before scores, real golden set, hillclimb loop; week is now 6 sessions. Next: day 2, the acceptance criteria (free).

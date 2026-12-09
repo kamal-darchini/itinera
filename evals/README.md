@@ -9,7 +9,7 @@ Each case in `datasets/chat.json` runs through the real chat loop (`lib/ask/loop
 **Layout**
 - `run.ts`: the one entry.
 - `datasets/chat.json`: the chat cases and the page snapshots they use.
-- `harness/chat.ts`: the sample Seattle → Lisbon run and one message through the loop (shared with `tests/phase1/ask.test.ts`).
+- `harness/chat.ts`: the sample Seattle → Lisbon run and one message through the loop (shared with `tests/phase1/ask.test.ts`). Fake fetch, fake-key settings, budget and sample data come from the top-level `testkit/`; evals never import from `tests/`.
 - `adapters/`: what plays the model. `scripted.ts` plays each case's `script`; `live.ts` is the day-2 stub for real Haiku. Either way only the Anthropic URL answers, so no provider is ever called.
 - `graders/code/`: one file per dimension, checked in code. `graders/judge/`: LLM judge prompts (day 3).
 - `baselines/`: committed baselines. `results/`: local runs, git-ignored.

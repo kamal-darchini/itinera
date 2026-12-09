@@ -8,7 +8,7 @@ import { readSettings } from '../../lib/settings.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
 import { packJson, snapshotResult } from '../../lib/trip.ts';
 import { askItinera } from '../../lib/ask/loop.ts';
-import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json } from '../../tests/phase1/helpers.ts';
+import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, json } from '../../testkit/index.ts';
 
 export const ID = '11111111-2222-4333-8444-555555555555';
 export const DAY = new Date(NOW).toISOString().slice(0, 10);

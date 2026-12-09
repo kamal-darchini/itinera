@@ -12,9 +12,9 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const readJson = (p) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
 
 export const config = readJson('config/good-criteria.json');
-export const places = readJson('fixtures/places.json');
-export const airports = readJson('fixtures/airports.json');
-export const offers = readJson('fixtures/sample-offers.json');
+export const places = readJson('data/places.json');
+export const airports = readJson('data/airports.json');
+export const offers = readJson('data/sample-offers.json');
 
 /** A fixed "now" so price ages are stable: 2026-11-15 10:00 Pacific. */
 export const NOW = Date.parse('2026-11-15T18:00:00Z');

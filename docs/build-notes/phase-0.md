@@ -4,7 +4,7 @@ _Owner: Software Engineer · 2026-11-15, revised 2026-11-16 (review fixes, then 
 
 ## Summary
 - **What:** `dist/itinera-prototype.html` is one self-contained page (inline JS/CSS, Google Fonts only, no other network calls). The full flow runs on sample data: describe → read-back brief with chips → searching → plan comparison → plan detail (journey, flight and stay tables, swaps, Book).
-- **Engine:** the curation code in `src/curation/` runs in the page on `fixtures/sample-offers.json`. Rules come from `config/good-criteria.json`, and no LLM is involved.
+- **Engine:** the curation code in `src/curation/` runs in the page on `data/sample-offers.json`. Rules come from `config/good-criteria.json`, and no LLM is involved.
 - **Sample routes:** Seattle → Lisbon gives 3 plans, $2,492 / $2,598 / $2,900, with the stay Oct 5 – 11 (6 nights, from the landing date). Denver → Mexico City gives 1 plan, $724. Boston → Osaka gives no plan; "Allow 1 stop" then gives 3 plans from $4,610.
 - **Tests:** 62 unit tests (`node --test`), **62 passed, 0 failed**, named by acceptance criterion or backlog item. Headless Chrome check at 1280 and 400 px: **94 passed, 0 failed**, with no console errors.
 - **P1 backlog (2026-11-16):** PM-1, D-10, D-07, D-09, D-11, D-13, D-14, D-23 and D-16 are fixed, plus the journey wording "Check-in from 2:00 pm · 6 nights." See "P1 fixes" below.
@@ -18,7 +18,7 @@ node --test tests/*.test.js           # or: npm test   (Node 22, no dependencies
 node scripts/build.mjs                # rebuilds dist/itinera-prototype.html
 python3 scripts/check_prototype.py --shots /tmp/shots   # headless Chrome check (playwright + Chrome)
 ```
-To try it, open `dist/itinera-prototype.html` in a browser and tap one of the three starters. Edit `src/`, `config/` or `fixtures/` and rebuild; never edit `dist/` by hand. The build fails in four cases: two modules declare the same top-level name, the page makes a network call, it links to any host other than Google Fonts and `*.example`, or the UI uses the words "package" or "bundle".
+To try it, open `dist/itinera-prototype.html` in a browser and tap one of the three starters. Edit `src/`, `config/` or `data/` and rebuild; never edit `dist/` by hand. The build fails in four cases: two modules declare the same top-level name, the page makes a network call, it links to any host other than Google Fonts and `*.example`, or the UI uses the words "package" or "bundle".
 
 ## What's where
 | Path | What |
@@ -27,8 +27,8 @@ To try it, open `dist/itinera-prototype.html` in a browser and tap one of the th
 | `src/intake/parse.js` | Keyword parser (Phase 0 stand-in for the intake LLM). Each field is marked read / inferred / default / set. |
 | `src/search/sample-adapter.js` | Stands in for a provider adapter. It dates the fixtures for the brief, sets time-zone offsets per date (so DST is right) and builds pre-filled links. |
 | `src/ui/` | `app.js` (renderer and wiring only), `styles.css` (from v3-studio), `template.html` |
-| `fixtures/sample-offers.json` | 3 routes, 17 flights, 19 stays. Each offer has a `_why` naming the rule it exercises. |
-| `fixtures/airports.json` | Cities, countries and IANA time zones |
+| `data/sample-offers.json` | 3 routes, 17 flights, 19 stays. Each offer has a `_why` naming the rule it exercises. |
+| `data/airports.json` | Cities, countries and IANA time zones |
 | `tests/` | `intake`, `flight-checks`, `stay-checks`, `picking`, `presentation`, `sample-routes` |
 
 ## Fixture cases (brief deliverable 1)

@@ -13,7 +13,7 @@ import { POST as askPost } from '../../app/api/ask/route.ts';
 import { POST as cabinPost } from '../../app/api/cabin/route.ts';
 import { GUEST_LIMITS } from '../../lib/guest.ts';
 
-const RAW = fs.readFileSync(new URL('../../fixtures/demo/samples.json', import.meta.url), 'utf8');
+const RAW = fs.readFileSync(new URL('../../data/demo/samples.json', import.meta.url), 'utf8');
 const S = JSON.parse(RAW);
 
 test('samples: no person, no email, no id but the new samples, nothing of the retired ones (packed results included)', () => {

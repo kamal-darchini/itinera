@@ -501,7 +501,7 @@ export const liteapiStays = (apiKey: string, bookingUrl: string | null, allowUnl
     // searches made the LiteAPI sandbox fail, #66; SPEED-1: a run keeps at most
     // ITINERA_STAYS_CONCURRENCY windows in flight, so at most that many calls). Every batch goes through the cost
     // guard; if the daily cap refuses a later batch, the batches already priced are kept.
-    // Roadmap #20: the hotel's zone, from the city's airport (fixtures/airports.json `tz`).
+    // Roadmap #20: the hotel's zone, from the city's airport (data/airports.json `tz`).
     // RESORT-2: the gateway airport is for the flights; of the hotels it only gives the transfer estimate (and the zone the stays share).
     const gate = gatewayOf(brief);
     const gateway = areas ? (gate && ctx.data.airports && ctx.data.airports[gate.airport]) || gate || (ctx.data.airports && ctx.data.airports[city.airport]) || null : null;

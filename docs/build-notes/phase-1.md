@@ -118,7 +118,7 @@ npm run build:prototype          # the Phase 0 single file, as before
    - **Test mode (2026-11-18):** `ITINERA_ALLOW_UNLINKED_STAYS=true` keeps LiteAPI stays that have no link. Their rows and the Book table say "No booking link (test mode)", and "How we picked" notes it. It is off unless exactly `"true"` and not set by deploy; flights and sample data are unaffected (tests in `tests/phase1/unlinked-stays.test.ts`).
 
 ## Known gaps
-- **Searchable cities:** only those in `fixtures/places.json` (13; sample data for 3 routes). Live search for any city needs an airport and city table, e.g. a free airports dataset.
+- **Searchable cities:** only those in `data/places.json` (13; sample data for 3 routes). Live search for any city needs an airport and city table, e.g. a free airports dataset.
 - **Doc-derived fixtures:** adapter tests use responses shaped from the public docs, not real recordings (there are no keys yet). Fields marked VERIFY in `lib/providers/*` must be checked in each sandbox: Ignav party price and child fields; LiteAPI rating scale, radius unit, tax inclusion and bathroom type.
 - **Travelpayouts limits:**
   - no child fares (families get no cached offer; Ignav covers them);

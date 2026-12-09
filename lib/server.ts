@@ -2,9 +2,9 @@
 // Read once per server instance (Cloud Run: max 1 instance, so one copy).
 
 import config from '../config/good-criteria.json' with { type: 'json' };
-import places from '../fixtures/places.json' with { type: 'json' };
-import airports from '../fixtures/airports.json' with { type: 'json' };
-import offers from '../fixtures/sample-offers.json' with { type: 'json' };
+import places from '../data/places.json' with { type: 'json' };
+import airports from '../data/airports.json' with { type: 'json' };
+import offers from '../data/sample-offers.json' with { type: 'json' };
 import { readSettings } from './settings.ts';
 import { getStore } from './store/index.ts';
 import { Budget } from './cost.ts';

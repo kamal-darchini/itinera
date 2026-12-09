@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// DEMO-2 (decision #112): build fixtures/demo/samples.json, the instant sample trips a guest opens from Home (no search).
+// DEMO-2 (decision #112): build data/demo/samples.json, the instant sample trips a guest opens from Home (no search).
 //
 //   node scripts/build-samples.mjs <state.json>
 //
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { versionLabel, versionPlan } from '../src/ui/versions.js';
 
-const places = JSON.parse(fs.readFileSync(new URL('../fixtures/places.json', import.meta.url), 'utf8'));
+const places = JSON.parse(fs.readFileSync(new URL('../data/places.json', import.meta.url), 'utf8'));
 const state = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const unpack = (t) => JSON.parse(t.startsWith('gz:') ? gunzipSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t);
 const pack = (o) => `gz:${gzipSync(Buffer.from(JSON.stringify(o), 'utf8')).toString('base64')}`;
@@ -100,9 +100,9 @@ const out = {
   versions: { trip: id(1), chosen: id(1), versions },
   ...(ideas ? { ideas } : {}),
 };
-const file = new URL('../fixtures/demo/samples.json', import.meta.url);
+const file = new URL('../data/demo/samples.json', import.meta.url);
 fs.mkdirSync(new URL('.', file), { recursive: true });
 fs.writeFileSync(file, JSON.stringify(out));
-console.log(`fixtures/demo/samples.json: ${(fs.statSync(file).size / 1024).toFixed(0)} KB, ${runs.length} runs, ${stars.length} stars${ideas ? `, ${ideas.cards.length} ideas` : ''}, learned ${Object.keys(learned.cities).join(', ')}`);
+console.log(`data/demo/samples.json: ${(fs.statSync(file).size / 1024).toFixed(0)} KB, ${runs.length} runs, ${stars.length} stars${ideas ? `, ${ideas.cards.length} ideas` : ''}, learned ${Object.keys(learned.cities).join(', ')}`);
 for (const v of versions) console.log(' ', v.id, v.label, '·', v.sub, '·', v.total, v.air, '·', v.hotel);
 for (const x of first.result.plans[0].stays) console.log('  stay', x.name, x.check_in_date, x.check_out_date);

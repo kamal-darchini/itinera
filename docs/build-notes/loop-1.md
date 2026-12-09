@@ -21,7 +21,7 @@ _Engineer · 2026-11-19 · PM items L1-1, L1-2, L1-3 · Designer changes #1–#4
 | Presentation | `src/curation/present.js` (`fewerLine`, `countsLine`, `uncheckedNotes`, `classText`, More comfort "why", row order, new titles) |
 | Intake | `src/intake/parse.js` (`findHotelClass`, `findWishes`, "very walkable" = read, `briefGuesses`, `tripNeedsCheck`); `lib/intake/schema.ts` + `lib/intake/index.ts` (Claude: `hotel_class`, `unchecked_wishes`) |
 | Validation | `lib/validate.ts` (hotel class checked; old pages without it get the default; wishes sanitized) |
-| Providers / fixtures | `lib/providers/liteapi.ts` (`stars`), `src/search/sample-adapter.js`, `fixtures/sample-offers.json` (stars per stay) |
+| Providers / fixtures | `lib/providers/liteapi.ts` (`stars`), `src/search/sample-adapter.js`, `data/sample-offers.json` (stars per stay) |
 | Page | `src/ui/app.js`, `src/ui/styles.css`; `dist/itinera-prototype.html` rebuilt |
 
 ## How each AC is tested

@@ -284,7 +284,7 @@ function tdNumber(days, day1) {
 
 // ---- Roadmap #24: airport to hotel, in a line ----------------------------------------------
 // The distance is ours: straight-line km from the airport's and the hotel's coordinates
-// (fixtures/airports.json lat/lng; the stay's own lat/lng), rounded, and it says "in a
+// (data/airports.json lat/lng; the stay's own lat/lng), rounded, and it says "in a
 // straight line". How visitors usually go is the AI's (layout transfer_notes, no digits),
 // labelled "AI note". No coordinates → no line. A local arrival 22:00–05:00 adds the
 // late-night hint (code-built, from the flight's own time).
@@ -424,7 +424,7 @@ export function multiTripDays(plan, ctx) {
 // the entry line links to an official source for the destination country. Lines are tailored
 // from structured facts only (the brief's children, the plan's flight length and arrival time).
 
-/** Official, generic entry-rule pages, by destination country (the countries in fixtures/places.json). */
+/** Official, generic entry-rule pages, by destination country (the countries in data/places.json). */
 export const ENTRY_SOURCES = {
   PT: { name: 'Portugal', url: 'https://vistos.mne.gov.pt/en/', by: 'Portugal’s official visa portal' },
   FR: { name: 'France', url: 'https://france-visas.gouv.fr/en/', by: 'France-Visas, the French government' },

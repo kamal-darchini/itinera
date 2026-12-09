@@ -113,9 +113,9 @@ const parts = MODULES.map((file) => {
 
 const data = {
   config: JSON.parse(read('config/good-criteria.json')),
-  places: JSON.parse(read('fixtures/places.json')),
-  airports: JSON.parse(read('fixtures/airports.json')),
-  offers: JSON.parse(read('fixtures/sample-offers.json')),
+  places: JSON.parse(read('data/places.json')),
+  airports: JSON.parse(read('data/airports.json')),
+  offers: JSON.parse(read('data/sample-offers.json')),
 };
 // "<" escaped so nothing in the data can close the <script> tag.
 const dataJs = `const ITINERA_DATA = ${JSON.stringify(data).replace(/</g, '\\u003c')};`;

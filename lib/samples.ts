@@ -1,6 +1,6 @@
 // DEMO-1 (#111): instant sample trips for a guest, opened from Home with no search.
 //
-// fixtures/demo/samples.json (DEMO-2, decision #112: a made-up trip captured by scripts/capture-samples.mjs with the
+// data/demo/samples.json (DEMO-2, decision #112: a made-up trip captured by scripts/capture-samples.mjs with the
 // in-memory store and built by scripts/build-samples.mjs: prices as the providers answered them, each with its check
 // date) holds a 2-city Lisbon + Porto trip with a date version and a premium economy version (one flight checked), its
 // picks (a filled plan) and starred hotels, the places it looked up, and one Discover board. They are stored like normal
@@ -9,7 +9,7 @@
 // records, shown to anyone who has none of their own for that trip (a guest's own changes are then kept as theirs);
 // a guest with no stars of their own starts from the sample's (copied on their first star or unstar).
 
-import samples from '../fixtures/demo/samples.json' with { type: 'json' };
+import samples from '../data/demo/samples.json' with { type: 'json' };
 import type { Store, RunRecord, ResultSnapshot } from './store/types.ts';
 import type { VersionsRecord } from './versions.ts';
 import type { Star } from './stars.ts';

@@ -104,7 +104,7 @@ test('#28: the checklist: passport, entry rules linked to an official source, tr
   const all = JSON.stringify(items);
   assert.doesNotMatch(all, /you need|you must|required|no visa|visa-free|visa free/i);
   assert.ok(items.every((x) => /\bcheck\b/i.test(x.sub)));
-  // Every destination country in fixtures/places.json has an official https link.
+  // Every destination country in data/places.json has an official https link.
   const countries = new Set(Object.values(places.cities).map((c) => c.country));
   for (const cc of countries) assert.match(ENTRY_SOURCES[cc] && ENTRY_SOURCES[cc].url, /^https:\/\//, cc);
 });

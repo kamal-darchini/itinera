@@ -74,7 +74,7 @@ The sample trips stay after the guest is removed. They're only shown to guests.
 
 ## Rebuild the sample trips (only if wanted)
 
-`scripts/capture-samples.mjs` runs the made-up trip with real providers and the in-memory store, one step at a time (`read`, `search`, `version`, `cabin`, `discover`; each runs once, with its own hard caps; paid, so it needs Kamal's go-ahead). Then `node scripts/build-samples.mjs <state.json>` writes `fixtures/demo/samples.json`. Neither script connects to a database or a cloud login. `tests/phase1/demo-2.test.ts` fails if the file holds a personal name, an email address or any run id other than the new samples'. An instance stores the samples once, when it starts; a run already stored is never overwritten.
+`scripts/capture-samples.mjs` runs the made-up trip with real providers and the in-memory store, one step at a time (`read`, `search`, `version`, `cabin`, `discover`; each runs once, with its own hard caps; paid, so it needs Kamal's go-ahead). Then `node scripts/build-samples.mjs <state.json>` writes `data/demo/samples.json`. Neither script connects to a database or a cloud login. `tests/phase1/demo-2.test.ts` fails if the file holds a personal name, an email address or any run id other than the new samples'. An instance stores the samples once, when it starts; a run already stored is never overwritten.
 
 The retired DEMO-1 samples (`5a3b1e00-0000-4000-8000-000000000001` to `…004`) may still be stored in Firestore under `runs/` and `run_results/`. DEMO-2 and later never read them. Deleting them is Kamal's decision; no script here does it.
 

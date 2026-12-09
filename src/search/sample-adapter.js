@@ -3,7 +3,7 @@
 // Plays the part a real provider adapter (Travelpayouts, Ignav, LiteAPI) will
 // play in Phase 1: given a trip brief, return raw flight and stay offers in
 // the shape normalize.js expects. Here the offers come from
-// fixtures/sample-offers.json, which stores times relative to the trip
+// data/sample-offers.json, which stores times relative to the trip
 // ("day 1, 08:15") so the sample works for any dates the traveler picks.
 //
 // What this file does, and nothing more:

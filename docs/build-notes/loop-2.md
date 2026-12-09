@@ -21,7 +21,7 @@ _Engineer · 2026-11-20 · Spec R20 (Loop 2 wording), R22–R24, AC44d, AC47–A
 
 ## PM-8: why Ignav returned 1 flight for T3 (offline diagnosis)
 - **Likely cause:** we sent `destination: "KIX"`. Ignav's one-way docs say origin/destination take "3-letter IATA airport or metro code". Osaka's metro code `OSA` covers KIX, ITM and UKB. Many 1-stop BOS→Osaka trips land at ITM (Itami) after a domestic hop from Tokyo; with `KIX` none of those can come back.
-- **Fix:** `fixtures/places.json` gets an optional `search_code` (Osaka OSA, Tokyo TYO, New York NYC, Chicago CHI, Paris PAR). `lib/providers/ignav.ts` sends `search_code || airport`. ITM and UKB are added to `fixtures/airports.json` so times, cities and border checks work for them. Travelpayouts still sends the airport (unchanged).
+- **Fix:** `data/places.json` gets an optional `search_code` (Osaka OSA, Tokyo TYO, New York NYC, Chicago CHI, Paris PAR). `lib/providers/ignav.ts` sends `search_code || airport`. ITM and UKB are added to `data/airports.json` so times, cities and border checks work for them. Travelpayouts still sends the airport (unchanged).
 - **Also fixed (same docs):** Ignav's `children` means ages 2–11. A 12–17-year-old is now sent as an adult and an under-2 as `infants_in_seat`. T3's 9-year-old was already right.
 - **Not the cause, checked:** request fields, `max_stops: 1`, cabin `economy`.
 - **Logging:** Ignav searches now log `[ignav] BOS→OSA …: itineraries=N kept=M`, so a thin result can be told apart from our cabin filter.

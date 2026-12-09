@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyReading } from '../../lib/intake/index.ts';
 import { parseTrip, unsupportedReason } from '../../src/intake/parse.js';
-import places from '../../fixtures/places.json' with { type: 'json' };
+import places from '../../data/places.json' with { type: 'json' };
 
 const text = 'from Seattle to Lisbon late February. 3 days in Lisbon and 3 days in porto and come back. I go with my wife. hotel should be luxury and very walkable.';
 const today = '2026-11-21';

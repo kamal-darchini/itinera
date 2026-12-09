@@ -144,7 +144,7 @@ Why, from the rev 00014 live data (`t1`–`t3` runs) and the code:
   - `src/intake/parse.js`, `lib/intake/schema.ts`, `lib/intake/index.ts`: times, budget forms, per-item must-have strength. **These overlap with Loop 3's PM-3 and PM-4.**
   - `src/curation/present.js`: only `planWarnings` (the "not confirmed" line), `deadEndLine`, `bookRows` (the checklist line)
   - `src/ui/app.js`: only `chipsHtml` and the chip-menu table, for the Depart after / Arrive before chips
-  - `fixtures/*.json`, `tests/loop4.test.js`, `tests/phase1/loop4.test.ts`, `tests/recorded/`
+  - `data/*.json`, `tests/loop4.test.js`, `tests/phase1/loop4.test.ts`, `tests/recorded/`
 
 ### 2.4 Loop 5 additions (2026-11-19): UI
 
@@ -298,7 +298,7 @@ Evidence for the two fixes:
   - **Searching zero (L7-D4):** `ZERO_PASSED_TEXT` still promises a fix. It becomes R38's "None passed. Next we'll show why, and any change that would work."
 - **Files likely touched:**
   - `src/intake/parse.js` (R44 place guard, R46–R48 cities, nights split, the between question, limits), `lib/intake/schema.ts` and `lib/intake/index.ts` (Claude fields), `lib/validate.ts`.
-  - `lib/providers/ignav.ts` (one-way search), `lib/providers/fixtures.ts` and `fixtures/sample-offers.json` (one-way routes, Porto stays), `lib/providers/index.ts`, `lib/settings.ts`, `deploy/deploy.sh` (the switch, off).
+  - `lib/providers/ignav.ts` (one-way search), `lib/providers/fixtures.ts` and `data/sample-offers.json` (one-way routes, Porto stays), `lib/providers/index.ts`, `lib/settings.ts`, `deploy/deploy.sh` (the switch, off).
   - `lib/orchestrator.ts` (legs and per-city stay windows), `lib/store/types.ts`.
   - `src/curation/engine.js`, `src/curation/pick.js`, `src/curation/normalize.js` (per-part checks, Lowest price per part, per-part soft fallback, R8 part), `config/good-criteria.json` (R45).
   - `src/curation/present.js`: only the new note texts, `deadEndLine` / `blockingSentence` part names and the R53 strings (`ZERO_PASSED_TEXT`, child-fare forms, F3 cause names). `src/curation/checks.js`: the R53 wish phrase map. No table work (Loop 8).
@@ -473,7 +473,7 @@ So "very walkable", "affordable luxury", "around Valentine's day" or "we don't m
 - **Not in Loop 10 (§9 Q17):** an AI judge that reads each candidate stay against free-text wishes ("quiet", "boutique", R17 notes). It would be a second Claude call per search, about 3–5k tokens, about $0.001–$0.003 per search: at most about $0.30/day at 100 searches, within the caps, but it is a new paid call per search (decision #35), so the PL or Kamal decides.
 - **Files likely touched:**
   - `lib/intake/schema.ts` (`prefs`, prompt), `lib/intake/index.ts` (mapping, bounds, notes), `lib/validate.ts` (prefs shape), `src/intake/parse.js` (the keyword fallback fills the same prefs; the maps move behind `source: keywords`).
-  - `fixtures/places.json` (`areas` per city, with coordinates: data only, from public map coordinates entered by hand, no call).
+  - `data/places.json` (`areas` per city, with coordinates: data only, from public map coordinates entered by hand, no call).
   - `src/curation/engine.js` and `checks.js` (effective thresholds, relaxations relative to them), `config/good-criteria.json` (bounds next to each default, `version` bumped).
   - `src/curation/present.js` (`prefChips` view model, notes, How we pick/picked lines), `src/ui/app.js` (renders the chip list generically and the chip menus: one small change), `lib/orchestrator.ts` and `lib/store/types.ts` (trace).
   - `tests/loop10.test.js`, `tests/phase1/loop10.test.ts`, `tests/recorded/anthropic-intake-prefs.json` (hand-made readings).

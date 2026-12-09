@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // DEMO-2 (decision #112): capture the sample trips from made-up input. The providers are real, the store is in memory
 // only: this script never connects to a database and reads nobody's data. scripts/build-samples.mjs turns its state
-// file into fixtures/demo/samples.json.
+// file into data/demo/samples.json.
 //
 //   node scripts/capture-samples.mjs read|search|version|cabin|discover <state.json>     (in this order; each runs once)
 //
@@ -45,7 +45,7 @@ const settings = readSettings({
 if (settings.store !== 'memory') throw new Error('Memory store only.');
 const store = new MemoryStore();
 for (const [k, v] of Object.entries(state.store)) if (store[k] instanceof Map) store[k] = new Map(v);
-const data = { places: json('fixtures/places.json'), airports: json('fixtures/airports.json'), offers: json('fixtures/sample-offers.json'), config: json('config/good-criteria.json') };
+const data = { places: json('data/places.json'), airports: json('data/airports.json'), offers: json('data/sample-offers.json'), config: json('config/good-criteria.json') };
 if (state.learned) mergeLearned(data, state.learned);
 const deps = { settings, store, budget: new Budget(settings, store), sources: chooseSources(settings), fetch: globalThis.fetch, data };
 const today = new Date().toISOString().slice(0, 10);

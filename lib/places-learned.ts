@@ -1,5 +1,5 @@
 // Any city (Kamal, 2026-11-21): a destination or starting point we don't have in
-// fixtures/places.json is looked up once by Claude Haiku and kept, so Itinera can
+// data/places.json is looked up once by Claude Haiku and kept, so Itinera can
 // plan a trip to Istanbul as well as to Lisbon.
 //
 //   learnCities(names, deps) → { added: { cities, airports }, failed: [name], asks: { name: question }, usd }
@@ -155,8 +155,8 @@ const words = (xs: unknown, max: number) => (Array.isArray(xs) ? xs : [])
   .filter((x) => typeof x === 'string' && x.trim() && x.length <= 40).map((x: string) => lower(x)).filter((x, i, a) => a.indexOf(x) === i).slice(0, max);
 
 /**
- * The model's reply → { key, city, airport } in the shape of fixtures/places.json and
- * fixtures/airports.json, or { error } naming the first check it failed.
+ * The model's reply → { key, city, airport } in the shape of data/places.json and
+ * data/airports.json, or { error } naming the first check it failed.
  */
 export function checkCity(raw: any, asked: string): { key: string; city: any; airport: any } | { error: string; ask?: string } {
   if (!raw || typeof raw !== 'object') return { error: 'invalid_output' };
@@ -230,7 +230,7 @@ function checkOtherAirport(o: any, country: string): any | null {
   return { airport: o.airport, city: name, country: typeof o.country === 'string' && /^[A-Z]{2}$/.test(o.country) ? o.country : country, tz: o.tz, lat: round4(o.lat), lng: round4(o.lng), ...ground(o.minutes, o.mode), ...(why ? { why } : {}) };
 }
 
-/** NOAIR-1: the airports a place with none of its own offers, in the shape of fixtures/airports.json (to merge). */
+/** NOAIR-1: the airports a place with none of its own offers, in the shape of data/airports.json (to merge). */
 export function placeAirports(city: any): Record<string, any> {
   const out: Record<string, any> = {};
   const opts = [...(city && city.no_airport && Array.isArray(city.no_airport.options) ? city.no_airport.options : []), ...(city && Array.isArray(city.alt_airports) ? city.alt_airports : [])]; // NOAIR-2: and the bigger ones nearby

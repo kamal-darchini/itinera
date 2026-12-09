@@ -1,5 +1,5 @@
 // One interface per kind of source. Raw offers use the shape the curation
-// engine's normalize.js reads (see fixtures/sample-offers.json after dating,
+// engine's normalize.js reads (see data/sample-offers.json after dating,
 // and src/search/sample-adapter.js), so every source feeds the same checks.
 
 import type { Budget } from '../cost.ts';

@@ -22,7 +22,7 @@ _Engineer · 2026-11-20 · decision #52 · `docs/specs/multi-city-proposal.md` �
   - The route chip reads "Seattle → Lisbon 4 → Rome 3", and a chip "Lisbon → Rome: flight" has a menu with the three answers.
   - The split and between questions answer like the others.
   - The "we'll start the search" lead and arrows are shown only when a search can actually start.
-- **Data:** Rome is added to `fixtures/places.json`, with FCO in `fixtures/airports.json`. It is Kamal's own example. The alias is "rome" only, because "roma" is Mexico City's Roma Norte.
+- **Data:** Rome is added to `data/places.json`, with FCO in `data/airports.json`. It is Kamal's own example. The alias is "rome" only, because "roma" is Mexico City's Roma Norte.
 - **Cost:** none.
 - **Tests:** 210 pass, also image-build style. `tsc` passes. At 400 px the page width stays at 400 on every screen, with no console errors.
 

@@ -10,9 +10,9 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const json = (p: string) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8'));
 
 export const data = {
-  places: json('fixtures/places.json'),
-  airports: json('fixtures/airports.json'),
-  offers: json('fixtures/sample-offers.json'),
+  places: json('data/places.json'),
+  airports: json('data/airports.json'),
+  offers: json('data/sample-offers.json'),
   config: json('config/good-criteria.json'),
 };
 

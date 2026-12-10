@@ -134,7 +134,7 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
     const guestCount = await guestTake(deps.store, deps.user, 'cabin', started);
     if (!guestCount.ok) return refuse(429, 'guest_cap', GUEST_TEXT.cabin);
     const ctx = {
-      budget: deps.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, now: started,
+      budget: deps.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, flightTimeoutMs: deps.settings.timeouts.flightMs, now: started,
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: deps.settings.limits.hotelsPerSearch } as any,
     };
     const step = async (status: 'done' | 'failed', extra: any) => {

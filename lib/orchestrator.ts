@@ -348,7 +348,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const mw = memWatch();
   const tally = { windows: 0, hotels: 0, rate_entries: 0, stays: 0, rates_mb: 0, cut: 0 };
   const ctx: SourceContext = {
-    budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, now: started,
+    budget: meter.budget, fetch: deps.fetch, timeoutMs: settings.timeouts.providerMs, flightTimeoutMs: settings.timeouts.flightMs, now: started,
     data: { ...data, hotelsPerCall: settings.limits.hotelsPerRatesCall, hotelsPerSearch: settings.limits.hotelsPerSearch } as any,
     tally: (st) => {
       tally.windows += 1; tally.hotels += st.rate_hotels; tally.rate_entries += st.rate_entries; tally.stays += st.stays;

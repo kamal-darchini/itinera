@@ -135,7 +135,7 @@ export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number
     const [c1, c2] = brief.cities.map((c: any) => c.value);
     await runStore.createRun({ id, created_at: new Date(started).toISOString(), text: base.text, brief, config_version: config.version, status: 'running', sample, steps: [], usd: 0, cache: 'miss', brief_key: key, shift_of: baseId, split: nights });
     const ctx = {
-      budget: meter.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, now: started,
+      budget: meter.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, flightTimeoutMs: deps.settings.timeouts.flightMs, now: started,
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: Math.min(deps.settings.limits.hotelsPerSearch, deps.settings.limits.hotelsPerSearchMulti) } as any,
     };
     const fail = async (a: SplitAnswer, stepNote: string) => {

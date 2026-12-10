@@ -50,7 +50,7 @@ export type Settings = {
      */
     versionsPerDay: number;
   };
-  timeouts: { providerMs: number; llmMs: number; runMs: number };
+  timeouts: { providerMs: number; flightMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
   store: 'memory' | 'firestore';
   gcpProject: string | null;
@@ -131,6 +131,11 @@ export function readSettings(env: Env = process.env): Settings {
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),
+      // FLIGHT-RELY (logs 2026-12-05..08): a fresh Ignav search answers in just over 15 s (the retry right after a
+      // 15 s timeout came back in ~1 s, often with fewer fares), a repeat in under 1 s. Ignav's search calls get 25 s;
+      // the one retry after a timeout gets up to 15 s more (lib/providers/ignav.ts). An explicit
+      // ITINERA_PROVIDER_TIMEOUT_MS still sets both, so one knob shortens every provider call.
+      flightMs: num(env, 'ITINERA_FLIGHT_TIMEOUT_MS', env.ITINERA_PROVIDER_TIMEOUT_MS ? num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000) : 25000),
       llmMs: num(env, 'ITINERA_LLM_TIMEOUT_MS', 20000),
       // Kamal, round 5: 90 s cut off slow 2-city runs (LiteAPI rates timing out, then retried). 4 minutes; the
       // limit only lets calls already made finish: no provider is polled, so a longer run adds no paid call.

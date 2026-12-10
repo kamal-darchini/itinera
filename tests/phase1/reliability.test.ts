@@ -72,6 +72,39 @@ test('Ignav times out, then answers: one retry, plans as usual, 2 Ignav calls co
   assert.ok(!r.run!.steps.some((s: any) => s.status === 'failed'));
 });
 
+/** An answer that comes after `ms` (rejects like real fetch if aborted first). */
+const slow = (ms: number, body: any) => (_u: string, init: any) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => resolve({ body }), ms);
+  init.signal.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+});
+
+test('FLIGHT-RELY: Ignav search calls wait the flight timeout (25 s by default), longer than other providers; a slow answer inside it is one call', async () => {
+  const d = liveSettings({});
+  assert.deepEqual([d.timeouts.providerMs, d.timeouts.flightMs], [15000, 25000]);
+  assert.equal(liveSettings({ ITINERA_PROVIDER_TIMEOUT_MS: '60' }).timeouts.flightMs, 60, 'one knob still shortens every call');
+  // Ignav answers after 150 ms: past the 60 ms provider timeout, inside the 400 ms flight timeout → no retry, 1 call.
+  const routes = withRoute(providerRoutes(), IGNAV_RT, (n, u, init) => (n === 1 ? slow(150, recorded('ignav-sea-lis.json'))(u, init) : null));
+  const r = await search({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_FLIGHT_TIMEOUT_MS: '400' }, routes);
+  assert.equal(ignavCalls(r.calls), 1);
+  assert.equal((await r.budget.usage()).calls_today.ignav, 1);
+  assert.ok(r.result.plans.length > 0);
+  assert.equal(r.result.search_failed, undefined);
+});
+
+test('FLIGHT-RELY: Ignav times out twice → the cached fares stand in, labelled as cached with their age; 2 calls counted', async () => {
+  const tp = recorded('travelpayouts-sea-lis.json');
+  tp.data[0] = { ...tp.data[0], transfers: 0, return_transfers: 0, duration_to: 600, duration_back: 620 };
+  const routes = withRoute(providerRoutes(), IGNAV_RT, (_n, u, init) => hang(u, init))
+    .map((r) => (r.match('https://api.travelpayouts.com/aviasales/v3/prices_for_dates?x', {}) ? { ...r, respond: () => ({ body: tp }) } : r));
+  const r = await search({ ITINERA_FLIGHT_SOURCE: 'ignav' }, routes);
+  assert.equal(ignavCalls(r.calls), 2, 'one try and one retry');
+  assert.equal((await r.budget.usage()).calls_today.ignav, 2, 'the retry is counted');
+  const flightRow = r.events.filter((e: any) => e.type === 'step' && e.step === 'flights' && e.note).at(-1) as any;
+  assert.match(flightRow.note, /Cached fare, up to 48 h old; live check failed \(Ignav didn't respond\)/);
+  assert.ok(r.result.plans.length > 0);
+  assert.ok(r.result.plans.every((p: any) => p.flight.price_type === 'cached'), 'never shown as live');
+});
+
 test('Ignav fails twice with a Travelpayouts token: the cached fares stand in, labelled, and the run is not saved for reuse', async () => {
   // One cached fare made nonstop so it can pass F3 without a live check (SEA–LIS has none in the recording).
   const tp = recorded('travelpayouts-sea-lis.json');

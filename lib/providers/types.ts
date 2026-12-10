@@ -14,6 +14,8 @@ export type SourceContext = {
   budget: Budget;
   fetch: FetchLike;
   timeoutMs: number;
+  /** FLIGHT-RELY: the flight search calls' own timeout (Ignav); timeoutMs when not set. */
+  flightTimeoutMs?: number;
   now: number;
   data: { places: any; airports: any; offers: any; hotelsPerCall?: number; hotelsPerSearch?: number };
   /** Sources report what they got (per stay window) so a run never ends with an unexplained 0. */

@@ -161,23 +161,28 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
   };
 }
 
-// Roadmap #6: a timeout or a 5xx gets one more try, within two provider
-// timeouts. Each try goes through the cost guard, so the retry is counted and
-// refused at the cap like any other call. A second failure throws.
+// Roadmap #6: a timeout or a 5xx gets one more try. Each try goes through the cost guard, so the retry is counted
+// and refused at the cap like any other call. A second failure throws.
+// FLIGHT-RELY: the first try waits the flight timeout (25 s: a fresh Ignav search answers in just over 15 s); the
+// retry gets up to one provider timeout (15 s) more, since Ignav has usually finished by then and answers at once.
 async function roundTrip(apiKey: string, brief: Brief, ctx: SourceContext, leg?: FlightLeg, over: Record<string, any> = {}, once = false, opts?: FlightSearchOpts) {
   const path = leg ? 'one-way' : 'round-trip';
+  const firstMs = ctx.flightTimeoutMs || ctx.timeoutMs;
+  const t0 = Date.now();
   const body = await fetchJsonRetry(ctx.fetch, `${BASE}/${path}`, {
     method: 'POST',
     headers: { 'X-Api-Key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...(leg ? ignavOneWayRequest(brief, leg, ctx.data.places) : ignavRequest(brief, ctx.data.places)), ...over }),
-  }, ctx.timeoutMs, {
-    ...(once ? { budgetMs: 0 } : {}), // CABIN-3: the cabin fallback is one request, never retried
+  }, firstMs, {
+    budgetMs: once ? 0 : firstMs + ctx.timeoutMs, // CABIN-3: the cabin fallback is one request, never retried
     beforeTry: async () => {
       const ok = await ctx.budget.allowCall('ignav');
       if (!ok.ok) throw new BudgetRefused('Ignav', ok.reason!);
     },
     onRetry: (e) => { console.log(`[ignav] ${path}: ${e.message}; retrying once`); opts?.onTrouble?.(troubleOf(path, e)); },
   });
+  // FLIGHT-RELY: how long Ignav took (both tries), so the timeout can be set from the logs.
+  console.log(`[ignav] ${path}${over.max_stops === 0 ? ' nonstop' : ''}: answered in ${Date.now() - t0} ms`);
   if (!body || !Array.isArray(body.itineraries)) throw new Error('Ignav: unexpected response');
   if (body.itineraries.some((i: any) => i.price && i.price.currency && i.price.currency !== 'USD')) throw new Error('Ignav: prices not in USD');
   return body;

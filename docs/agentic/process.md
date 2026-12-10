@@ -29,7 +29,7 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 |---|---|---|
 | Chat, Ask Itinera (`lib/ask/loop.ts`) | **Agent** (picks tools in a loop) | open questions, many paths |
 | Trip reading, kind of stay, stay area, place lookup, entry pages, city guide, hotel stories, home picks, page layout | **Single call** (fill a template) | one input → one structured answer |
-| Discover (`lib/discover.ts`) | **Single call**, code repeats once if short | a fixed workflow, not model-driven |
+| Discover (`lib/discover.ts`) | **A tool of the chat agent**; inside, a single call (code repeats once if short) | the back-and-forth with the traveler is the chat agent's; becomes a sub-agent if it gets its own tools or skills (fares, weather, events) |
 | Prices, availability, flight and stay checks, caps, guards | **Code** | facts and hard limits (#57) |
 
 **B. The chat agent on the 10 checks**

@@ -19,10 +19,31 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 
 ## Phase 1: Prioritize
 
-### 1. Prioritize the use case ◐
+### 1. Prioritize the use case ✓
 - **What it asks:** is this agent work, and are we ready to build it?
-- **Itinera:** AI does the judgment: reading the trip wish, the chat, kind of stay, place lookup, Discover, the page layout. Code does the facts: prices, availability, flight checks, caps, guards (#57).
-- **Gap:** never written as one list. → **Plan:** in the ARD, eval day 2.
+- **Verdict:** Build (already built). Only the chat is an agent; every other AI job is a single call, and the facts are code.
+
+**A. The right shape for each job**
+
+| Job | Shape | Why |
+|---|---|---|
+| Chat, Ask Itinera (`lib/ask/loop.ts`) | **Agent** (picks tools in a loop) | open questions, many paths |
+| Trip reading, kind of stay, stay area, place lookup, entry pages, city guide, hotel stories, home picks, page layout | **Single call** (fill a template) | one input → one structured answer |
+| Discover (`lib/discover.ts`) | **Single call**, code repeats once if short | a fixed workflow, not model-driven |
+| Prices, availability, flight and stay checks, caps, guards | **Code** | facts and hard limits (#57) |
+
+**B. The chat agent on the 10 checks**
+- Orchestration: several tools per question ✓ · Judgment: reads what the traveler means ✓
+- Steerability: rules written in the prompt and decisions.md ✓ · Verifiable: facts guard, cites, evals ✓
+- Definable: trigger = a message; input = message + page snapshot; done = one reply ✓
+- Value: the main way to change a trip ✓ · Volume: low today (2 users); grows with the beta ◐
+- Error tolerance: low for prices and paid actions, so the rails; tone errors are cheap ✓
+- Compensating controls: 5 rails, a yes before paid, caps, kill switch ✓ · Durable: core of the product ✓
+
+**C. Ready?**
+- Test environment ✓ sample mode, `next` · Rules and edge cases ✓ decisions.md
+- People ✓ Kamal: owner, expert, sponsor (~2 h a day); PL and workers build
+- Open, tracked elsewhere: real-data access (Kamal's chats, eval day 4); security review (keys in Secret Manager ✓; LiteAPI terms before sharing widely)
 
 ## Phase 2: Discover and design
 

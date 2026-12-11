@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startAsk, askReset, ASK_COPY } from '../src/ui/chat.js';
+import { LIMIT_COPY } from '../src/curation/limits.js';
 import { routeTestHtml, askHooks, onePageTestStart } from '../src/ui/app.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { remoteBackend, ASK_CLIENT } from '../src/ui/backend-remote.js';
@@ -59,7 +60,7 @@ for (const [name, fail] of Object.entries(FAILS)) {
       document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
       await until(() => againBtn(), 'the Try again');
       const log = document.getElementById('askLog');
-      assert.match(log.textContent, /I can't reach the AI right now\. Your trip is safe; try again in a minute\./);
+      assert.match(log.textContent, /The assistant didn't answer\.Your trip is safe\. Try again sends your message once more\./);
       assert.equal(log.querySelector('.askwait'), null, 'no waiting line left');
       assert.equal(log.querySelectorAll('button').length, 1, 'one small control');
       againBtn().click();
@@ -127,7 +128,7 @@ test('HF-403 one page · on results a failed answer is one calm line with Try ag
     box.dispatchEvent(e);
     await until(() => againBtn(), 'the Try again');
     const log = document.getElementById('askLog');
-    assert.match(log.textContent, new RegExp(ASK_COPY.error.replace(/[.?]/g, '\\$&')));
+    assert.match(log.textContent, new RegExp(LIMIT_COPY.ask_error.title.replace(/[.?]/g, '\\$&')));
     assert.equal(log.querySelector('.askwait'), null, 'no waiting line left');
     // The page's own buttons still work without the AI: the hotel step opens.
     const stepBtn = document.querySelector('#mixWrap [data-step]');

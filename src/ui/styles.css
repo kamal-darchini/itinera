@@ -1963,6 +1963,15 @@ body.askdock .page{margin-right:var(--ask-w)}
 .opdot{display:inline-block;width:8px;height:8px;border-radius:var(--r-pill);box-shadow:var(--ring-ash);margin-right:var(--s-1);vertical-align:middle}
 .opsep{color:var(--ash);margin:0 var(--s-2)}
 .opstatus{margin-top:var(--s-3)}
+/* Roadmap #6 (docs/design/limit-states.md): every limit and failure, one layout. A hairline terra rule, the title
+   at body weight 500, what else to know and what still works in ash, the reset in ink, one action. No card, no icon. */
+.lstate{max-width:560px;margin:var(--s-2) 0 var(--s-4);padding:var(--s-1) 0 var(--s-1) var(--s-4);border-left:2px solid var(--terra)}
+.lstate p{margin:0}
+.lstate .lstate-t{font-size:var(--fs-body);line-height:var(--lh-snug);font-weight:500;color:var(--ink)}
+.lstate .lstate-d,.lstate .lstate-s{margin-top:var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
+.lstate .lstate-r{margin-top:var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ink)}
+.lstate .lstate-a{margin-top:var(--s-3)}
+.lstate-chat{margin:0;max-width:none}
 .opline{margin:0 0 var(--s-1);font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash)}
 /* UX-2 (H10): a pick made for the traveler, said on Your plan with the way to change it */
 .opline.opsugg{color:var(--ink)}

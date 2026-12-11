@@ -79,8 +79,9 @@ test("member caps: the 4th search is blocked before any call, with a calm 'No mo
     assert.deepEqual([fourth.type, fourth.reason], ['blocked', 'user_cap']);
     assert.equal(await store.getCounter(`searches_${DAY}`), 3, 'the blocked one never reached the daily search count');
     const page = searchFailure({ blocked: true, reason: fourth.reason, message: fourth.message });
-    assert.deepEqual([page.kind, page.title, page.retry], ['cap', 'No more searches today.', false]);
-    assert.match(page.message, /You've used your 3 searches for today/);
+    assert.deepEqual([page.kind, page.title, page.retry], ['cap', "You've used today's searches.", false]);
+    assert.match(page.message, /^Searches reset (today|tomorrow) at \d/, 'roadmap #6: the reset in the traveler\'s clock');
+    assert.equal(page.state.kind, 'search_mine');
     for (let i = 0; i < 4; i++) assert.equal((await run('boss')).type, 'result', 'the owner keeps the global limits only');
     assert.equal((await run('bob')).type, 'result', 'another member is not affected');
   } finally {
@@ -102,7 +103,7 @@ test('member caps: the 41st chat message is refused with no model call; the page
   assert.equal(kind, 'mylimit');
   const html = askStateHtml(kind);
   assert.match(html, /You&#39;ve used today&#39;s chat messages\./);
-  assert.match(html, /reset at 4 pm Pacific/);
+  assert.match(html, /Messages reset (today|tomorrow) at \d/);
   assert.doesNotMatch(html, /Try again/);
   assert.equal(askStatusFor({ body: { reason: 'ask_limit' } }), 'limit', "Itinera's global limit keeps its own words");
 });

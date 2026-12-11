@@ -78,6 +78,8 @@ import { versionLabel, versionPlan, keptLine, tileModel, boardModel, versionsDig
 import { applyProfile, profileOverrides, profileQuestions, learnProposal, rankedForText, profileRank, profileOp, PROFILE_INTRO, profileField, profileValue, fieldText, cleanProfile } from '../curation/profile.js';
 import { profilePageHtml, readEditor, profileDialogHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
 import { askPopupHtml } from './ask-popup.js';
+// Roadmap #6 (#127): every limit and failure in one voice and one layout (docs/design/limit-states.md).
+import { limitStateHtml, limitSay, limitState, blockedKind, localResets } from '../curation/limits.js';
 import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, ideasClosedHtml, closeIdea, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -1376,7 +1378,7 @@ function watchSearch(token, brief, running) {
     if (token !== S.searchToken) { if (ONE) opKeepLeftSearch(token, brief, res); return; }
     if (res.blocked) {
       S.searchState = 'blocked'; S.searchMessage = res.message;
-      S.searchFail = searchFailure({ blocked: true, reason: res.reason, message: res.message });
+      S.searchFail = searchFailure({ blocked: true, reason: res.reason, cap: res.cap, message: res.message });
       if (ONE) { opSearchEnded(); return; }
       if (location.hash === '#/search') renderSearch();
       return;
@@ -2859,7 +2861,7 @@ async function loadCabin(runId, cabin, leg, focusSel, o = {}) {
   return res;
 }
 /** B2 (#127): a cabin check refused by the person's own daily cap shows the server's calm line, with no Try again. */
-const cabinCapText = (res) => (res && /^(guest|user)_cap$/.test(res.reason || '') && res.message ? String(res.message).slice(0, 300) : '');
+const cabinCapText = (res) => (res && /^(guest|user)_cap$/.test(res.reason || '') && res.message ? localResets(String(res.message).slice(0, 300)) : ''); // roadmap #6: the reset in the traveler's clock
 /** UX-4: a cabin still 'loading' after a minute is a call that never came back: it may be asked again. */
 const cabinBusy = (e) => Boolean(e && e.status === 'loading' && Date.now() - (e.at || 0) < 60000);
 /** UX-4: while > 0, the cabin calls are the traveler's confirmed yes (the chat's cabin action). */
@@ -4475,7 +4477,7 @@ async function updateSplit(st) {
   if (S.mix !== st || S.runId !== runId) return; // the page moved on
   if (!res.ok) {
     sp.status = 'error';
-    sp.msg = res.message || "Couldn't update the plans for these nights. Try again";
+    sp.msg = localResets(res.message || "Couldn't update the plans for these nights. Try again");
     redrawMix('[data-splitgo]');
     announce(sp.msg);
     return;
@@ -7037,7 +7039,9 @@ function opSearchEnded() {
   opSaveDraft();
   opDraw();
   const refused = /^This trip can't be searched/.test(String(S.searchMessage || ''));
-  opSayOutcome(`${refused ? 'The search didn\'t run. ' : ''}${f.title} ${f.message} ${f.retry ? 'Say "try again" to search once more, or what to change.' : 'Say what to change.'}`.replace(/\s+/g, ' ').trim());
+  // Roadmap #6: the page shows the designed state; the chat says it once, short, with what to say next.
+  const st = f.state || limitState('provider');
+  opSayOutcome(`${refused ? 'The search didn\'t run. ' : ''}${st.title} ${st.detail} ${st.resets} ${f.retry ? 'Say "try again" to search once more, or what to change.' : refused ? 'Say what to change.' : st.still}`.replace(/\s+/g, ' ').trim());
 }
 
 /**
@@ -7171,9 +7175,40 @@ function opDraw() {
     return;
   }
   const fail = S.searchState === 'blocked' || S.searchState === 'error' ? (S.searchFail || searchFailure({ blocked: S.searchState === 'blocked', message: S.searchMessage })) : null;
-  opStatus(fail ? `<p class="opline" role="alert">${esc(fail.title)} ${esc(fail.message)}</p>` : '');
+  // Roadmap #6: the designed state (what happened, what still works, when it resets, one action).
+  opStatus(fail ? limitStateHtml(fail.state || limitState('provider'), { href: limitHrefs() }) : '');
   const plans = opSecEl('plans');
   if (plans) plans.remove();
+}
+
+/**
+ * Roadmap #6: a version refused before it searched, in the shared voice: a daily cap or a pause as its designed
+ * state (with the reset in the traveler's clock); the trip's own limits (4 versions, 2 at once) in the server's words.
+ */
+export function vsBlockedText(res, now = Date.now()) {
+  if (!res) return "that search didn't run.";
+  if (res.reason === 'version_trip_cap' || res.reason === 'version_busy') return localResets(res.message || "that search didn't run.", now);
+  return limitSay(limitState(blockedKind(res.reason, res.cap, res.message), { now }));
+}
+
+/** Roadmap #6: where a designed state's link actions go (a guest's sample trip only when there is one). */
+function limitHrefs() {
+  const d = guestDemo();
+  return { trips: '#/trips', ...(d && d.trip ? { sample: `#/trip/${d.trip.id}` } : { sample: '#/trips' }) };
+}
+
+/** Roadmap #6: a designed state's button: Try again searches the same trip once more (the traveler's tap); Change the trip opens the chat. */
+function limitAct(e) {
+  const b = e.target && e.target.closest ? e.target.closest('button[data-lsact]') : null;
+  if (!b) return;
+  e.preventDefault();
+  const act = b.getAttribute('data-lsact');
+  if (act === 'retry') {
+    if (ONE && S.brief) opAskHooks().searchWith([], 'Try again', Boolean(S.result));
+    else if (S.brief) startSearch();
+    return;
+  }
+  if (act === 'chat') { const c = document.getElementById('askIn'); if (c) c.focus(); }
 }
 
 /** Kamal, round 5 (3): the status line under the progress: how long it usually takes, and an honest line once it runs long. */
@@ -9910,6 +9945,7 @@ function startOnePage() {
   dsRestore(); // a reload on the first page: the ideas on it come back from the tab (0 calls)
   // UX-2 follow-up: "Try again →" when a provider failed: the same trip searched once more (the traveler's own tap).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opretry]') : null; if (b && S.result && S.brief) { e.preventDefault(); opAskHooks().searchWith([], 'Try again', true); } });
+  document.addEventListener('click', limitAct); // roadmap #6: a designed state's one action
   // NOAIR-3: after a flight search that failed, the nearest big airport instead (flights only; hotels stay in the place).
   document.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-opalt]') : null; if (b && S.result && S.brief) { e.preventDefault(); opSearchAltAirport(b.getAttribute('data-opalt')); } });
   // Compare plans (#97): Esc folds the board back to the version on screen (not while typing in the chat).
@@ -10527,7 +10563,7 @@ function vsSearch(v) {
   Promise.resolve().then(() => search.call(BACKEND, v.brief, { config: DATA.config, relaxations: [], version: { trip, id: v.id }, onRun: (id) => { if (VS.trip === trip && vsById(v.id)) { v.run = id; vsSave(); } } }, onProgress))
     .then((res) => {
       if (VS.trip !== trip || !vsById(v.id)) return;
-      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${(res && res.message) || 'that search didn\'t run.'}`); return; }
+      if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${vsBlockedText(res)}`); return; }
       v.run = res.runId || v.run;
       if (!v.run) { v.state = 'failed'; return; }
       const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };

@@ -9,13 +9,15 @@ import { sampleRouteFor, isMultiCity } from '../intake/parse.js';
  * person was removed), the next call gets 401 and the page goes to sign in, coming back
  * to the same screen (#/… included) afterwards.
  */
-export function signInUrl(loc) {
+export function signInUrl(loc, { ended = false } = {}) {
   const here = `${loc.pathname || '/'}${loc.search || ''}${loc.hash || ''}`;
-  return here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`;
+  // Roadmap #6: a session that ended mid-use says so on the sign-in page ("Your sign-in has ended.").
+  const q = [here === '/' ? '' : `next=${encodeURIComponent(here)}`, ended ? 'ended=1' : ''].filter(Boolean).join('&');
+  return q ? `/login?${q}` : '/login';
 }
 const fetch = async (url, init) => {
   const res = await globalThis.fetch(url, init);
-  if (res && res.status === 401 && res.headers?.get?.('x-itinera-auth') === 'sign-in' && typeof location !== 'undefined' && location.assign) location.assign(signInUrl(location));
+  if (res && res.status === 401 && res.headers?.get?.('x-itinera-auth') === 'sign-in' && typeof location !== 'undefined' && location.assign) location.assign(signInUrl(location, { ended: true }));
   return res;
 };
 
@@ -183,7 +185,7 @@ export function remoteBackend({ sample, data, timing = null }) {
           }
           // North-star #6, part 2: the first results (the flights that fit, before the hotels).
           else if (ev.type === 'flights') { if (opts.onFlights) { try { opts.onFlights(ev); } catch { /* the search goes on */ } } }
-          else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, message: ev.message };
+          else if (ev.type === 'blocked') return { blocked: true, reason: ev.reason, cap: ev.cap || '', message: ev.message };
           else if (ev.type === 'error') throw new Error(ev.message);
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.

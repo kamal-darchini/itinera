@@ -149,7 +149,7 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
         await step('failed', { calls: 0, note: `paused: ${e.reason}` });
         return e.reason === 'kill_switch'
           ? refuse(503, 'kill_switch', `Live prices are off, so ${name} can't be priced now.`)
-          : refuse(429, 'provider_cap', `Itinera has reached today's flight-search limit, so ${name} can't be priced. Try again tomorrow.`);
+          : refuse(429, 'provider_cap', `Itinera has reached today's flight-search limit, so ${name} can't be priced. It resets at midnight UTC (4 pm Pacific, 5 pm in summer).`);
       }
       recordFailure(source.name, e, now());
       await step('failed', { calls: 1, note: String(e?.message || e).slice(0, 120) });

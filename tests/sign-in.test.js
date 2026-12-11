@@ -84,7 +84,7 @@ test('session ended: an API 401 from the proxy sends the page to sign in, back t
     globalThis.fetch = answer(401, 'sign-in');
     const b = remoteBackend({ sample: false, data: {} });
     await b.loadRun('11111111-2222-4333-8444-555555555555');
-    assert.deepEqual(went, ['/login?next=%2F%23%2Ftrips']);
+    assert.deepEqual(went, ['/login?next=%2F%23%2Ftrips&ended=1'], 'roadmap #6: the sign-in page says the session ended');
     // A 401 that isn't the sign-in (the rating's admin token) does not leave the page.
     globalThis.fetch = answer(401, null);
     await b.loadRun('11111111-2222-4333-8444-555555555555');

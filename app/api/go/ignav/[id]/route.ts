@@ -40,6 +40,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     console.log(`[go] ignav ${id.slice(0, 12)} seen=${seen ?? '-'} n=${n ?? '-'} seller_price=${pick.price ?? '-'} verified=${pick.verified} cabin=${pick.cabin || '-'} ${note ? 'note' : 'redirect'}`);
     return note ? html(priceNotePage(pick, seen!, n), 200) : Response.redirect(pick.url, 302);
   } catch (e) {
-    return page(e instanceof BudgetRefused ? "Today's limit for live links is reached. Try again tomorrow." : "The fare search didn't respond. Try again in a minute.", 503);
+    return page(e instanceof BudgetRefused ? "Today's limit for live links is reached. It resets at midnight UTC (4 pm Pacific, 5 pm in summer)." : "The fare search didn't respond. Try again in a minute.", 503);
   }
 }

@@ -64,12 +64,14 @@ test('the panel: title, close, the conversation, the input and Send; the states 
   assert.match(panel, /<textarea id="askIn"/);
   for (const k of ['limit', 'paused', 'live']) assert.doesNotMatch(askStateHtml(k), /<button/, k);
   // HF-403: a failed answer (the AI unreachable, or the connection) has one Try again, nothing else.
-  for (const k of ['error', 'offline']) assert.deepEqual(askStateHtml(k).match(/<button[^>]*>[^<]*<\/button>/g), ['<button class="ul askagain" type="button" data-askact="again">Try again</button>'], k);
-  assert.match(askStateHtml('error'), /I can&#39;t reach the AI right now\. Your trip is safe; try again in a minute\./);
-  assert.match(askStateHtml('offline'), /Check your connection, then try again\./);
-  for (const l of ASK_COPY.limit) assert.ok(askStateHtml('limit').includes(l.replace(/'/g, '&#39;')), l);
-  assert.match(askStateHtml('paused'), /switched off for now\.[\s\S]*Everything on the page still works/);
-  assert.match(askStateHtml('llm_cap'), /spending limit\.[\s\S]*4 pm Pacific/);
+  for (const k of ['error', 'offline']) assert.deepEqual(askStateHtml(k).match(/<button[^>]*>[^<]*<\/button>/g), ['<button type="button" class="btn sm ghost askagain" data-askact="again">Try again</button>'], k);
+  // Roadmap #6: the shared designed states (src/curation/limits.js), the reset in the traveler's clock.
+  assert.match(askStateHtml('error'), /The assistant didn&#39;t answer\.[\s\S]*Your trip is safe\. Try again sends your message once more\./);
+  assert.match(askStateHtml('offline'), /Check your connection\./);
+  assert.match(askStateHtml('limit'), /The chat has reached today&#39;s limit\.[\s\S]*Everything on the page still works[\s\S]*The chat resets (today|tomorrow) at \d/);
+  assert.match(askStateHtml('mylimit'), /You&#39;ve used today&#39;s chat messages\.[\s\S]*Messages reset (today|tomorrow) at \d/);
+  assert.match(askStateHtml('paused'), /The assistant is off for now\.[\s\S]*Everything on the page still works/);
+  assert.match(askStateHtml('llm_cap'), /today&#39;s limit\.[\s\S]*reset/);
   assert.match(askPanelHtml({ turns: [] }, { live: false }), /Ask works on the live app\./);
   assert.doesNotMatch(askPanelHtml({ turns: [] }, { live: false }), /<textarea/);
   assert.equal(askStatusFor({ ok: false, body: { reason: 'ask_limit' } }), 'limit');
@@ -279,7 +281,7 @@ test('page: on a phone the handle is pinned while closed; the sheet keeps focus 
     input.value = 'Is Lisbon good for kids in winter?';
     document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
     await tick();
-    assert.match(panel.innerHTML, /I can't reach the AI right now\./);
+    assert.match(panel.innerHTML, /The assistant didn't answer\./);
     assert.equal(input.value, 'Is Lisbon good for kids in winter?');
     document.getElementById('askForm').dispatchEvent(new Event('submit', { bubbles: true }));
     await tick();

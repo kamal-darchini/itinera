@@ -103,7 +103,7 @@ test('drill: chat: refused before any call; the page says the assistant is off a
   assert.deepEqual([r.status, r.body.reason], [503, 'paused']);
   assert.deepEqual(net.calls, []);
   const html = askStateHtml(askStatusFor({ body: r.body }));
-  assert.match(html, /The assistant is switched off for now\./);
+  assert.match(html, /The assistant is off for now\./); // roadmap #6: the shared state
   assert.match(html, /Everything on the page still works/);
   assert.doesNotMatch(html, /Try again/);
 });
@@ -120,6 +120,7 @@ test('drill: fare checks (a cabin): refused before any call, in plain words', as
 
 test('drill: a search refused by the switch reads calm: "Searches are paused", the trip kept, no Try again', () => {
   const f = searchFailure({ blocked: true, reason: 'kill_switch', message: '' });
-  assert.deepEqual([f.kind, f.title, f.retry], ['paused', 'Searches are paused.', false]);
-  assert.match(f.help, /Your trip is still here/);
+  assert.deepEqual([f.kind, f.title, f.retry], ['paused', 'Searches are paused for now.', false]);
+  assert.match(f.help, /Your trip stays as it is/);
+  assert.equal(f.state.action.act, 'trips', 'roadmap #6: the one action goes where things still work');
 });

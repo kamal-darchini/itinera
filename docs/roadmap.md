@@ -1,14 +1,31 @@
 # Itinera roadmap
 
-## Now (updated 2026-12-08): this list wins over everything below
-Live: rev 00266 (trip model P1–P5, NOAIR-1–4, ASK-1/2, STUCK-2).
-1. **UX review 6** of rev 00266 (#98): waiting on Kamal's choice (keyless now, or he adds the key to `.env.local`).
-2. **Flight search reliability:** Ignav round-trip calls time out at 15 s often (TLN, ZAZ, NCE runs); a timeout now shows as a failed search, but travelers still lose a search. Look at the timeout, the retry and a cached-fare fallback.
-3. **Chat speed:** "try Madrid" took 18 s (3 rounds, an unbacked claim). Fewer rounds for simple yes/answers.
-4. **Trip model gaps:** a flight-only round trip is priced as two one-ways; hotels-only shows no chat progress lines; only one stop at a time can switch airports.
-5. Queue under 3 after these: a PM worker proposes the next items toward #67.
+## Now (updated 2026-12-11): this list wins over everything below
+Live: rev 00272 (price trust: unconfirmed fares labelled everywhere; flight timeout 25 s). **New top priority (Kamal): a public release.** Plan: docs/specs/public-release.md. Recommended shape: an **invite beta** behind a public front door (samples open signed out, a waitlist, invites in batches of 25 then 100); open sign-up later, on data.
 
-Waiting on Kamal: sending the OpenAI note; LiteAPI terms; yes/no on the 8 old DEMO-1 samples and the `profile-1` worktree; a paid re-capture of the demo samples (G8).
+**Blockers before any invite:** B1 self-serve sign-in with invite codes · B2 per-user caps, cost alarms, a rehearsed kill switch · B3 written OKs from LiteAPI (and Ignav) · B4 privacy and terms pages + "delete my data" · B5 fare truth on the top plans.
+
+**Ranked queue** (why this order: gates take calendar time, so Kamal's decisions start first; then the builds that need no gate and help both today's users and the beta; then gated blockers as Kamal says yes; ease-of-use polish fills the gaps between them):
+1. **Public release decisions** (S, Kamal + PL): yes/no on the invite beta; send the LiteAPI and Ignav emails; the sign-in method (Google recommended); beta caps; the name/domain; the operator and contact for the legal pages. *Starts every gate's clock.*
+2. **Fare truth** (M, B5; gate ~$0.01/search): re-check the top plans' fares before calling one the plan, rank verified first at equal price, and tell the chat AI when a fare is unconfirmed (merges "fare check for top plans" and "unconfirmed fare to the chat AI"). *The trust problem Kamal just hit; worst for strangers.*
+3. **Per-user caps, cost alarms, kill switch drill** (M, B2; no gate beyond the numbers): a `beta` role from `lib/guest.ts`, alerts at 50/80% of each cap, abuse limits on paid routes. *Needs no account; protects money today too.*
+4. **Self-serve sign-in with invite codes + Your trips on the account** (L, B1; gate: Firebase Auth/OAuth setup). *Without it each person is a secret-file line and a new revision.*
+5. **Privacy, terms, "delete my data", log audit, retention** (M, B4; gate: Kamal approves the text). *Google sign-in and strangers both need it.*
+6. **Every limit and failure state designed** (S/M, designer): today's limit reached, provider down, timeout, no flights; each says what still works. *Strangers meet these on day one; helps today's users too.*
+7. **Plan total says what's in it + flight-only round trip priced as one round trip** (M): flights for N, hotel nights with or without taxes, what's not included; fix the two-one-ways price. *The number people act on must be buyable.*
+8. **Signed-out front door + waitlist + first-run** (M, designer + swe): what Itinera is, the two samples with 0 paid calls, "Request an invite", one example sentence and the limits said once. *The public face of the beta.*
+9. **Chat speed** (M): fewer rounds for simple yes/answers ("try Madrid" took 18 s). *The chat is the way in; slowness reads as broken.*
+10. **Capacity, alerts and attribution** (S each; capacity a small cost gate): max instances 1 → 3, uptime and 5xx alerts, provider status line, "Flights: Ignav · Hotels: LiteAPI · Map © OpenStreetMap contributors". *Beta 1 go/no-go checks.*
+11. **Trip model gaps, the rest** (M): hotels-only chat progress lines; more than one stop switching airports.
+12. **Cookieless funnel counts** (S, no vendor): landing → sample → invite → first search → plan → Book, plus cost per active user. *To judge Beta 1 without tracking anyone.*
+13. **Accessibility and keyboard pass** (M, designer): focus order and visible focus, labels for screen readers, contrast in both themes at 1024–1440. *Apple-grade means usable by everyone; public users include them.*
+14. **Re-search only what changed** (M): a date or traveler edit re-runs the affected part, not the whole trip. *Faster answers and lower cost per user at public scale.*
+15. **First plan sooner** (L): show one complete plan as soon as one flight and one hotel are in, refine after, with a calm "still checking". *The wait is the biggest ease-of-use cost left.*
+16. **Domain, share card, favicon** (S; gate: money ~$15–40/yr, the name). *Last because a run.app URL works for an invite beta.*
+
+Alongside (read-only, no rank): **UX review of rev 00272** (#98, designer, 0 paid searches); later a stranger's walk of the signed-out path before Beta 1.
+
+Waiting on Kamal: the public release decisions (item 1); LiteAPI terms (now a blocker); the fare check cost (~$0.01/search); sending the OpenAI note; yes/no on the 8 old DEMO-1 samples and the `profile-1` worktree; a paid re-capture of the demo samples (G8).
 
 ---
 

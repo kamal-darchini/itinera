@@ -23,6 +23,7 @@ _Owner: PL. Last updated 2026-11-23 (UX-3 on `next` rev 00206, no traffic: UX re
 
 ## Status (pick up here)
 
+- **2026-12-10: rev 00270 on `next` (no traffic)**: flight provider (Ignav) now waits 25 s on a route's first search instead of 15 s (logs: 20 of ~90 calls timed out, all first searches answering just past 15 s; Zaragoza's 3 failed runs were these). Retry and labelled cached-fare fallback were already built. Includes the data/ rename. Tests pass, health ok, $0 spent. Waiting on Kamal: try Seattle → Zaragoza and a fresh route, then say release.
 - **2026-12-09: rev 00269 on `next` (no traffic)**: root `fixtures/` renamed to `data/` (app data the server loads; `tests/fixtures/` stays). No behaviour change, health 200; tests pass (full run flaked under machine load, the 3 timing files pass alone). Main stays 00266. Can ride along with the next visible release; no test needed from Kamal.
 - **2026-12-08: rev 00266 is STABLE and on the MAIN URL** (Kamal tested and said release): one trip model for any shape (P1–P5), airport fallbacks NOAIR-1–4, AI-ranked airports and AI-chosen popups (ASK-1/2), STUCK-2, codeshare twins, Home chips, "Thinking…". Guest login carries over (logins bound at :latest). Rollback: `--to-revisions itinera-00252-zax=100`. Next: Kamal sends the OpenAI note (docs/outreach.md); UX review of this release (#98).
 

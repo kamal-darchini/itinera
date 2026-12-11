@@ -3,7 +3,7 @@
 // Every price carries its source, its type and its age. Words that imply a
 // bookable live price are allowed only on a live quote.
 
-import { known, fmtAge } from './time.js';
+import { known, fmtAge, fmtMoney } from './time.js';
 
 /** Minutes since the price was retrieved (or last seen, for cached). */
 export function ageMin(offer, now) {
@@ -33,10 +33,11 @@ export function priceLabel(offer, now, config) {
     // PRICE-TRUST: found live, but the source says no seller confirmed it. Never "Live" or "checked live".
     return {
       type: 'live_quote',
-      badge: `Unconfirmed, ${offer.source}, ${ageText} ago · the airline may charge more`,
+      // PRICE-TRUST-2: one wording everywhere (UNCONFIRMED_TEXT).
+      badge: `${UNCONFIRMED_TEXT} · ${offer.source}, ${ageText} ago`,
       full: `Found on ${offer.source} ${ageText} ago, not confirmed by the airline · check the price before you pay`,
-      main: `Found on ${offer.source} ${ageText} ago, not confirmed`,
-      sub: 'The airline may charge more',
+      main: `Found on ${offer.source} ${ageText} ago`,
+      sub: `${UNCONFIRMED_TEXT} · it may charge more`,
       compact: `${kind}: not confirmed by the airline`,
       short: `${kind.toLowerCase()} not confirmed by the airline`,
       may_have_changed: true,
@@ -92,11 +93,32 @@ export function priceLabel(offer, now, config) {
 export function priceKeyLine(types) {
   const has = new Set(types);
   const parts = [];
+  if (has.has('unconfirmed')) parts.push(`${UNCONFIRMED_TEXT}: found during this search, but the airline hasn't confirmed the fare; it may cost more.`);
   if (has.has('cached')) parts.push('Seen: a price saved from the site, not a quote; it may have changed.');
   if (has.has('live_quote')) parts.push('Checked live: we asked the site during this search.');
   if (!parts.length) return '';
   return `${parts.join(' ')} Confirm the final price on the site.`;
 }
+
+/** PRICE-TRUST-2: the key line's type for a label, so an unconfirmed fare gets its own sentence (never "Checked live"). */
+export const keyTypeOf = (l) => (l && l.unconfirmed ? 'unconfirmed' : l.type);
+
+/**
+ * PRICE-TRUST-2 (Kamal: the big flight card said nothing about an unverified fare): one wording wherever a flight
+ * price is the headline. The card says it under its price, with the per-person figure (airline sites often show one
+ * person's fare); a total names the part ("Flight fare not confirmed by the airline"). A confirmed fare: ''.
+ */
+export const UNCONFIRMED_TEXT = 'Not confirmed by the airline';
+export const UNCONFIRMED_TOTAL_TEXT = 'Flight fare not confirmed by the airline';
+/** A flight offer, or its card (mix.js flightCard copies the flag), whose fare no seller confirmed. */
+export const isUnconfirmed = (o) => Boolean(o && o.kind !== 'stay' && o.price_unconfirmed === true);
+export function unconfirmedLine(offer, n) {
+  if (!isUnconfirmed(offer)) return '';
+  const per = n > 1 && Number.isFinite(offer.total) ? ` · about ${fmtMoney(offer.total / n)} a person` : '';
+  return `${UNCONFIRMED_TEXT}${per}`;
+}
+/** The line under a total (a plan's, the selection bar's) when any of its flights is unconfirmed, else ''. */
+export const unconfirmedTotalLine = (flights) => ((flights || []).some(isUnconfirmed) ? UNCONFIRMED_TOTAL_TEXT : '');
 
 /** The Phase 0 label that replaces freshness on every price (design §4.6). */
 export const SAMPLE_LABEL = 'Sample data, not real prices';

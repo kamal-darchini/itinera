@@ -41,7 +41,7 @@ test('PRICE-TRUST: an "unverified" Ignav fare is never labeled live; its link sa
   assert.equal(f.fare_total, 7648);
   const l = priceLabel(f, NOW, cfg);
   assert.ok(!/live/i.test(l.badge) && !/live/i.test(l.full) && !/live/i.test(l.compact), `no "live" claim: ${l.badge} | ${l.full}`);
-  assert.match(l.badge, /Unconfirmed/);
+  assert.match(l.badge, /^Not confirmed by the airline · Ignav, /);
   assert.match(l.full, /not confirmed by the airline/);
   assert.equal(l.may_have_changed, true);
   assert.equal(bookLink(f)!.text, 'Check price on Ignav');
@@ -50,7 +50,7 @@ test('PRICE-TRUST: an "unverified" Ignav fare is never labeled live; its link sa
   const usd = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
   assert.equal(block.price.main, `${usd(f.total)} for 2`, 'the fare (plus any bag estimate) for the party');
   assert.ok(block.price.subs.includes(`About ${usd(f.total / 2)} a person`), block.price.subs.join(' | '));
-  assert.match(block.hint, /hasn't confirmed this fare\. Check its price for 2 travelers/);
+  assert.match(block.hint, /^Not confirmed by the airline\. Check its price for 2 travelers/);
   // A verified fare keeps its live label and Book link.
   const v: any = normalizeFlight(mapIgnavItinerary(sqItinerary('verified'), brief, new Date(NOW - 5 * 60000).toISOString()), brief, cfg, data.airports);
   assert.equal(v.price_unconfirmed, undefined);

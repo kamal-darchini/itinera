@@ -1134,6 +1134,12 @@ button.tbb:hover .tbplane{background:var(--tint)}
 .mprice .strong{font-size:var(--fs-body);font-weight:500}
 .mprice small{color:var(--ash);font-size:var(--fs-micro)}
 .mprice .pbadge{flex-basis:100%}
+/* PRICE-TRUST-2: an unconfirmed fare, under its price or a total. Calm (no red, no box), but in the caution hue with a
+   hollow ring so it never reads as an ordinary note; the words carry the meaning (--warn is always paired with words). */
+.punconf{display:block;color:var(--warn);font-size:var(--fs-micro);font-weight:500;line-height:var(--lh-ui);letter-spacing:0;margin-top:var(--s-1)}
+.punconf-i{display:inline-block;box-sizing:border-box;width:7px;height:7px;border-radius:var(--r-pill);border:1px solid currentColor;margin-right:var(--s-2);vertical-align:.05em}
+.fcard > .fsel > .punconf{margin:calc(-1 * var(--s-1)) 0 var(--s-1);text-align:right}
+.mixtot .punconf,.pbar .t .punconf{font-size:var(--fs-micro)}
 .mcav{color:var(--ash);font-size:var(--fs-micro);border-top:1px solid var(--mist);padding-top:var(--s-1)}
 /* NOAIR-2: the flights land elsewhere than the place asked: said on the card, plainly, never in small print */
 .marr{display:flex;align-items:center;gap:var(--s-2);margin-top:var(--s-1);padding:var(--s-1) var(--s-2);border-radius:var(--r-s);background:var(--tint);border:1px solid var(--line-strong);color:var(--ink);font-size:var(--fs-meta);font-weight:600;line-height:1.35}

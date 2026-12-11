@@ -36,7 +36,7 @@ import {
   multiComparisonTable, multiPlansSub, multiNotesOrder, multiPlanHeader, multiFlightGroups, multiStayRows,
   multiBreakdown, multiJourneyRows, multiBookPanel, multiSearchRows, multiSearchTitle, multiWhy, multiParts,
 } from '../trip/present.js';
-import { priceKeyLine, priceLabel } from '../curation/labels.js';
+import { priceKeyLine, priceLabel, keyTypeOf, unconfirmedLine, unconfirmedTotalLine } from '../curation/labels.js';
 import { layoutRows, layoutSections, aiAgrees } from '../curation/layout.js';
 import { minimap, hotelMap } from '../curation/minimap.js';
 import { mixOneCity, mixTwoCity, flightCard, hotelCard, hotelPrice, inPlansText, sectionChecked, cityWindowFor, cityPool, windowText, mapsUrl, UNPRICED_TEXT, hotelWindowLine, NO_HOTEL_PASSES_TEXT, baseCabin, cabinOptions, cabinFlightList, cabinButton, cabinErrorText, CABIN_TEXT, MIX_FLIGHTS, seatStepNote } from '../curation/mix.js';
@@ -2178,7 +2178,7 @@ function renderPlans() {
       <p class="small"><button class="ul seechecks" type="button" id="seeChecks">See what we checked</button></p>
     </div>` : '';
   const keyLine = r.multi // R32
-    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
+    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => keyTypeOf(priceLabel(o, c.now, c.config))))
     : comparisonKeyLine(r.plans, c);
   const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
   const n = r.plans.length;
@@ -3170,12 +3170,16 @@ function arrivalTagHtml(card) {
   return `<span class="marr"><span class="marr-i" aria-hidden="true">✈</span>Lands in ${esc(a.tag)}</span>`;
 }
 
+/** PRICE-TRUST-2: the caution line under a flight price or a total (one wording, labels.js); '' when the fare is confirmed. */
+const unconfHtml = (text, tag = 'small') => (text ? `<${tag} class="punconf"><span class="punconf-i" aria-hidden="true"></span>${esc(text)}</${tag}>` : '');
+
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
     <input class="mradio" type="radio" name="${esc(name)}" value="${esc(card.id)}"${checked ? ' checked' : ''}>
     ${pickLabels(pick, true)}
     <span class="mtop"><span class="mhead"><span class="strong">${esc(card.airline)}</span>${alsoSoldHtml(card)}<span class="ash"> · ${esc(card.stops)}</span>${card.cabin ? `<span class="mcab"> · ${esc(card.cabin)}</span>` : ''}</span>
     <span class="mprice"><span class="strong num">${esc(card.price)}</span><small>for ${esc(String(n))}</small></span></span>
+    ${unconfHtml(unconfirmedLine(card, n))}
     ${lookWhyHtml(look, trade)}
     ${tradeLineHtml(trade)}
     ${cabinPricesHtml(card.id, name)}
@@ -3359,7 +3363,7 @@ function flightRowHtml(f, name, checked, rec, c, i, cmp = '', pick = null) {
     <span class="mra"><span class="strong">${esc(card.airline)}</span>${alsoSoldHtml(card)}${pickLabels(pick)}${inPlansHtml(rec)}</span>
     <span class="mrd">${card.dirs.map((d) => `<span class="mrdl">${flightLineHtml(d, true)}<small>${esc(d.stops)}</small></span>`).join('')}</span>
     <span class="mrj num" aria-label="${esc(`Journey ${journeyPerDirection(f)}`)}">${card.dirs.map((d) => `<span class="mrjl">${esc(d.journey)}</span>`).join('')}</span>
-    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}${card.cabin ? `<small class="mcab">${esc(card.cabin)}</small>` : ''}</span>
+    <span class="mrp num">${Number.isFinite(f.total) ? `<span class="strong">${esc(card.price)}</span>` : '<small>No fare listed</small>'}${card.cabin ? `<small class="mcab">${esc(card.cabin)}</small>` : ''}${unconfHtml(unconfirmedLine(card, 1))}</span>
     ${card.caveats.length ? `<small class="mrcav">${esc(card.caveats.join(' · '))}</small>` : ''}
   </label><span class="mrc">${cmp}</span></div>`;
 }
@@ -4100,7 +4104,7 @@ function mixHtml() {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
     }
     const cab = flight.cabin || baseCabin(S.brief);
-    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null };
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null, flights: [flight] };
     slots = oneCitySlots(flight, fc, cab, selStay, hp, barCard);
   } else {
     const m = st.m;
@@ -4156,7 +4160,7 @@ function mixHtml() {
     if (st.step !== 'hotel' && !ONE) {
       body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
     }
-    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total };
+    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total, flights };
     slots = twoCitySlots(flights, c, hotelRows, (x) => barCard(x.sel));
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
@@ -4166,7 +4170,7 @@ function mixHtml() {
     : [st.step === 'hotel' ? 'mixh' : 'mixf'];
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
     <div class="mixsel ibcap" role="group" aria-label="Your itinerary">${barSlotHtml(slots.flight)}${barSlotHtml(slots.hotel)}</div>
-    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>` : '<small id="mixWhy">Choose a hotel priced for these dates.</small>'}</p>
+    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span><small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>${unconfHtml(unconfirmedTotalLine(pick.flights))}` : '<small id="mixWhy">Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
@@ -5766,7 +5770,7 @@ function renderTripPlan(key) {
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(planTry(`${pre}covers`, () => totalCovers(plan, b.budget, planCabinPhrase(plan)), ''))}</span>` : ''}</small>${one ? `<span class="chgd" id="chg">${esc(changeNote)}</span>` : ''}</p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(planTry(`${pre}covers`, () => totalCovers(plan, b.budget, planCabinPhrase(plan)), ''))}</span>` : ''}</small>${unconfHtml(unconfirmedTotalLine(one ? [plan.flight] : plan.flights), 'span')}${one ? `<span class="chgd" id="chg">${esc(changeNote)}</span>` : ''}</p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -7259,7 +7263,7 @@ function opPlansTableHtml(chosen) {
   const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
   const head = cmp.columns.map((col, i) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}"><label class="oppick"><input type="radio" class="opradio" name="opplan" value="${esc(col.key)}"${chosen === col.key ? ' checked' : ''}${!chosen && i > 0 ? ' tabindex="-1"' : ''}><span class="oppl">${esc(col.label)}</span></label>${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('');
   const keyLine = r.multi
-    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => priceLabel(o, c.now, c.config).type))
+    ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => keyTypeOf(priceLabel(o, c.now, c.config))))
     : comparisonKeyLine(r.plans, c);
   return `<h2 class="oph" tabindex="-1">${esc(titleFor(r.plans.length, r.plans.some((p) => p.closest)))}</h2>
     <p class="ash opsub">${esc(plansContext(r))} Choose one to see it in full.</p>

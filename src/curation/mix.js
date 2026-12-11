@@ -153,6 +153,8 @@ export function flightCard(f, ctx) {
     total: f.total,
     price: fmtMoney(f.total),
     badge: priceBadge(f, ctx),
+    // PRICE-TRUST-2: the card says it under its price (labels.js unconfirmedLine).
+    price_unconfirmed: f.price_unconfirmed === true,
     // Cards and rows say it short; the Plan page keeps the full sentence (Kamal round 10).
     caveats: [...new Set((f.failures || []).map((id) => (id === 'F3' && f.f3_mixed_only !== false ? MIXED_AIRLINES_SHORT : missCaveat(id, f, ctx.brief, ctx.config))))],
     seat: seatLine(f, ctx.brief),

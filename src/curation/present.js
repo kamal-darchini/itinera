@@ -5,7 +5,7 @@
 // and the UI stays a thin renderer.
 
 import { known, fmtMoney, fmtDuration, fmtTime, fmtDay, fmtShortDate, fmtDateRange, timeOfDayMin, localDate, clockToMin, fmtAge, minutesBetween } from './time.js';
-import { priceLabel, viewLink, bookLink, hotelLink, cityKeyName, SAMPLE_LABEL, priceKeyLine, ageMin } from './labels.js';
+import { priceLabel, viewLink, bookLink, hotelLink, cityKeyName, SAMPLE_LABEL, priceKeyLine, keyTypeOf, ageMin } from './labels.js';
 import { failName, hasScore, sleepsUnstated } from './checks.js';
 import { partySize } from './normalize.js';
 import { swapOptions } from './pick.js';
@@ -298,7 +298,7 @@ function shortFreshness(offer, ctx) {
 
 /** R32: the key line under the comparison, for the price types on the page. */
 export function comparisonKeyLine(plans, ctx) {
-  return priceKeyLine(plans.flatMap((p) => [priceLabel(p.flight, ctx.now, ctx.config).type, priceLabel(p.stay, ctx.now, ctx.config).type]));
+  return priceKeyLine(plans.flatMap((p) => [keyTypeOf(priceLabel(p.flight, ctx.now, ctx.config)), keyTypeOf(priceLabel(p.stay, ctx.now, ctx.config))]));
 }
 
 /**

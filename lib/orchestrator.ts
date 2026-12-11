@@ -54,7 +54,7 @@ import { pipelinePlan, runTripPipeline, chainPlan, runTripChain } from './trip-s
 
 export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
-  | { type: 'blocked'; reason: string; message: string }
+  | { type: 'blocked'; reason: string; message: string; cap?: 'searches' | 'versions' }
   // Roadmap #1: `cached` when the result is a saved one (run_id is then the run that searched).
   | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string }; price_change?: any }
   // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
@@ -311,7 +311,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   if (chainDays) {
     const legs = briefChain(brief, chainDays).legs.length;
     if (legs > 1 && (await budget.callsLeft('ignav')) < legs) {
-      emit({ type: 'blocked', reason: 'provider_cap', message: `Itinera has reached today's flight-search limit. This trip needs ${legs} flight searches; try again tomorrow.` });
+      emit({ type: 'blocked', reason: 'provider_cap', message: `Itinera has reached today's flight-search limit. This trip needs ${legs} flight searches; the limit resets at midnight UTC (4 pm Pacific, 5 pm in summer).` });
       return;
     }
   }
@@ -320,9 +320,9 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const capEnv = deps.env || process.env;
   const capReason = (role: string | null) => (role === 'guest' ? 'guest_cap' : 'user_cap');
   const guestSearch = await capTake(store, opts.user, 'searches', now(), capEnv);
-  if (!guestSearch.ok) { emit({ type: 'blocked', reason: capReason(guestSearch.role), message: guestSearch.message! }); return; }
+  if (!guestSearch.ok) { emit({ type: 'blocked', reason: capReason(guestSearch.role), cap: 'searches', message: guestSearch.message! }); return; }
   const guestVersion = opts.version ? await capTake(store, opts.user, 'versions', now(), capEnv) : { ok: true, key: null, role: null, message: '' };
-  if (!guestVersion.ok) { await capGive(store, guestSearch.key); emit({ type: 'blocked', reason: capReason(guestVersion.role), message: guestVersion.message! }); return; }
+  if (!guestVersion.ok) { await capGive(store, guestSearch.key); emit({ type: 'blocked', reason: capReason(guestVersion.role), cap: 'versions', message: guestVersion.message! }); return; }
   const giveGuest = async () => { await capGive(store, guestSearch.key); await capGive(store, guestVersion.key); };
   // Compare plans (#97): a version that really searches counts against ITINERA_VERSIONS_PER_DAY (a saved answer doesn't).
   const versionDay = opts.version ? await countVersion(store, settings, now()) : null;

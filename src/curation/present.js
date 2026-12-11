@@ -14,6 +14,7 @@ import { prefLines } from './prefs.js';
 import { nearAreaText, inSpread } from './style.js';
 
 import { CABIN_NAMES, CLOSEST_HEADER } from './options.js';
+import { limitState, blockedKind } from './limits.js';
 
 // ---- Small text helpers ----------------------------------------------------
 
@@ -1250,30 +1251,41 @@ export function searchChatLines(rows, words = {}) {
  *   'provider' a source didn't answer (its own message names it), or anything else.
  * Every kind offers "Edit trip"; all but cap and paused offer "Try again", which re-runs the same brief.
  */
-export function searchFailure({ blocked = false, reason = '', message = '' } = {}) {
+export function searchFailure({ blocked = false, reason = '', message = '', cap = '', now } = {}) {
   const msg = String(message || '').trim();
+  // Roadmap #6 (#127): every kind also carries its designed state (src/curation/limits.js): what happened, what
+  // still works, when it resets, and one action. The one page draws `state`; title/message/help stay for the classic flow.
+  const withState = (f, kind, o = {}) => ({ ...f, state: limitState(kind, { title: f.title, now, ...o }) });
+  const noRetryWords = (s) => String(s || '').replace(/\s*(Please )?[Tt]ry again[^.]*\.?$/, '').trim();
   // Roadmap #19: a trip the server can't search as written gets a named message and its next step.
   const brief = /^This trip can't be searched: (.*?)\.?$/.exec(msg);
-  if (brief) return briefProblem(brief[1]);
+  if (brief) {
+    const f = briefProblem(brief[1]);
+    return withState(f, 'provider', { detail: f.message, still: 'Everything else in your trip stays as it is.', action: { label: 'Change the trip', act: 'chat' } });
+  }
   // The connection dropped before the server answered (the browser's own words, never shown).
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
-    return { kind: 'offline', title: "We couldn't reach Itinera.", message: 'Your connection may have dropped before the search finished.', help: 'Check your connection, then Try again runs the same trip. Nothing you entered is lost.', retry: true };
+    const st = limitState('offline', { now, detail: 'The connection dropped before the search finished.' });
+    return { kind: 'offline', title: st.title, message: 'Your connection may have dropped before the search finished.', help: 'Check your connection, then Try again runs the same trip. Nothing you entered is lost.', retry: true, state: st };
   }
   if (blocked) {
-    if (/cap|limit/.test(reason) || /limit/i.test(msg)) {
-      return { kind: 'cap', title: 'No more searches today.', message: msg || "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer).", help: 'Your trip is still here. Edit it now and search again once the limit resets.', retry: false };
-    }
-    return { kind: 'paused', title: 'Searches are paused.', message: travelerMessage(msg) || 'Itinera isn\'t running new searches right now.', help: 'Your trip is still here. Edit it now, and search again later.', retry: false };
+    const k = blockedKind(reason, cap, msg);
+    const st = limitState(k, { now });
+    if (k === 'paused') return { kind: 'paused', title: st.title, message: "Itinera isn't running new searches right now.", help: `${st.still} Edit it now, and search again later.`, retry: false, state: st };
+    return { kind: 'cap', title: st.title, message: st.resets, help: `${st.still} Edit it now and search again once the limit resets.`, retry: false, state: st };
   }
   if (/took longer than/i.test(msg)) {
     const secs = Number((msg.match(/(\d+)\s*s\b/) || [])[1]) || 0;
     const waited = !secs ? 'a while' : secs >= 120 && secs % 60 === 0 ? `${secs / 60} minutes` : `${secs} seconds`;
-    return { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${waited}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
+    const f = { kind: 'timeout', title: 'This search took too long.', message: `We stopped waiting after ${waited}. The flight and hotel sites may be busy.`, help: 'Try again runs the same trip.', retry: true };
+    return withState(f, 'timeout', { title: `This search ran past ${waited}, so we stopped it.`, still: 'Your trip stays as it is. The flight and hotel sites may be busy; a second try often works.' });
   }
   if (/didn't (load|respond)|paused|timed out/i.test(msg)) {
-    return { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+    const f = { kind: 'provider', title: "Part of this search didn't load.", message: msg, help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+    return withState(f, 'provider', { detail: noRetryWords(travelerMessage(msg)) });
   }
-  return { kind: 'provider', title: "We couldn't finish this search.", message: travelerMessage(msg) || 'The search stopped before it finished.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  const f = { kind: 'provider', title: "We couldn't finish this search.", message: travelerMessage(msg) || 'The search stopped before it finished.', help: 'Try again runs the same trip. Nothing you entered is lost.', retry: true };
+  return withState(f, 'provider', { detail: noRetryWords(f.message) });
 }
 
 /**

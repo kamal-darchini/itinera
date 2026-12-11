@@ -32,6 +32,7 @@ const MODULES = [
   'src/curation/airport.js',
   'src/curation/pick.js',
   'src/curation/options.js',
+  'src/curation/limits.js',
   'src/curation/present.js',
   'src/curation/journey.js',
   'src/trip/stops.js', // trip model P5: a brief's stops and ends

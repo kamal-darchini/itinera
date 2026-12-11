@@ -52,7 +52,7 @@ test('P3: failures: provider, timeout and the daily cap each get a title, the ho
   const cap = searchFailure({ blocked: true, reason: 'daily_search_cap', message: "Today's search limit is reached; it resets at midnight UTC (4 pm Pacific, 5 pm in summer)." });
   assert.equal(cap.kind, 'cap');
   assert.equal(cap.retry, false, 'Try again would be refused too');
-  assert.match(cap.message, /resets at midnight UTC/);
+  assert.match(cap.message, /^Searches reset (today|tomorrow) at \d/, 'roadmap #6: the reset in the traveler\'s clock');
   assert.equal(searchFailure({ blocked: true, reason: 'provider_cap', message: "Itinera has reached today's flight-search limit." }).kind, 'cap');
   assert.equal(searchFailure({ message: '' }).title, "We couldn't finish this search.");
   // The page: a designed block, Try again re-runs the same brief, Edit trip always there.

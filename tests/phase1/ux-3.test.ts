@@ -19,7 +19,7 @@ import { placeQuestion, briefOps } from '../../lib/ask/tools.ts';
 import { readTrip } from '../../lib/intake/index.ts';
 import { buildRequest } from '../../lib/intake/haiku.ts';
 import { resetLearnedForTests } from '../../lib/places-learned.ts';
-import { ASK_COPY } from '../../src/ui/chat.js';
+import { ASK_COPY, askStateHtml } from '../../src/ui/chat.js';
 import { data, NOW, TODAY, budgetFor, fakeFetch, lisbonBrief, never, liveSettings, recorded, noStyle } from './helpers.ts';
 
 const TRIP = '11111111-2222-4333-8444-555555555555';
@@ -158,7 +158,7 @@ test('H12 · code checks, never phrases: placeBacked reads the model\'s place_as
 test('H12 · nothing on the one page sends them to "Edit trip": the prompt, the tools\' words, the chat\'s limit line', async () => {
   assert.doesNotMatch(askSystemPrompt({ onePage: true }), /Edit trip/);
   assert.doesNotMatch(JSON.stringify(askTools({ onePage: true })), /Edit trip/);
-  assert.doesNotMatch(ASK_COPY.limit.join(' '), /Edit trip|midnight UTC/, 'L15: the reset in a traveler\'s words');
+  assert.doesNotMatch(askStateHtml('limit'), /Edit trip|midnight UTC/, 'L15: the reset in a traveler\'s words');
   const b = await lisbonBrief();
   const area = briefOps(b, { area: 'Atlantis Heights' }, data.places, data.config) as any;
   assert.match(area.error, /Ask which part of town they mean/);

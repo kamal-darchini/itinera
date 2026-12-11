@@ -1,6 +1,9 @@
 // /login (decision #90): the only page anyone can open without a session.
 import LoginForm from './login-form';
 import { safeNext, authConfig } from '../../lib/auth.ts';
+import { LIMIT_COPY } from '../../src/curation/limits.js';
+
+const SIGNIN_ENDED = LIMIT_COPY.signin;
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Sign in · Itinera' };
@@ -11,6 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // B1 (#127): the Google button only with ITINERA_GOOGLE_SIGNIN=on and a client id (off: the password form as before).
   const cfg = authConfig();
   const google = cfg.mode === 'on' ? cfg.google : null;
+  const ended = (Array.isArray(sp.ended) ? sp.ended[0] : sp.ended) === '1';
   return (
     <main className="signin" id="app">
       <div className="signin-card">
@@ -20,7 +24,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <h1 className="signin-title">Itinera</h1>
         {/* G14 (review 5): someone opening a link learns what this is (the Home lede), then what to do. */}
         <p className="signin-lede">Itinera is an AI travel planner. Tell it your trip; it checks real flights and hotels and shows you the best few.</p>
-        <p className="signin-lede">Sign in to plan your trips.</p>
+        {/* Roadmap #6: a session that ended mid-use (the page sends ?ended=1) says so, and that nothing is lost. */}
+        {ended
+          ? <p className="signin-lede" role="status"><strong>{SIGNIN_ENDED.title}</strong> {SIGNIN_ENDED.still}</p>
+          : <p className="signin-lede">Sign in to plan your trips.</p>}
         <LoginForm next={next} google={google} />
       </div>
     </main>

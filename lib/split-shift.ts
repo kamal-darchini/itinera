@@ -122,7 +122,7 @@ export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number
   const source = deps.sources.flights;
   if (mode === 'flight') {
     if (!source.searchOneWay) return refuse(503, 'no_source', `${source.name} can't search the flight between the cities.`);
-    if (!sample && (await deps.budget.callsLeft('ignav')) < 1) return refuse(429, 'provider_cap', "Itinera has reached today's flight-search limit, so the nights can't be moved. Try again tomorrow.");
+    if (!sample && (await deps.budget.callsLeft('ignav')) < 1) return refuse(429, 'provider_cap', "Itinera has reached today's flight-search limit, so the nights can't be moved. It resets at midnight UTC (4 pm Pacific, 5 pm in summer).");
   }
 
   const pending = inFlight.get(key);
@@ -152,7 +152,7 @@ export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number
         } catch (e: any) {
           if (e instanceof BudgetRefused) {
             return fail(e.reason === 'kill_switch' ? refuse(503, 'kill_switch', "Live prices are off, so the nights can't be moved now.")
-              : refuse(429, 'provider_cap', "Itinera has reached today's flight-search limit, so the nights can't be moved. Try again tomorrow."), `paused: ${e.reason}`);
+              : refuse(429, 'provider_cap', "Itinera has reached today's flight-search limit, so the nights can't be moved. It resets at midnight UTC (4 pm Pacific, 5 pm in summer)."), `paused: ${e.reason}`);
           }
           recordFailure(source.name, e, now());
           return fail(refuse(502, 'provider', `Couldn't load the flight from ${cityName(c1)} to ${cityName(c2)}. Try again`), String(e?.message || e).slice(0, 120));

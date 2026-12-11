@@ -68,7 +68,8 @@ test('proxy rule: public paths open; pages redirect to /login?next=…; APIs get
     assert.equal(decide(p, '', null, env, NOW).action, 'next', p);
   }
   assert.equal(isPublicPath('/api/trips'), false);
-  assert.deepEqual(decide('/', '', null, env, NOW), { action: 'redirect', location: '/login' });
+  // Roadmap 8: signed out, `/` is the front door (app/page.tsx shows the landing); tests/front-door.test.js.
+  assert.deepEqual(decide('/', '', null, env, NOW), { action: 'next' });
   assert.deepEqual(decide('/x', '?a=1', null, env, NOW), { action: 'redirect', location: '/login?next=%2Fx%3Fa%3D1' });
   for (const p of ['/api/trips', '/api/search', '/api/runs/abc/trip', '/api/cabin']) {
     assert.deepEqual(decide(p, '', null, env, NOW), { action: 'deny', status: 401, api: true }, p);

@@ -54,21 +54,24 @@ export function sampleLearned(data: { places: any; airports: any }): void {
   if (S.learned) mergeLearned(data, S.learned);
 }
 
+/** Store the sample runs in `store` (a run already there is left as is). Roadmap 8: also the visitor page's memory store. */
+export async function storeSamples(store: Store): Promise<void> {
+  for (const run of S.runs as RunRecord[]) {
+    // PLACE-1: a sample edited since it was stored (sample_rev) is stored again; otherwise it is left as is.
+    const had = (await store.getRun(run.id)) as any;
+    if (had && (had.sample_rev || 1) >= ((run as any).sample_rev || 1)) continue;
+    const snap = (S.results as ResultSnapshot[]).find((x) => x.run_id === run.id);
+    if (!snap) continue;
+    await store.saveResult({ ...snap });
+    await store.createRun({ ...run, owner: SAMPLE_OWNER } as any);
+  }
+}
+
 let seeded: Promise<void> | null = null;
 /** Store the sample runs once per instance (a run already there is left as is). Never throws. */
 export function ensureSamples(store: Store): Promise<void> {
   if (!seeded) {
-    seeded = (async () => {
-      for (const run of S.runs as RunRecord[]) {
-        // PLACE-1: a sample edited since it was stored (sample_rev) is stored again; otherwise it is left as is.
-        const had = (await store.getRun(run.id)) as any;
-        if (had && (had.sample_rev || 1) >= ((run as any).sample_rev || 1)) continue;
-        const snap = (S.results as ResultSnapshot[]).find((x) => x.run_id === run.id);
-        if (!snap) continue;
-        await store.saveResult({ ...snap });
-        await store.createRun({ ...run, owner: SAMPLE_OWNER } as any);
-      }
-    })().catch((e: any) => { console.warn(`[samples] not stored: ${e?.message || e}`); seeded = null; });
+    seeded = storeSamples(store).catch((e: any) => { console.warn(`[samples] not stored: ${e?.message || e}`); seeded = null; });
   }
   return seeded;
 }

@@ -33,7 +33,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {deleted ? <p className="signin-note" role="status" style={{ marginTop: 'var(--s-4)' }}><strong>Your data was deleted.</strong> You&apos;re signed out.</p> : null}
         <LoginForm next={next} google={google} />
         {/* B4 (#127): the privacy policy and terms, before anyone signs in (Google's consent screen links them too). */}
-        <p className="signin-note" style={{ marginTop: 'var(--s-5)' }}><a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/privacy">Privacy</a> · <a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/terms">Terms</a></p>
+        <p className="signin-note" style={{ marginTop: 'var(--s-5)' }}><a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/#invite">Request an invite</a> · <a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/privacy">Privacy</a> · <a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/terms">Terms</a></p>
       </div>
     </main>
   );

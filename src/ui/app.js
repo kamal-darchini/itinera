@@ -6174,6 +6174,9 @@ const OP_ARR_KEY = (k) => `itinera.op.arr.${k || 'home'}`;
 
 /** DEMO-1 (#111): a guest's sample trips (stored real runs, 0 calls to open): Home's quiet "Or try a sample" line. */
 const guestDemo = () => (DATA && DATA.demo && DATA.demo.guest === true ? DATA.demo : null);
+/** Roadmap 8 (#127): a signed-out visitor on /sample (the samples only; src/ui/backend-visitor.js, no network). */
+const opVisitor = () => Boolean(guestDemo() && guestDemo().visitor === true);
+const OP_VISITOR_OPENER = 'A sample: what Itinera made of one sentence. Look around the plans, flights and hotels. The chat opens once you have an invite.';
 function opSampleHtml() {
   const d = guestDemo();
   if (!d || !d.trip) return '';
@@ -7362,7 +7365,7 @@ function opChoose(key) {
 /** "Prices checked Nov 22, 8:01 am, may have changed." (with the age first when they are old): the status line's first part. */
 function opPricesLine(checkedAt) {
   const stale = staleHead(checkedAt, Date.now());
-  return `${stale ? `${stale} ` : ''}${pricesCheckedLine(checkedAt, Date.now())}${stale ? ' Say "check prices again" to search them once more.' : ''}`;
+  return `${stale ? `${stale} ` : ''}${pricesCheckedLine(checkedAt, Date.now())}${stale && !opVisitor() ? ' Say "check prices again" to search them once more.' : ''}`;
 }
 
 function opStatusLine() {
@@ -7997,6 +8000,7 @@ function opHomeHtml() {
 function opOnHome(e) {
   const a = e && e.target && e.target.closest ? e.target.closest('#opHome, #vbHome, header.site .mark') : null;
   if (!a || e.defaultPrevented || (e.button && e.button !== 0) || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (opVisitor() && a.matches('header.site .mark')) return; // roadmap 8: a visitor's mark goes back to the front door
   e.preventDefault();
   dsClear(); // a fresh start: the ideas stay in Your trips
   opStartOver({ quiet: true });
@@ -8840,7 +8844,9 @@ function opOpenTrip(runId, hash) {
     VS.kept = null; // UX-2 (L11): "Kept your …" is said right after a switch, not when the trip opens again
     opRoute();
     if (opState() === 'results' && opStepNow().startsWith('hotel:')) opLandHotelStep(null, { from: 0 }); // UX-2 (M9)
-    if (!had) askSay(opOpenerLine(res.run), { opener: true, ...(S.readNote ? { choices: OP_SAMPLE_ASKS } : {}) }); // G5: a sample invites the demo
+    // Roadmap 8: a visitor's chat is off (src/ui/backend-visitor.js), so its opener says so and offers no questions.
+    if (!had && opVisitor()) askSay(OP_VISITOR_OPENER, { opener: true });
+    else if (!had) askSay(opOpenerLine(res.run), { opener: true, ...(S.readNote ? { choices: OP_SAMPLE_ASKS } : {}) }); // G5: a sample invites the demo
   });
   return OP.opening;
 }
@@ -9961,6 +9967,8 @@ function startOnePage() {
   hpLoad(); // Roadmap Now #2: Home's "where to" picks for the month (cached on the server: no call per page load)
   startAskOnePage({ backend: BACKEND, hooks: opAskHooks() });
   route();
+  // Roadmap 8: /sample#/ideas (the front door's second sample) opens the sample ideas, as "Or try a sample" does.
+  if (opVisitor() && /^#\/ideas\/?$/.test(location.hash)) { const b = opById('dsSample'); if (b) b.click(); }
   if (draft && draft.searching) opAfterReload(draft.run);
   else if (draft) {
     const q = opOpenQuestions(S.brief)[0] || null;

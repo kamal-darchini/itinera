@@ -11,15 +11,21 @@ import { headers } from 'next/headers';
 import { chatUser } from '../lib/chat-thread.ts';
 import { isGuest } from '../lib/guest.ts';
 import { sampleHome } from '../lib/samples.ts';
+import { isVisitor } from '../lib/auth.ts';
+import Landing from './landing';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Roadmap 8 (#127): a signed-out visitor gets the front door (no store, no provider, no AI); signed in, the app as before.
+  const sp = await searchParams;
+  const cookie = (await headers()).get('cookie');
+  if (isVisitor(cookie, sp.visitor === '1' ? '?visitor=1' : '')) return <Landing limits={readSettings().limits.perUser} />;
   await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
   const onePage = process.env.ITINERA_ONE_PAGE === 'true';
   // DEMO-1 (#111): a guest gets the sample trips on Home and a page without the test-time lines.
-  const guest = isGuest(chatUser((await headers()).get('cookie')));
+  const guest = isGuest(chatUser(cookie));
   const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}) };
   return (
     <div className="page">

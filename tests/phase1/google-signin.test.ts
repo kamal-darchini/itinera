@@ -43,8 +43,8 @@ test('flag: off without ITINERA_GOOGLE_SIGNIN=on and a real-looking client id; o
   assert.equal(cfg.mode === 'on' && cfg.google, null);
   const r = await handleGoogleLogin({ credential: 'tok', code: 'ABCD-EFGH' }, '1.2.3.4', new MemoryStore(), new MemoryInvites(), stub({}), e, NOW);
   assert.equal(r.status, 404);
-  // A Google-shaped session means nothing with the flag off.
-  assert.equal(decide('/', '', `${SESSION_COOKIE}=${signSession(UID, KEY, NOW)}`, e, NOW).action, 'redirect');
+  // A Google-shaped session means nothing with the flag off (`/` would show it the signed-out front door, roadmap 8).
+  assert.equal(decide('/data', '', `${SESSION_COOKIE}=${signSession(UID, KEY, NOW)}`, e, NOW).action, 'redirect');
   // The page passes the client id only from the config; the form renders the password form alone without it.
   const page = fs.readFileSync(path.join(ROOT, 'app/login/page.tsx'), 'utf8');
   assert.match(page, /cfg\.mode === 'on' \? cfg\.google : null/);

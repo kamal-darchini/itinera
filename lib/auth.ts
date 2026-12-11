@@ -192,9 +192,17 @@ export function knownUser(cfg: AuthConfig, u: string | null | undefined): boolea
 /** B4 (#127): the privacy policy and terms, open to anyone (the sign-in page and Google's consent screen link them). */
 export const LEGAL_PATHS = new Set(['/privacy', '/terms']);
 
-/** Routes anyone may open: the sign-in page and its API, health, the legal pages, and static files. */
+/**
+ * Roadmap 8 (#127, docs/specs/public-release.md): the signed-out front door. `/` shows a visitor the landing page (a
+ * signed-in person keeps the app there: app/page.tsx asks isVisitor), `/sample` opens the two stored samples in the
+ * page with no API at all (src/ui/backend-visitor.js), and `/api/waitlist` takes an invite request. Nothing else opens:
+ * every route that can search or call the AI still needs a session (tests/phase1/front-door.test.ts).
+ */
+export const FRONT_DOOR_PATHS = new Set(['/', '/sample', '/api/waitlist']);
+
+/** Routes anyone may open: the front door, the sign-in page and its API, health, the legal pages, and static files. */
 export function isPublicPath(pathname: string): boolean {
-  if (LEGAL_PATHS.has(pathname)) return true;
+  if (LEGAL_PATHS.has(pathname) || FRONT_DOOR_PATHS.has(pathname)) return true;
   if (pathname === '/login' || pathname === '/api/login' || pathname === '/api/login/google' || pathname === '/api/logout' || pathname === '/api/health') return true;
   if (pathname.startsWith('/_next/static/') || pathname.startsWith('/_next/image')) return true;
   return /^\/(favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt)$/.test(pathname);
@@ -211,6 +219,19 @@ export type Decision =
   | { action: 'next'; user?: string }
   | { action: 'redirect'; location: string }
   | { action: 'deny'; status: 401 | 503; api: boolean };
+
+/**
+ * Roadmap 8: is the person opening `/` signed out (the landing page), or signed in (today's app)? With sign-in on: no
+ * valid session. Local only (ITINERA_AUTH=off): never, unless the address asks for it with ?visitor=1, so the landing
+ * can be seen in a keyless `next dev`. Sign-in not set up: the proxy already refused the page.
+ */
+export function isVisitor(cookieHeader: string | null, search = '', env: Env = process.env, now = Date.now()): boolean {
+  const cfg = authConfig(env);
+  if (cfg.mode === 'off') return new URLSearchParams(search).get('visitor') === '1';
+  if (cfg.mode !== 'on') return true;
+  const s = verifySession(readCookie(cookieHeader), cfg.key, now);
+  return !(s && knownUser(cfg, s.u));
+}
 
 /** The proxy's whole rule, as a pure function (tests/phase1/auth.test.ts). */
 export function decide(pathname: string, search: string, cookieHeader: string | null, env: Env = process.env, now = Date.now()): Decision {
@@ -242,8 +263,8 @@ type Counters = { getCounter(key: string): Promise<number>; increment(key: strin
  * B4 (#127): the failed-sign-in counter keeps a keyed hash of the IP address, not the address itself (the privacy page
  * says so). Keyed with the session key when there is one, so it can't be reversed by trying every address.
  */
-function ipTag(ip: string): string {
-  return createHmac('sha256', process.env.ITINERA_SESSION_KEY || 'itinera-local').update(`login:${ip}`).digest('base64url').slice(0, 16);
+export function ipTag(ip: string, scope = 'login'): string {
+  return createHmac('sha256', process.env.ITINERA_SESSION_KEY || 'itinera-local').update(`${scope}:${ip}`).digest('base64url').slice(0, 16);
 }
 
 function limitKeys(ip: string, now: number) {

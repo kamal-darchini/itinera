@@ -37,7 +37,7 @@ import { HttpError, isRetryable } from '../http.ts';
 import { ANTHROPIC_VERSION, fetchAnthropic, logAnthropicError } from '../intake/haiku.ts';
 import { snapshotResult } from '../trip.ts';
 import { versionsLeft } from '../versions.ts';
-import { guestTake, guestGive, guestLeft } from '../guest.ts';
+import { capTake, capGive, capLeft } from '../user-caps.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
 import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
@@ -232,15 +232,20 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const day = dayKey(new Date(now()));
   const counted = quick ? { ok: true } : await deps.store.incrementIfBelow(`ask_${day}`, 1, cfg.perDay);
   if (!counted.ok) return refuse(429, 'ask_limit', log);
-  // DEMO-1 (#111): a guest's own message cap (60 a day); refused, the global count is given back.
-  const guestAsk = quick ? { ok: true, key: null } : await guestTake(deps.store, deps.user, 'ask', now(), deps.env || process.env);
-  if (!guestAsk.ok) { await deps.store.increment(`ask_${day}`, -1).catch(() => 0); return refuse(429, 'ask_limit', log); }
+  // DEMO-1 (#111), B2 (#127): the person's own message cap (guest 60, member 40 a day); refused, the global count is
+  // given back, and the page shows the person's own limit (scope 'person').
+  const guestEnv = deps.env || process.env;
+  const guestAsk = quick ? { ok: true, key: null } : await capTake(deps.store, deps.user, 'ask', now(), guestEnv);
+  if (!guestAsk.ok) {
+    await deps.store.increment(`ask_${day}`, -1).catch(() => 0);
+    const r = refuse(429, 'ask_limit', log);
+    return { ...r, body: { ...r.body, scope: 'person' } };
+  }
 
   const searchesUsed = await deps.store.getCounter(`searches_${day}`).catch(() => 0);
-  const guestEnv = deps.env || process.env;
-  const searchesLeft = Math.min(Math.max(0, s.limits.searchesPerDay - searchesUsed), await guestLeft(deps.store, deps.user, 'searches', now(), guestEnv));
+  const searchesLeft = Math.min(Math.max(0, s.limits.searchesPerDay - searchesUsed), await capLeft(deps.store, deps.user, 'searches', now(), guestEnv));
   // Compare plans (#97): version searches left today (read only), for the versions tool and its proposal line.
-  const versionsLeftToday = onePage ? Math.min(await versionsLeft(deps.store, s, now()), await guestLeft(deps.store, deps.user, 'versions', now(), guestEnv)) : undefined;
+  const versionsLeftToday = onePage ? Math.min(await versionsLeft(deps.store, s, now()), await capLeft(deps.store, deps.user, 'versions', now(), guestEnv)) : undefined;
   const picked = cleanPicked(input.picked);
   const subject = input.subject && typeof input.subject === 'object' && typeof input.subject.id === 'string' && (ASK_CITE_KINDS as readonly string[]).includes(input.subject.kind)
     ? { kind: input.subject.kind, id: input.subject.id.slice(0, 80) } : null;
@@ -421,7 +426,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     if (why === 'error') console.warn(`[ask] error: ${String(e?.message || e).slice(0, 200)}`);
     if ((why === 'llm_cap' || why === 'paused') && log.rounds === 1) {
       await deps.store.increment(`ask_${day}`, -1).catch(() => 0); // no call was made: the message doesn't count
-      await guestGive(deps.store, guestAsk.key);
+      await capGive(deps.store, guestAsk.key);
       log.ms = now() - started;
       return refuse(why === 'paused' ? 503 : 429, why, log);
     }

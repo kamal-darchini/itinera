@@ -72,8 +72,11 @@ export function parseLogins(text: string | undefined | null): Map<string, Passwo
   return out;
 }
 
-/** DEMO-1 (#111): the guest usernames in the sign-in lines (a line whose hash is followed by the word `guest`). */
-export function guestsOf(text: string | undefined | null): Set<string> {
+/**
+ * The usernames whose sign-in line carries `flag` after the hash: `guest` (DEMO-1, #111; lib/user-caps.ts) or
+ * `owner` (B2: no per-person daily caps, only the global ones).
+ */
+export function flaggedUsers(text: string | undefined | null, flag: string): Set<string> {
   const out = new Set<string>();
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trim();
@@ -81,10 +84,13 @@ export function guestsOf(text: string | undefined | null): Set<string> {
     const i = line.indexOf(':');
     if (i <= 0) continue;
     const user = normalizeUser(line.slice(0, i));
-    if (USERNAME_RE.test(user) && line.slice(i + 1).trim().split(/\s+/).slice(1).includes('guest')) out.add(user);
+    if (USERNAME_RE.test(user) && line.slice(i + 1).trim().split(/\s+/).slice(1).includes(flag)) out.add(user);
   }
   return out;
 }
+
+/** DEMO-1 (#111): the guest usernames in the sign-in lines (a line whose hash is followed by the word `guest`). */
+export const guestsOf = (text: string | undefined | null) => flaggedUsers(text, 'guest');
 
 // A stand-in, so an unknown name costs the same scrypt time as a known one.
 let dummy: PasswordHash | null = null;
@@ -145,7 +151,7 @@ export function readCookie(header: string | null | undefined, name = SESSION_COO
   return null;
 }
 
-export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string; guests: Set<string> };
+export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string; guests: Set<string>; owners: Set<string> };
 
 let cached: { src: string; cfg: AuthConfig } | null = null;
 /** What the env says: off (local only), closed (not set up) or on. Parsed once per env value. */
@@ -155,7 +161,7 @@ export function authConfig(env: Env = process.env): AuthConfig {
   if (cached && cached.src === src) return cached.cfg;
   const logins = parseLogins(env.ITINERA_LOGINS);
   const key = (env.ITINERA_SESSION_KEY || '').trim();
-  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key, guests: guestsOf(env.ITINERA_LOGINS) } : { mode: 'closed' };
+  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key, guests: guestsOf(env.ITINERA_LOGINS), owners: flaggedUsers(env.ITINERA_LOGINS, 'owner') } : { mode: 'closed' };
   cached = { src, cfg };
   return cfg;
 }

@@ -50,6 +50,8 @@ export const ASK_COPY = {
   again: 'Try again',
   // UX-3 (H12, L15): the one page has no "Edit trip" (the chat is how the trip changes), and the reset in a traveler's words.
   limit: ['No more messages today.', "Today's chat limit is reached; it resets at 4 pm Pacific (5 pm in summer).", 'Your trip is still here: pick flights and hotels on the page as before.'],
+  // B2 (#127): the person's own daily message cap (Itinera's global limit is `limit` above).
+  myLimit: ["You've used today's chat messages.", 'Your messages reset at 4 pm Pacific (5 pm in summer).', 'Your trip is still here: pick flights and hotels on the page as before.'],
   // G5 (review 5): say why and what still works. paused = the switch is off (or no AI key); llm_cap = Itinera's daily AI budget.
   paused: ['The assistant is switched off for now.', 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
   llmCap: ["The assistant has reached today's spending limit.", "It's back at 4 pm Pacific (5 pm in summer).", 'Everything on the page still works: pick flights and hotels, compare versions and book.'],
@@ -99,10 +101,10 @@ function askNoteHtml(p) {
 
 /** A state that stands in for the answer: error, offline, limit, paused, live only. Text only. */
 export function askStateHtml(kind) {
-  const lines = { limit: ASK_COPY.limit, llm_cap: ASK_COPY.llmCap, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
+  const lines = { limit: ASK_COPY.limit, mylimit: ASK_COPY.myLimit, llm_cap: ASK_COPY.llmCap, paused: ASK_COPY.paused, live: ASK_COPY.live }[kind] || [kind === 'offline' ? ASK_COPY.offline : ASK_COPY.error];
   // HF-403: a failed answer (the AI or the connection) stands in the reply's place with a small Try again,
   // which sends the last words once more (askAgain). A limit or a pause has none: trying again can't help.
-  const failed = !['limit', 'llm_cap', 'paused', 'live'].includes(kind);
+  const failed = !['limit', 'mylimit', 'llm_cap', 'paused', 'live'].includes(kind);
   const again = failed ? `<p class="asknote"><button class="ul askagain" type="button" data-askact="again">${askEsc(ASK_COPY.again)}</button></p>` : '';
   return `<div class="askturn askai askstate"${failed ? ' role="status"' : ''}><p class="askstrong">${askEsc(lines[0])}</p>${lines.slice(1).map((l) => `<p class="asknote">${askEsc(l)}</p>`).join('')}${again}</div>`;
 }
@@ -176,7 +178,7 @@ export function askRequest(c, turns, message, changes, today, page) {
 export function askStatusFor(res) {
   if (!res || res.offline) return 'offline';
   const r = res.body && res.body.reason;
-  if (r === 'ask_limit') return 'limit';
+  if (r === 'ask_limit') return res.body.scope === 'person' ? 'mylimit' : 'limit';
   if (r === 'llm_cap') return 'llm_cap';
   if (r === 'paused' || r === 'unavailable') return 'paused';
   return 'error';

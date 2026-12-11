@@ -43,6 +43,19 @@ export function llmWorstCaseUsd(estimatedInputTokens: number, s: Settings): numb
   return llmUsd({ input_tokens: estimatedInputTokens, output_tokens: s.llm.maxTokens }, s);
 }
 
+/**
+ * B2 (#127): cost alarms. When spend crosses 50% and 80% of a global cap, one log line per threshold per period:
+ *   [cost-alarm] anthropic_month 80% ($40.12 of $50) period=2026-12
+ * Names: searches_day, anthropic_day, anthropic_month, <provider>_calls_day. "Once" holds across instances: the first
+ * instance to see a threshold claims `alarm_<name>_<pct>_<period>` in the store (a hard 0→1 counter); each instance
+ * also remembers what it has seen, so after that it costs no store call. A log-based alert can match `[cost-alarm]`.
+ * An alarm never blocks or fails the call it watches.
+ */
+export const ALARM_AT = [50, 80] as const;
+const alarmSeen = new Set<string>();
+export function resetAlarmsForTests() { alarmSeen.clear(); }
+const usdText = (x: number) => (Number.isInteger(x) ? `$${x}` : `$${x.toFixed(2)}`);
+
 export class Budget {
   settings: Settings;
   store: Store;
@@ -63,7 +76,9 @@ export class Budget {
    * sample data, because each one also uses Cloud Run time.
    */
   async startSearch(): Promise<Decision> {
-    const r = await this.store.incrementIfBelow(`searches_${dayKey(this.clock())}`, 1, this.settings.limits.searchesPerDay);
+    const day = dayKey(this.clock());
+    const r = await this.store.incrementIfBelow(`searches_${day}`, 1, this.settings.limits.searchesPerDay);
+    if (r.ok) await this.alarm('searches_day', r.value, this.settings.limits.searchesPerDay, day, String);
     return r.ok ? { ok: true } : { ok: false, reason: 'daily_search_cap' };
   }
 
@@ -71,8 +86,26 @@ export class Budget {
   async allowCall(provider: Provider): Promise<Decision> {
     if (!this.paidEnabled) return { ok: false, reason: 'kill_switch' };
     const cap = this.settings.limits.callsPerDay[provider];
-    const r = await this.store.incrementIfBelow(`calls_${provider}_${dayKey(this.clock())}`, 1, cap);
+    const day = dayKey(this.clock());
+    const r = await this.store.incrementIfBelow(`calls_${provider}_${day}`, 1, cap);
+    if (r.ok) await this.alarm(`${provider}_calls_day`, r.value, cap, day, String);
     return r.ok ? { ok: true } : { ok: false, reason: 'provider_cap' };
+  }
+
+  /** B2: log `[cost-alarm]` once per threshold per period when `used` has reached it (see ALARM_AT). Never throws. */
+  async alarm(name: string, used: number, cap: number, period: string, text: (n: number) => string): Promise<void> {
+    if (!(cap > 0) || !Number.isFinite(used)) return;
+    for (const pct of ALARM_AT) {
+      if (used < (cap * pct) / 100) continue;
+      const key = `alarm_${name}_${pct}_${period}`;
+      if (alarmSeen.has(key)) continue;
+      alarmSeen.add(key);
+      try {
+        const first = await this.store.incrementIfBelow(key, 1, 1);
+        if (!first.ok) continue; // another instance said it already
+      } catch { /* the store is down: say it anyway, a repeat beats a miss */ }
+      console.warn(`[cost-alarm] ${name} ${pct}% (${text(used)} of ${text(cap)}) period=${period}`);
+    }
   }
 
   /** Calls left today for a provider (read only; Loop 7 checks a 2-city search fits before its first call). */
@@ -102,10 +135,15 @@ export class Budget {
   /** After the call: replace the reservation with what it really cost (0 if it failed before billing). */
   async settleLlm(reservedMicro: number, actualUsd: number): Promise<void> {
     const delta = Math.ceil(actualUsd * MICRO) - reservedMicro;
-    if (delta === 0) return;
     const now = this.clock();
-    await this.store.increment(`llm_microusd_${dayKey(now)}`, delta);
-    await this.store.increment(`llm_microusd_${monthKey(now)}`, delta);
+    const day = `llm_microusd_${dayKey(now)}`;
+    const month = `llm_microusd_${monthKey(now)}`;
+    // B2: the alarms read spend after settling (a reservation is a worst case, not spend).
+    const dayUsd = delta === 0 ? await this.store.getCounter(day) : await this.store.increment(day, delta);
+    const monthUsd = delta === 0 ? await this.store.getCounter(month) : await this.store.increment(month, delta);
+    const usd = (m: number) => usdText(m / MICRO);
+    await this.alarm('anthropic_day', dayUsd, Math.floor(this.settings.limits.llmUsdPerDay * MICRO), dayKey(now), usd);
+    await this.alarm('anthropic_month', monthUsd, Math.floor(this.settings.limits.llmUsdPerMonth * MICRO), monthKey(now), usd);
   }
 
   /** Spend so far, for /api/health and the build notes' runbook. */

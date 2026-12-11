@@ -49,6 +49,11 @@ export type Settings = {
      * Inside searchesPerDay, so versions can never use up the first searches. ≤ 4 versions a trip, ≤ 2 at once (lib/versions.ts).
      */
     versionsPerDay: number;
+    /**
+     * B2 (public release, #127): each signed-in person's own daily caps (UTC day), on top of every global cap above.
+     * Owners (lib/user-caps.ts) have none; guests have their own, smaller set (GUEST_LIMITS). Env: ITINERA_USER_*_PER_DAY.
+     */
+    perUser: { ask: number; searches: number; versions: number; discover: number; cabin: number };
   };
   timeouts: { providerMs: number; flightMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
@@ -128,6 +133,13 @@ export function readSettings(env: Env = process.env): Settings {
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
       staysConcurrency: Math.max(1, Math.floor(num(env, 'ITINERA_STAYS_CONCURRENCY', 2))),
       versionsPerDay: num(env, 'ITINERA_VERSIONS_PER_DAY', 30),
+      perUser: {
+        ask: num(env, 'ITINERA_USER_ASK_PER_DAY', 40),
+        searches: num(env, 'ITINERA_USER_SEARCHES_PER_DAY', 3),
+        versions: num(env, 'ITINERA_USER_VERSIONS_PER_DAY', 1),
+        discover: num(env, 'ITINERA_USER_DISCOVER_PER_DAY', 5),
+        cabin: num(env, 'ITINERA_USER_CABIN_PER_DAY', 2),
+      },
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),

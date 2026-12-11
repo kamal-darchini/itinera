@@ -19,7 +19,7 @@ import { hotelDetails } from '../hotel-details.ts';
 import { cityGuide, briefCities } from '../city-guide.ts';
 import { cabinPriced } from '../cabin.ts';
 import { learnCities, knownCity, lower, type Learned } from '../places-learned.ts';
-import { guestTake, guestGive, GUEST_TEXT } from '../guest.ts';
+import { capTake, capGive } from '../user-caps.ts';
 import { writePrefs, readPrefs, profileConfirm, profileYes } from '../prefs.ts';
 import { profileField, valueFromTool, fieldText, profileValue, profileBlock } from '../../src/curation/profile.js';
 import { discover, rehome, DISCOVER_PER_ROUND, DISCOVER_MORE_MAX, DISCOVER_SHOWN_MAX } from '../discover.ts';
@@ -1808,15 +1808,15 @@ async function discoverTool(c: ToolCtx, input: any): Promise<ToolOut> {
     return { label, content: { from: home.name, updated: r ? 'travel lines for the same ideas' : 'nothing (the same home)', note: `Noted, from ${home.name}. Say so in a few words; nothing is planned or searched until they pick one of ${ideasNow.names.join(', ')}.` } };
   }
   const at = c.now ? c.now() : Date.now();
-  // DEMO-1 (#111): a guest's discoveries (10 a day); refused, nothing is called.
-  const guestCount = await guestTake(c.store, c.user, 'discover', at, c.env || process.env);
-  if (!guestCount.ok) return err(GUEST_TEXT.discover, label);
+  // DEMO-1 (#111), B2 (#127): the person's own discoveries a day (guest 10, member 5); refused, nothing is called.
+  const guestCount = await capTake(c.store, c.user, 'discover', at, c.env || process.env);
+  if (!guestCount.ok) return err(guestCount.message!, label);
   // PROFILE-1: their saved profile, as facts for the ideas (the words win).
   let profile = '';
   if (c.user) { try { profile = profileBlock((await readPrefs(c.store, c.user))?.profile || null, c.data.places); } catch { profile = ''; } }
   const out = await discover({ words, from, fromSaid, month, start, end, nights, adults, children, driveLimitH: drive, driveSaid, n, exclude: shown, today: new Date(at).toISOString().slice(0, 10), ...(profile ? { profile } : {}) },
     { settings: c.settings, budget: c.budget, fetch: c.fetch, store: c.store, data: c.data, nearby: c.sources && c.sources.nearby ? c.sources.nearby : null, now: at });
-  if ('error' in out) { await guestGive(c.store, guestCount.key); return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label); }
+  if ('error' in out) { await capGive(c.store, guestCount.key); return err(DISCOVER_SAY[out.error] || DISCOVER_SAY.unavailable, label); }
   if (out.haiku) c.log.push({ name: 'discover_read', ok: true, paid: 'anthropic' });
   if (out.learned) {
     const was = c.learned || { cities: {}, airports: {} };

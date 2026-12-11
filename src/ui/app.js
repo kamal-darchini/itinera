@@ -2776,6 +2776,7 @@ function legCabinsHtml(st, i) {
   const shown = legCabinEntry(st, i, cur);
   let line = '';
   if (msg && msg.kind === 'error') line = `${esc(cabinErrorText(msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(msg.cabin)}" data-cableg="${i}" data-paid="a fare check for this cabin on this flight">Try again</button>`;
+  else if (msg && msg.kind === 'cap') line = esc(msg.text);
   else if (msg && msg.kind === 'none') line = esc(noCabinText(msg.cabin, (legCabinEntry(st, i, msg.cabin) || {}).looked));
   else if (shown && shown.closest) line = esc(`No ${CABIN_TEXT[cur].toLowerCase()} fare meets every check; these come closest.`);
   return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin for this flight">${btns}</div><p class="small ash cabmsg" aria-live="polite">${line}</p>`;
@@ -2820,6 +2821,7 @@ async function chooseLegCabin(st, i, cabin) {
   const focus = focusIn ? sel : null;
   if (st.lpend[i] !== cabin) { redrawMix(focus); return { status: res.ok ? 'ready' : 'error' }; } // another cabin was chosen meanwhile
   st.lpend[i] = null;
+  if (!res.ok && cabinCapText(res)) { st.lmsg[i] = { kind: 'cap', cabin, text: cabinCapText(res) }; redrawMix(focus); announce(cabinCapText(res)); return { status: 'error' }; }
   if (!res.ok) { st.lmsg[i] = { kind: 'error', cabin }; redrawMix(focus); announce(cabinErrorText(cabin)); return { status: 'error' }; }
   if (!res.flights.length) { st.lmsg[i] = { kind: 'none', cabin }; redrawMix(focus); announce(noCabinText(cabin, res.looked)); return { status: 'none' }; }
   show(res);
@@ -2856,6 +2858,8 @@ async function loadCabin(runId, cabin, leg, focusSel, o = {}) {
   }
   return res;
 }
+/** B2 (#127): a cabin check refused by the person's own daily cap shows the server's calm line, with no Try again. */
+const cabinCapText = (res) => (res && /^(guest|user)_cap$/.test(res.reason || '') && res.message ? String(res.message).slice(0, 300) : '');
 /** UX-4: a cabin still 'loading' after a minute is a call that never came back: it may be asked again. */
 const cabinBusy = (e) => Boolean(e && e.status === 'loading' && Date.now() - (e.at || 0) < 60000);
 /** UX-4: while > 0, the cabin calls are the traveler's confirmed yes (the chat's cabin action). */
@@ -3046,6 +3050,7 @@ function cabinsHtml(st) {
   const shown = cabinEntry(st, st.cabin);
   let msg = '';
   if (st.msg && st.msg.kind === 'error') msg = `${esc(cabinErrorText(st.msg.cabin).replace(/ Try again$/, ''))} <button class="ul" type="button" data-cabretry="${esc(st.msg.cabin)}" data-paid="a fare check for this cabin">Try again</button>`;
+  else if (st.msg && st.msg.kind === 'cap') msg = esc(st.msg.text);
   else if (st.msg && st.msg.kind === 'none') msg = esc(`No ${CABIN_TEXT[st.msg.cabin].toLowerCase()} fares came back for these dates.`);
   else if (shown && shown.closest) msg = esc(`No ${CABIN_TEXT[st.cabin].toLowerCase()} fare meets every check; these come closest.`);
   return `<div class="seg cabseg" role="radiogroup" aria-label="Cabin">${btns}</div><p class="small ash cabmsg" aria-live="polite">${msg}</p>`;
@@ -3086,6 +3091,7 @@ async function chooseCabin(st, cabin) {
   if (st.pending !== cabin) { redrawMix(sel); return; } // the traveler chose another cabin meanwhile
   st.pending = null;
   const appear = () => fadeIn(document.querySelector('#mixWrap .mflights')); // roadmap #13: the shapes give way calmly
+  if (!res.ok && cabinCapText(res)) { st.msg = { kind: 'cap', cabin, text: cabinCapText(res) }; redrawMix(sel); appear(); announce(cabinCapText(res)); return; }
   if (!res.ok) { st.msg = { kind: 'error', cabin }; redrawMix(sel); appear(); announce(cabinErrorText(cabin)); return; }
   if (!res.flights.length) { st.msg = { kind: 'none', cabin }; redrawMix(sel); appear(); return; }
   st.cabin = cabin;

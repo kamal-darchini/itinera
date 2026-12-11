@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mixTestHtml, routeTestHtml } from '../src/ui/app.js';
 import { localBackend } from '../src/ui/backend-local.js';
-import { priceKeyLine, unconfirmedLine, unconfirmedTotalLine, UNCONFIRMED_TEXT } from '../src/curation/labels.js';
+import { priceKeyLine, unconfirmedLine, unconfirmedTotalLine, unconfirmedStepLine, UNCONFIRMED_TEXT } from '../src/curation/labels.js';
 import { flightHandoff } from '../src/curation/handoff.js';
 import { installFakeDom } from './fake-dom.js';
 import { config, places, airports, offers, NOW, runSample, LISBON_TEXT, LISBON_DATES } from './helpers.js';
@@ -16,10 +16,12 @@ const RUN = '11111111-2222-4333-8444-555555555555';
 const CLASSIC = '<header class="site"><a class="mark" href="#/">Itinera</a><nav aria-label="Site"><a href="#/trips">Your trips</a></nav></header><main id="app"></main><div id="announce" aria-live="polite"></div>';
 const usd = (v) => `$${Math.round(v).toLocaleString('en-US')}`;
 
-/** The Lisbon sample trip (2 travelers), every flight's fare unconfirmed when asked (as Ignav's "unverified" maps it). */
+/** The Lisbon sample trip (2 travelers), every flight's fare unconfirmed when asked (as Ignav's "unverified" maps it);
+ * 'plan': only the plan's flight (the exception on its step). */
 function trip(unconfirmed) {
   const t = runSample(LISBON_TEXT, LISBON_DATES);
-  if (unconfirmed) {
+  if (unconfirmed === 'plan') t.result.plans[0].flight.price_unconfirmed = true;
+  else if (unconfirmed) {
     const seen = new Set();
     const mark = (f) => { if (f && !seen.has(f)) { seen.add(f); f.price_unconfirmed = true; } };
     (t.result.flights || []).forEach(mark);
@@ -34,8 +36,8 @@ function planHtml(t) {
   } finally { dom.restore(); }
 }
 
-test('PRICE-TRUST-2: an unconfirmed fare says so right under the main card\'s price, with the per-person figure', () => {
-  const t = trip(true);
+test('PRICE-TRUST-2: an unconfirmed fare (the exception on its step) says so right under the card\'s price, with the per-person figure', () => {
+  const t = trip('plan');
   const f = t.result.plans[0].flight;
   const html = mixTestHtml(DATA, t.brief, t.result);
   const card = (new RegExp(`<div class="mcard fcard[^"]*" data-ref="flight:${f.id}">[\\s\\S]*?</label>`).exec(html) || [''])[0];
@@ -45,17 +47,35 @@ test('PRICE-TRUST-2: an unconfirmed fare says so right under the main card\'s pr
   assert.ok(card.indexOf('class="mprice"') < card.indexOf('punconf'), 'under the price');
   // The selection bar's total names the part.
   const bar = html.slice(html.indexOf('<div class="mixbar"'));
-  assert.match(bar, /<p class="mixtot num"[\s\S]*<small class="punconf">[\s\S]*Flight fare not confirmed by the airline<\/small><\/p>/);
+  // Review 6 (P1): the selection bar's caution sits in the per-person column under the total.
+  assert.match(bar, /<p class="mixtot num"[\s\S]*<span class="mixsub"><small>for 2[^<]*<\/small><small class="punconf"><span class="sr">\. <\/span><span class="punconf-i" aria-hidden="true"><\/span>Fare not confirmed by the airline<\/small><\/span><\/p>/);
+  assert.doesNotMatch(html, /punstep/, 'one unconfirmed card: no step line');
+});
+
+test('Review 6 (P3): when most fares on a step are unconfirmed, it is said once under the step title; cards keep the per-person figure', () => {
+  const t = trip(true);
+  const f = t.result.plans[0].flight;
+  const html = mixTestHtml(DATA, t.brief, t.result);
+  assert.equal((html.match(/class="small punconf punstep"/g) || []).length >= 1, true, 'the step line');
+  assert.match(html, /These fares are not confirmed by the airline; check the price before you pay\./);
+  const card = (new RegExp(`<div class="mcard fcard[^"]*" data-ref="flight:${f.id}">[\\s\\S]*?</label>`).exec(html) || [''])[0];
+  assert.ok(card.includes(`<small class="punconf"><span class="punconf-i" aria-hidden="true"></span>about ${usd(f.total / 2)} a person</small>`), card);
+  assert.doesNotMatch(card, /Not confirmed by the airline/, 'the card does not repeat it');
+  assert.equal(unconfirmedStepLine([{ price_unconfirmed: true }, { price_unconfirmed: true }, {}]), 'Most of these fares are not confirmed by the airline; check the price before you pay.');
+  assert.equal(unconfirmedStepLine([{ price_unconfirmed: true }, {}]), '', 'half is not most');
+  assert.equal(unconfirmedLine({ kind: 'flight', price_unconfirmed: true, total: 1000 }, 1, true), 'Not confirmed');
 });
 
 test('PRICE-TRUST-2: the plan\'s total and its Book drawer say the same; the key line explains it', () => {
   const t = trip(true);
   const html = planHtml(t);
   const pbar = html.slice(html.indexOf('<div class="pbar">'));
-  assert.match(pbar, /<span class="punconf"><span class="punconf-i" aria-hidden="true"><\/span>Flight fare not confirmed by the airline<\/span>/);
+  // Review 6 (P4): inside the "for 2 · $X each" line's column, never floating between the total and Book.
+  assert.match(pbar, /<small id="tSub">[^<]*<span class="punconf"><span class="sr">\. <\/span><span class="punconf-i" aria-hidden="true"><\/span>Fare not confirmed by the airline<\/span>[\s\S]*?<\/small>/);
   const f = t.result.plans[0].flight;
   const b = flightHandoff({ ...f, price_type: 'live_quote', item_url: 'https://example.com/x' }, { brief: t.brief, now: NOW, config, airports }, 'Flight', ['Outbound', 'Return']);
-  assert.match(b.hint, /^Not confirmed by the airline\. Check its price for 2 travelers before you pay\./);
+  assert.doesNotMatch(b.hint || '', /confirmed/, 'review 6: the drawer says it once, in the status line');
+  assert.ok(b.price.subs.some((x) => /^Not confirmed by the airline · /.test(x)), b.price.subs.join(' | '));
   assert.match(priceKeyLine(['unconfirmed', 'live_quote']), /^Not confirmed by the airline: found during this search, but the airline hasn't confirmed the fare; it may cost more\. Checked live:/);
   assert.doesNotMatch(priceKeyLine(['unconfirmed']), /Checked live/, 'an unconfirmed fare is never "checked live"');
 });

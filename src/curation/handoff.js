@@ -15,7 +15,7 @@
 // ctx = { brief, config, airports, places, now, sample, transferNotes }
 
 import { known, fmtMoney, fmtTime, fmtDay, localDate, nightsBetween, addDays } from './time.js';
-import { bookLink, priceLabel, cityKeyName, UNCONFIRMED_TEXT } from './labels.js';
+import { bookLink, priceLabel, cityKeyName } from './labels.js';
 import { partySize } from './normalize.js';
 import { flightCabinLabel } from './cabin-label.js';
 import { cancellationText, askHotelText, offerAirline, directionAirline, priceSource, hotelHint } from './present.js';
@@ -104,7 +104,8 @@ export function flightHandoff(f, ctx, title, dirLabels) {
     price: { main: `${fmtMoney(f.total)} for ${n}`, subs: [sawLine(f, ctx), n > 1 && Number.isFinite(f.total) ? `About ${fmtMoney(Math.round(f.total / n))} a person` : '', bags].filter(Boolean) },
     note: HANDOFF_PRICE_NOTE,
     button: btn,
-    hint: btn && btn.unconfirmed ? [`${UNCONFIRMED_TEXT}. Check its price for ${n === 1 ? '1 traveler' : `${n} travelers`} before you pay.`, look].filter(Boolean).join(' ') : look,
+    // Review 6 (P3): the status line above already says "Not confirmed by the airline"; no second sentence here.
+    hint: look,
   };
 }
 

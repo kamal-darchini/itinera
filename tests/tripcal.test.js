@@ -105,7 +105,7 @@ test('Kamal round 11: "Nights in each city" is not on the page; a clear divider 
 });
 
 test('Kamal round 11: seats asked on every trip in the flight step; Basic-fare warning; hand-off Seats line; Before you go at the bottom', async () => {
-  assert.match(app, /return `\$\{name === 'mixf' \|\| name === 'mixf0' \? seatsAskHtml\(\) : ''\}/);
+  assert.match(app, /return `(\$\{uncStep\})?\$\{name === 'mixf' \|\| name === 'mixf0' \? seatsAskHtml\(\) : ''\}/); // review 6: the fare caution may lead
   assert.match(app, /Do you want to choose your seats\?/);
   assert.match(app, /S\.brief = setBriefField\(S\.brief, 'pref:seats', b\.dataset\.seats, DATA\.places\);/);
   const { SEAT_FEES_TEXT } = await import('../src/curation/mix.js');

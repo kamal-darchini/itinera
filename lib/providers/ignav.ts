@@ -347,25 +347,49 @@ export async function ignavBookingPick(apiKey: string, ignavId: string, ctx: Sou
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const usd = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
-export const NOTE_CSS = 'body{font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0;color:#1d1d1f;background:#fbfbfd}main{max-width:520px;margin:64px auto;padding:0 24px}h1{font-size:22px;font-weight:600;margin:0 0 16px}p{margin:0 0 12px}.n{font-variant-numeric:tabular-nums}.a{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:10px;background:#1d1d1f;color:#fff;text-decoration:none;font-weight:500}.s{color:#6e6e73;font-size:14px}';
+/**
+ * Review 6 (P2): the check page wears the app's look: its tokens (light and dark), typeface and wordmark. It opens in
+ * a new tab, so "Back to your plan" closes it (the plan is still open in the tab behind), else goes back or Home.
+ */
+export const NOTE_CSS = ':root{color-scheme:light dark;--bg:#F4F3EF;--sheet:#FFFFFF;--ink:#151515;--ash:#666662;--mist:#E7E5DF;--terra:#A44A27;--caution:#7A5C12}'
+  + '@media (prefers-color-scheme:dark){:root{--bg:#0E0E0D;--sheet:#181817;--ink:#EEEDE8;--ash:#9A9993;--mist:#2A2A28;--terra:#E08A62;--caution:#BFA060}}'
+  + 'body{font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,sans-serif;margin:0;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}'
+  + 'main{max-width:560px;margin:48px auto;padding:0 24px}'
+  + '.mk{display:inline-flex;align-items:center;gap:8px;margin:0 0 32px;font-size:19px;font-weight:600;letter-spacing:-.02em;color:var(--ink);text-decoration:none}'
+  + '.sh{background:var(--sheet);border:1px solid var(--mist);border-radius:24px;padding:32px}'
+  + 'h1{font-size:24px;font-weight:500;letter-spacing:-.02em;line-height:1.25;margin:0 0 16px}p{margin:0 0 12px}'
+  + '.n{font-variant-numeric:tabular-nums}.st{color:var(--caution);font-size:14px;font-weight:500;margin:0 0 8px}'
+  + '.ri{display:inline-block;box-sizing:border-box;width:7px;height:7px;border-radius:999px;border:1px solid currentColor;margin-right:8px;vertical-align:.1em}'
+  + '.a{display:inline-flex;align-items:center;min-height:44px;margin-top:12px;padding:0 24px;border-radius:999px;background:var(--ink);color:var(--sheet);text-decoration:none;font-weight:500}'
+  + '.a:hover{opacity:.88}a:focus-visible{outline:2px solid var(--terra);outline-offset:2px}'
+  + '.s{color:var(--ash);font-size:14px;margin:24px 0 0}.b{display:inline-flex;align-items:center;min-height:44px;color:var(--ink);font-size:14px;font-weight:500;text-underline-offset:3px}';
+
+/** The page's head and wordmark (the app's logo: a dotted route from a ring to a terra destination). */
+export const NOTE_HEAD = '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">';
+export const NOTE_MARK = '<a class="mk" href="/" aria-label="Itinera, home"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" focusable="false"><path d="M7.6 19.4C8.6 11.6 14 7.6 19.4 7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.1"/><circle cx="6.4" cy="21.4" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="21.8" cy="7.6" r="3.6" fill="var(--terra)"/></svg>Itinera</a>';
+/** Closes this tab (it opened from the plan); if the browser won't, goes back, else Home. */
+export const NOTE_BACK = '<a class="b" href="/" onclick="window.close();setTimeout(function(){if(history.length>1)history.back();else location.assign(\'/\')},250);return false">Back to your plan</a>';
 
 /** PRICE-TRUST: the page shown before the seller's site when its price isn't confirmed at the fare we showed. */
 export function priceNotePage(pick: BookingPick, seen: number, n: number | null): string {
   const who = n === null ? '' : n === 1 ? ' for 1 traveler' : ` for ${n} travelers`;
   const each = n && n > 1 ? ` (about ${usd(seen / n)} each)` : '';
-  const seller = pick.seller || 'The seller';
+  const seller = pick.seller || 'The airline';
   const site = pick.seller ? `the ${pick.seller} site` : 'the booking site';
+  // Review 6 (P2, P5): one wording family ("Not confirmed by the airline"), never the provider's name.
   const diff = pick.price !== null && Math.round(pick.price) !== Math.round(seen)
-    ? ` Ignav's latest figure is ${usd(pick.price)}${who}${pick.price > seen ? `, ${usd(pick.price - seen)} more` : ''}.` : '';
+    ? ` Our latest check: ${usd(pick.price)}${who}${pick.price > seen ? `, ${usd(pick.price - seen)} more` : ''}.` : '';
   const now = pick.verified
-    ? `${seller} now shows ${usd(pick.price!)}${who} through Ignav${pick.price! > seen ? `, ${usd(pick.price! - seen)} more` : ''}.`
-    : `${seller} hasn't confirmed this fare to Ignav, so the price there may be higher.${diff}`;
-  return `<h1>Check the price before you book</h1>
+    ? `${seller} now shows ${usd(pick.price!)}${who}${pick.price! > seen ? `, ${usd(pick.price! - seen)} more` : ''}.`
+    : `${seller} hasn't confirmed this fare yet, so the price there may be higher.${diff}`;
+  return `<div class="sh">${pick.verified ? '' : '<p class="st"><span class="ri" aria-hidden="true"></span>Not confirmed by the airline</p>'}
+<h1>Check the price before you book</h1>
 <p class="n">Itinera showed ${usd(seen)}${who}${each}.</p>
 <p class="n">${esc(now)}</p>
 <p>The price on ${esc(site)} is the one you pay. Airline sites often show the fare for one person, so compare per person.</p>
 <a class="a" href="${esc(pick.url!)}" rel="noopener noreferrer">Continue to ${esc(pick.seller || 'the booking site')}</a>
-<p class="s" style="margin-top:20px">If it costs much more, go back to Itinera and ask for other flights.</p>`;
+<p class="s">If it costs much more, ask Itinera for other flights.</p>
+${NOTE_BACK}</div>`;
 }
 
 /** On click: fetch a fresh booking link (exact flight preferred). Costs one Ignav call. */

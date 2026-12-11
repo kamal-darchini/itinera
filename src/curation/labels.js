@@ -34,10 +34,11 @@ export function priceLabel(offer, now, config) {
     return {
       type: 'live_quote',
       // PRICE-TRUST-2: one wording everywhere (UNCONFIRMED_TEXT).
-      badge: `${UNCONFIRMED_TEXT} · ${offer.source}, ${ageText} ago`,
+      // Review 6 (P3, P5): the status line names no provider; one sentence plus one fact (its age).
+      badge: `${UNCONFIRMED_TEXT} · ${ageText} ago`,
       full: `Found on ${offer.source} ${ageText} ago, not confirmed by the airline · check the price before you pay`,
       main: `Found on ${offer.source} ${ageText} ago`,
-      sub: `${UNCONFIRMED_TEXT} · it may charge more`,
+      sub: UNCONFIRMED_TEXT,
       compact: `${kind}: not confirmed by the airline`,
       short: `${kind.toLowerCase()} not confirmed by the airline`,
       may_have_changed: true,
@@ -109,16 +110,34 @@ export const keyTypeOf = (l) => (l && l.unconfirmed ? 'unconfirmed' : l.type);
  * person's fare); a total names the part ("Flight fare not confirmed by the airline"). A confirmed fare: ''.
  */
 export const UNCONFIRMED_TEXT = 'Not confirmed by the airline';
-export const UNCONFIRMED_TOTAL_TEXT = 'Flight fare not confirmed by the airline';
 /** A flight offer, or its card (mix.js flightCard copies the flag), whose fare no seller confirmed. */
 export const isUnconfirmed = (o) => Boolean(o && o.kind !== 'stay' && o.price_unconfirmed === true);
-export function unconfirmedLine(offer, n) {
+/**
+ * Review 6 (P3): the card's line. quiet: the step already says it once (unconfirmedStepLine), so the card keeps only
+ * its per-person figure ("about $510 a person"), or "Not confirmed" for one traveler.
+ */
+export function unconfirmedLine(offer, n, quiet = false) {
   if (!isUnconfirmed(offer)) return '';
-  const per = n > 1 && Number.isFinite(offer.total) ? ` · about ${fmtMoney(offer.total / n)} a person` : '';
-  return `${UNCONFIRMED_TEXT}${per}`;
+  const per = n > 1 && Number.isFinite(offer.total) ? `about ${fmtMoney(offer.total / n)} a person` : '';
+  if (quiet) return per || 'Not confirmed';
+  return per ? `${UNCONFIRMED_TEXT} · ${per}` : UNCONFIRMED_TEXT;
 }
 /** The line under a total (a plan's, the selection bar's) when any of its flights is unconfirmed, else ''. */
-export const unconfirmedTotalLine = (flights) => ((flights || []).some(isUnconfirmed) ? UNCONFIRMED_TOTAL_TEXT : '');
+export function unconfirmedTotalLine(flights) {
+  const k = (flights || []).filter(isUnconfirmed).length;
+  return k ? `${k > 1 ? 'Fares' : 'Fare'} not confirmed by the airline` : '';
+}
+/** Review 6 (P3): true when most fares on a step are unconfirmed, so it is said once there and quietly on each card. */
+export const mostUnconfirmed = (offers) => {
+  const xs = (offers || []).filter(Boolean);
+  return xs.length > 0 && xs.filter(isUnconfirmed).length * 2 > xs.length;
+};
+/** Review 6 (P3): the step's one line when most of its fares are unconfirmed, else ''. */
+export function unconfirmedStepLine(offers) {
+  if (!mostUnconfirmed(offers)) return '';
+  const all = offers.filter(Boolean).every(isUnconfirmed);
+  return `${all ? 'These fares are' : 'Most of these fares are'} not confirmed by the airline; check the price before you pay.`;
+}
 
 /** The Phase 0 label that replaces freshness on every price (design §4.6). */
 export const SAMPLE_LABEL = 'Sample data, not real prices';

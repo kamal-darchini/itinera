@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { authConfig, parseLogins, guestsOf, decide, signSession } from '../../lib/auth.ts';
-import { isGuest, guestTake, guestLeft, GUEST_LIMITS } from '../../lib/guest.ts';
+import { isGuest, GUEST_LIMITS } from '../../lib/guest.ts';
+import { capTake as guestTake, capLeft as guestLeft } from '../../lib/user-caps.ts';
 import { MemoryStore } from '../../lib/store/memory.ts';
 import { readTrip } from '../../lib/trip.ts';
 import { readVersions } from '../../lib/versions.ts';
@@ -23,7 +24,7 @@ import { data, NOW, budgetFor, fakeFetch, lisbonBrief, never, liveSettings } fro
 // A well-formed line with a random hash: no password exists for it (nobody can sign in with it).
 const fakeHash = () => `scrypt$16384$${randomBytes(16).toString('base64')}$${randomBytes(32).toString('base64')}`;
 const KEY = 'k'.repeat(40);
-const ENV = { ITINERA_LOGINS: `kamal:${fakeHash()}\nvisitor:${fakeHash()} guest\n# a comment`, ITINERA_SESSION_KEY: KEY };
+const ENV = { ITINERA_LOGINS: `kamal:${fakeHash()} owner\nvisitor:${fakeHash()} guest\n# a comment`, ITINERA_SESSION_KEY: KEY };
 const DAY = new Date(NOW).toISOString().slice(0, 10);
 
 test('guest role: a sign-in line ending in "guest" is a guest; the hash still parses; other users are not', () => {

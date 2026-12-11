@@ -32,7 +32,7 @@ Kamal: "avoid putting hard rules, AI can interpret." Claude reads what the trave
 - Main URL: https://itinera-1040045265193.us-west1.run.app · preview: https://next---itinera-1040045265193.us-west1.run.app
 - Preview release: `NEXT=1 I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh` (Kamal approved deploys and live testing, #38).
 - Logs: `gcloud run services logs read itinera --region us-west1 --limit 60`.
-- Kill switch (stops all paid calls): `gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_SEARCH_ENABLED=false`.
+- Kill switch (stops all paid calls on the main URL): follow `docs/runbook.md`. The env-var one-liner alone only makes a new revision with no traffic, because the main URL is pinned to one revision.
 - Tests: `npm test`, also the way the image build does (without `.git`, `docs`, `dist`).
 - Guest logins and sharing: `docs/demo.md`.
 

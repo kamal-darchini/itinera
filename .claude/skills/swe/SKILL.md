@@ -27,7 +27,7 @@ You own **how it works**: code, tests, reliability, technical honesty. If the br
 - Test only the changed states while working; run the full `npm test` once before release, and again the way the image build does (a copy without `.git`, `docs`, `agents`, `dist`).
 - Commit only named paths (`git commit -- <paths>`), with clear messages. Don't push; the PL merges and pushes.
 - Release with no traffic: `NEXT=1 I_HAVE_KAMALS_GO_AHEAD=yes bash deploy/deploy.sh`. Check `https://next---itinera-1040045265193.us-west1.run.app/api/health`. Add one entry to `docs/loop-log.md`.
-- Logs: `gcloud run services logs read itinera --region us-west1 --limit 60`. Kill switch: `gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_SEARCH_ENABLED=false`.
+- Logs: `gcloud run services logs read itinera --region us-west1 --limit 60`. Kill switch: follow `docs/runbook.md` (the env-var one-liner alone does not stop the pinned live revision).
 
 ## Live checks (#64)
 - Use fixtures and stubs. A live check is at most 2 paid searches per release (1 reading, 1 search; a 2nd only to confirm a fix). Prefer a no-traffic canary plus one `/api/trips` call.

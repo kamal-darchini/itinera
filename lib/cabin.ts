@@ -33,7 +33,7 @@ import { sourcesTag, type SearchDeps } from './orchestrator.ts';
 import { BudgetRefused } from './providers/types.ts';
 import { recordFailure } from './provider-health.ts';
 import { sampleCabin } from './samples.ts';
-import { guestTake, GUEST_TEXT } from './guest.ts';
+import { capTake } from './user-caps.ts';
 
 export const CABINS = ['economy', 'premium_economy', 'business', 'first'];
 const NAMES: Record<string, string> = { economy: 'Economy', premium_economy: 'Premium economy', business: 'Business', first: 'First' };
@@ -129,10 +129,10 @@ export async function cabinFlights(body: any, deps: SearchDeps & { waitMs?: numb
   const pending = inFlight.get(key);
   if (pending) return pending;
   const work = (async (): Promise<CabinAnswer> => {
-    // DEMO-1 (#111): a guest's cabin fare checks (4 a day), counted only on a miss (a kept copy above is free; a
-    // second tap while this one is in flight shares it).
-    const guestCount = await guestTake(deps.store, deps.user, 'cabin', started);
-    if (!guestCount.ok) return refuse(429, 'guest_cap', GUEST_TEXT.cabin);
+    // DEMO-1 (#111), B2 (#127): the person's own cabin fare checks a day (guest 4, member 2), counted only on a miss (a
+    // kept copy above is free; a second tap while this one is in flight shares it).
+    const guestCount = await capTake(deps.store, deps.user, 'cabin', started);
+    if (!guestCount.ok) return refuse(429, guestCount.role === 'guest' ? 'guest_cap' : 'user_cap', guestCount.message!);
     const ctx = {
       budget: deps.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, flightTimeoutMs: deps.settings.timeouts.flightMs, now: started,
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: deps.settings.limits.hotelsPerSearch } as any,

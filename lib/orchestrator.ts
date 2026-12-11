@@ -46,7 +46,7 @@ import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
 import { withRecheckLinks } from './flight-recheck.ts';
 import { holdVersion, countVersion, VERSION_TEXT, type VersionAsk } from './versions.ts';
-import { guestTake, guestGive, GUEST_TEXT } from './guest.ts';
+import { capTake, capGive } from './user-caps.ts';
 import { memWatch } from './mem.ts';
 import { runHome } from './run-alive.ts';
 import { tripOf } from '../src/trip/model.js';
@@ -315,12 +315,15 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       return;
     }
   }
-  // DEMO-1 (#111): a guest's own caps (5 searches, 2 of them versions, a day); a saved answer above is free.
-  const guestSearch = await guestTake(store, opts.user, 'searches', now());
-  if (!guestSearch.ok) { emit({ type: 'blocked', reason: 'guest_cap', message: GUEST_TEXT.searches }); return; }
-  const guestVersion = opts.version ? await guestTake(store, opts.user, 'versions', now()) : { ok: true, key: null };
-  if (!guestVersion.ok) { await guestGive(store, guestSearch.key); emit({ type: 'blocked', reason: 'guest_cap', message: GUEST_TEXT.versions }); return; }
-  const giveGuest = async () => { await guestGive(store, guestSearch.key); await guestGive(store, guestVersion.key); };
+  // DEMO-1 (#111), B2 (#127): the person's own daily caps (a guest 5 searches, 2 of them versions; a member 3 and 1;
+  // an owner none); a saved answer above is free.
+  const capEnv = deps.env || process.env;
+  const capReason = (role: string | null) => (role === 'guest' ? 'guest_cap' : 'user_cap');
+  const guestSearch = await capTake(store, opts.user, 'searches', now(), capEnv);
+  if (!guestSearch.ok) { emit({ type: 'blocked', reason: capReason(guestSearch.role), message: guestSearch.message! }); return; }
+  const guestVersion = opts.version ? await capTake(store, opts.user, 'versions', now(), capEnv) : { ok: true, key: null, role: null, message: '' };
+  if (!guestVersion.ok) { await capGive(store, guestSearch.key); emit({ type: 'blocked', reason: capReason(guestVersion.role), message: guestVersion.message! }); return; }
+  const giveGuest = async () => { await capGive(store, guestSearch.key); await capGive(store, guestVersion.key); };
   // Compare plans (#97): a version that really searches counts against ITINERA_VERSIONS_PER_DAY (a saved answer doesn't).
   const versionDay = opts.version ? await countVersion(store, settings, now()) : null;
   if (versionDay && !versionDay.ok) {

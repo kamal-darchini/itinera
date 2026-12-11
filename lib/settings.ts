@@ -51,6 +51,11 @@ export type Settings = {
     versionsPerDay: number;
     /** B5 fare truth: Ignav booking-links checks of the top flights' fares per search (0 = off). */
     fareChecks: number;
+    /**
+     * B2 (public release, #127): each signed-in person's own daily caps (UTC day), on top of every global cap above.
+     * Owners (lib/user-caps.ts) have none; guests have their own, smaller set (GUEST_LIMITS). Env: ITINERA_USER_*_PER_DAY.
+     */
+    perUser: { ask: number; searches: number; versions: number; discover: number; cabin: number };
   };
   timeouts: { providerMs: number; flightMs: number; llmMs: number; runMs: number };
   llm: { model: string; usdPerMTokIn: number; usdPerMTokOut: number; maxTokens: number };
@@ -132,6 +137,13 @@ export function readSettings(env: Env = process.env): Settings {
       versionsPerDay: num(env, 'ITINERA_VERSIONS_PER_DAY', 30),
       // B5 fare truth (#127, about $0.01 a search): Ignav booking-links checks of the fares the page leads with, per search.
       fareChecks: Math.max(0, Math.floor(num(env, 'ITINERA_FARE_CHECKS', 3))),
+      perUser: {
+        ask: num(env, 'ITINERA_USER_ASK_PER_DAY', 40),
+        searches: num(env, 'ITINERA_USER_SEARCHES_PER_DAY', 3),
+        versions: num(env, 'ITINERA_USER_VERSIONS_PER_DAY', 1),
+        discover: num(env, 'ITINERA_USER_DISCOVER_PER_DAY', 5),
+        cabin: num(env, 'ITINERA_USER_CABIN_PER_DAY', 2),
+      },
     },
     timeouts: {
       providerMs: num(env, 'ITINERA_PROVIDER_TIMEOUT_MS', 15000),

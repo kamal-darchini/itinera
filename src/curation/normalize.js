@@ -214,6 +214,9 @@ const COMMON = (raw) => ({
   age_is_max: raw.age_is_max === true,
   // PRICE-TRUST: the source said it did not confirm this price with a seller (Ignav "unverified").
   ...(raw.price_unconfirmed === true ? { price_unconfirmed: true } : {}),
+  // B5 fare truth (lib/fare-check.ts): what the check by id said (verified / changed / unverified), and the fare before a change.
+  ...(['verified', 'changed', 'unverified'].includes(raw.fare_check) ? { fare_check: raw.fare_check } : {}),
+  ...(raw.fare_check === 'changed' && Number.isFinite(raw.fare_was) ? { fare_was: raw.fare_was } : {}),
   // Test mode only (ITINERA_ALLOW_UNLINKED_STAYS): a stay kept without a link.
   unlinked_test_mode: raw.unlinked_test_mode === true,
 });

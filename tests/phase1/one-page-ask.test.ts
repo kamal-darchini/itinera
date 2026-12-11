@@ -112,7 +112,8 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // NOAIR-1 adds propose_brief_change flights_to_airport, the airport for a place with none of its own (~60 tokens, cached).
   // NOAIR-2 adds "or no_flights_to" to flights_to_airport (another airport after no flights; ~5 tokens, cached).
   // Trip model P5 (decision 122) adds propose_brief_change stops, the trip by block (add / drop / own / hotel / end; ~190 tokens, cached: ≈ $0.00002 a message).
-  assert.ok(extra <= 6550, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // B5 fare truth adds line 17's unconfirmed-fare words (never state one as firm; ~45 tokens, cached).
+  assert.ok(extra <= 6600, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

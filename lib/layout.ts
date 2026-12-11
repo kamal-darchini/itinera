@@ -79,6 +79,8 @@ export function layoutSystemPrompt() {
     'Keep the full order when nothing stands out. Write each why line in the traveler\'s words, plainly, with no exclamation marks.',
     'Copy prices, durations and distances exactly as they are written in the input (e.g. "$7,630", "2 h 25 m", "9 min walk"); never compute, round or convert them.',
     'Use the "between" row only when the trip has two cities.',
+    // B5 fare truth (#57): the model weighs it; code holds no price threshold.
+    'A flight with fare_not_confirmed: the airline has not confirmed that fare, so it may cost more when booked. When choosing the other plans, prefer one whose fares are confirmed over one of about the same total that is not, and never write an unconfirmed fare or its total as firm.',
     'When none_pass is set, no option meets every check: never say there are no plans while options exist. Present the best of them honestly, as the only ones found, and invent nothing.',
     'When airport_switch is set, no flights reached the airport(s) tried on these dates, so at the traveler\'s yes these flights land at flights_to, and the hotels are still in place. Say so plainly in closest_note: where the flights land, that it is not the place itself, and the ride as given (an AI estimate). Never invent a flight or a ride time.',
     'When cabin_fallback is set, the cabin they asked for (asked_cabin) had no flights, or too few (found), so economy fares were searched too (fallback_found) and plans with cabin economy fly economy. Say so honestly in closest_note; why, if the data or general knowledge (said as general, e.g. on some routes the extra-legroom seats are sold as economy) explains it; and the next step: the cabin choice on the flights checks other cabins\' fares on tap, or other dates. Never invent a fare.',
@@ -111,6 +113,7 @@ export function layoutInput(result: any, brief: any) {
         time: f.directions?.[0] ? fmtDuration(f.directions[0].journey_min) : null,
         overnight: (f.directions || []).some((d: any) => d.overnight),
         ...(result.cabin_fallback && (f.cabin || f.provider_cabin) ? { cabin: f.cabin || f.provider_cabin } : {}),
+        ...(f.price_unconfirmed === true ? { fare_not_confirmed: true } : {}),
       })),
       stays: (p.stays || []).map((st: any) => ({
         name: st.name, city: cityOf.get(st.name) || null, stars: typeof st.stars === 'number' && st.stars > 0 ? `${st.stars}★` : null,
@@ -139,6 +142,8 @@ export function layoutInput(result: any, brief: any) {
         back: f.directions?.[1] ? fmtDuration(f.directions[1].journey_min) : null,
         longest_layover: layovers.length ? fmtDuration(Math.max(...layovers)) : null,
         overnight: (f.directions || []).some((d: any) => d.overnight),
+        // B5 fare truth: the layout weighs an unconfirmed fare (system prompt), and never calls it firm.
+        ...(f.price_unconfirmed === true ? { fare_not_confirmed: true } : {}),
       },
       stay: {
         name: s.name, stars: typeof s.stars === 'number' && s.stars > 0 ? `${s.stars}★` : null,
@@ -367,6 +372,8 @@ export function arrangeSystemPrompt() {
     'Feature at most one or two cards that answer their ask best, with a short reason from that card\'s facts or their words.',
     // G3 (review 5): a judgement, not a rule (#57): the model weighs what "about the same" and "comfortable" mean for them.
     'When cards cost about the same, prefer the more comfortable one for these travelers (sensible hours, no dawn check-out or very late arrival, fewer stops, a shorter trip) and say so in the reason, e.g. "Same fare as the dawn flight, but leaves at 10:25 am" (name only this card\'s own times and prices). Never feature a dawn flight over a mid-morning one at the same price unless their words ask for an early start.',
+    // B5 fare truth (#57: a judgement, not a numeric rule): a fare the airline hasn't confirmed may cost more.
+    'A card whose facts say "fare not confirmed by the airline" may cost more when booked: when it costs about the same as a card whose fare is confirmed, put the confirmed one first, and never feature it as the best price.',
     'For the plan: order its parts by what matters most to them (e.g. a stay-led trip: stay first), and fold at most the parts they need least; [] when nothing stands out.',
   ].join('\n');
 }

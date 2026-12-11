@@ -8,7 +8,7 @@
 // Check your trip) come back as code-made `actions` the page applies right away (no buttons, Kamal).
 
 import { randomUUID } from 'node:crypto';
-import { flightFacts, hotelFacts, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck, type Control } from './snapshot.ts';
+import { flightFacts, hotelFacts, fareStatus, resultPool, staysForFlight, stepIds, type AskScreen, type Picked, type Change, type View, type TripCheck, type Control } from './snapshot.ts';
 import { ASK_FLIGHT_FILTERS, ASK_HOTEL_FILTERS, ASK_HOTEL_SORTS, ASK_TOOL_NAMES, ASK_TOOL_NAMES_ONE_PAGE, ASK_TOGGLES, ASK_PREFS, ASK_SHARE_AS, ASK_SEATS, TRIP_LIMITS } from './schema.ts';
 import type { Arrangement } from './snapshot.ts';
 import { showApply, arrangementDigest, OP_FIXED, OP_THEMES, sectionName } from '../../src/ui/onepage.js';
@@ -320,7 +320,7 @@ function explainPlan(c: ToolCtx, input: any): ToolOut {
     label,
     content: {
       key: p.key, label: p.label, total: p.total, per_person: p.per_person ?? null, delta_vs_lowest: p.delta ?? 0, why,
-      flights: planFlights(p).map((f: any) => ({ id: String(f.id), airline: f.airline, price: f.total, checks_missed: misses(f), passed_every_check: !(f.failures || []).length })),
+      flights: planFlights(p).map((f: any) => ({ id: String(f.id), airline: f.airline, price: f.total, ...(fareStatus(f) ? { fare: fareStatus(f) } : {}), checks_missed: misses(f), passed_every_check: !(f.failures || []).length })),
       hotels: planStays(p).map((s: any) => ({ id: String(s.id), name: s.name, price: s.total, checks_missed: misses(s), passed_every_check: !(s.failures || []).length })),
       counts: c.result.counts || null,
       near_misses: nearFlights,

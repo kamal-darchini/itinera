@@ -96,7 +96,8 @@ export function arrFlightFacts(f, airline) {
   const times = dirs.map((d, i) => `${dirs.length > 1 ? (i === 0 ? 'out ' : 'back ') : ''}${d.dep ? `departs ${fmtTime(d.dep)}, ` : ''}${Number.isFinite(d.journey_min) ? fmtDuration(d.journey_min) : ''}${d.overnight ? ', overnight' : ''}`).join('; ');
   return {
     airline: airline || '', stops, dep_min: dirs[0] ? minutesOf(dirs[0].dep) : null, overnight: dirs.some((d) => d.overnight),
-    text: [airline, stopsW, times, Number.isFinite(f.total) ? fmtMoney(f.total) : ''].filter(Boolean).join(' · '),
+    // B5 fare truth: the arrangement sees an unconfirmed fare as such (it weighs it against confirmed ones, #57).
+    text: [airline, stopsW, times, Number.isFinite(f.total) ? fmtMoney(f.total) : '', f.price_unconfirmed === true ? 'fare not confirmed by the airline' : ''].filter(Boolean).join(' · '),
   };
 }
 

@@ -14,7 +14,8 @@ import type { FlightSource, StaySource, LiveCheck, FlightRecheck } from './types
 import { fixtureFlights, fixtureStays } from './fixtures.ts';
 import { travelpayoutsFlights, travelpayoutsMonthFares } from './travelpayouts.ts';
 import type { MonthFareSource } from './travelpayouts.ts';
-import { ignavFlights, ignavLiveCheck, ignavRecheck } from './ignav.ts';
+import { ignavFlights, ignavLiveCheck, ignavRecheck, ignavBookingPick } from './ignav.ts';
+import { ignavFareChecker, type FareChecker } from '../fare-check.ts';
 import { liteapiStays } from './liteapi.ts';
 
 export type Sources = {
@@ -30,6 +31,8 @@ export type Sources = {
   nearby?: MonthFareSource | null;
   // Decision #86: re-check a flight the last search offered by its Ignav id, when an Ignav key is set. Null otherwise.
   recheck?: FlightRecheck | null;
+  // B5 fare truth (lib/fare-check.ts): the top flights' fares checked by Ignav id, when an Ignav key is set. Null otherwise.
+  fareCheck?: FareChecker | null;
   sample: boolean;
   why: string; // shown in /api/health and the run trace
 };
@@ -54,6 +57,7 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
     fallbackFlights: s.flightSearchSource === 'ignav' && s.keys.travelpayouts ? travelpayoutsFlights(s.keys.travelpayouts) : null,
     nearby: s.keys.travelpayouts ? travelpayoutsMonthFares(s.keys.travelpayouts) : null,
     recheck: s.keys.ignav ? ignavRecheck(s.keys.ignav) : null,
+    fareCheck: s.keys.ignav ? ignavFareChecker((id, ctx) => ignavBookingPick(s.keys.ignav!, id, ctx)) : null,
     sample: false,
     why: `Live: ${flights.name}${liveCheck ? ' + Ignav live check' : ''}, LiteAPI.`,
   };

@@ -63,11 +63,11 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 | | explain_plan | why a plan was picked, checks passed or missed | free |
 | | compare | 2–3 flights or hotels side by side | free |
 | | city_guide | short AI guide to a city of this trip | one small call |
-| **Page** (free, undoable) | filter_current_results | narrow or re-sort what we found | free |
+| **View** (free; data unchanged) | show ¹ · arrange ¹ | reorder, fold or feature cards and groups | free |
+| | go_to ¹ | move the page (start, results, plan…) | free |
+| **Page actions** (free, undoable; like the traveler clicking) | filter_current_results | narrow or re-sort what we found | free |
 | | choose_option | swap the chosen plan, flight or hotel | free |
 | | undo_last_change | undo the chat's last change | free |
-| | show ¹ · arrange ¹ | arrange the page, cards and groups (view only) | free |
-| | go_to ¹ | move the page (start, results, plan…) | free |
 | | act ¹ | any other control, as a click would; paid ones become a proposal | free / yes |
 | | share_link ¹ | link, calendar file or print | free |
 | **Change** (traveler's yes) | propose_brief_change | propose a new trip (dates, people, cabin, cities, wishes) | proposes only |
@@ -80,6 +80,7 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 
 ¹ one-page mode only. **Note:** the 32 eval cases run with one-page mode off, so they cover only the first 10 tools (eval day 3 fixes this).
 
+- **The AI operates the page; it doesn't design it.** The page's structure comes from a separate single call, the layout (`lib/layout.ts`, #59).
 - **Out of the agent's reach:** booking (goes to the provider, "View on"), prices and availability (code and providers only), caps.
 - **Wire format:** the model fills flat fields; code turns them into the app's trip brief.
 

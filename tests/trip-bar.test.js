@@ -118,8 +118,8 @@ test('page: the 1-city Plan page draws the trip bar under the title; its parts s
     assert.match(html, /<div class="tbar" role="group" aria-label="Your trip at a glance: [^"]+"><ol class="tbol">/);
     const segs = html.slice(at).match(/<li class="tbseg tb-(fly|stay)[^"]*" style="--w:[\d.]+">/g);
     assert.equal(segs.length, 3);
-    assert.match(html, /data-tbgo="pFlight" aria-label="Flight to Lisbon: leaves \w{3} \w{3} \d+, arrives/);
-    assert.match(html, /data-tbgo="pStay" aria-label="\d+ nights in Lisbon at /);
+    assert.match(html, /data-tbgo="pFlight"><span class="sr">Flight to Lisbon: leaves \w{3} \w{3} \d+, arrives/);
+    assert.match(html, /data-tbgo="pStay"><span class="sr">\d+ nights in Lisbon at /);
     assert.match(html, /<li class="tbseg tbend">/);
     assert.match(html, /<div class="sect" id="pFlight">/);
     assert.match(html, /<div class="sect" id="pStay">/);

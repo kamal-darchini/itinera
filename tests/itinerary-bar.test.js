@@ -34,14 +34,15 @@ test('itinerary bar, 1 city: two slot buttons with labels (airline + outbound ti
   assert.match(bar, /^<div class="mixbar" role="region" aria-label="Your selection">/);
   assert.match(bar, /<div class="mixsel ibcap" role="group" aria-label="Your itinerary">/);
   const fl = slotOf(bar, 'flight');
-  assert.match(fl, /data-slotkey="[^"]+" aria-label="Flight: [^"]+, out \d{1,2}:\d\d [ap]m to \d{1,2}:\d\d [ap]m[^"]*\. Change the flight">/);
-  assert.match(fl, /<span class="ibs num">\d{1,2}:\d\d [ap]m → \d{1,2}:\d\d [ap]m/, 'the outbound times, small');
+  // Roadmap 13: named by its own words (label in name), with the kind before and what it does after, for screen readers.
+  assert.match(fl, /data-slotkey="[^"]+"><span class="ibic" aria-hidden="true">[\s\S]*<span class="ibw"><span class="sr">Flight: <\/span><span class="ibm">[^<]+<\/span><span class="sr">, <\/span>/);
+  assert.match(fl, /<span class="ibs num">\d{1,2}:\d\d [ap]m → \d{1,2}:\d\d [ap]m[\s\S]*<span class="sr">\. Change the flight<\/span><\/span><\/button>$/, 'the outbound times, small');
+  assert.doesNotMatch(fl, /aria-label=/);
   assert.match(fl, /<span class="ibic" aria-hidden="true"><svg/);
   const ho = slotOf(bar, 'hotel');
   assert.doesNotMatch(ho, /ibempty/);
-  assert.match(ho, /aria-label="Hotel: [^"]+, \d+ nights?\. Change the hotel">/);
+  assert.match(ho, /<span class="sr">Hotel: <\/span><span class="ibm" title="[^"]+">[^<]+<\/span><span class="sr">, <\/span><span class="ibs num">\d+ nights?<\/span><span class="sr">\. Change the hotel<\/span>/);
   assert.match(ho, /<span class="ibth" aria-hidden="true">(<img class="pimg"|<span class="pimg pholder")/, 'a tiny photo (or the sample placeholder)');
-  assert.match(ho, /<span class="ibs num">\d+ nights?<\/span>/);
   // The total: the visible number rolls (hidden from screen readers); the live region reads the final value once.
   assert.match(bar, /<p class="mixtot num" aria-live="polite" aria-atomic="true"><span class="strong ibtot" aria-hidden="true" data-total="\d+">\$[\d,]+<\/span><span class="sr">Total \$[\d,]+<\/span><span class="mixsub"><small>for 2 · \$[\d,]+ each · sample data<\/small><small class="mixcov" title="Round-trip flights for 2 with [^"]+">Round-trip flights \+ 6 hotel nights[^<]*<\/small><\/span><\/p>/);
   assert.match(bar, /id="mixReview">Review plan →<\/button>/);
@@ -53,7 +54,7 @@ test('itinerary bar: an empty stay slot reads "Choose a hotel"; the compare tray
   const { brief, result } = runSample(LISBON_TEXT, LISBON_DATES);
   const none = barOf(mixTestHtml(DATA, brief, result, (s) => { s.s = 'no-such-stay'; }));
   const ho = slotOf(none, 'hotel');
-  assert.match(ho, /class="ibslot ibempty" type="button" data-slot="hotel" data-slotkey="" aria-label="Choose a hotel">/);
+  assert.match(ho, /class="ibslot ibempty" type="button" data-slot="hotel" data-slotkey="">/);
   assert.match(ho, /<span class="ibm">Choose a hotel<\/span>/);
   assert.match(none, /id="mixReview" disabled>/);
   const cmp = barOf(mixTestHtml(DATA, brief, result, (s) => { s.cmp = { mixf: s.m.flights.slice(0, 2).map((f) => f.id) }; }));
@@ -65,14 +66,12 @@ test('itinerary bar, 2 cities: the legs and cities fold into "3 flights" and "2 
   const { brief, result } = twoCity();
   const bar = barOf(mixTestHtml(DATA, brief, result));
   const fl = slotOf(bar, 'flight');
-  assert.match(fl, /<span class="ibm">3 flights<\/span><span class="ibs num">[^<]+<\/span>/);
-  assert.match(fl, /aria-label="Flights: 3 flights, [^"]+\. Change the flights"/);
+  assert.match(fl, /<span class="ibm">3 flights<\/span><span class="sr">, <\/span><span class="ibs num">[^<]+<\/span><span class="sr">\. Change the flights<\/span>/);
   assert.match(fl, /data-slotkey="[^"|]+\|[^"|]+\|[^"|]+"/, 'every leg in the key: a changed leg fills the slot');
   const ho = slotOf(bar, 'hotel');
-  assert.match(ho, /<span class="ibm">2 hotels<\/span><span class="ibs num">Lisbon \+ Porto · \d+ nights<\/span>/);
-  assert.match(ho, /aria-label="Hotels: [^"]+ and [^"]+, \d+ nights\. Change the hotels"/);
+  assert.match(ho, /<span class="ibm">2 hotels<\/span><span class="sr">, <\/span><span class="ibs num">Lisbon \+ Porto · \d+ nights<\/span><span class="sr">: [^<]+ and [^<]+\. Change the hotels<\/span>/);
   const part = barOf(mixTestHtml(DATA, brief, result, (s) => { s.s[1] = 'no-such-stay'; }));
-  assert.match(slotOf(part, 'hotel'), /class="ibslot ibempty"[\s\S]*<span class="ibm">1 of 2 hotels<\/span><span class="ibs num">Choose a hotel in Porto<\/span>/);
+  assert.match(slotOf(part, 'hotel'), /class="ibslot ibempty"[\s\S]*<span class="ibm">1 of 2 hotels<\/span><span class="sr">, <\/span><span class="ibs num">Choose a hotel in Porto<\/span>/);
   assert.doesNotMatch(bar, /undefined|NaN|\[object/);
 });
 

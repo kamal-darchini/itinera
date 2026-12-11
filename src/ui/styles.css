@@ -2614,10 +2614,12 @@ body.opphone .mixbar{bottom:var(--op-dock,0px)}
    is ticked; the hotel's Star is a small icon in the photo's corner. At rest a card shows Details, the star and Choose. */
 .op .mgrid .fcard > .fsel .mradio,.op .mgrid .hcard .mrw,.op .mgrid .hcard .mrw .mradio{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);background:none}
 .op .mgrid .mcard .mhead{padding-right:0}
-.op .mgrid .mcmpc,.op .mgrid .mcmpdot{visibility:hidden}
+/* Roadmap 13: hidden by a clip, not visibility: a visibility-hidden Compare box can't take focus, so Tab from the
+   card's radio (which hides it again on blur) used to drop focus to the page. */
+.op .mgrid .mcmpc,.op .mgrid .mcmpdot{clip-path:inset(50%)}
 .op .mgrid .mcard:hover .mcmpc,.op .mgrid .mcard:has(:focus-visible) .mcmpc,.op .mgrid .mcard:hover .mcmpdot,.op .mgrid .mcard:has(:focus-visible) .mcmpdot,
-#mixWrap:has(.mcmpx:checked) .mgrid .mcmpc,#mixWrap:has(.mcmpx:checked) .mgrid .mcmpdot{visibility:visible}
-@media (hover:none){.op .mgrid .mcmpc,.op .mgrid .mcmpdot{visibility:visible}}
+#mixWrap:has(.mcmpx:checked) .mgrid .mcmpc,#mixWrap:has(.mcmpx:checked) .mgrid .mcmpdot{clip-path:none}
+@media (hover:none){.op .mgrid .mcmpc,.op .mgrid .mcmpdot{clip-path:none}}
 /* GRID-1 (Kamal: "how can I star a hotel …?"; it read as a dark empty circle): the star is a light chip on the photo, the
    same on any photo in either theme: near-white, a hairline and a soft shadow (drawn around the clipped shape) to part it
    from a bright sky, a drawn star (outline; filled in the theme's colour once starred: light-mode inks, ≥ 4.8:1 on the

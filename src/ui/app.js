@@ -3756,11 +3756,15 @@ const checkedHtml = (chk) => (chk && chk.text ? ` <span class="mchk" title="${es
 const PLANE_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 9.2l13-5.2-3.4 9.6-3.3-3.1-2.4 2.3.2-3.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 const BED_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" focusable="false"><path d="M1.5 12.5v-8M1.5 10h13v2.5M14.5 10V8.2c0-1-.8-1.7-1.7-1.7H7v3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.2" cy="8.2" r="1.2" fill="currentColor"/></svg>';
 
-/** One slot: { kind: 'flight'|'hotel', key, empty, main, sub (HTML, already escaped), thumb (HTML), label }. */
+/**
+ * One slot: { kind: 'flight'|'hotel', key, empty, main, sub (HTML, already escaped), thumb (HTML), pre, post }.
+ * Roadmap 13: the button is named by its own words (WCAG 2.5.3, label in name): pre and post are said, not shown.
+ */
 function barSlotHtml(sl) {
   const media = sl.thumb ? `<span class="ibth" aria-hidden="true">${sl.thumb}</span>` : `<span class="ibic" aria-hidden="true">${sl.kind === 'flight' ? PLANE_ICON : BED_ICON}</span>`;
   // Round 5 (4): the name is clamped to one line in the bar; its full words are the tooltip (and the button's aria-label).
-  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}" aria-label="${esc(sl.label)}">${media}<span class="ibw"><span class="ibm"${sl.full ? ` title="${esc(sl.full)}"` : ''}>${esc(sl.main)}</span>${sl.sub ? `<span class="ibs num">${sl.sub}</span>` : ''}</span></button>`;
+  const said = (t) => (t ? `<span class="sr">${esc(t)}</span>` : '');
+  return `<button class="ibslot${sl.empty ? ' ibempty' : ''}" type="button" data-slot="${sl.kind}" data-slotkey="${esc(sl.key)}">${media}<span class="ibw">${said(sl.pre ? `${sl.pre} ` : '')}<span class="ibm"${sl.full ? ` title="${esc(sl.full)}"` : ''}>${esc(sl.main)}</span>${sl.sub ? `${said(', ')}<span class="ibs num">${sl.sub}</span>` : ''}${said(sl.post)}</span></button>`;
 }
 
 /** The chosen stay's photo row: the one its card drew (PHOTO_ROWS), else a fresh one (only its photo is read). */
@@ -3772,38 +3776,37 @@ const thumbOf = (card) => (card && card.photo && (card.photo.thumb || card.photo
 function oneCitySlots(flight, fc, cab, sel, hp, mkCard) {
   const d = fc.dirs[0];
   const airline = `${d.airline || fc.airline}${cab && cab !== 'economy' ? ` · ${CABIN_TEXT[cab] || cab}` : ''}`;
-  const later = d.arrPlus ? (d.arrPlus === 1 ? ' the next day' : ` ${d.arrPlus} days later`) : '';
   const fl = {
     kind: 'flight', key: flight.id, empty: false, main: airline,
     sub: `${esc(d.dep)} → ${esc(d.arr)}${plusMark(d.arrPlus)}`,
-    label: `Flight: ${airline}, out ${d.dep} to ${d.arr}${later}. Change the flight`,
+    pre: 'Flight:', post: '. Change the flight',
   };
   const priced = sel && !hp.unpriced;
   const ho = priced
-    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, full: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), label: `Hotel: ${sel.name}, ${nightsText(hp.nights)}. Change the hotel` }
-    : { kind: 'hotel', key: '', empty: true, main: 'Choose a hotel', sub: sel ? esc('Not priced for these dates') : '', label: sel ? `Choose a hotel. ${sel.name} is not priced for these dates` : 'Choose a hotel' };
+    ? { kind: 'hotel', key: sel.id, empty: false, main: sel.name, full: sel.name, sub: esc(nightsText(hp.nights)), thumb: thumbOf(mkCard(sel)), pre: 'Hotel:', post: '. Change the hotel' }
+    : { kind: 'hotel', key: '', empty: true, main: 'Choose a hotel', sub: sel ? esc('Not priced for these dates') : '', post: sel ? `: ${sel.name}` : '' };
   return { flight: fl, hotel: ho };
 }
 
 /** 2 cities: "3 flights" (the airlines) and "2 hotels" (the cities, the nights), or what is left to choose. */
 function twoCitySlots(flights, c, rows, mkCard) {
   const airlines = flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ');
-  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: flightsWord(flights), sub: esc(airlines), label: `Flights: ${flightsWord(flights)}, ${airlines}. Change the flights` };
+  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: flightsWord(flights), sub: esc(airlines), post: '. Change the flights' };
   const ok = rows.filter((x) => x.sel && !x.pr.unpriced);
   const left = rows.filter((x) => !(x.sel && !x.pr.unpriced)).map((x) => cityName(x.city.city));
   const nights = ok.reduce((t, x) => t + (x.pr.nights || 0), 0);
   if (!ok.length) {
     const main = rows.length === 1 ? 'Choose a hotel' : `Choose ${rows.length} hotels`;
-    return { flight: fl, hotel: { kind: 'hotel', key: '', empty: true, main, sub: '', label: `${main}: ${left.join(' and ')}` } };
+    return { flight: fl, hotel: { kind: 'hotel', key: '', empty: true, main, sub: '', post: `: ${left.join(' and ')}` } };
   }
   const key = ok.map((x) => x.sel.id).join('|');
   const thumb = thumbOf(mkCard(ok[0]));
   if (left.length) {
     const rest = `Choose a hotel in ${left.join(' and ')}`;
-    return { flight: fl, hotel: { kind: 'hotel', key, empty: true, main: `${ok.length} of ${rows.length} hotels`, sub: esc(rest), thumb, label: `Hotels: ${ok.length} of ${rows.length} chosen. ${rest}` } };
+    return { flight: fl, hotel: { kind: 'hotel', key, empty: true, main: `${ok.length} of ${rows.length} hotels`, sub: esc(rest), thumb } };
   }
   const cities = rows.map((x) => cityName(x.city.city)).join(' + ');
-  return { flight: fl, hotel: { kind: 'hotel', key, empty: false, main: `${rows.length} hotels`, sub: esc(`${cities} · ${nightsText(nights)}`), thumb, label: `Hotels: ${ok.map((x) => x.sel.name).join(' and ')}, ${nightsText(nights)}. Change the hotels` } };
+  return { flight: fl, hotel: { kind: 'hotel', key, empty: false, main: `${rows.length} hotels`, sub: esc(`${cities} · ${nightsText(nights)}`), thumb, post: `: ${ok.map((x) => x.sel.name).join(' and ')}. Change the hotels` } };
 }
 
 /** The total's roll lasts this long (ms). */
@@ -5544,12 +5547,15 @@ function rangeTitleHtml(title, range) {
  * ids: target → the element id it scrolls to ('' or missing: not interactive).
  */
 function tripSpanHtml(bar, ids) {
-  const pt = (p, cls = '') => `<span class="tbpt${cls}"><span class="tbd num">${esc(p.day)}</span>${p.place ? `<span class="tbp">${esc(p.place)}</span>` : ''}</span>`;
+  const pt = (p, cls = '', hide = '') => `<span class="tbpt${cls}"${hide}><span class="tbd num">${esc(p.day)}</span>${p.place ? `<span class="tbp">${esc(p.place)}</span>` : ''}</span>`;
   const seg = (x) => {
     const id = ids[x.target] || '';
-    const inner = `<span class="tblab"><span class="tbt${x.kind === 'fly' ? ' num' : ''}">${esc(x.title)}</span><span class="tbs">${esc(x.sub)}</span></span><span class="tbline" aria-hidden="true">${x.kind === 'stay' ? '' : '<span class="tbplane">✈</span>'}</span>${pt(x.start)}`;
+    const part = (hide) => `<span class="tblab"${hide}><span class="tbt${x.kind === 'fly' ? ' num' : ''}">${esc(x.title)}</span><span class="tbs">${esc(x.sub)}</span></span><span class="tbline" aria-hidden="true">${x.kind === 'stay' ? '' : '<span class="tbplane">✈</span>'}</span>${pt(x.start, '', hide)}`;
+    const inner = part('');
+    // Roadmap 13: the button is named by its sentence as content, the short marks beside it hidden from screen readers
+    // (an aria-label over different visible words fails WCAG 2.5.3, label in name).
     return `<li class="tbseg tb-${x.kind}${x.kind === 'stay' ? ` tbtone${x.tone}` : ''}" style="--w:${x.weight}">${id
-      ? `<button class="tbb" type="button" data-tbgo="${esc(id)}" aria-label="${esc(x.sr)}">${inner}</button>`
+      ? `<button class="tbb" type="button" data-tbgo="${esc(id)}"><span class="sr">${esc(x.sr)}</span>${part(' aria-hidden="true"')}</button>`
       : `<span class="tbb" aria-label="${esc(x.sr)}" role="group">${inner}</span>`}</li>`;
   };
   return `<div class="tbar" role="group" aria-label="${esc(bar.label)}"><ol class="tbol">${bar.segs.map(seg).join('')}<li class="tbseg tbend"><span class="tbb"><span class="tblab" aria-hidden="true"></span><span class="tbline" aria-hidden="true"></span>${pt(bar.end)}</span></li></ol></div>`;
@@ -6235,6 +6241,7 @@ function opShell() {
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opasked" id="opAsked" hidden></p><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
     <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
+    <h1 class="sr" id="opTripH1" hidden>Your trip</h1>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
     <div class="opsecs" id="opSecs"></div>
@@ -6269,6 +6276,7 @@ function opSetState(st) {
   const op = opShell();
   op.dataset.state = st;
   opById('opHero').hidden = st !== 'empty';
+  opById('opTripH1').hidden = st === 'empty'; // roadmap 13: a trip page has a level-1 heading too (screen readers jump by it)
   document.body.dataset.opState = st;
   // Backlog 3: a saved trip's link reserved the page's height before the script ran (app/page.tsx); the state does now.
   document.body.classList.remove('opopen');
@@ -6539,7 +6547,7 @@ function opThemeSwitchShow() {
   if (!btn) return;
   const t = themeOf(OP.theme);
   btn.innerHTML = `<span class="opthbe" aria-hidden="true">${esc(t.emoji)}</span><span class="opthbn"><span class="opthbl">Theme</span> ${esc(t.name)}</span>${OP_SWITCH_CHEVRON}`; // G11: says what it is
-  btn.setAttribute('aria-label', `Look: ${t.name}. Change the look`);
+  btn.setAttribute('aria-label', `Theme ${t.name}: change the look`); // roadmap 13: the name starts with the words on screen (WCAG 2.5.3)
   for (const r of document.querySelectorAll('#opThemePop .opthpr')) r.checked = r.value === t.id;
 }
 /** Apply and keep a theme (per user, and in this browser); a look picked in this tab wins over the store's answer. */
@@ -6624,7 +6632,7 @@ function opAskPopup(spec) {
     if (t.hasAttribute('data-aqopt')) {
       const i = Number(t.getAttribute('data-aqopt'));
       const o = (spec.options || [])[i];
-      opAskPopupClose(false);
+      opAskPopupClose(true); // roadmap 13: focus goes back, never to the page's top
       if (o && spec.onPick) spec.onPick(i, o.label);
     } else { const stuck = AQ.open && AQ.open.stuck; opAskPopupClose(true); if (stuck) opStuckDone(); }
   });
@@ -6633,7 +6641,7 @@ function opAskPopup(spec) {
     e.preventDefault();
     const w = String((dlg.querySelector('[data-aqfree]') || {}).value || '').trim();
     if (!w) return;
-    opAskPopupClose(false);
+    opAskPopupClose(true);
     if (spec.onWords) spec.onWords(w); else askSendWords(w);
   });
   try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
@@ -6646,7 +6654,10 @@ function opAskPopupClose(back) {
   const was = AQ.open;
   AQ.open = null;
   if (dlg) { try { dlg.close(); } catch { /* gone */ } dlg.remove(); }
-  if (back && was && was.opener && was.opener.isConnected !== false && was.opener.focus) was.opener.focus();
+  if (!back || !was) return;
+  // Roadmap 13: back to the control that had focus; if the page redrew it away, to the chat's input.
+  const to = was.opener && was.opener !== document.body && was.opener.isConnected !== false && was.opener.focus ? was.opener : opById('askIn');
+  if (to && to.focus) to.focus();
 }
 /** A trip question the AI marked ask_as: popup: its title and short line, its options with their details. */
 function opPopQuestion(q) {
@@ -7713,10 +7724,11 @@ function opProgressHtml() {
     const later = i > at;
     const reach = later && (x.id !== 'plan' || planReady());
     const pick = done ? opStepPick(x) : '';
-    const inner = `<span class="opps num" aria-hidden="true">${i + 1}</span><span class="oppn">${esc(x.name)}</span>${pick ? `<span class="oppk">${esc(pick)}</span>` : ''}`;
-    const label = done ? `${x.name}: ${pick || 'done'}. Change` : x.id === 'plan' ? 'Your plan: see it with these picks' : `${x.name}: go to this step`;
+    // Roadmap 13: the button's name is its own words (WCAG 2.5.3, label in name), with what it does after them.
+    const tail = done ? (pick ? '' : ': done') + '. Change' : x.id === 'plan' ? ': see it with these picks' : ': go to this step';
+    const inner = `<span class="opps num" aria-hidden="true">${i + 1}</span><span class="oppn">${esc(x.name)}</span>${pick ? `<span class="sr">: </span><span class="oppk">${esc(pick)}</span>` : ''}<span class="sr">${esc(tail)}</span>`;
     const why = later && !reach ? ' title="Choose a hotel priced for these dates first" aria-disabled="true"' : '';
-    return `<li class="oppi${done ? ' done' : ''}${reach ? ' reach' : ''}${i === at ? ' now' : ''}"${i === at ? ' aria-current="step"' : ''}>${done || reach ? `<button type="button" class="oppb" data-opstep="${esc(x.id)}" aria-label="${esc(label)}">${inner}</button>` : `<span class="oppb"${why}>${inner}</span>`}</li>`;
+    return `<li class="oppi${done ? ' done' : ''}${reach ? ' reach' : ''}${i === at ? ' now' : ''}"${i === at ? ' aria-current="step"' : ''}>${done || reach ? `<button type="button" class="oppb" data-opstep="${esc(x.id)}">${inner}</button>` : `<span class="oppb"${why}>${inner}</span>`}</li>`;
   }).join('')}</ol>`;
 }
 

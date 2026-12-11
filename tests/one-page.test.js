@@ -1053,7 +1053,7 @@ test('Round 5 (4): a 90-character hotel name never spills out: the Choose button
     if (!card.querySelector('.mradio').checked) { const r = card.querySelector('.mradio'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
     const slot = document.querySelector('.mixbar [data-slot="hotel"]');
     assert.equal(slot.querySelector('.ibm').getAttribute('title'), LONG);
-    assert.match(slot.getAttribute('aria-label'), new RegExp(`^Hotel: ${LONG.slice(0, 40)}`));
+    assert.match(slot.textContent, new RegExp(`^Hotel: ${LONG.slice(0, 40)}`)); // roadmap 13: named by its own words
     assert.equal(slot.querySelector('.ibm').textContent, LONG);
   } finally { dom.restore(); }
   // The CSS that keeps it in: the verb never shrinks, the name ends in "…", the total and the button never move.
@@ -1470,7 +1470,7 @@ test('Round 6 (5): a quiet look switch on the start page: the theme\'s emoji and
   try {
     const btn = document.getElementById('opThemeBtn');
     assert.ok(btn && btn.closest('header.site'), 'in the header line');
-    assert.equal(btn.getAttribute('aria-label'), 'Look: Classic. Change the look');
+    assert.equal(btn.getAttribute('aria-label'), 'Theme Classic: change the look');
     assert.match(btn.textContent, /🧭\s*Theme Classic/); // G11: the switch says what it is
     assert.equal(btn.getAttribute('aria-expanded'), 'false');
     const pop = document.getElementById('opThemePop');

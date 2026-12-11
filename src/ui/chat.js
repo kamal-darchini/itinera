@@ -806,6 +806,25 @@ function askPageNow() {
   return page;
 }
 
+/**
+ * Roadmap 13: the reply's words, said once by the page's polite live region (#announce): its text parts only, cut at
+ * 400 characters so a long answer is not read twice over (the full reply stays in the conversation).
+ */
+export function askReplySpeech(parts) {
+  const text = (Array.isArray(parts) ? parts : []).filter((p) => p && p.source !== 'note' && typeof p.text === 'string').map((p) => p.text.trim()).filter(Boolean).join(' ');
+  return text.length > 400 ? `${text.slice(0, 397).replace(/\s+\S*$/, '')}…` : text;
+}
+function askSpeak(text) {
+  const el = typeof document !== 'undefined' && document.getElementById ? document.getElementById('announce') : null;
+  if (!el || !text) return;
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 50);
+}
+function askAnnounce(parts) {
+  const text = askReplySpeech(parts);
+  if (text) askSpeak(`Itinera: ${text}`);
+}
+
 /** A reply: its turn in the conversation, its actions applied by the page. → what is left to do on the page it moved to ('' = nothing). */
 async function askTakeReply(b, c, message) {
   const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
@@ -819,6 +838,7 @@ async function askTakeReply(b, c, message) {
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
+  askAnnounce(turn.parts); // roadmap 13: a screen reader hears the reply once (the log redraws, so it is not a live region)
   // STUCK-2: a reply that proposes a new search or runs one answers the page's stuck question (no flights, a failed
   // search): its notice, buttons and popup go (before this reply's own popup, if any).
   if (ASK.one && ASK.hooks.stuckDone && (b.proposal || (b.actions || []).some((x) => x && (x.type === 'search' || x.type === 'versions')))) ASK.hooks.stuckDone();
@@ -1057,7 +1077,7 @@ export function startAskOnePage({ backend, hooks }) {
   panel.setAttribute('aria-labelledby', 'askTitle');
   panel.innerHTML = `<div class="askhd ophd"><span class="askgrab" aria-hidden="true"></span><h2 class="askttl" id="askTitle" tabindex="-1">${askEsc(OP_CHAT.title)}</h2></div>
     <div class="asklog" id="askLog"></div>
-    <div class="opcompose" id="opCompose"><p class="opstrip" id="opStrip" role="button" tabindex="-1" aria-label="${askEsc(OP_CHAT.strip)}" hidden></p>${opComposerHtml(true)}</div>`;
+    <div class="opcompose" id="opCompose"><p class="opstrip" id="opStrip" role="button" tabindex="-1" hidden></p>${opComposerHtml(true)}</div>`;
   document.body.appendChild(panel);
   panel.addEventListener('submit', (e) => { e.preventDefault(); askSend(); });
   panel.addEventListener('input', (e) => { if (e.target && e.target.id === 'askIn') askGrow(e.target); });
@@ -1115,7 +1135,8 @@ function askStripDraw() {
   const strip = askById('opStrip');
   if (!strip) return;
   const t = askLastLine(ASK.turns, ASK.pending);
-  strip.textContent = t;
+  // Roadmap 13: named by the line it shows (label in name), then what a tap does.
+  strip.innerHTML = t ? `${askEsc(t)}<span class="sr">. ${askEsc(OP_CHAT.strip)}</span>` : '';
   strip.hidden = !t;
 }
 
@@ -1233,6 +1254,7 @@ export function askProgress(lines) {
     ASK.turns.push(t);
     askSaveNow();
     askDraw();
+    askSpeak(parts[0] ? parts[0].text : ''); // roadmap 13: the search's start is said once; its stage lines are not
     return;
   }
   if (JSON.stringify(t.parts) === JSON.stringify(parts)) return;
@@ -1277,6 +1299,7 @@ export function askProgressEnd(outcome) {
   const t = ASK.prog;
   ASK.prog = null;
   if (!ASK.started) return;
+  askSpeak(outcome); // roadmap 13: the search's outcome is said once
   const i = t ? ASK.turns.indexOf(t) : -1;
   if (i < 0) { if (outcome) askSay(outcome); return; }
   t.prog = 'done';

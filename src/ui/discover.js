@@ -147,10 +147,11 @@ export function closeIdea(ideas, id) {
 
 export function ideasStripHtml(ideas, esc) {
   const tiles = ideas.cards.map((c) => {
-    const aria = [c.name, placeSub(c), c.kind_word, c.flights, c.door, IDEAS_COPY.plan.replace(' →', '')].filter(Boolean).join(', ');
-    return `<div class="vtw">${dsCloseHtml(c, ideas.cards.length, esc)}<button type="button" class="vtile dstile" data-dpick="${esc(c.id)}" aria-label="${esc(aria)}">`
-      + `<span class="vlab">${esc(c.name)}</span><span class="vsub">${esc([placeSub(c), c.kind_word].filter(Boolean).join(' · '))}</span>`
-      + `<span class="vtot num vtq">${esc(c.flights)}</span><span class="vline">${esc(c.door)}</span></button></div>`;
+    // Roadmap 13: the tile's name is the words on it (WCAG 2.5.3), read with pauses, then what a tap does.
+    const sep = '<span class="sr">, </span>';
+    return `<div class="vtw">${dsCloseHtml(c, ideas.cards.length, esc)}<button type="button" class="vtile dstile" data-dpick="${esc(c.id)}">`
+      + `<span class="vlab">${esc(c.name)}</span>${sep}<span class="vsub">${esc([placeSub(c), c.kind_word].filter(Boolean).join(' · '))}</span>`
+      + `${sep}<span class="vtot num vtq">${esc(c.flights)}</span>${sep}<span class="vline">${esc(c.door)}</span><span class="sr">, ${esc(IDEAS_COPY.plan.replace(' →', ''))}</span></button></div>`;
   }).join('');
   return dsHeadHtml(ideas, esc, false) + `<div class="vstrip"><div class="vtiles" role="group" aria-label="${esc(IDEAS_COPY.group)}">${tiles}</div></div>`;
 }
@@ -160,6 +161,6 @@ export function ideasBoardHtml(ideas, esc) {
   const n = m.cols.length;
   const heads = m.cols.map((c) => `<div class="vhw">${dsCloseHtml(c, n, esc)}<div class="vhead dshd"><span class="vlab">${esc(c.name)}</span><span class="vsub">${esc(placeSub(c))}</span><span class="vbasis">${esc(c.kind_word)}</span></div></div>`).join('');
   const rows = m.rows.map((r) => `<p class="vrl">${esc(r.name)}</p>${r.cells.map((x, i) => `<div class="vc${r.key === 'why' ? ' dswhy' : ''}"><span class="sr">${esc(m.cols[i].name)}: </span><span class="vm${['door', 'flights'].includes(r.key) ? ' num' : ''}">${esc(x.main)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>`).join('')}`).join('');
-  const picks = m.cols.map((c) => `<div class="vc dsgo"><button type="button" class="btn sm" data-dpick="${esc(c.id)}" aria-label="${esc(`Plan ${c.name}`)}">${esc(IDEAS_COPY.plan)}</button></div>`).join('');
+  const picks = m.cols.map((c) => `<div class="vc dsgo"><button type="button" class="btn sm" data-dpick="${esc(c.id)}">${esc(IDEAS_COPY.plan.replace(' →', ''))}<span aria-hidden="true"> →</span><span class="sr">: ${esc(c.name)}</span></button></div>`).join('');
   return dsHeadHtml(ideas, esc, true) + `<div class="vgrid vc${n}">${heads}${rows}<p class="vrl" aria-hidden="true"></p>${picks}</div>`;
 }

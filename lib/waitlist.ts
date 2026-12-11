@@ -106,7 +106,7 @@ export const WAITLIST_COPY = {
 };
 
 /** POST /api/waitlist, without Next: the status and body to send. */
-export async function handleWaitlist(body: any, ip: string, store: Counters, list: WaitlistStore, now = Date.now()): Promise<{ status: number; body: any }> {
+export async function handleWaitlist(body: any, ip: string, store: Counters, list: WaitlistStore, now = Date.now()): Promise<{ status: number; body: any; counted?: boolean }> {
   const { ipKey, dayKey } = limitKeys(ip, now);
   const [a, b] = await Promise.all([store.getCounter(ipKey), store.getCounter(dayKey)]);
   if (a >= WAITLIST_LIMITS.perIpWindow) return { status: 429, body: { message: WAITLIST_COPY.busy } };
@@ -121,5 +121,5 @@ export async function handleWaitlist(body: any, ip: string, store: Counters, lis
   } catch {
     return { status: 502, body: { message: WAITLIST_COPY.failed } };
   }
-  return { status: 200, body: { ok: true, message: WAITLIST_COPY.done } };
+  return { status: 200, body: { ok: true, message: WAITLIST_COPY.done }, counted: true }; // counted: a kept request (lib/funnel.ts)
 }

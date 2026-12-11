@@ -18,6 +18,7 @@ import { authConfig, knownUser, GOOGLE_USER_RE } from './auth.ts';
 import { dayKey } from './cost.ts';
 import { readSettings } from './settings.ts';
 import type { Store } from './store/types.ts';
+import { funnelHit } from './funnel.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -90,9 +91,26 @@ export async function capTake(store: Store, user: string | null | undefined, kin
   const limit = capLimit(role, kind, env);
   const key = capKey(role, kind, user!, now);
   const r = await store.incrementIfBelow(key, 1, limit);
-  if (r.ok) return { ok: true, key, role };
+  if (r.ok) {
+    if (role === 'member' && r.value === 1) await noteActive(store, user!, kind, now);
+    return { ok: true, key, role };
+  }
   console.log(`[user-cap] ${role} ${kind} ${limit}/day reached`); // no username in the log line
   return { ok: false, key: null, role, message: role === 'guest' ? GUEST_TEXT[kind] : memberText(kind, limit) };
+}
+
+const KINDS: CapKind[] = ['ask', 'searches', 'versions', 'discover', 'cabin'];
+
+/**
+ * Roadmap 12: a member's first counted action of the UTC day adds one to `funnel_active_<day>` (lib/funnel.ts), the
+ * "active members" count behind cost per active member. It reads only this person's own cap counters, which exist
+ * already; the count it writes carries no name. Never throws.
+ */
+async function noteActive(store: Store, user: string, kind: CapKind, now: number): Promise<void> {
+  try {
+    const others = await Promise.all(KINDS.filter((k) => k !== kind).map((k) => store.getCounter(capKey('member', k, user, now))));
+    if (others.every((n) => !n)) await funnelHit(store, 'active', now);
+  } catch { /* uncounted */ }
 }
 
 /** Give a count back (the action it was for didn't happen). */

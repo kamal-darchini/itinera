@@ -3,6 +3,7 @@
 import { serverDeps } from '../../../lib/server.ts';
 import { clientIp } from '../../../lib/auth.ts';
 import { handleWaitlist, waitlistFor } from '../../../lib/waitlist.ts';
+import { funnelHit } from '../../../lib/funnel.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,5 +16,6 @@ export async function POST(req: Request) {
   try { body = JSON.parse(text); } catch { return Response.json({ message: 'Send JSON.' }, { status: 400, headers }); }
   const { store } = await serverDeps();
   const r = await handleWaitlist(body, clientIp(req.headers.get('x-forwarded-for')), store, waitlistFor(store));
+  if (r.counted) await funnelHit(store, 'invite'); // roadmap 12: a kept request only (not the honeypot), no data
   return Response.json(r.body, { status: r.status, headers });
 }

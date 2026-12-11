@@ -79,7 +79,8 @@ import { applyProfile, profileOverrides, profileQuestions, learnProposal, ranked
 import { profilePageHtml, readEditor, profileDialogHtml, rememberHtml, PROFILE_COPY } from './profile-page.js';
 import { askPopupHtml } from './ask-popup.js';
 // Roadmap #6 (#127): every limit and failure in one voice and one layout (docs/design/limit-states.md).
-import { limitStateHtml, limitSay, limitState, blockedKind, localResets } from '../curation/limits.js';
+import { limitStateHtml, limitSay, limitState, blockedKind, localResets, providerDownState } from '../curation/limits.js';
+import { watchBookClicks } from './funnel.js';
 import { cleanIdeas, mergeIdeas, homeIdeas, ideasEntry, ideasView, ideasStripHtml, ideasBoardHtml, ideasClosedHtml, closeIdea, pickText, IDEAS_COPY } from './discover.js';
 
 // Set by startApp(): { config, places, airports } and the backend.
@@ -6213,6 +6214,12 @@ function opSampleHtml() {
   return `<p class="opsample" id="opSample">${esc(OP_COPY.sampleLead)} <a class="ul" href="#/trip/${esc(d.trip.id)}">${esc(OP_COPY.sampleTrip)}</a>${ideas} <span class="opsamplec">${esc(d.trip.checked)}</span></p>`;
 }
 
+/** Roadmap 10: one calm line on Home when a flight or hotel source is failing as the page loads (app/page.tsx). */
+function opProviderDownHtml() {
+  const st = providerDownState(DATA && DATA.status && DATA.status.down);
+  return st ? limitStateHtml(st, { role: 'status', cls: 'lstate-home' }) : '';
+}
+
 /** The one page's shell inside #app, drawn once and kept across every state (AC-N2). */
 function opShell() {
   const root = document.getElementById('app');
@@ -6220,7 +6227,7 @@ function opShell() {
   root.innerHTML = `<div class="op" id="op" data-state="empty">
     <section class="ophero" id="opHero" data-sec="hero">
       <h1 tabindex="-1">${esc(OP_COPY.headline)} <span>${esc(OP_COPY.headlineSub)}</span></h1>
-      <p class="lede">${esc(OP_COPY.lede)}</p>${opSampleHtml()}
+      <p class="lede">${esc(OP_COPY.lede)}</p>${opSampleHtml()}${opProviderDownHtml()}
       <p class="ophomenote" id="opHomeNote" hidden></p>
       <div class="opheroslot" id="opHeroSlot"></div>
     </section>
@@ -10948,6 +10955,7 @@ export function startApp(env) {
   S.sample = BACKEND.sample;
   ONE = env.onePage === true;
   initTheme();
+  if (BACKEND.funnel && typeof document !== 'undefined') watchBookClicks(document, { send: (b) => BACKEND.funnel(b) }); // roadmap 12: a count, no ID
   if (ONE) { startOnePage(); return; }
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', updateSwipeHint);

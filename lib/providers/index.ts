@@ -17,6 +17,7 @@ import type { MonthFareSource } from './travelpayouts.ts';
 import { ignavFlights, ignavLiveCheck, ignavRecheck, ignavBookingPick } from './ignav.ts';
 import { ignavFareChecker, type FareChecker } from '../fare-check.ts';
 import { liteapiStays } from './liteapi.ts';
+import { watchSource } from '../provider-health.ts';
 
 export type Sources = {
   flights: FlightSource;
@@ -45,13 +46,14 @@ export function chooseSources(s: Settings, env: Record<string, string | undefine
   if (!flightKey) return sample(`No key for the flight source (${s.flightSearchSource}).`);
   if (!s.keys.liteapi) return sample('No LiteAPI key, so no real hotel prices.');
 
-  const flights = s.flightSearchSource === 'ignav' ? ignavFlights(s.keys.ignav!) : travelpayoutsFlights(s.keys.travelpayouts!);
+  // Roadmap 10: the two main sources record each answer, so Home can say when one is failing now (lib/provider-health.ts).
+  const flights = watchSource(s.flightSearchSource === 'ignav' ? ignavFlights(s.keys.ignav!) : travelpayoutsFlights(s.keys.travelpayouts!));
   const liveCheck = s.flightSearchSource === 'travelpayouts' && s.keys.ignav ? ignavLiveCheck(s.keys.ignav) : null;
   // Loop 7: a 2-city trip searches one-way legs; Ignav does them even when Travelpayouts is the round-trip source.
   if (!flights.searchOneWay && s.keys.ignav) flights.searchOneWay = ignavFlights(s.keys.ignav).searchOneWay;
   return {
     flights,
-    stays: liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays),
+    stays: watchSource(liteapiStays(s.keys.liteapi, env.ITINERA_LITEAPI_BOOKING_URL || null, s.allowUnlinkedStays)),
     liveCheck,
     upgrade: s.keys.ignav ? (flights.name === 'Ignav' ? flights : ignavFlights(s.keys.ignav)) : null,
     fallbackFlights: s.flightSearchSource === 'ignav' && s.keys.travelpayouts ? travelpayoutsFlights(s.keys.travelpayouts) : null,

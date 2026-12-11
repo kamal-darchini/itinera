@@ -73,6 +73,26 @@ export const LIMIT_COPY = {
   signin: { title: 'Your sign-in has ended.', still: 'Your trip and chat are kept on this device; you come back to this page after you sign in.', resets: '', action: LS_ACT.signin },
 };
 
+/**
+ * Roadmap 10: a source failing right now (lib/provider-health.ts providersDown), said once on Home before the
+ * traveler searches, in the same layout. parts: ['flights'] | ['hotels'] | both. null when nothing is down.
+ */
+export function providerDownState(parts) {
+  const p = new Set(Array.isArray(parts) ? parts : []);
+  const f = p.has('flights');
+  const h = p.has('hotels');
+  if (!f && !h) return null;
+  const what = f && h ? 'Flight and hotel prices' : f ? 'Flight prices' : 'Hotel prices';
+  return {
+    kind: 'provider_down',
+    title: `${what} aren't coming through right now.`,
+    detail: '',
+    still: 'You can still describe your trip and search. A search now may come back incomplete; if it does, search again in a few minutes.',
+    resets: '',
+    action: null,
+  };
+}
+
 /** "Searches reset today at 4:00 PM." ('' for a state without a clock). */
 export function resetLine(noun, now = Date.now(), timeZone) {
   if (!noun) return '';

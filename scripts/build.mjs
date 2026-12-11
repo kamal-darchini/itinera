@@ -76,6 +76,7 @@ const MODULES = [
   'src/ui/profile-page.js',
   'src/ui/ask-popup.js',
   'src/ui/chat.js',
+  'src/ui/funnel.js',
   'src/ui/app.js',
 ];
 

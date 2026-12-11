@@ -30,7 +30,8 @@ export default function PrivacyPage() {
         <li><strong>Daily counts</strong> of your searches and messages, to apply the beta&apos;s daily limits.</li>
         <li><strong>Sign-in and invite-request protection:</strong> a count of failed sign-ins and of invite requests, kept against a scrambled form of the network address they came from.</li>
       </ul>
-      <p>Opening a sample trip without an account keeps nothing on our side: the sample comes with the page, and the chat on it is off.</p>
+      <p>Opening a sample trip without an account keeps nothing about you on our side: the sample comes with the page, and the chat on it is off.</p>
+      <p><strong>Anonymous step counts.</strong> To see whether {OPERATOR} works for people, we count how many times a day each step happens: the front page shown, a sample opened, an invite asked for, a sign-in, a search, plans shown, a booking link opened, and how many members used {OPERATOR} that day. Each is only a number per day. No cookie, ID, network address, name or trip is attached, so a count can&apos;t be traced to you.</p>
       <p>Your browser also keeps your list of recent trips and a few settings on your device (local storage). That list stays on your device.</p>
 
       <h2>Who else sees what</h2>
@@ -42,7 +43,7 @@ export default function PrivacyPage() {
         <li><strong>The sellers you choose.</strong> We don&apos;t sell travel. When you open a booking link, you go to that airline, hotel or site, which receives what the link carries (route, dates, travelers). We don&apos;t send them your account.</li>
         <li><strong>People you share a trip link with</strong> can open that trip once they are signed in to {OPERATOR}.</li>
       </ul>
-      <p>We don&apos;t sell your data, show ads, or use analytics or advertising trackers.</p>
+      <p>We don&apos;t sell your data, show ads, or use analytics or advertising trackers. The step counts above are ours, kept as plain daily numbers; no analytics company sees them.</p>
 
       <h2>Cookies</h2>
       <p>One cookie, <code>itinera_session</code>, keeps you signed in for up to 30 days. It holds no tracking ID and is not shared. On the sign-in page, Google&apos;s sign-in button runs under Google&apos;s own privacy policy.</p>

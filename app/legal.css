@@ -38,3 +38,9 @@
 .legal-confirm p{margin:0}
 .legal-error{margin-top:var(--s-3);font-size:var(--fs-meta);color:var(--terra)}
 @media (max-width:600px){.legal-main{padding:var(--s-7) var(--s-4)}.legal-top,.legal-foot{padding-left:var(--s-4);padding-right:var(--s-4)}}
+/* Roadmap 12: /stats, a plain table of counts (owners only). Wide, so it scrolls sideways inside the column. */
+.legal-tablewrap{overflow-x:auto;margin:var(--s-5) 0}
+.legal-table{border-collapse:collapse;font-size:var(--fs-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
+.legal-table th,.legal-table td{padding:var(--s-1) var(--s-3);text-align:right;border-bottom:1px solid var(--mist)}
+.legal-table th:first-child{text-align:left}
+.legal-table thead th{font-weight:500;color:var(--ash)}

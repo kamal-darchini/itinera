@@ -1899,6 +1899,8 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .signin-form .signin-alt{margin-top:0}
 .foot .signout{display:inline}
 .foot .signout button{font-size:var(--fs-micro);color:var(--ash);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;min-height:24px}
+.foot .footattr{display:block;margin-top:var(--s-1)} /* roadmap 10: who the prices and the map come from */
+.ophero .lstate-home{margin:var(--s-4) 0 0} /* roadmap 10: a source failing now, said on Home */
 .foot .signout button:hover{color:var(--ink);text-decoration-color:var(--ink)}
 /* ---- Ask Itinera (docs/specs/ask-itinera.md): the chat panel, src/ui/chat.js ------------------
    Desktop ≥ 1100 px: a non-modal panel docked right, card surface, a hairline left edge, no

@@ -13,6 +13,10 @@ import { isGuest } from '../lib/guest.ts';
 import { sampleHome } from '../lib/samples.ts';
 import { isVisitor } from '../lib/auth.ts';
 import Landing from './landing';
+import Attribution from './attribution';
+import { getStore } from '../lib/store/index.ts';
+import { funnelHit } from '../lib/funnel.ts';
+import { providersDown } from '../lib/provider-health.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,13 +24,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   // Roadmap 8 (#127): a signed-out visitor gets the front door (no store, no provider, no AI); signed in, the app as before.
   const sp = await searchParams;
   const cookie = (await headers()).get('cookie');
-  if (isVisitor(cookie, sp.visitor === '1' ? '?visitor=1' : '')) return <Landing limits={readSettings().limits.perUser} />;
+  if (isVisitor(cookie, sp.visitor === '1' ? '?visitor=1' : '')) {
+    // Roadmap 12: one anonymous count of the step (lib/funnel.ts); nothing about the visitor is kept.
+    await funnelHit(await getStore(readSettings()).catch(() => null), 'landing');
+    return <Landing limits={readSettings().limits.perUser} />;
+  }
   await serverDeps(); // loads the learned cities, so a saved trip to one of them reopens
   const sources = chooseSources(readSettings());
   const onePage = process.env.ITINERA_ONE_PAGE === 'true';
   // DEMO-1 (#111): a guest gets the sample trips on Home and a page without the test-time lines.
   const guest = isGuest(chatUser(cookie));
-  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}) };
+  // Roadmap 10: a flight or hotel source failing right now is said once on Home, before the traveler searches.
+  const down = sources.sample ? [] : providersDown([sources.flights.name, sources.stays.name]);
+  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}), ...(down.length ? { status: { down: down.map((n) => (n === sources.stays.name ? 'hotels' : 'flights')) } } : {}) };
   return (
     <div className="page">
       {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). Backlog 3:
@@ -47,12 +57,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <main id="app" tabIndex={-1} />
       {onePage ? (
         <footer className="foot opfoot">
-          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
+          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.{sources.sample ? null : <Attribution />}</span>
           <nav className="footnav" aria-label="Site"><a href="#/trips">Your trips</a><a href="#/how">How we pick</a><a href="#/about">About</a>{guest ? null : <a href="#/profile">Your preferences</a>}{guest ? null : <a href="/data">Your data</a>}<a href="/privacy">Privacy</a><a href="/terms">Terms</a>{sources.sample ? <span>Sample data</span> : null}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></nav>
         </footer>
       ) : (
         <footer className="foot">
-          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
+          <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.{sources.sample ? null : <Attribution />}</span>
           <span>{guest ? null : <><a href="/data">Your data</a> · </>}<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · {sources.sample ? 'Sample data · ' : ''}<form className="signout" method="post" action="/api/logout" data-confirm="Sign out of Itinera"><button type="submit">Sign out</button></form></span>
         </footer>
       )}

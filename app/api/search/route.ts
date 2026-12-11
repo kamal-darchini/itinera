@@ -15,6 +15,7 @@ import { searchStream } from '../../../lib/search-stream.ts';
 import { cleanVersionAsk } from '../../../lib/versions.ts';
 import { chatUser } from '../../../lib/chat-thread.ts';
 import { tripOf } from '../../../src/trip/model.js';
+import { funnelHit, searchFunnelSteps } from '../../../lib/funnel.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,8 +43,11 @@ export async function POST(req: Request) {
 
   // North-star #6: a ping every 10 s while the run works, and the run id as soon as the run
   // exists, so the page can resume by id if the stream drops (lib/search-stream.ts).
+  // Roadmap 12: the funnel's search and plan steps, counted from the events only (lib/funnel.ts; no trip, no person).
+  const counts = { newTrip: !version && body?.fresh !== true, search: false, plan: false };
   const stream = searchStream(async (send) => {
-    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => send({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}), ...(version ? { version, lazy: true } : {}), user }, deps, (e) => send(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
+    const tell = (e: any) => { for (const step of searchFunnelSteps(e, counts)) void funnelHit(deps.store, step); send(e); };
+    await runSearch(brief, { relaxations, intakeId: body?.intake_id, onRun: (id: string) => tell({ type: 'run', run_id: id }), ...(body?.layout === 'ai' ? { layout: 'ai' as const } : {}), ...(body?.fresh === true ? { fresh: true, compareTo: cleanRunId(body?.compare_to), pick: cleanPick(body?.pick) } : {}), ...(version ? { version, lazy: true } : {}), user }, deps, (e) => tell(e.type === 'result' ? { ...e, now: Date.now(), rating_open: deps.settings.ratingOpen } : e));
   });
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' } });
 }

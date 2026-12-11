@@ -4,6 +4,8 @@
 import { serverDeps } from '../../../lib/server.ts';
 import { handleLogin, clientIp } from '../../../lib/auth.ts';
 
+import { funnelHit } from '../../../lib/funnel.ts';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +15,9 @@ export async function POST(req: Request) {
   const { store } = await serverDeps();
   const r = await handleLogin(body, clientIp(req.headers.get('x-forwarded-for')), store);
   const headers: Record<string, string> = { 'cache-control': 'no-store' };
-  if (r.cookie) headers['set-cookie'] = r.cookie;
+  if (r.cookie) {
+    headers['set-cookie'] = r.cookie;
+    await funnelHit(store, 'signin'); // roadmap 12: the step only, never who
+  }
   return Response.json(r.body, { status: r.status, headers });
 }

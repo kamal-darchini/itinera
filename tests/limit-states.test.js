@@ -180,3 +180,20 @@ test('one page · a search that ran too long: Search again runs the same trip on
     assert.match(document.querySelector('#sec-status .lstate').textContent, /Searches are paused for now\./);
   } finally { dom.restore(); }
 });
+
+// Roadmap 10: a source failing as the page loads (app/page.tsx sends data.status.down) is one calm line on Home.
+test('one page · Home says once, before any search, that hotel prices are failing now; nothing when all is well', () => {
+  for (const [status, want] of [[{ down: ['hotels'] }, "Hotel prices aren't coming through right now."], [undefined, null]]) {
+    const dom = installFakeDom(PAGE);
+    try {
+      localStorage.setItem('itinera.theme', 'classic');
+      onePageTestStart({ data: { ...DATA, ...(status ? { status } : {}) }, backend: localBackend(DATA, {}), onePage: true }, '#/');
+      const line = document.querySelector('#opHero .lstate');
+      if (!want) { assert.equal(line, null); continue; }
+      assert.ok(line, 'the line is on Home');
+      assert.equal(line.getAttribute('data-limit'), 'provider_down');
+      assert.equal(line.getAttribute('role'), 'status');
+      assert.ok(line.textContent.includes(want));
+    } finally { dom.restore(); }
+  }
+});

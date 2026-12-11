@@ -5,11 +5,16 @@ import { DATA } from '../../lib/server.ts';
 import { sampleHome, sampleLearned } from '../../lib/samples.ts';
 import { visitorSamples } from '../../lib/visitor.ts';
 import VisitorApp from './visitor-app';
+import Attribution from '../attribution';
+import { readSettings } from '../../lib/settings.ts';
+import { getStore } from '../../lib/store/index.ts';
+import { funnelHit } from '../../lib/funnel.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Sample trip · Itinera' };
 
 export default async function SamplePage() {
+  await funnelHit(await getStore(readSettings()).catch(() => null), 'sample'); // roadmap 12: a count, no visitor data
   sampleLearned(DATA); // the places the samples use (in memory only)
   const samples = await visitorSamples(DATA.places);
   const home = sampleHome();
@@ -24,7 +29,7 @@ export default async function SamplePage() {
       </header>
       <main id="app" tabIndex={-1} />
       <footer className="foot opfoot">
-        <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.</span>
+        <span>Prices and availability aren&apos;t guaranteed. Confirm the final price with each provider.<Attribution /></span>
         <nav className="footnav" aria-label="Site"><a href="#/how">How we pick</a><a href="#/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
       </footer>
       <div className="srlive" id="announce" aria-live="polite" />

@@ -158,6 +158,14 @@ export function remoteBackend({ sample, data, timing = null }) {
   return {
     sample,
 
+    /** Roadmap 12 (src/ui/funnel.js): one anonymous funnel step, { step } only, as a beacon. Never throws. */
+    funnel(body) {
+      try {
+        if (navigator.sendBeacon && navigator.sendBeacon('/api/funnel', new Blob([body], { type: 'application/json' }))) return;
+        fetch('/api/funnel', { method: 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true }).catch(() => {});
+      } catch { /* uncounted */ }
+    },
+
     async read(text, today) {
       const res = await postJson('/api/trips', { text, today });
       const body = await res.json(); // { brief, source, note, learned? }

@@ -6,6 +6,8 @@ import { clientIp } from '../../../../lib/auth.ts';
 import { handleGoogleLogin, verifyGoogleIdToken } from '../../../../lib/google-signin.ts';
 import { invitesFor } from '../../../../lib/invites.ts';
 
+import { funnelHit } from '../../../../lib/funnel.ts';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +17,9 @@ export async function POST(req: Request) {
   const { store, fetch: get } = await serverDeps();
   const r = await handleGoogleLogin(body, clientIp(req.headers.get('x-forwarded-for')), store, invitesFor(store), (t, id) => verifyGoogleIdToken(t, id, get as any));
   const headers: Record<string, string> = { 'cache-control': 'no-store' };
-  if (r.cookie) headers['set-cookie'] = r.cookie;
+  if (r.cookie) {
+    headers['set-cookie'] = r.cookie;
+    await funnelHit(store, 'signin'); // roadmap 12: the step only, never who
+  }
   return Response.json(r.body, { status: r.status, headers });
 }

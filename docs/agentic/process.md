@@ -56,32 +56,34 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 - **Loop:** `lib/ask/loop.ts`. Trigger: a traveler's message. Input: the message + a JSON snapshot of the page (`lib/ask/snapshot.ts`; the model never sees the page itself). Up to a few tool rounds, then one reply; guards check it before the traveler sees it.
 - **Tools:** 20, defined in `lib/ask/schema.ts`. 10 always on; 10 more with one-page mode (production runs it).
 
-| Group | Tool | Does | Cost |
+Grouped by **what they change** (impact), from no risk to paid:
+
+| Level | Tool | Does | Control |
 |---|---|---|---|
-| **Read** | get_flight | one flight in full (legs, layovers, bags, fare) | free |
+| **Read** (nothing changes) | get_flight | one flight in full (legs, layovers, bags, fare) | free |
 | | get_hotel | one hotel in full (area, reviews, check-in, beds) | free |
 | | explain_plan | why a plan was picked, checks passed or missed | free |
 | | compare | 2–3 flights or hotels side by side | free |
 | | city_guide | short AI guide to a city of this trip | one small call |
-| **View** (free; data unchanged) | show ¹ · arrange ¹ | reorder, fold or feature cards and groups | free |
-| | go_to ¹ | move the page (start, results, plan…) | free |
-| **Page actions** (free, undoable; like the traveler clicking) | filter_current_results | narrow or re-sort what we found | free |
-| | choose_option | swap the chosen plan, flight or hotel | free |
+| | discover ¹ | 3 place ideas when they name none (code checks each) | small calls, no search |
+| **1. Layout** (how the page looks; same data, same choices) | show ¹ · arrange ¹ | reorder, fold or feature cards and groups | free |
+| | go_to ¹ | move to another page (start, results, plan…) | free |
+| **2. Selection** (what's chosen or filtered) | filter_current_results | narrow or re-sort what we found | free, undoable |
+| | choose_option | swap the chosen plan, flight or hotel | free, undoable |
 | | undo_last_change | undo the chat's last change | free |
-| | act ¹ | any other control, as a click would; paid ones become a proposal | free / yes |
-| | share_link ¹ | link, calendar file or print | free |
-| **Change** (traveler's yes) | propose_brief_change | propose a new trip (dates, people, cabin, cities, wishes) | proposes only |
-| | run_search | run the proposed search, only after their yes | **paid** |
-| | plan_trip ¹ | start planning from the conversation | **paid** after questions |
-| | versions ¹ | versions of the trip: other dates or places to compare | **paid** after yes |
-| | cabin_fares ¹ | flights in another cabin | free if priced, else **paid** after yes |
-| **Advice** | discover ¹ | 3 place ideas when they name none (code checks each) | small calls, no search |
-| **Memory** | profile ¹ | remember or forget facts about the traveler, after asking | free |
+| | act ¹ | any other control, as a click would; paid ones become a proposal | free, or a yes |
+| | profile ¹ | remember or forget facts about the traveler | asks first |
+| **3. Trip** (a new search) | propose_brief_change | propose a new trip (dates, people, cabin, cities, wishes) | proposes only |
+| | run_search | run the proposed search | **paid**, traveler's yes |
+| | plan_trip ¹ | start planning from the conversation | **paid**, after the trip questions |
+| | versions ¹ | other dates or places to compare | **paid**, traveler's yes |
+| | cabin_fares ¹ | flights in another cabin | free if priced, else **paid** after a yes |
+| **4. Outside the page** | share_link ¹ | link, calendar file or print | free, traveler asked |
+| **Never** | booking, prices, caps | out of the agent's reach | code and providers only |
 
 ¹ one-page mode only. **Note:** the 32 eval cases run with one-page mode off, so they cover only the first 10 tools (eval day 3 fixes this).
 
-- **The AI operates the page; it doesn't design it.** The page's structure comes from a separate single call, the layout (`lib/layout.ts`, #59).
-- **Out of the agent's reach:** booking (goes to the provider, "View on"), prices and availability (code and providers only), caps.
+- **The AI operates the page; it doesn't design it.** Every level changes the page; the higher the level, the more control. The page's structure comes from a separate single call, the layout (`lib/layout.ts`, #59).
 - **Wire format:** the model fills flat fields; code turns them into the app's trip brief.
 
 ### 4. Design the agent platform ◐

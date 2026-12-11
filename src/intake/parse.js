@@ -855,6 +855,7 @@ export function finishBrief(brief, places) {
     value: checked ? 'Carry-on + checked bag each' : 'Carry-on each',
     mark: brief.toggles.checked_bags.on ? brief.toggles.checked_bags.mark : 'default',
   };
+  keepStopAirports(brief);
   brief.questions = briefQuestions(brief, places);
   brief.unsupported = unsupportedReason(brief);
   if (!brief.anchor.value && brief.destination.value) {
@@ -862,6 +863,23 @@ export function finishBrief(brief, places) {
     brief.anchor = { value: d.anchor || d.name, mark: 'default', said: null };
   }
   return brief;
+}
+
+/**
+ * Roadmap 11 (NOAIR per stop, more than one stop): the airports already chosen for the other stops of a 2+ stop trip,
+ * one per stop, each still a stop of the trip and not the stop the current question (brief.gateway) is about.
+ * They are the traveler's answers: the search flies each stop in and out there; hotels stay in the place.
+ */
+function keepStopAirports(brief) {
+  const stops = Array.isArray(brief.cities) && brief.cities.length > 1 ? brief.cities.map((c) => c.value) : [];
+  const cur = brief.gateway && brief.gateway.for;
+  const seen = new Set();
+  const kept = (Array.isArray(brief.stop_airports) ? brief.stop_airports : []).filter((g) => {
+    const ok = g && typeof g === 'object' && typeof g.for === 'string' && stops.includes(g.for) && g.for !== cur && !seen.has(g.for) && typeof g.airport === 'string';
+    if (ok) seen.add(g.for);
+    return ok;
+  });
+  if (kept.length) brief.stop_airports = kept; else delete brief.stop_airports;
 }
 
 /** At most 3 questions, in the order where, when, who (design §4.2). */
@@ -1212,7 +1230,10 @@ export function setBriefField(brief, field, value, places) {
   } else if (field === 'flight_airport') {
     // NOAIR-1: the airport the flights go to for a place with none of its own (checked again); hotels stay in the place.
     const g = airportChoice(b, places, value);
-    if (g) { b.gateway = g; delete b.airport_other; delete b.airport_nf_other; }
+    if (g) {
+      b.gateway = g; delete b.airport_other; delete b.airport_nf_other;
+      if (g.for && Array.isArray(b.stop_airports)) b.stop_airports = b.stop_airports.filter((x) => x.for !== g.for); // the stop's newest answer
+    }
   } else if (field === 'no_flights') {
     // NOAIR-2: the airports a search found no usable flight to (from the result); the question then asks about the others.
     const codes = (Array.isArray(value) ? value : []).filter((c) => typeof c === 'string' && /^[A-Z]{3}$/.test(c));
@@ -1229,8 +1250,17 @@ export function setBriefField(brief, field, value, places) {
     if (ok.length) b.airport_options = ok; else delete b.airport_options;
   } else if (field === 'airport_for') {
     // NOAIR per stop (trip model P5): the stop with no usable flight (the server's no_flights.for); another stop starts over.
+    // Roadmap 11: the stops settled before keep their airport (stop_airports), and this stop gets its own question.
     const ok = typeof value === 'string' && Array.isArray(b.cities) && b.cities.some((c) => c.value === value);
-    if (ok && b.airport_for !== value) { delete b.no_flights; delete b.airport_options; delete b.airport_offer; delete b.airport_nf_other; }
+    if (ok && b.airport_for !== value) {
+      delete b.no_flights; delete b.airport_options; delete b.airport_offer; delete b.airport_nf_other;
+      const kept = (Array.isArray(b.stop_airports) ? b.stop_airports : []).filter((x) => x && x.for !== value && !(b.gateway && x.for === b.gateway.for));
+      if (b.gateway && b.gateway.for && b.gateway.for !== value) kept.push(b.gateway);
+      const mine = (Array.isArray(b.stop_airports) ? b.stop_airports : []).find((x) => x && x.for === value);
+      if (mine) b.gateway = mine; else if (b.gateway && b.gateway.for && b.gateway.for !== value) delete b.gateway;
+      if (kept.length) b.stop_airports = kept; else delete b.stop_airports;
+      b.ai_answered = (b.ai_answered || []).filter((x) => !String(x).startsWith('airport_nf'));
+    }
     if (ok) b.airport_for = value; else delete b.airport_for;
   } else if (field === 'airport_nf_other') {
     // NOAIR-2: "Another airport": the second step names the AI's others (or the traveler types one).

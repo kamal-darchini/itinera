@@ -185,6 +185,38 @@ test('2-city steps: one part works at a time, the same one the chat names (live:
   assert.equal(lines.find((l) => l.key === 'stays').text, 'Checking hotels in Lisbon, near Chiado…');
 });
 
+test('Roadmap 11: hotels-only, own-place and flights-only trips get the same chat lines, in trip order', () => {
+  const two = (extra, mode = 'flight') => {
+    let b = parseTrip('From Seattle, 4 nights in Lisbon then 3 in Porto, Mar 3 to Mar 10 2027, 2 adults.', places, TODAY, { multiCity: true });
+    b = setBriefField(setBriefField(b, 'city_nights', [4, 3], places), 'between', mode, places);
+    return { ...b, ...extra };
+  };
+  const w = { legs: { out: { from: 'Seattle', to: 'Lisbon' }, between: { from: 'Lisbon', to: 'Porto' }, home: { from: 'Porto', to: 'Seattle' } }, cities: { lisbon: { name: 'Lisbon', anchor: 'Lisbon' }, porto: { name: 'Porto', anchor: 'Ribeira' } } };
+  const lines = (b, p) => searchChatLines(multiSearchRows(b, places, multiCityDates(b), p, null), w);
+  // Hotels only (no flight there or back, by land between): no flight searched, the hotels still speak.
+  const stay = two({ trip_start: 'none', trip_end: 'none' }, 'ground');
+  assert.deepEqual(multiSearchRows(stay, places, multiCityDates(stay), {}, null).filter((r) => r.state !== 'skip').map((r) => r.key).filter((k) => k.startsWith('leg:')), []);
+  assert.deepEqual(lines(stay, { stays: { status: 'running' }, 'city:lisbon': { status: 'running' }, 'city:porto': { status: 'running' } }), [{ key: 'stays', live: true, text: 'Checking hotels in Lisbon and Porto…' }]);
+  assert.deepEqual(lines(stay, { 'city:lisbon': { status: 'done', looked: 8, passed: 6 }, 'city:porto': { status: 'done', looked: 7, passed: 5 } }), [{ key: 'stays', live: false, text: 'Found 15 places to stay in Lisbon and Porto; 11 fit.' }]);
+  // One stop, hotel only: the chain lines too (not the 1-city ones, which have no rows to read here).
+  const one = { ...parseTrip('Lisbon, Mar 3 to Mar 10 2027, 2 adults.', places, TODAY, { multiCity: true }), trip_start: 'none', trip_end: 'none' };
+  const r1 = multiSearchRows(one, places, multiCityDates(one), { 'city:lisbon': { status: 'running' } }, null);
+  assert.deepEqual(searchChatLines(r1, { cities: { lisbon: { name: 'Lisbon', anchor: 'Lisbon' } } }), [{ key: 'stays', live: true, text: 'Checking hotels in Lisbon…' }]);
+  // Their own place in Porto: no hotel line for it, and it never holds back the finished line for Lisbon.
+  const own = two({ own_stays: ['porto'] });
+  const legs = { 'leg:out': { status: 'done', looked: 9, passed: 4 }, 'leg:between': { status: 'done', looked: 4, passed: 2 }, 'leg:home': { status: 'done', looked: 9, passed: 5 } };
+  assert.deepEqual(lines(own, { ...legs, 'city:lisbon': { status: 'done', looked: 8, passed: 6 } }), [
+    { key: 'flights', live: false, text: 'Found 22 flights across 3 legs; 11 fit your trip.' },
+    { key: 'stays', live: false, text: 'Found 8 places to stay in Lisbon; 6 fit.' },
+  ]);
+  // Flights only (both places their own): only the flight line.
+  const fly = two({ own_stays: ['lisbon', 'porto'] });
+  assert.deepEqual(lines(fly, { 'leg:out': { status: 'running' } }), [{ key: 'flights', live: true, text: 'Looking at flights from Seattle to Lisbon…' }]);
+  // Three stops checked: named in trip order.
+  const rows3 = ['city:lisbon', 'city:porto', 'city:madrid'].map((key) => ({ key, state: 'now', looked: '', passed: '' }));
+  assert.equal(searchChatLines(rows3, { cities: { ...w.cities, madrid: { name: 'Madrid' } } })[0].text, 'Checking hotels in Lisbon, Porto and Madrid…');
+});
+
 // ---- The chat while a search runs: the page --------------------------------------------------------
 
 test('Stubbed stream events → one progress turn, one line per stage, updated in place; a question mid-search is answered; nothing after the run ends', async () => {

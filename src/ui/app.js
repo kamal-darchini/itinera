@@ -6907,7 +6907,7 @@ function opFindPlansNow() {
 
 /** The trip's search key: the first search starts once per brief. */
 function opBriefKey(b) {
-  return b ? JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget, b.gateway ? b.gateway.airport : null]) : ''; // NOAIR-2: another airport is another search
+  return b ? JSON.stringify([b.origin, b.destination, b.cities, b.dates, b.travelers, b.cabin, b.toggles, b.prefs, b.budget, b.gateway ? b.gateway.airport : null, (b.stop_airports || []).map((g) => g.airport)]) : ''; // NOAIR-2: another airport is another search (Roadmap 11: any stop's)
 }
 
 /** The traveler's answer, when Ask can't take it (the local prototype, Ask paused): read the trip again with it. */

@@ -182,7 +182,9 @@ export function toTrip(brief, places = null) {
   if (two) {
     const hops = Array.isArray(b.between) ? b.between : [];
     // NOAIR per stop (P5): the gateway belongs to the stop it is for (its flights in and out go there; hotels stay put).
-    const gate = isObj(b.gateway) && b.gateway.for ? b.gateway : null;
+    // Roadmap 11: more than one stop can have its own (b.stop_airports holds the stops settled before the current one).
+    const gates = [isObj(b.gateway) && b.gateway.for ? b.gateway : null, ...(Array.isArray(b.stop_airports) ? b.stop_airports : [])].filter((g) => isObj(g) && g.for);
+    const gateOf = (place) => gates.find((g) => g.for === place) || null;
     stops = b.cities.map((c, i) => ({
       place: fieldPlace(c), nights: c && c.nights, mark: (c && c.mark) || 'read',
       ...(c && c.anchor ? { anchor: c.anchor } : {}),
@@ -190,7 +192,7 @@ export function toTrip(brief, places = null) {
       ...(i === 0 && area ? { area } : {}),
       ...(i >= 1 && hops[i - 1] ? { arrive: arrival(FROM_LEGACY[hops[i - 1].mode] || '', hops[i - 1].mark, hops[i - 1].said) } : {}),
       ...(own.has(fieldPlace(c)) ? { stay: 'own' } : {}),
-      ...(gate && gate.for === fieldPlace(c) ? { gateway: gate } : {}),
+      ...(gateOf(fieldPlace(c)) ? { gateway: gateOf(fieldPlace(c)) } : {}),
     }));
   } else {
     const gate = isObj(b.gateway) && (b.gateway.for === undefined || b.gateway.for === dest) ? b.gateway : null;

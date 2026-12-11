@@ -2,7 +2,7 @@
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
 import { finishBrief, CABINS, defaultHotelClass, isMultiCity, airportOptions } from '../src/intake/parse.js';
-import { sanitizePrefs, gatewayOf } from '../src/curation/prefs.js';
+import { sanitizePrefs, gatewayOf, placeGateway } from '../src/curation/prefs.js';
 import { checkStyle } from '../src/curation/style.js';
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,6 +70,13 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   // RESORT-2: the gateway airport belongs to a stay region on a one-destination trip, checked again; an open stay question never reaches the search.
   const gate = gatewayOf(b, places);
   if (gate) b.gateway = gate; else delete b.gateway;
+  // Roadmap 11: the airports chosen for the other stops (one each), checked again like the gateway (types only).
+  if (b.stop_airports !== undefined) {
+    const stops = Array.isArray(b.cities) && b.cities.length > 1 ? b.cities.map((c: any) => c && c.value) : [];
+    const seen = new Set<string>(gate && gate.for ? [gate.for] : []);
+    const kept = (Array.isArray(b.stop_airports) ? b.stop_airports : []).map((g: any) => (g && typeof g.for === 'string' && stops.includes(g.for) && !seen.has(g.for) ? placeGateway(g, places, g.for) : null)).filter((g: any) => g && !seen.has(g.for) && seen.add(g.for));
+    if (kept.length) b.stop_airports = kept; else delete b.stop_airports;
+  }
   delete b.stay_ask;
   delete b.airport_other; // NOAIR-1: the trip check's own step, never the search's
   delete b.airport_nf_other; // NOAIR-2: likewise

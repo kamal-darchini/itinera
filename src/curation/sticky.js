@@ -32,8 +32,13 @@ const ST_CHOICES_MAX = 3;
 const stPasses = (o) => o && Number.isFinite(o.total) && !(o.failures || []).length;
 const stBaseCabin = (brief) => (brief && brief.cabin && brief.cabin.value) || 'economy';
 
-/** The stay window a 2-city part needs (as mix.js cityWindowFor). */
-function stCityWindow(i, flights, result) {
+/**
+ * The stay window a chain's city needs (as mix.js cityWindowFor). The plan's own stay says it best: it was
+ * priced for exactly that window, whatever the shape (stay-only, their own place on a stop, 3+ stops).
+ * Without it, the 2-city reading from the flights (each leg present).
+ */
+function stCityWindow(i, flights, result, sel) {
+  if (sel && sel.check_in_date && sel.check_out_date) return { check_in: sel.check_in_date, check_out: sel.check_out_date };
   const land = (f) => localDate(f.directions[f.directions.length - 1].arr);
   const between = flights.length === 3;
   const c = result.cities[i];
@@ -62,9 +67,10 @@ export function stickyParts(result, brief) {
   }
   const out = (result.legs || []).map((l, i) => ({ kind: 'flight', part: l.key, pool: l.flights || [], planIds: plans.map((p) => p.flights[i] && p.flights[i].id), choices: l.flight_choices || [] }));
   (result.cities || []).forEach((c, i) => {
-    const w = stCityWindow(i, base.flights, result);
+    const sel = (base.stays || [])[i];
+    if (!sel) return;
+    const w = stCityWindow(i, base.flights || [], result, sel);
     const win = (c.stays || []).filter((s) => s.check_in_date === w.check_in && (!w.check_out || s.check_out_date === w.check_out));
-    const sel = base.stays[i];
     out.push({ kind: 'hotel', part: String(i), pool: onePerHotel(win, win.find((s) => s.id === sel.id) || null) });
   });
   return out;

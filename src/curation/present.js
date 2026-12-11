@@ -1239,9 +1239,12 @@ export function searchChatLines(rows, words = {}) {
   const fit = (p) => (p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit your trip`);
   const out = [];
   const by = (k) => rows.find((r) => r.key === k) || null;
+  // Trip model P5: a chain is any shape drawn part by part (leg:/city: rows), a stay-only or flight-only one included.
+  // A part not searched (a hop by land, their own place) is no stage: it says nothing and never holds a line back.
+  const chain = rows.some((r) => /^(leg|city):/.test(String(r.key || '')));
   const legs = rows.filter((r) => String(r.key || '').startsWith('leg:') && r.state !== 'skip');
-  const cities = rows.filter((r) => String(r.key || '').startsWith('city:'));
-  if (!legs.length) {
+  const cities = rows.filter((r) => String(r.key || '').startsWith('city:') && r.state !== 'skip');
+  if (!chain) {
     // One city.
     const f = by('flights');
     const lc = by('live_check');
@@ -1262,7 +1265,7 @@ export function searchChatLines(rows, words = {}) {
     }
     return out;
   }
-  // Two cities: one line for every flight leg, one for both cities' stays. SPEED-1: the legs are searched side
+  // A chain (2+ cities, or one stop with no flight or no hotel): one line for every flight leg, one for the cities' stays. SPEED-1: the legs are searched side
   // by side and a city's hotels start once its leg is in, so both lines can be working at once; each says
   // what is working now (one leg by its route, several by their number; one city or both by name).
   const leg = (r) => (words.legs || {})[r.key.slice(4)] || {};
@@ -1278,17 +1281,18 @@ export function searchChatLines(rows, words = {}) {
     out.push({ key: 'flights', live: false, text: `Found ${n(k, 'flight', 'flights')} across ${n(legs.length, 'leg', 'legs')}${fit(sum(landed, 'passed'))}.` });
   } else if (landed.length) out.push({ key: 'flights', live: true, text: `Found ${n(sum(landed, 'looked'), 'flight', 'flights')} so far…` });
   const city = (r) => (words.cities || {})[r.key.slice(5)] || {};
+  const andList = (xs) => (xs.length < 3 ? xs.join(' and ') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   const staying = cities.filter((r) => r.state === 'now');
   const checked = cities.filter((r) => r.state === 'done' && num(r.looked) !== null);
   if (staying.length === 1) {
     const c = city(staying[0]);
     out.push({ key: 'stays', live: true, text: `Checking hotels in ${c.name}${c.anchor && c.anchor !== c.name ? `, near ${c.anchor}` : ''}…` });
   } else if (staying.length) {
-    out.push({ key: 'stays', live: true, text: `Checking hotels in ${staying.map((r) => city(r).name).join(' and ')}…` });
+    out.push({ key: 'stays', live: true, text: `Checking hotels in ${andList(staying.map((r) => city(r).name))}…` });
   } else if (checked.length && checked.length === cities.length) {
     const k = sum(checked, 'looked');
     const p = sum(checked, 'passed');
-    out.push({ key: 'stays', live: false, text: `Found ${n(k, 'place', 'places')} to stay in ${checked.map((r) => city(r).name).join(' and ')}${p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit`}.` });
+    out.push({ key: 'stays', live: false, text: `Found ${n(k, 'place', 'places')} to stay in ${andList(checked.map((r) => city(r).name))}${p === null ? '' : p === 0 ? '; none fits every check' : `; ${p} fit`}.` });
   }
   return out;
 }

@@ -10,6 +10,7 @@ import { parseTrip, setBriefField } from '../../src/intake/parse.js';
 import { toTrip, views, editTrip, validateTrip } from '../../src/trip/model.js';
 import { planBlocks } from '../../src/trip/blocks.js';
 import { multiBookPanel, multiPlanHeader, multiParts } from '../../src/trip/present.js';
+import { recordPicks } from '../../lib/sticky.ts';
 import { data, NOW, TODAY, liveSettings, budgetFor, fakeFetch, recorded } from './helpers.ts';
 
 const TEXT = 'Seattle to Lisbon and Porto, Mar 3 – 10, 2 adults, 4 nights in Lisbon and 3 in Porto, fly between';
@@ -29,10 +30,10 @@ function brief(mode: 'flight' | 'ground', extra: any = {}) {
   return validateBrief({ ...b, ...extra }, data.places, TODAY, { multiCity: true });
 }
 
-async function search(b: any, d: any = data) {
+async function search(b: any, d: any = data, rs: any[] = routes()) {
   const settings = liveSettings({ ITINERA_FLIGHT_SOURCE: 'ignav', ITINERA_MULTI_CITY: 'true', ITINERA_ALLOW_UNLINKED_STAYS: 'true' });
   const { budget, store } = budgetFor(settings);
-  const f = fakeFetch(routes());
+  const f = fakeFetch(rs);
   const events: any[] = [];
   await runSearch(b, {}, { settings, budget, store, sources: chooseSources(settings, {}), fetch: f.fn as any, data: d, now: () => NOW, newId: () => 'p5' }, (e) => events.push(e));
   const ignav = f.calls.filter((c) => c.url.includes('ignav.com')).map((c) => JSON.parse(c.init.body)).map((x) => `${x.origin}>${x.destination} ${x.departure_date}`);
@@ -88,6 +89,17 @@ test('P5 stay-only: no flight there or back, 0 flight searches; each stay from i
   assert.match(multiBookPanel(p, b, data.places, { airports: data.airports, now: NOW, config: data.config }).lead, /^You book the stay on its own site\./);
   const two = await search(brief('ground', { trip_start: 'none' }));
   assert.deepEqual([two.ignav, two.rates.sort()], [[], ['2027-03-03>2027-03-07', '2027-03-07>2027-03-10']]);
+  // Roadmap 11: the picks record is built from the plan's own stay (no flight to read the window from), so a
+  // repeat search keeps the same Recommended hotel; it used to fail ("picks record not built") and keep nothing.
+  const rec: any = recordPicks(r.result, b, data.config, null);
+  assert.deepEqual([Object.keys(rec.flights), Object.keys(rec.hotels)], [[], ['0']]);
+  assert.equal(rec.hotels['0'].rec.length > 0, true);
+});
+
+test('Roadmap 11: their own place on a stop: a picks record for each flight and the one hotel searched', async () => {
+  const own = await search(brief('flight', { own_stays: ['porto'] }));
+  const rec: any = recordPicks(own.result, brief('flight', { own_stays: ['porto'] }), data.config, null);
+  assert.deepEqual([Object.keys(rec.flights).sort(), Object.keys(rec.hotels)], [['between', 'home', 'out'], ['0']]);
 });
 
 test('P5 open-jaw: home from another city is its own one-way search; 3 stops: one search per flown hop', async () => {
@@ -175,4 +187,58 @@ test('P5 airport per stop (NOAIR-3/4): no flight to the 2nd stop → the questio
   assert.deepEqual([b.gateway.airport, b.gateway.for], ['BVA', 'paris']);
   const again = await search(validateBrief(b, d.places, TODAY, { multiCity: true }), d);
   assert.deepEqual(again.ignav.map((x) => x.slice(0, 7)), ['SEA>LIS', 'LIS>BVA', 'BVA>SEA'], 'the stop flown in and out at its other airport');
+});
+
+test('Roadmap 11: two stops with no flights are settled one after another; the first answer is kept, hotels stay put', async () => {
+  const d: any = { ...data, places: structuredClone(data.places) };
+  d.places.cities.paris.alt_airports = [{ airport: 'BVA', city: 'Beauvais', country: 'FR', tz: 'Europe/Paris', lat: 49.45, lng: 2.11, minutes: 75, mode: 'bus' }];
+  d.places.cities.porto.alt_airports = [{ airport: 'VGO', city: 'Vigo', country: 'ES', tz: 'Europe/Madrid', lat: 42.23, lng: -8.63, minutes: 90, mode: 'bus' }];
+  // Fares exist only to the airports the traveler ends up choosing (one generic offer per route, from the recorded one).
+  const OK = new Set(['SEA>LIS', 'LIS>BVA', 'BVA>VGO', 'VGO>SEA']);
+  const fare = (from: string, to: string, day: string) => {
+    const it = structuredClone(STUB['LIS>OPO'].itineraries[0]);
+    it.ignav_id = `ow-${from}-${to}`.toLowerCase();
+    Object.assign(it.outbound.segments[0], { departure_airport: from, arrival_airport: to, departure_time_utc: `${day}T09:00:00Z`, arrival_time_utc: `${day}T11:00:00Z` });
+    return it;
+  };
+  const rs = [{ match: (u: string) => u === 'https://ignav.com/api/fares/one-way', respond: (_u: string, init: any) => {
+    const b = JSON.parse(init.body);
+    return { body: { origin: b.origin, destination: b.destination, departure_date: b.departure_date, itineraries: OK.has(`${b.origin}>${b.destination}`) ? [fare(b.origin, b.destination, b.departure_date)] : [] } };
+  } }, ...routes().slice(1)];
+  const answer = (b: any, r: any) => {
+    // The page, as opNoFlightsAsk does: the stop asked about, the airports tried, the options, then the first option.
+    b = setBriefField(b, 'airport_for', r.result.no_flights.for, d.places);
+    b = setBriefField(b, 'no_flights', r.result.no_flights.tried.map((t: any) => t.airport), d.places);
+    b = setBriefField(b, 'airport_options', r.result.no_flights.options, d.places);
+    const q = b.questions.find((x: any) => String(x.ai || '').startsWith('airport_nf'));
+    assert.ok(q, `a question for ${r.result.no_flights.for}`);
+    const [field, value] = q.options[0].value.set[0];
+    return setBriefField(b, field, value, d.places);
+  };
+  let b = setBriefField(setBriefField(parseTrip('Seattle to Lisbon, Paris and Porto, Mar 3 – 10, 2 adults', d.places, TODAY, { multiCity: true }), 'city_nights', [3, 2, 2], d.places), 'between', 'flight', d.places);
+  b = validateBrief(setBriefField(b, 'between', 'flight', d.places), d.places, TODAY, { multiCity: true });
+  b = validateBrief(b, d.places, TODAY, { multiCity: true });
+  const r1 = await search(b, d, rs);
+  assert.equal(r1.result.no_flights.for, 'paris');
+  b = validateBrief(answer(b, r1), d.places, TODAY, { multiCity: true });
+  const r2 = await search(b, d, rs);
+  assert.deepEqual(r2.ignav.map((x) => x.slice(0, 7)), ['SEA>LIS', 'LIS>BVA', 'BVA>OPO', 'OPO>SEA']);
+  assert.equal(r2.result.no_flights.for, 'porto', 'the next stop with no flights is asked about');
+  b = answer(b, r2);
+  // Paris's answer is kept while Porto is settled; each stop flies in and out at its own pick.
+  assert.deepEqual([b.gateway.airport, b.gateway.for, b.stop_airports.map((g: any) => `${g.for}:${g.airport}`)], ['VGO', 'porto', ['paris:BVA']]);
+  b = validateBrief(b, d.places, TODAY, { multiCity: true });
+  assert.deepEqual(b.stop_airports.map((g: any) => `${g.for}:${g.airport}`), ['paris:BVA']);
+  assert.deepEqual(toTrip(b, d.places).segments.filter((s: any) => s.kind === 'stay').map((s: any) => (s.gateway ? s.gateway.airport : s.place)), ['lisbon', 'BVA', 'VGO']);
+  const r3 = await search(b, d, rs);
+  assert.deepEqual(r3.ignav.map((x) => x.slice(0, 7)), ['SEA>LIS', 'LIS>BVA', 'BVA>VGO', 'VGO>SEA']);
+  assert.equal(r3.result.no_flights, undefined);
+  // Hotels are still searched in the places themselves (Paris and Porto), never at the airports.
+  assert.deepEqual(r3.result.cities.map((c: any) => c.city || c.key), ['lisbon', 'paris', 'porto']);
+  // Asking Paris again (its pick found nothing later) brings its own answer back as the current one; Porto's is kept.
+  const again = setBriefField(b, 'airport_for', 'paris', d.places);
+  assert.deepEqual([again.gateway.airport, again.stop_airports.map((g: any) => `${g.for}:${g.airport}`)], ['BVA', ['porto:VGO']]);
+  // A stop dropped takes its airport with it.
+  const dropped = setBriefField(b, 'trip', views(editTrip(toTrip(b, d.places), { op: 'stop:remove', id: 's2' }, d.places).trip), d.places);
+  assert.equal(dropped.stop_airports, undefined);
 });

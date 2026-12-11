@@ -331,8 +331,9 @@ test('M14: premium economy on the flight out: the plan\'s line says the extra is
     assert.match(app, /\+\$[\d,]+ vs\. Lowest price: premium economy on the flight out/);
     assert.doesNotMatch(app, /your own pairing/);
     assert.match(app, /Premium economy on 1 of 3 flights/, 'the Flights cell');
-    assert.equal(totalCovers({ total: 4659, stays: [{ nights: 3 }, { nights: 3 }] }, { amount: 6000 }, 'premium economy on the flight out'), 'Flights (premium economy on the flight out) + 6 nights in 2 hotels, incl. taxes · $1,341 under your $6,000');
-    assert.match($('#tSub .tcov').textContent, /^Flights \(premium economy on the flight out\) \+ 6 nights in 2 hotels, incl\. taxes/);
+    const ow = { source: 'Ignav', directions: [{}], bags: { total: 0, status: 'known', checked_included: false } };
+    assert.equal(totalCovers({ total: 4659, flights: [ow, ow, ow], stays: [{ nights: 3, fees_known: true }, { nights: 3, fees_known: true }] }, { amount: 6000 }, 'premium economy on the flight out'), 'Three one-way flights (premium economy on the flight out) with carry-on bags · 6 nights in 2 hotels, taxes and fees included · Not stated: flight taxes · Not included: checked bags · $1,341 under your $6,000');
+    assert.match($('#tSub .tcov').textContent, /^Three one-way flights \(premium economy on the flight out\) \+ 6 nights in 2 hotels/);
   } finally { x.dom.restore(); }
 });
 

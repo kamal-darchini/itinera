@@ -48,7 +48,7 @@ test('PRICE-TRUST-2: an unconfirmed fare (the exception on its step) says so rig
   // The selection bar's total names the part.
   const bar = html.slice(html.indexOf('<div class="mixbar"'));
   // Review 6 (P1): the selection bar's caution sits in the per-person column under the total.
-  assert.match(bar, /<p class="mixtot num"[\s\S]*<span class="mixsub"><small>for 2[^<]*<\/small><small class="punconf"><span class="sr">\. <\/span><span class="punconf-i" aria-hidden="true"><\/span>Fare not confirmed by the airline<\/small><\/span><\/p>/);
+  assert.match(bar, /<p class="mixtot num"[\s\S]*<span class="mixsub"><small>for 2[^<]*<\/small><small class="mixcov"[^>]*>[^<]*<\/small><small class="punconf"><span class="sr">\. <\/span><span class="punconf-i" aria-hidden="true"><\/span>Fare not confirmed by the airline<\/small><\/span><\/p>/);
   assert.doesNotMatch(html, /punstep/, 'one unconfirmed card: no step line');
 });
 

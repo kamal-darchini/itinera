@@ -16,14 +16,14 @@
 // ============================================================================
 
 import { toTrip } from './model.js';
-import { planUnits, pipelineShape, chainOf } from './units.js';
+import { planUnits, tripUnits, roundOnly, pipelineShape, chainOf } from './units.js';
 
 /** The plan's parts in trip order (see above), or null. */
 export function planBlocks(plan, brief, places) {
   if (!plan || !brief) return null;
   const trip = toTrip(brief, places);
   const units = planUnits(trip);
-  const shape = pipelineShape(units) === 'one' ? 'one' : pipelineShape(planUnits(trip, { oneWay: true }));
+  const shape = pipelineShape(units) === 'one' ? 'one' : pipelineShape(tripUnits(trip));
   if (shape === 'one') {
     if (!plan.flight || !plan.stay) return null;
     const [f, s] = units.units;
@@ -33,7 +33,9 @@ export function planBlocks(plan, brief, places) {
     ];
   }
   if (shape !== 'chain') return null;
-  const p = planUnits(trip, { oneWay: true });
+  // A flight-only round trip kept before roadmap #7 holds two one-way fares: drawn as it was priced.
+  const p0 = tripUnits(trip);
+  const p = roundOnly(p0) && Array.isArray(plan.flights) && plan.flights.length === 2 ? planUnits(trip, { oneWay: true }) : p0;
   const chain = chainOf(p, trip);
   if (!chain) return null;
   const fares = p.units.filter((u) => u.kind === 'fare');
@@ -45,8 +47,10 @@ export function planBlocks(plan, brief, places) {
     if (seg.kind === 'move') {
       const fi = fares.findIndex((u) => u.moves.includes(seg.id));
       if (fi < 0) { out.push({ kind: 'ground', move: seg.id, mode: seg.mode, from: seg.from.place, to: seg.to.place }); continue; }
+      // Roadmap #7: a round-trip fare is one block, at the way out (the way home is the same fare).
+      if (out.some((b) => b.kind === 'flight' && b.unit === fares[fi].id)) continue;
       const key = chain.legs[fi].key;
-      out.push({ kind: 'flight', unit: fares[fi].id, fare: 'one-way', key, index: fi, id: `pLeg-${key}`, target: `leg:${key}`, offer: plan.flights[fi] });
+      out.push({ kind: 'flight', unit: fares[fi].id, fare: fares[fi].fare, key, index: fi, id: `pLeg-${key}`, target: `leg:${key}`, offer: plan.flights[fi] });
     } else {
       const si = stays.findIndex((u) => u.stay === seg.id);
       // Trip model P5: a stop at their own place is a block with nothing to book (no target: the bar shows it plain).

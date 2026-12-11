@@ -298,11 +298,14 @@ test('M4: the plan\'s total says what it covers and how it sits against the budg
     click(bar()); click(bar());
     assert.equal(state(), 'plan');
     const sub = $('#tSub').textContent;
-    assert.match(sub, /^for two · \$[\d,]+ each · sample data\. Flights \+ 6 nights hotel, incl\. taxes · \$[\d,]+ (under|over) your \$4,000$/, sub);
+    assert.match(sub, /^for two · \$[\d,]+ each · sample data\. Round-trip flights \+ 6 hotel nights · flight taxes not stated · \$[\d,]+ (under|over) your \$4,000$/, sub);
   } finally { x.dom.restore(); }
-  assert.equal(totalCovers({ total: 3006, stays: [{ nights: 3 }, { nights: 3 }] }, { amount: 5000 }), 'Flights + 6 nights in 2 hotels, incl. taxes · $1,994 under your $5,000');
-  assert.equal(totalCovers({ total: 3006, stay: { nights: 1 } }, { amount: null }), 'Flights + 1 night hotel, incl. taxes');
-  assert.equal(totalCovers({ total: 4206, stay: { nights: 6 } }, { amount: 4000 }), 'Flights + 6 nights hotel, incl. taxes · $206 over your $4,000');
+  // Roadmap #7: the parts and what the data says about them (see tests/plan-includes.test.js for every case).
+  const ow = { source: 'Ignav', directions: [{}], bags: { total: 120, status: 'estimated', checked_included: true } };
+  const st = (nights) => ({ nights, fees_known: true, fees_total: 0 });
+  assert.equal(totalCovers({ total: 3006, flights: [ow, ow], stays: [st(3), st(3)] }, { amount: 5000 }), 'Two one-way flights with carry-on and checked bags (estimated) · 6 nights in 2 hotels, taxes and fees included · Not stated: flight taxes · $1,994 under your $5,000');
+  assert.equal(totalCovers({ total: 3006, stay: st(1) }, { amount: null }), '1 hotel night, taxes and fees included');
+  assert.equal(totalCovers({ total: 4206, stay: st(6) }, { amount: 4000 }), '6 hotel nights, taxes and fees included · $206 over your $4,000');
 });
 
 test('M5 + L11: Home after a trip says once where it is kept (a link to Your trips); the switch\'s "Kept your …" line doesn\'t follow', async () => {

@@ -57,7 +57,7 @@ export function tripBar(plan, ctx) {
   if (plan.stays) {
     // Trip model P5: any shape, in trip order (out when it flies there, each hop, each stop, home when it flies back).
     const P = multiParts(plan, ctx.brief, ctx.places);
-    const outLeg = P.legs.find((l) => l.key === 'out');
+    const outLeg = P.legs.find((l) => l.key === 'out' || l.round);
     const od = outLeg && outLeg.flight && outLeg.flight.directions[0];
     homeName = od ? tbCity(od.from, ap) : P.origin;
     let hm = null;
@@ -66,6 +66,8 @@ export function tripBar(plan, ctx) {
       if (it.leg) {
         const l = it.leg;
         const d = l.flight && l.flight.directions[0];
+        // Roadmap #7: a round-trip fare flies out here and home after the stop (the same target: one card on the page).
+        if (l.round && l.flight && l.flight.directions[1]) hm = l.flight.directions[1];
         if (l.key === 'home') { hm = d; if (d) segs.push(tbFly(d, l.end === P.origin || !l.end ? homeName || tbCity(d.to, ap) : l.end, 'leg:home', l.short === 'Home' ? 'Flight home' : 'Flight')); continue; }
         const to = P.stops[l.into];
         if (d) segs.push(tbFly(d, to.name, `leg:${l.key}`, 'Flight'));
@@ -81,6 +83,8 @@ export function tripBar(plan, ctx) {
         lastOut = s.check_out_date;
       }
     }
+    const rl = P.legs.find((l) => l.round);
+    if (rl && hm) segs.push(tbFly(hm, homeName || tbCity(hm.to, ap), `leg:${rl.key}`, 'Flight home'));
     const lastStay = plan.stays.length ? plan.stays[plan.stays.length - 1].check_out_date : lastOut;
     end = hm ? tbPoint(localDate(hm.arr), homeName || tbCity(hm.to, ap)) : tbPoint(lastOut || lastStay);
   } else {

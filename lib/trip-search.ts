@@ -18,7 +18,7 @@
 import { previewFlights, stayDropsLine, flightDropsLine } from '../src/curation/engine.js';
 import { firstFlights } from '../src/curation/rank.js';
 import { searchNote } from '../src/curation/present.js';
-import { planUnits, onPipeline, pipelineShape, chainOf, stayWindowsFor, composePlans, toPlanResult } from '../src/trip/units.js';
+import { planUnits, tripUnits, onPipeline, pipelineShape, chainOf, stayWindowsFor, composePlans, toPlanResult } from '../src/trip/units.js';
 import { briefChain, cityBrief, previewLeg } from '../src/trip/compose.js';
 import { multiCityDates } from '../src/intake/parse.js';
 import { normalizeFlight } from '../src/curation/normalize.js';
@@ -373,11 +373,19 @@ function deferred() {
  */
 export function chainPlan(trip: any, settings: Settings, brief: any) {
   if (!trip) return null;
-  const plan = planUnits(trip, { windows: settings.limits.stayWindowsPerSearch, oneWay: true });
+  // Roadmap #7: a flight-only round trip keeps its one round-trip fare; every other chain is on one-way fares.
+  const plan = tripUnits(trip, { windows: settings.limits.stayWindowsPerSearch });
   const chain: any = pipelineShape(plan) === 'chain' ? chainOf(plan, trip) : null;
   const dates = chain ? multiCityDates(brief) : null;
   if (!chain || !dates) return null;
   const today = briefChain(brief, dates);
+  // The brief's way out and way home, as the one round-trip leg the chain searches.
+  if (chain.legs.length === 1 && chain.legs[0].round) {
+    const [o, h] = today.legs;
+    if (today.legs.length !== 2 || o.key !== 'out' || h.key !== 'home' || h.from !== o.to || h.to !== o.from) return null;
+    today.legs = [{ key: 'round', from: o.from, to: o.to, date: o.date }];
+    if (chain.legs[0].return_date !== h.date) return null;
+  }
   const searched = today.stays.filter((s: any) => !s.own);
   const same = JSON.stringify(chain.legs.map(({ key, from, to, date }: any) => ({ key, from, to, date }))) === JSON.stringify(today.legs)
     && chain.stays.length === searched.length
@@ -421,12 +429,12 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
   const { plan: units, chain, dates } = cp;
   // Stay windows per searched stop: the setting for 1–2 stops, else 1 (the 400-hotel rule, spec §4).
   const perStay = (units.units.find((u: any) => u.kind === 'stay') || { windows: settings.limits.stayWindowsPerSearch }).windows;
-  const legs = chain.legs.map(({ key, from, to, date, from_airport, to_airport }: any) => ({ key, from, to, date, ...(from_airport ? { from_airport } : {}), ...(to_airport ? { to_airport } : {}) }));
+  const legs = chain.legs.map(({ key, from, to, date, from_airport, to_airport, round, return_date }: any) => ({ key, from, to, date, ...(from_airport ? { from_airport } : {}), ...(to_airport ? { to_airport } : {}), ...(round ? { round: true, return_date } : {}) }));
   const parallel = settings.parallelSearch;
   const legJudged: any[] = [];
   const priorP = p.priorPicks;
   // 1. The fare units, one one-way search each (each call through the cost guard inside the source).
-  if (legs.length && !sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
+  if (legs.some((l: any) => !l.round) && !sources.flights.searchOneWay) throw new Error(`${sources.flights.name} can't search one-way flights.`);
   const legRaws: any[][] = legs.map(() => []);
   const legFallback: (CabinFallbackFact | null)[] = legs.map(() => null); // CABIN-3: per leg that came back short
   const legTrouble: any[] = []; // NOAIR-3: a timed-out or failed flight call, so an empty answer isn't "no flights"
@@ -448,7 +456,9 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     const t = now();
     let raws: any[];
     try {
-      raws = await sources.flights.searchOneWay!(brief, leg, pctx, { onCabinFallback: (f) => { legFallback[i] = f; }, onTrouble: (x: any) => { legTrouble.push(x); } });
+      const hooks = { onCabinFallback: (f: CabinFallbackFact) => { legFallback[i] = f; }, onTrouble: (x: any) => { legTrouble.push(x); } };
+      // Roadmap #7: a flight-only round trip is one round-trip search (the trip's own), priced as one fare.
+      raws = leg.round ? await sources.flights.search(brief, pctx, hooks) : await sources.flights.searchOneWay!(brief, leg, pctx, hooks);
     } catch (e: any) {
       noteFailure(sources.flights.name, e, now());
       const note = e instanceof BudgetRefused ? `${sources.flights.name} paused: ${e.reason}.` : `${sources.flights.name} didn't respond for ${leg.from} → ${leg.to}.`;
@@ -497,7 +507,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
   });
   // Decision #86: per fare unit, last search's flights this one didn't list, re-checked by id (≤ 2 calls in all).
   const rechecked = allLegs.then(async () => {
-    const rc = await recheckMissing(brief, legs.map((l: any, i: number) => ({ part: l.key, raws: legRaws[i], leg: l })), await priorP,
+    const rc = await recheckMissing(brief, legs.map((l: any, i: number) => ({ part: l.key, raws: legRaws[i], ...(l.round ? {} : { leg: l }) })), await priorP,
       { recheck: sources.recheck, sample: sources.sample, ctx: pctx, config, airports: data.airports, now, log, runId });
     rc.added.forEach((a, i) => { if (a.length) legRaws[i] = [...legRaws[i], ...a]; });
     p.onRecheckLinks(rc.links);

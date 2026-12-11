@@ -54,6 +54,15 @@ export function multiParts(plan, brief, places) {
   const end = tripEndOf(brief);
   const legs = [];
   const order = [];
+  // Roadmap #7: a flight-only round trip (one stop, their own place, home again) is one round-trip fare: one leg that
+  // flies out and home. A plan kept before it, with two one-way fares, reads as it was priced.
+  const round = stops.length === 1 && stops[0].own && from && end === from && (!plan || fl.length === 1);
+  if (round) {
+    const s = stops[0];
+    const l = { key: 'round', label: 'Round-trip flights', short: 'Round trip', flight: take(), into: 0, round: true, end: cityName(end), out: `To ${s.name}`, back: 'Home' };
+    legs.push(l); order.push({ leg: l }); order.push({ stop: s });
+    return { cities: [], stops, mode, legs, order, flights: legs, origin: cityName(from) };
+  }
   stops.forEach((s, i) => {
     if (i === 0 && from) {
       const l = { key: 'out', label: `Flight to ${s.name}`, short: `To ${s.name}`, flight: take(), into: 0 };
@@ -72,6 +81,16 @@ export function multiParts(plan, brief, places) {
     legs.push(l); order.push({ leg: l });
   }
   return { cities: stops.filter((s) => !s.own).map(({ key, name, anchor }) => ({ key, name, anchor })), stops, mode, legs, order, flights: legs.filter((l) => !l.none), origin: from ? cityName(from) : '' };
+}
+
+/**
+ * Roadmap #7: a leg's flights as flown, each { short, label, d }: one per one-way fare; a round-trip fare is two (the
+ * way out, then home), on one fare.
+ */
+export function legFlights(l) {
+  if (!l || !l.flight) return [];
+  if (!l.round) return [{ short: l.short, label: l.label, d: l.flight.directions[0], first: true }];
+  return l.flight.directions.map((d, i) => ({ short: i === 0 ? l.out : l.back, label: i === 0 ? `Flight to ${l.out.replace(/^To /, '')}` : 'Flight home', d, first: i === 0 }));
 }
 
 /** "Lisbon", "Lisbon and Porto", "Lisbon, Porto and Madrid". */
@@ -96,12 +115,12 @@ export function multiWhy(plan, brief, places, airports) {
   if (plan.key !== 'cheapest' && plan.gain) return `${plan.delta < 0 ? '−' : '+'}${fmtMoney(Math.abs(plan.delta))}: ${plan.gain}`;
   const { legs, cities } = multiParts(plan, brief, places);
   const gives = [];
-  for (const l of legs.filter((x) => x.flight)) {
-    const d = l.flight.directions[0];
+  for (const x of legs.filter((y) => y.flight).flatMap(legFlights)) {
+    const d = x.d;
     if (d.stops > 0) {
       const lay = d.layovers[0];
       const city = airports[lay.airport] ? airports[lay.airport].city : lay.airport;
-      gives.push(`${d.stops} stop ${l.key === 'home' ? 'home' : `to ${l.label.replace('Flight to ', '')}`}, ${fmtDuration(lay.minutes)} in ${city}`);
+      gives.push(`${d.stops} stop ${x.label === 'Flight home' ? 'home' : `to ${x.label.replace('Flight to ', '')}`}, ${fmtDuration(lay.minutes)} in ${city}`);
     }
   }
   plan.stays.forEach((s, i) => { if (!s.cancellation.free) gives.push(`non-refundable stay in ${cities[i].name}`); });
@@ -193,7 +212,11 @@ export function multiComparisonTable(plans, ctx) {
     rows.push({ id: `flight:${i}`, label: l.label, cells: cell((p) => {
       const f = P(p).legs[i].flight;
       const air = directionAirline(f.directions[0]); // Polish 5: "Mixed airlines" when the segments differ, as 1-city
-      return { main: `${air.charAt(0).toUpperCase()}${air.slice(1)}, ${mcStopsWord(f)}`, sub: `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}` };
+      // Roadmap #7: a round-trip fare names both days ("Tue, Mar 3 – Tue, Mar 10 · 13 h 5 m out").
+      const sub = l.round && f.directions.length > 1
+        ? `${fmtDay(localDate(f.directions[0].dep))} – ${fmtDay(localDate(f.directions[f.directions.length - 1].dep))} · round trip`
+        : `${fmtDay(localDate(f.directions[0].dep))} · ${fmtDuration(f.directions[0].journey_min)}`;
+      return { main: `${air.charAt(0).toUpperCase()}${air.slice(1)}, ${mcStopsWord(f)}`, sub };
     }) });
   });
   if (base.flights.length) rows.push({ id: 'bags', label: 'Bags', cells: cell((p) => {
@@ -266,33 +289,50 @@ export function multiPlanHeader(plan, brief, places, travelers) {
 
 /** One row group per flight, its sub led by the part ("To Lisbon · UA 1288 · UA 64"). */
 export function multiFlightGroups(plan, brief, places, ctx) {
-  return multiParts(plan, brief, places).flights.map((l) => {
+  return multiParts(plan, brief, places).flights.flatMap((l) => legFlights(l).map((x) => {
     const f = l.flight;
-    const d = f.directions[0];
+    const d = x.d;
     const fresh = freshness(f, ctx, false);
+    // Roadmap #7: a round-trip fare's price and bags are said once, on the way out; the way home is on the same fare.
+    if (!x.first) {
+      return {
+        key: l.key, part: x.short, id: f.id, airline: f.airline, round_back: true,
+        numbers: `${x.short} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
+        depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
+        arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
+        stops: stopsText(d, ctx.airports), journey: fmtDuration(d.journey_min),
+        bags: { main: 'With the fare above', sub: '' },
+        source: { main: fresh.main, sub: fresh.sub, link: viewLink(f), sample: fresh.sample },
+        fare: { main: 'In the round-trip fare', sub: '' },
+        caption: `${x.short} · ${fmtDay(localDate(d.dep))} · ${fmtDuration(d.journey_min)}, ${d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`}`,
+        leg_airline: directionAirline(d),
+        line: timelineLine(d, f, ctx),
+      };
+    }
     return {
-      key: l.key, part: l.short, id: f.id,
+      key: l.key, part: x.short, id: f.id,
       airline: f.airline,
-      numbers: `${l.short} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
+      numbers: `${x.short} · ${d.segments.map((s) => s.flight_no).join(' · ')}`,
       depart: { main: fmtTime(d.dep), sub: `${d.from} · ${fmtDay(localDate(d.dep))}` },
       arrive: { main: fmtTime(d.arr), sub: `${d.to} · ${fmtDay(localDate(d.arr))}` },
       stops: stopsText(d, ctx.airports),
       journey: fmtDuration(d.journey_min),
       bags: isZeroBagEstimate(f) ? { main: ZERO_BAGS_TEXT, sub: '' } : f.bags.status === 'estimated' ? { main: `${fmtMoney(f.bags.total)} estimated`, sub: 'Fare excl. bags' } : { main: fmtMoney(f.bags.total), sub: 'From the airline' },
       source: { main: fresh.main, sub: fresh.sub, link: viewLink(f), sample: fresh.sample },
-      fare: { main: fmtMoney(f.total), sub: fmtMoney(f.fare_total) === fmtMoney(f.total) ? '' : `Fare ${fmtMoney(f.fare_total)}` },
+      fare: { main: fmtMoney(f.total), sub: [l.round ? 'Round trip' : '', fmtMoney(f.fare_total) === fmtMoney(f.total) ? '' : `Fare ${fmtMoney(f.fare_total)}`].filter(Boolean).join(' · ') },
       // Decision #65: the leg as a horizontal timeline, like the 1-city Plan page.
-      caption: `${l.short} · ${fmtDay(localDate(d.dep))} · ${fmtDuration(d.journey_min)}, ${d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`}`,
+      caption: `${x.short} · ${fmtDay(localDate(d.dep))} · ${fmtDuration(d.journey_min)}, ${d.stops === 0 ? 'nonstop' : `${d.stops} stop${d.stops === 1 ? '' : 's'}`}`,
       leg_airline: directionAirline(d),
       line: timelineLine(d, f, ctx),
     };
-  });
+  }));
 }
 
 /** R42 for 2 cities: one phone summary line per flight, led by its part. */
 export function multiFlightSummary(plan, brief, places, airports) {
-  return multiParts(plan, brief, places).flights.map((l) => {
-    const d = l.flight.directions[0];
+  return multiParts(plan, brief, places).flights.flatMap(legFlights).map((x) => {
+    const l = x;
+    const d = x.d;
     const days = nightsBetween(localDate(d.dep), localDate(d.arr));
     let stops = 'Nonstop';
     if (d.stops > 0) {
@@ -399,11 +439,12 @@ export function multiBookPanel(plan, brief, places, ctx) {
   for (const l of flights) {
     const f = l.flight;
     const d = f.directions[0];
+    const ds = legFlights(l).map((x) => x.d); // roadmap #7: a round-trip fare is one row, out and home
     const link = bookLink(f);
     const hint = !link ? '' : link.is_search ? `Opens a search for your dates; look for ${d.segments[0].flight_no} at ${fmtTime(d.dep)}` : 'Opens this flight';
     rows.push({
       step: `${++step} · ${l.label}`,
-      what: { main: `${f.airline} · ${d.segments.map((s) => s.flight_no).join(', ')}`, subs: [`${fmtDay(localDate(d.dep))}, ${mcCityOf(d.from, places, ctx.airports)} → ${mcCityOf(d.to, places, ctx.airports)}`] },
+      what: { main: `${f.airline} · ${ds.map((x) => x.segments.map((s) => s.flight_no).join(', ')).join(' / ')}`, subs: ds.map((x) => `${fmtDay(localDate(x.dep))}, ${mcCityOf(x.from, places, ctx.airports)} → ${mcCityOf(x.to, places, ctx.airports)}`) },
       saw: { main: `${fmtMoney(f.total)} for ${n}`, subs: [ctx.sample ? 'Sample data' : sawText(f, ctx), ...(f.bags.status === 'estimated' && f.bags.total > 0 ? [`Includes about ${fmtMoney(f.bags.total)} for bags, paid to the airline`] : []), ...(f.children_as_adults ? [CHILD_AS_ADULT_TEXT] : [])] },
       link, hint, hint2: '', no_link: link ? '' : NO_LINK_TEST_TEXT,
     });
@@ -421,10 +462,11 @@ export function multiBookPanel(plan, brief, places, ctx) {
     });
   });
   const word = (k) => MC_COUNT[k] || String(k);
-  const fw = flights.length === 1 ? 'the flight' : `the ${word(flights.length)} flights`;
+  const roundFare = flights.length === 1 && flights[0].round;
+  const fw = roundFare ? 'the round-trip flights' : flights.length === 1 ? 'the flight' : `the ${word(flights.length)} flights`;
   const sw = plan.stays.length === 1 ? 'the stay' : `the ${word(plan.stays.length)} stays`;
   const lead = flights.length && plan.stays.length ? `You book ${word(parts)} parts on their own sites: ${fw} first, then ${sw}.`
-    : parts === 1 ? `You book ${flights.length ? fw : sw} on its own site.` : `You book ${word(parts)} parts on their own sites: ${flights.length ? fw : sw}.`;
+    : parts === 1 ? `You book ${flights.length ? fw : sw} on ${roundFare ? 'their' : 'its'} own site.` : `You book ${word(parts)} parts on their own sites: ${flights.length ? fw : sw}.`;
   // A hop by land or their own way, and a stop at their own place, aren't booked here: said once each, in trip order.
   const hopDay = (l) => { const prev = stops[l.into - 1]; const st = prev && prev.si >= 0 ? plan.stays[prev.si] : null; return st ? st.check_out_date : prev ? prev.checkOut : ''; };
   const notBooked = [
@@ -476,10 +518,10 @@ export function multiSearchRows(brief, places, dates, progress, result) {
     if (it.leg) {
       const l = it.leg;
       const prev = parts.stops[l.into - 1];
-      const at = l.key === 'out' ? dates && dates.start : l.key === 'home' ? dates && dates.end : prev && prev.checkOut;
-      const route = l.key === 'out' ? `${parts.origin} → ${parts.stops[0].name}` : l.key === 'home' ? `${parts.stops[parts.stops.length - 1].name} → ${l.end}` : `${prev.name} → ${parts.stops[l.into].name}`;
+      const at = l.key === 'out' || l.round ? dates && dates.start : l.key === 'home' ? dates && dates.end : prev && prev.checkOut;
+      const route = l.round ? `${parts.origin} → ${parts.stops[0].name} → ${parts.origin}` : l.key === 'out' ? `${parts.origin} → ${parts.stops[0].name}` : l.key === 'home' ? `${parts.stops[parts.stops.length - 1].name} → ${l.end}` : `${prev.name} → ${parts.stops[l.into].name}`;
       if (l.none) rows.push({ key: `leg:${l.key}`, name: l.label, sub: dates ? fmtDay(at) : '', state: 'skip', looked: '—', passed: l.mode === 'ground' ? 'Not searched: train or bus' : 'Not searched: you arrange it', note: '' });
-      else rows.push(row(`leg:${l.key}`, l.label, `${route}${dates ? ` · ${fmtDay(at)}` : ''}`, 'flights'));
+      else rows.push(row(`leg:${l.key}`, l.label, `${route}${dates ? ` · ${l.round ? fmtDateRange(dates.start, dates.end) : fmtDay(at)}` : ''}`, 'flights'));
     } else {
       const c = it.stop;
       if (c.own) rows.push({ key: `city:${c.key}`, name: `Your own place in ${c.name}`, sub: dates ? fmtDateRange(c.checkIn, c.checkOut) : '', state: 'skip', looked: '—', passed: 'Not searched: your own place', note: '' });

@@ -43,7 +43,7 @@ test('itinerary bar, 1 city: two slot buttons with labels (airline + outbound ti
   assert.match(ho, /<span class="ibth" aria-hidden="true">(<img class="pimg"|<span class="pimg pholder")/, 'a tiny photo (or the sample placeholder)');
   assert.match(ho, /<span class="ibs num">\d+ nights?<\/span>/);
   // The total: the visible number rolls (hidden from screen readers); the live region reads the final value once.
-  assert.match(bar, /<p class="mixtot num" aria-live="polite" aria-atomic="true"><span class="strong ibtot" aria-hidden="true" data-total="\d+">\$[\d,]+<\/span><span class="sr">Total \$[\d,]+<\/span><small>for 2 · \$[\d,]+ each · sample data<\/small><\/p>/);
+  assert.match(bar, /<p class="mixtot num" aria-live="polite" aria-atomic="true"><span class="strong ibtot" aria-hidden="true" data-total="\d+">\$[\d,]+<\/span><span class="sr">Total \$[\d,]+<\/span><span class="mixsub"><small>for 2 · \$[\d,]+ each · sample data<\/small><small class="mixcov" title="Round-trip flights for 2 with [^"]+">Round-trip flights \+ 6 hotel nights[^<]*<\/small><\/span><\/p>/);
   assert.match(bar, /id="mixReview">Review plan →<\/button>/);
   assert.ok(bar.indexOf('ibcap') < bar.indexOf('mixtot') && bar.indexOf('mixtot') < bar.indexOf('mixReview'));
   assert.doesNotMatch(bar, /Your pick|undefined|NaN|\[object/);

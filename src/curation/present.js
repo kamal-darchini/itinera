@@ -611,18 +611,68 @@ export function partyTotalLine(n, perPerson) {
   return n === 1 ? 'for 1' : `for ${who} · ${fmtMoney(perPerson)} each`;
 }
 
+/** Roadmap #7: flight sources whose price says it includes taxes (Travelpayouts / Aviasales: "incl. taxes"). Ignav's doesn't say. */
+const TAXES_IN_FARE = new Set(['Aviasales']);
+const PART_COUNT = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+
 /**
- * UX-2 (M4): what the plan's total covers, said beside it: "flights + 6 nights hotel, incl. taxes" (2 cities: "flights +
- * 6 nights in 2 hotels"), and how it sits against their budget when they gave one ("$994 under your $4,000").
- * The nights are the plan's own hotel nights (#100). Transfers, food and activities are never in it (the breakdown says so).
+ * Roadmap #7: what a plan's total covers, in one quiet line, from the offers' own facts only (never a guess):
+ *   "Round-trip flights for 2 with carry-on and checked bags (estimated) · 6 hotel nights, taxes and fees included ·
+ *    Not stated: flight taxes"
+ * Flights: round trip (one fare out and home) or one-way, for the party, the cabin when it isn't the trip's own; the
+ * bags the total counts (estimated when the airline doesn't list them). Taxes on a fare only when the source says so.
+ * Hotels: the plan's own hotel nights (#100); "taxes and fees included" only when the rate lists its taxes and fees
+ * (LiteAPI's taxesAndFees: the included ones are in its total, the ones paid at the hotel are added to ours, and
+ * said). What the data doesn't say is "Not stated"; what the total leaves out is "Not included".
  */
-export function totalCovers(plan, budget, cabins = '') {
+export function planIncludes(plan, brief = null, cabins = '', short = false) {
   if (!plan) return '';
+  const flights = (Array.isArray(plan.flights) ? plan.flights : [plan.flight]).filter(Boolean);
   const stays = (Array.isArray(plan.stays) ? plan.stays : [plan.stay]).filter(Boolean);
-  const nights = stays.reduce((t, x) => t + (Number.isInteger(x.nights) ? x.nights : 0), 0);
-  const hotel = stays.length > 1 ? `${nights} nights in ${stays.length} hotels` : `${nights} night${nights === 1 ? '' : 's'} hotel`;
-  // UX-3 (M14): a cabin other than the trip's own is said with the flights ("Flights (premium economy on the flight out)").
-  const what = `Flights${cabins ? ` (${cabins})` : ''}${nights ? ` + ${hotel}` : ''}, incl. taxes`;
+  const n = brief && brief.travelers ? partySize(brief) : Number.isFinite(plan.per_person) && plan.per_person > 0 && Number.isFinite(plan.total) ? Math.round(plan.total / plan.per_person) : 0;
+  const parts = [];
+  const heads = []; // the short form's parts
+  const unstated = [];
+  const excluded = [];
+  if (flights.length) {
+    const dirs = (f) => (Array.isArray(f.directions) ? f.directions.length : 1);
+    const round = flights.length === 1 && dirs(flights[0]) === 2;
+    const what = round ? 'Round-trip flights' : flights.length === 1 ? 'One-way flight' : `${PART_COUNT[flights.length] || flights.length} one-way flights`;
+    const bags = flights.map((f) => f.bags || {});
+    const checked = bags.every((x) => x.checked_included === true);
+    const est = bags.some((x) => x.status === 'estimated');
+    const bagText = bags.some((x) => Number.isFinite(x.total)) ? ` with ${checked ? 'carry-on and checked bags' : 'carry-on bags'}${est ? ' (estimated)' : ''}` : '';
+    const taxed = flights.every((f) => TAXES_IN_FARE.has(f.source));
+    parts.push(`${what.charAt(0).toUpperCase()}${what.slice(1)}${n ? ` for ${n}` : ''}${cabins ? ` (${cabins})` : ''}${bagText}${taxed ? ', taxes included' : ''}`);
+    heads.push(`${what.charAt(0).toUpperCase()}${what.slice(1)}${cabins ? ` (${cabins})` : ''}`);
+    if (!taxed) unstated.push('flight taxes');
+    if (bagText && !checked) excluded.push('checked bags');
+  }
+  if (stays.length) {
+    const nights = stays.reduce((t, x) => t + (Number.isInteger(x.nights) ? x.nights : 0), 0);
+    const listed = stays.every((x) => x.fees_known === true);
+    const atHotel = stays.reduce((t, x) => t + (x.fees_known && Number.isFinite(x.fees_total) ? x.fees_total : 0), 0);
+    const where = stays.length > 1 ? `${nights} nights in ${stays.length} hotels` : `${nights} hotel night${nights === 1 ? '' : 's'}`;
+    parts.push(`${where}${listed ? `, taxes and fees included${atHotel > 0 ? ` (${fmtMoney(atHotel)} paid at the hotel)` : ''}` : ''}`);
+    heads.push(where);
+    if (!listed) unstated.push('hotel taxes and fees');
+  }
+  // The selection bar's short form (one line beside the total): the parts and what isn't stated, nothing else.
+  if (short) {
+    return `${heads.join(' + ')}${unstated.length ? ` · ${unstated.join(', ')} not stated` : ''}`;
+  }
+  if (unstated.length) parts.push(`Not stated: ${unstated.join(', ')}`);
+  if (excluded.length) parts.push(`Not included: ${excluded.join(', ')}`);
+  return parts.join(' · ');
+}
+
+/**
+ * UX-2 (M4): what the plan's total covers (roadmap #7: planIncludes), and how it sits against their budget when they
+ * gave one ("$994 under your $4,000"). Transfers, food and activities are never in it (the breakdown says so).
+ */
+export function totalCovers(plan, budget, cabins = '', brief = null, short = false) {
+  if (!plan) return '';
+  const what = planIncludes(plan, brief, cabins, short);
   const b = budget && Number.isFinite(budget.amount) && budget.amount > 0 ? budget.amount : null;
   if (b === null || !Number.isFinite(plan.total)) return what;
   const d = Math.round(b - plan.total);

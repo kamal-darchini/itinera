@@ -15,6 +15,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const cfg = authConfig();
   const google = cfg.mode === 'on' ? cfg.google : null;
   const ended = (Array.isArray(sp.ended) ? sp.ended[0] : sp.ended) === '1';
+  // B4 (#127): after "Delete my data" the page says it was done.
+  const deleted = (Array.isArray(sp.deleted) ? sp.deleted[0] : sp.deleted) === '1';
   return (
     <main className="signin" id="app">
       <div className="signin-card">
@@ -28,7 +30,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {ended
           ? <p className="signin-lede" role="status"><strong>{SIGNIN_ENDED.title}</strong> {SIGNIN_ENDED.still}</p>
           : <p className="signin-lede">Sign in to plan your trips.</p>}
+        {deleted ? <p className="signin-note" role="status" style={{ marginTop: 'var(--s-4)' }}><strong>Your data was deleted.</strong> You&apos;re signed out.</p> : null}
         <LoginForm next={next} google={google} />
+        {/* B4 (#127): the privacy policy and terms, before anyone signs in (Google's consent screen links them too). */}
+        <p className="signin-note" style={{ marginTop: 'var(--s-5)' }}><a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/privacy">Privacy</a> · <a style={{ color: "inherit", textUnderlineOffset: 3 }} href="/terms">Terms</a></p>
       </div>
     </main>
   );

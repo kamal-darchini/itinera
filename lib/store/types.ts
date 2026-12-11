@@ -70,6 +70,8 @@ export type RunRecord = {
   version_of?: string;
   /** Compare plans (#97): the AI layout and arrangement wait until the version is first opened (POST /api/runs/:id/layout). */
   lazy_layout?: boolean;
+  /** B4 (#127): the signed-in user who started this run, so "Delete my data" can find it. Absent on runs from before. */
+  owner?: string;
 };
 
 /**
@@ -77,7 +79,7 @@ export type RunRecord = {
  * the Plans page with no new search. Kept apart from the run record (Firestore
  * caps a document at 1 MiB, and the trace reads stay small).
  */
-export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string; prices?: PriceRecord; picks?: PicksRecord };
+export type ResultSnapshot = { run_id: string; checked_at: string; sample: boolean; relaxations: string[]; json: string; prices?: PriceRecord; picks?: PicksRecord; owner?: string };
 
 /**
  * Same picks on a repeat search (lib/sticky.ts): each part's Recommended flight (airline + times)
@@ -155,6 +157,18 @@ export interface Store {
   /** North-star #7: a traveler's conversation about a trip (lib/chat-thread.ts); one record per run and owner. */
   saveChat(rec: ChatRecord): Promise<void>;
   getChat(runId: string, owner: string): Promise<ChatRecord | null>;
+
+  /**
+   * B4 "Delete my data" (#127, lib/delete-data.ts). `ownedIds`: the runs and run_results records whose top-level
+   * `owner` is this user (chats always had one; runs and the per-user records carry one from B4 on).
+   */
+  ownedIds(owner: string): Promise<{ runs: string[]; results: string[] }>;
+  /** One run: its record, its steps and its stored result (the share link). */
+  deleteRun(runId: string): Promise<void>;
+  /** One run_results record by its id (prefs_<u>, stars_<u>, picks_…, versions_…, chat_…, askprop_…, brief_…). */
+  deleteResult(id: string): Promise<void>;
+  /** Every counter whose key starts with one of these prefixes; returns how many went. */
+  deleteCounters(prefixes: string[]): Promise<number>;
 
   /** Roadmap #8 (npm run rl:report): the newest runs, without their steps. Read-only. */
   listRuns?(limit: number): Promise<RunRecord[]>;

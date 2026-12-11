@@ -8,6 +8,9 @@
 //   run_results/brief_{key}   { key, run_id, checked_at }: the same brief within 3 h reuses that run (roadmap #1)
 //   run_results/chat_{runId}_{owner}   one traveler's conversation about that trip (north-star #7)
 //
+// B4 (#127): runs and the per-user run_results records carry a top-level `owner` (the signed-in user), so "Delete my
+// data" finds them with one equality query each (single-field indexes are automatic: no new index, no new resource).
+//
 // Counters use a transaction, so a cap can't be overshot by two requests at
 // once. Firestore free tier: 50k reads / 20k writes a day; one search writes
 // about 8 documents.
@@ -22,6 +25,11 @@ export const RETIRED_RUN = /^5a3b1e00-0000-4000-8000-00000000000[1-4]$/;
 
 /** A chat record's document id: the run and its owner (both checked: a uuid and a sign-in username). */
 const CHAT_ID_RE = /^[0-9a-f-]{36}_[a-z0-9._-]{1,40}$/;
+
+const OWNER_RE = /^[a-z0-9._-]{1,40}$/;
+const RUN_ID_RE = /^[0-9a-f-]{36}$/;
+/** A document id we may delete by name: no slash, nothing odd. */
+const RESULT_ID_RE = /^[A-Za-z0-9._:|-]{1,200}$/;
 
 /** The small slice of the Firestore client this store uses (lets tests pass a fake). */
 export type FirestoreLike = {
@@ -83,6 +91,40 @@ export class FirestoreStore implements Store {
     if (!snap.exists) return null;
     const steps = await this.db.collection(`runs/${runId}/steps`).orderBy('at').get();
     return { ...(snap.data() as RunRecord), steps: steps.docs.map((d: any) => d.data() as RunStep) };
+  }
+
+  // B4: what this user owns (ids only: select() reads no fields).
+  async ownedIds(owner: string): Promise<{ runs: string[]; results: string[] }> {
+    if (!OWNER_RE.test(owner)) return { runs: [], results: [] };
+    const [runs, results] = await Promise.all([
+      this.db.collection('runs').where('owner', '==', owner).select().get(),
+      this.db.collection('run_results').where('owner', '==', owner).select().get(),
+    ]);
+    return { runs: runs.docs.map((d: any) => d.id), results: results.docs.map((d: any) => d.id) };
+  }
+
+  async deleteRun(runId: string): Promise<void> {
+    if (!RUN_ID_RE.test(runId)) return;
+    const steps = await this.db.collection(`runs/${runId}/steps`).get();
+    for (const d of steps.docs) await d.ref.delete();
+    await this.db.doc(`runs/${runId}`).delete();
+    await this.db.doc(`run_results/${runId}`).delete();
+  }
+
+  async deleteResult(id: string): Promise<void> {
+    if (!RESULT_ID_RE.test(id)) return;
+    await this.db.doc(`run_results/${id}`).delete();
+  }
+
+  // Counters by key prefix: a range on the document id (no index needed).
+  async deleteCounters(prefixes: string[]): Promise<number> {
+    let n = 0;
+    for (const p of prefixes) {
+      if (!p || !RESULT_ID_RE.test(p)) continue;
+      const snap = await this.db.collection('counters').where('__name__', '>=', p).where('__name__', '<', `${p}\uf8ff`).select().get();
+      for (const d of snap.docs) { await d.ref.delete(); n++; }
+    }
+    return n;
   }
 
   // Roadmap #8: the newest runs for the report (one read per run, no steps; the single-field index is automatic).

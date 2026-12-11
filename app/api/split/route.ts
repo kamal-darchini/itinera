@@ -6,6 +6,7 @@
 
 import { serverDeps, jsonError } from '../../../lib/server.ts';
 import { shiftSplit } from '../../../lib/split-shift.ts';
+import { chatUser } from '../../../lib/chat-thread.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export async function POST(req: Request) {
   try { body = await req.json(); } catch { return jsonError(400, 'Send JSON.'); }
   const deps = await serverDeps();
   try {
-    const r = await shiftSplit(body, deps);
+    const r = await shiftSplit(body, { ...deps, user: chatUser(req.headers.get('cookie')) }); // B4: the run keeps its owner
     return Response.json(r.status === 200 ? { ...r.body, now: Date.now() } : r.body, { status: r.status, headers: { 'cache-control': 'no-store' } });
   } catch (e: any) {
     console.error('split failed', e?.message);

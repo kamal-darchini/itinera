@@ -118,7 +118,7 @@ export async function writeVersions(store: Store, user: string | null, trip: str
     if (was && Number(was.at) > at) return { status: 200, body: { kept: false, reason: 'older' } };
     if (!was && !(await store.getRun(trip))) return { status: 404, body: { reason: 'missing' } };
     const rec: VersionsRecord = { trip, owner: user, at, chosen: c.chosen, versions: c.versions };
-    await store.saveResult({ run_id: recKey(trip, user), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(rec)) });
+    await store.saveResult({ run_id: recKey(trip, user), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify(rec)) });
   } catch (e: any) {
     console.warn(`[versions ${trip}] not kept: ${e?.message || e}`);
     return { status: 503, body: { reason: 'store' } };

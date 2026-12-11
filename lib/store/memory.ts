@@ -21,6 +21,30 @@ export class MemoryStore implements Store {
     return r ? structuredClone(r) : null;
   }
 
+  async ownedIds(owner: string): Promise<{ runs: string[]; results: string[] }> {
+    const runs = [...this.runs.values()].filter((r) => r.owner === owner).map((r) => r.id);
+    const results = [...this.results.values()].filter((r) => r.owner === owner).map((r) => r.run_id);
+    for (const c of this.chats.values()) if (c.owner === owner) results.push(`chat_${c.run_id}_${c.owner}`);
+    return { runs, results };
+  }
+
+  async deleteRun(runId: string): Promise<void> {
+    this.runs.delete(runId);
+    this.results.delete(runId);
+  }
+
+  async deleteResult(id: string): Promise<void> {
+    this.results.delete(id);
+    if (id.startsWith('chat_')) this.chats.delete(id.slice(5));
+    if (id.startsWith('brief_')) this.briefCache.delete(id.slice(6));
+  }
+
+  async deleteCounters(prefixes: string[]): Promise<number> {
+    let n = 0;
+    for (const k of [...this.counters.keys()]) if (prefixes.some((p) => p && k.startsWith(p))) { this.counters.delete(k); n++; }
+    return n;
+  }
+
   async incrementIfBelow(key: string, by: number, limit: number): Promise<CounterResult> {
     const now = this.counters.get(key) || 0;
     if (now + by > limit) return { ok: false, value: now };

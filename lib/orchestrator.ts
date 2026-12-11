@@ -263,7 +263,8 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
 }
 
 /** Compare plans (#97): what a version's run record carries. */
-const versionFields = (opts: SearchOpts) => ({ ...(opts.version ? { version_of: opts.version.trip } : {}), ...(opts.lazy ? { lazy_layout: true } : {}) });
+// B4 (#127): `owner` (the signed-in user) lets "Delete my data" find the runs they started.
+const versionFields = (opts: SearchOpts) => ({ ...(opts.version ? { version_of: opts.version.trip } : {}), ...(opts.lazy ? { lazy_layout: true } : {}), ...(opts.user ? { owner: opts.user } : {}) });
 
 /**
  * One search. A version (opts.version) first checks the trip's limits: at most 4 versions, at most 2 of them

@@ -62,7 +62,7 @@ export async function writePicks(store: Store, user: string | null, run: string,
     if (was && was.owner !== user) return { status: 403, body: { reason: 'not_yours' } };
     if (was && Number(was.at) > at) return { status: 200, body: { kept: false, reason: 'older' } };
     if (!was && !(await store.getRun(run))) return { status: 404, body: { reason: 'missing' } };
-    await store.saveResult({ run_id: recKey(run, user), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ run, owner: user, at, picks })) });
+    await store.saveResult({ run_id: recKey(run, user), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify({ run, owner: user, at, picks })) });
   } catch (e: any) {
     console.warn(`[picks ${run}] not kept: ${e?.message || e}`);
     return { status: 503, body: { reason: 'store' } };

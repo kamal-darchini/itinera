@@ -4,6 +4,36 @@ _Decision #98: a reviewer uses the app like a first-time traveler after each dep
 
 ---
 
+## 2026-12-10 · Review 6 (price trust) · main `35301ae` (the code of rev 00272, stable on the main URL)
+
+**Who:** a first-time traveler, two people, who has just been burned by a fare that doubled on the airline's site (Kamal's SEA → SIN case). Five seconds a screen.
+**How it was run:** main's code in a local `next dev --webpack`, `ITINERA_ONE_PAGE=true`, memory store, `ITINERA_AUTH=off`, `ITINERA_LOCAL_ROLE=guest`, `ITINERA_SEARCH_ENABLED=false`, **no keys** in the server's environment (`env -i`). Headless Chrome over its DevTools port at 1280×800, light and dark (`prefers-color-scheme` emulated). The Lisbon + Porto sample (DEMO-2), with every flight fare marked `price_unconfirmed` by a fetch patch in the browser (no app code changed). The Book check page (`/api/go`) can't run without an Ignav key, so it was rendered offline from `priceNotePage()` + `NOTE_CSS` with the recorded answer `tests/recorded/ignav-booking-links-sea-sin-unverified.json` (seen $7,648, 2 travelers), plus one variant with a later figure of $9,100.
+**Not seen:** a real Ignav search (how many fares come back unconfirmed in practice), the chat with a model, 1440 and 1024.
+**Cost:** **$0**. 0 paid searches, 0 Anthropic calls.
+**Shots:** not committed (brief: this file only); kept in the reviewer's scratchpad as 01–14 (`01-flights-light`, `02/03-card-light/dark`, `06/07-plan-header-light/dark`, `08/09-book-light/dark`, `10/11-go-note-light/dark`, `12-flights-confirmed-light`).
+
+**What works:** the wording is calm and true; the per-person figure is right ($1,019 for 2 → "about $510 a person"); contrast passes (5.85:1 light on white, 6.75:1 dark); a confirmed fare shows nothing new; the check page's "Itinera showed $7,648 for 2 travelers (about $3,824 each)" and "Airline sites often show the fare for one person, so compare per person" are exactly what Kamal needed that day.
+
+### Top 3 to fix
+1. **P1 (high):** the selection bar breaks at 1280 when a fare is unconfirmed: the new line squeezes the two summary chips to "3 flig…" and "2 …" (with confirmed fares they read "3 flights · Air France, Tap Air Por…" and "2 hotels · Lisbon + Porto · 5 nights"). [01 vs 12]
+2. **P2 (high):** the Book check page is off-brand and ignores dark mode: a bright #fbfbfd page between a dark Itinera and the airline, system font, no wordmark, "Ignav" named twice, and "go back to Itinera" with no way back (it opened in a new tab). [10, 11]
+3. **P3 (medium):** the caution repeats until it's noise: on the flights step every card carries a 2-line, ragged "Not confirmed by the airline · about / $510 a person" in the brand terracotta (the same hue as "Recommended" and the "+$301" deltas); the Book drawer says "Not confirmed by the airline" twice per flight step, plus "Prices may differ there". [04, 08]
+
+### High
+- **P1 · The bar's chips collapse.** _Traveler:_ "What's '3 flig…'? What did I pick?" **Fix:** stack the line under the total, in the "for 2 · $1,251 each" slot ("for 2 · $1,251 each · fare not confirmed"), so it never takes width from the chips; give the chips a min-width so they can't drop below their first word.
+- **P2 · The check page.** _Traveler:_ "Where am I? Who is Ignav? How do I go back?" **Fix:** in `NOTE_CSS`, add a `prefers-color-scheme: dark` block with the app's tokens and typeface, and the Itinera wordmark above the heading; copy: "Singapore Airlines hasn't confirmed this fare yet, so the price there may be higher." and "Our latest check: $9,100 for 2 travelers, $1,452 more." (no provider name); the last line becomes a secondary link "Back to your plan" (closes the tab, else links to the trip).
+
+### Medium
+- **P3 · Repeated cautions.** _Traveler:_ "Is every flight wrong? Why is it orange like 'Recommended'?" **Fix:** when most fares on a step are unconfirmed, say it once under the step title ("The airlines haven't confirmed these fares yet; check the price before you pay"), and on each card keep only the per-person figure on one line ("about $510 a person", no wrap); give caution its own quiet hue (or ink-grey + the ring) instead of the brand terracotta. In the Book drawer keep the status line ("Not confirmed by the airline · 16 days ago") and drop the duplicate hint sentence.
+- **P4 · The plan bar's line floats.** On "Your plan" the line wraps to 2 lines and sits halfway between the total block and Book, detached from $2,503 [06, 07]. **Fix:** the same slot as P1, under the total.
+- **P5 · Four wordings for one fact.** Card "· about $X a person", plan flight block "· it may charge more", drawer "· Ignav, 16 days ago", check page "hasn't confirmed this fare to Ignav". **Fix:** one sentence ("Not confirmed by the airline") plus at most one fact (per person, or age), never the provider's name.
+
+### Low
+- **P6 · A stray leading dot** on the 3-column flight cards when the airline name is long: "· Nonstop · Economy" on its own line [02] (looks older than this release). **Fix:** draw the separator before an item only when it shares a line with the one before (CSS `:not(:first-child)` on a wrapping flex row, or a `gap` instead of dots).
+- **P7 · Provider names to travelers:** "Found on Ignav", "View on Ignav", "As LiteAPI lists it" on the plan [05]. **Fix:** "Found during your search · 16 days ago", "See the fare", "As the hotel lists it".
+- **P8 · The Book drawer's bottom edge** cuts mid-step at 728 px and the page shows beneath it (the plan bar is hidden while it's open) [08]. **Fix:** run the drawer to the bottom of the viewport, or fade its last 24 px.
+- **P9 · Dev only:** a hydration mismatch on `className="opopen"` gives the Next dev "1 Issue" badge on Home. Not visible in production; worth a quiet fix so real errors stand out.
+
 ## 2026-12-04 · Review 5 (guest demo) · main `eb4471b` (the code of rev 00248 on `next`)
 
 **Who:** a busy senior travel-industry executive opening Itinera for the first time from a link in a message (the DEMO-1 guest, #111). Five seconds a screen, then judge.

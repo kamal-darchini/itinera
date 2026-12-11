@@ -53,8 +53,35 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 - **Gap:** no single doc for the chat agent; no baseline of how well it does today. → **Plan:** `ard-chat.md` (day 2); the live baseline is the "current state" (day 3).
 
 ### 3. Design the agent architecture ✓
-- **Itinera:** chat tool loop (`lib/ask/loop.ts`) with task tools (get_flight, get_hotel, filter_current_results, compare, explain_plan, city_guide, propose_brief_change). The model reads a JSON snapshot of the page, never the page itself. It replies in a flat wire format; code turns that into the app's brief. Paid changes need the traveler's yes; booking goes out to the provider ("View on").
-- **Gap:** summarize in the ARD. → **Plan:** day 2.
+- **Loop:** `lib/ask/loop.ts`. Trigger: a traveler's message. Input: the message + a JSON snapshot of the page (`lib/ask/snapshot.ts`; the model never sees the page itself). Up to a few tool rounds, then one reply; guards check it before the traveler sees it.
+- **Tools:** 20, defined in `lib/ask/schema.ts`. 10 always on; 10 more with one-page mode (production runs it).
+
+| Group | Tool | Does | Cost |
+|---|---|---|---|
+| **Read** | get_flight | one flight in full (legs, layovers, bags, fare) | free |
+| | get_hotel | one hotel in full (area, reviews, check-in, beds) | free |
+| | explain_plan | why a plan was picked, checks passed or missed | free |
+| | compare | 2–3 flights or hotels side by side | free |
+| | city_guide | short AI guide to a city of this trip | one small call |
+| **Page** (free, undoable) | filter_current_results | narrow or re-sort what we found | free |
+| | choose_option | swap the chosen plan, flight or hotel | free |
+| | undo_last_change | undo the chat's last change | free |
+| | show ¹ · arrange ¹ | arrange the page, cards and groups (view only) | free |
+| | go_to ¹ | move the page (start, results, plan…) | free |
+| | act ¹ | any other control, as a click would; paid ones become a proposal | free / yes |
+| | share_link ¹ | link, calendar file or print | free |
+| **Change** (traveler's yes) | propose_brief_change | propose a new trip (dates, people, cabin, cities, wishes) | proposes only |
+| | run_search | run the proposed search, only after their yes | **paid** |
+| | plan_trip ¹ | start planning from the conversation | **paid** after questions |
+| | versions ¹ | versions of the trip: other dates or places to compare | **paid** after yes |
+| | cabin_fares ¹ | flights in another cabin | free if priced, else **paid** after yes |
+| **Advice** | discover ¹ | 3 place ideas when they name none (code checks each) | small calls, no search |
+| **Memory** | profile ¹ | remember or forget facts about the traveler, after asking | free |
+
+¹ one-page mode only. **Note:** the 32 eval cases run with one-page mode off, so they cover only the first 10 tools (eval day 3 fixes this).
+
+- **Out of the agent's reach:** booking (goes to the provider, "View on"), prices and availability (code and providers only), caps.
+- **Wire format:** the model fills flat fields; code turns them into the app's trip brief.
 
 ### 4. Design the agent platform ◐
 - **Itinera:** tools are task-shaped. Providers are swappable (sample mode, kill switch) and the network is injected (`fetch`), so tests and evals run the real code. Caps: 100 searches/day, $2/day, $50/month.

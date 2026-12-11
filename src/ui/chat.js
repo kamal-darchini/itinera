@@ -933,7 +933,7 @@ async function askSend(resend, extra = null) {
   if (input && clearBox) { input.value = ''; askGrow(input); }
   ASK.pending = true;
   ASK.status = '';
-  if (ASK.one && ASK.hooks.waitLine) ASK.waiting = ASK.hooks.waitLine();
+  ASK.waiting = ASK.one && ASK.hooks.waitLine ? ASK.hooks.waitLine() : ''; // CHAT-SPEED: never the last message's label
   askDraw();
   const token = ++ASK.token;
   const prior = ASK.turns.slice(0, -1);
@@ -945,7 +945,9 @@ async function askSend(resend, extra = null) {
   if (asked && asked.note) ASK.hooks.reserve(asked);
   const unreserve = () => { if (asked && asked.note && ASK.hooks.unreserve) ASK.hooks.unreserve(); };
   let res;
-  try { res = await ASK.backend.ask({ ...askRequest(c, prior, message, askChanges(), askToday(), askPageNow()), ...(extra || {}) }); } catch { res = { offline: true }; }
+  // CHAT-SPEED (roadmap 9): what the chosen tool is doing replies at once ("Preparing the change…"), before the answer.
+  const progress = (label) => { if (token === ASK.token && ASK.pending && label) { ASK.waiting = label; askDraw(); } };
+  try { res = await ASK.backend.ask({ ...askRequest(c, prior, message, askChanges(), askToday(), askPageNow()), ...(extra || {}) }, progress); } catch { res = { offline: true }; }
   if (token !== ASK.token) { unreserve(); return; }
   ASK.pending = false;
   if (res && res.ok) {

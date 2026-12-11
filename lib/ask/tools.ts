@@ -174,6 +174,13 @@ export type ToolCtx = {
   placeAsk?: { question: string; choices: string[]; place?: PlaceAsked } | null;
   /** UX-3 (H12): cities looked up in this message (the page adds them to its lists, as after a reading). */
   learned?: Learned | null;
+  /**
+   * CHAT-SPEED: something on screen asked them a question just before this message (the previous reply asked one, or
+   * the search found nothing to plan with and the page asks what to search instead), so an answer can be the yes.
+   */
+  asked?: boolean;
+  /** CHAT-SPEED: their answer was the yes, and the search started with no second confirmation. */
+  answeredYes?: boolean;
 };
 
 /** UX-4 (H14): the place a Compare / Replace question is about, as city keys (what its buttons act on). */
@@ -1036,6 +1043,19 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
     await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(p)) });
   } catch {
     return err('The change could not be kept just now. Say so, and ask them to try again in a moment.', label);
+  }
+  // CHAT-SPEED (roadmap 9; live: "try Madrid" answering the page's own "which airport should I search?" asked for a
+  // second yes): when the model reads their message as the yes to a search just offered (answer_is_yes) and something
+  // on screen did ask, it searches now, as run_search would. A new place keeps its confirmation (its dates line).
+  if (c.onePage === true && input.answer_is_yes === true && c.asked === true && !placeLine && c.searchesLeft > 0) {
+    try {
+      await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify({ ...p, used: true })) });
+    } catch {
+      return err('The search could not start just now. Say so, and ask them to try again in a moment.', label);
+    }
+    c.actions.push({ type: 'search', what: chips.join('; '), ops: p.ops, proposal_id: id, ...(p.recheck ? { recheck: true } : {}) });
+    c.answeredYes = true;
+    return { label, content: { started: true, changes: chips, ...(airCaveat ? { airport_caveat: airCaveat, caveat_note: 'Say this caveat in one short line at most; never refuse their airport.' } : {}), note: 'Their message was the yes to this search, so it runs now. Say so in one sentence.' } };
   }
   c.proposal = p;
   return {

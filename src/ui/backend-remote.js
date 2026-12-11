@@ -125,6 +125,34 @@ export function takeLearned(data, learned) {
 }
 
 /** timing (tests only): overrides STREAM_TIMING. */
+/**
+ * CHAT-SPEED (roadmap 9): reads /api/ask's NDJSON lines: each {progress} goes to onProgress as it comes, the last
+ * {status, body} is returned (null when the stream ended without one).
+ */
+export async function askStream(res, onProgress) {
+  let last = null;
+  const take = (ln) => {
+    if (!ln.trim()) return;
+    let o;
+    try { o = JSON.parse(ln); } catch { return; }
+    if (o && typeof o.progress === 'string') { try { onProgress(o.progress); } catch { /* the page's own */ } } else if (o && Number.isInteger(o.status)) last = o;
+  };
+  if (!res.body || typeof res.body.getReader !== 'function') { String(await res.text()).split('\n').forEach(take); return last; }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop() || '';
+    lines.forEach(take);
+  }
+  take(buf + dec.decode());
+  return last;
+}
+
 export function remoteBackend({ sample, data, timing = null }) {
   const t = { ...STREAM_TIMING, ...(timing || {}) };
   return {
@@ -452,14 +480,21 @@ export function remoteBackend({ sample, data, timing = null }) {
      * HF-403: an answer that never comes ends at ASK_CLIENT.ms (the server's own bound is 25 s) as a failed
      * answer (status 0, reason timeout), so the chat says so and offers Try again; no spinner is left hanging.
      */
-    async ask(body) {
+    async ask(body, onProgress) {
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), ASK_CLIENT.ms) : null;
       try {
-        const res = await fetch('/api/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(ctrl ? { signal: ctrl.signal } : {}) });
-        const out = await res.json().catch(() => ({}));
-        if (res.ok) takeLearned(data, out && out.learned); // UX-3 (H12): a city the chat looked up joins the page's lists
-        return res.ok ? { ok: true, body: out } : { ok: false, status: res.status, body: out };
+        // CHAT-SPEED (roadmap 9): with onProgress the server streams the first reaction (what the chosen tool is
+        // doing), then the answer as its last line; without it, the plain JSON as before.
+        const headers = { 'content-type': 'application/json', ...(onProgress ? { accept: 'application/x-ndjson, application/json' } : {}) };
+        const res = await fetch('/api/ask', { method: 'POST', headers, body: JSON.stringify(body), ...(ctrl ? { signal: ctrl.signal } : {}) });
+        const streamed = onProgress && String((res.headers && res.headers.get && res.headers.get('content-type')) || '').includes('ndjson');
+        const last = streamed ? await askStream(res, onProgress) : null;
+        const status = last ? last.status : res.status;
+        const out = last ? last.body || {} : streamed ? { reason: 'llm' } : await res.json().catch(() => ({}));
+        const ok = status >= 200 && status < 300 && (!streamed || Boolean(last));
+        if (ok) takeLearned(data, out && out.learned); // UX-3 (H12): a city the chat looked up joins the page's lists
+        return ok ? { ok: true, body: out } : { ok: false, status: streamed && !last ? 502 : status, body: out };
       } catch (e) {
         if (ctrl && ctrl.signal.aborted) return { ok: false, status: 0, body: { reason: 'timeout' } };
         throw e;

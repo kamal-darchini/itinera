@@ -40,7 +40,7 @@ import { versionsLeft } from '../versions.ts';
 import { capTake, capGive, capLeft } from '../user-caps.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
+import { runTool, TOOL_LABELS, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure, tripClaimGap } from './guard.ts';
 import { readPrefs } from '../prefs.ts';
 import { profileBlock } from '../../src/curation/profile.js';
@@ -57,10 +57,12 @@ export type AskDeps = {
   data: { places: any; airports: any; config: any; offers?: any };
   env?: Record<string, string | undefined>;
   now?: () => number; roundMs?: number; totalMs?: number;
+  /** CHAT-SPEED: the first visible reaction (what the chosen tool is doing), as soon as the model picks it. */
+  onProgress?: (label: string) => void;
   /** DEMO-1 (#111): the signed-in user; a guest has its own daily caps (lib/guest.ts). */
   user?: string | null;
 };
-export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; same_round?: boolean };
+export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; same_round?: boolean; first_ms?: number; answered_yes?: boolean };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -107,6 +109,25 @@ export function buildAskRequest(model: string, messages: any[], final: boolean, 
  * the same round as these is kept when they all worked and it is backed (G2b): one round instead of two.
  */
 const PAGE_ONLY_TOOLS = new Set(['go_to', 'choose_option', 'show', 'filter_current_results', 'undo_last_change']);
+/**
+ * CHAT-SPEED (roadmap 9, 2026-12-11): tools that only do what was asked and hand back nothing the reply must read
+ * (a proposal the page draws with its own chips and Yes, a search started after a yes, planning the page takes over,
+ * a control pressed). A reply sent beside them is kept too when they worked, their result carries nothing the reply
+ * has to say (a question, a caveat, what is still needed, the page's own place question) and every reply guard holds.
+ * Live: "try Madrid" took 3 rounds (18 s); a change, a yes or a pick now takes one. G1 is untouched: only run_search
+ * (after a yes) or an answer the model reads as the yes (answer_is_yes, checked in code) starts a search.
+ */
+const ACT_TOOLS = new Set([...PAGE_ONLY_TOOLS, 'propose_brief_change', 'run_search', 'plan_trip', 'act', 'arrange', 'versions']);
+/** What in a tool's result the reply must read first: with any of these, the reply waits for the result. */
+const MUST_READ = ['question', 'still_needed_before_a_search', 'airport_caveat', 'asks', 'cabin_fallback', 'needs_yes', 'versions', 'chosen'];
+export function replyReady(name: string, out: { is_error?: boolean; content: any }): boolean {
+  if (out.is_error || !ACT_TOOLS.has(name)) return false;
+  const c = out.content && typeof out.content === 'object' ? out.content : {};
+  if (name === 'act' && !('done' in c)) return false; // a paid control's proposal or a confirm: the reply asks from the result
+  return !MUST_READ.some((k) => k in c);
+}
+/** Lookups with no side effect on the page or the trip: several in one round run at once. */
+const LOOKUP_TOOLS = new Set(['get_flight', 'get_hotel', 'city_guide', 'explain_plan', 'compare']);
 
 const refuse = (status: number, reason: string, log: AskLog): AskAnswer => ({ status, body: { reason }, log: { ...log, reason } });
 const RUN_RE = /^[0-9a-f-]{36}$/;
@@ -179,7 +200,7 @@ export const NOT_CHANGED_TEXT = 'Nothing on the page has changed yet. Please ask
 export function changeBacked(said: string, actions: { type: string; paid?: boolean }[], proposed: boolean): boolean {
   if (said === 'none' || !said) return true;
   const types = new Set(actions.map((a) => a.type));
-  if (said === 'trip') return proposed || types.has('brief');
+  if (said === 'trip') return proposed || types.has('brief') || types.has('search'); // CHAT-SPEED: an answer that was the yes
   // Compare plans (#97): the versions tool adds (a proposal, then a search), opens, chooses or drops a version.
   if (said === 'version') return types.has('versions') || proposed;
   if (types.has('versions') && ['show', 'go', 'choose', 'search'].includes(said)) return true;
@@ -194,6 +215,17 @@ export function changeBacked(said: string, actions: { type: string; paid?: boole
   if (said === 'show' && types.has('arrange')) return true; // approved item 6: arrange is a view change too
   if (['go', 'show', 'choose', 'filter'].includes(said)) return types.has(said) || acted;
   return types.has(said);
+}
+
+/**
+ * CHAT-SPEED: was the traveler just asked something? The previous reply asked a question, or the search on screen
+ * found nothing to plan with (the page asks which airport or dates to search instead). Shape only, never meaning:
+ * whether their message is the yes stays the model's reading (answer_is_yes).
+ */
+export function askedBefore(turns: any, result: any): boolean {
+  const last = cleanTurns(turns).at(-1);
+  if (last && last.role === 'itinera' && last.text.includes('?')) return true;
+  return Boolean(result && Array.isArray(result.plans) && result.plans.length === 0);
 }
 
 /** One message. Never throws. */
@@ -274,7 +306,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     data: deps.data, settings: s, budget: deps.budget, store: deps.store, fetch: deps.fetch, sources: deps.sources, now: deps.now,
     searchesLeft, versionsLeft: versionsLeftToday, waitingVersions: waiting, lastProposalId, changes, actions: [], proposal: null, log: log.calls,
     ...(deps.user ? { user: deps.user, env: guestEnv } : {}),
-    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null } : {}),
+    ...(onePage ? { onePage: true, arrangement: page && page.arrangement ? page.arrangement : null, searching, view, tripCheck, controls, message, lastConfirmId, confirm: null, asked: askedBefore(input.turns, result) } : {}),
   };
   if (quick) return calendarAnswer(input, ctx, log, deps, now, started);
   const toolResults: any[] = [];
@@ -289,6 +321,17 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   let shapeNudged = false; // SWAP-1: a reply describing another trip than the page's is retried once
   let placeNudged = false; // UX-3 (H12): a reply about a place with no tool behind it is retried once with the tool
 
+  // CHAT-SPEED: the first reaction the traveler sees (a tool's label, or the answer itself), once, timed.
+  const progress = (label: string) => {
+    if (log.first_ms !== undefined) return;
+    log.first_ms = now() - started;
+    if (label && deps.onProgress) { try { deps.onProgress(label); } catch { /* the page's loss only */ } }
+  };
+  // A reply written beside its tools, checked by the same guards as one written after them (G2b, H6, H12, SWAP-1).
+  const sameRoundOk = (r: AskReply): boolean => changeBacked(r.change_said, ctx.actions, Boolean(ctx.proposal))
+    && (!onePage || versionsBacked(r.versions_said, ctx.actions, ctx.proposal))
+    && (!onePage || !result || placeBacked(r.place_asked, ctx))
+    && !(onePage && !ctx.proposal && !ctx.actions.some((a: any) => a.type === 'brief') && tripClaimGap(r.parts.map((p) => p.text).join(' '), ctx.brief, deps.data.places));
   const call = async (req: any): Promise<any> => {
     for (let attempt = 1; attempt <= 2; attempt++) {
       const worst = askRoundUsd({ input_tokens: estTokens(req), output_tokens: ASK_MAX_TOKENS }, s);
@@ -330,25 +373,31 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
       const doing = uses.filter((u: any) => u.name !== REPLY_TOOL);
       if (body?.stop_reason === 'tool_use' && doing.length) {
         if (final) { failure = 'tool_at_bound'; break; }
+        // CHAT-SPEED: the first visible reaction, the chosen tool's own label (code-made), before it runs.
+        progress(TOOL_LABELS[String(doing[0].name)] || '');
         const results: any[] = [];
-        let pageOnly = true;
-        for (const u of doing) {
-          if (toolCalls >= MAX_TOOL_CALLS) {
+        let ready = true;
+        const allowed = doing.slice(0, Math.max(0, MAX_TOOL_CALLS - toolCalls));
+        // Lookups only: run at once (no side effects); anything that changes the page or the trip runs in order.
+        const parallel = allowed.length > 1 && allowed.every((u: any) => LOOKUP_TOOLS.has(String(u.name)));
+        const outs: any[] = parallel ? await Promise.all(allowed.map((u: any) => runTool(String(u.name), u.input, ctx))) : [];
+        for (const [i, u] of doing.entries()) {
+          if (i >= allowed.length) {
             results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: JSON.stringify({ error: 'The tool limit for this message is reached. Answer now with what you have.' }) });
-            pageOnly = false;
+            ready = false;
             continue;
           }
           toolCalls += 1;
-          const out = await runTool(String(u.name), u.input, ctx);
+          const out = parallel ? outs[i] : await runTool(String(u.name), u.input, ctx);
           log.tools.push(String(u.name));
           toolResults.push(out.content);
-          if (out.is_error || !PAGE_ONLY_TOOLS.has(String(u.name))) pageOnly = false;
+          if (!replyReady(String(u.name), out)) ready = false;
           results.push({ type: 'tool_result', tool_use_id: u.id, ...(out.is_error ? { is_error: true } : {}), content: JSON.stringify(out.content).slice(0, 4000) });
         }
-        // A reply sent with tools that only moved or changed the page, all of which worked: kept when it is backed.
-        if (replyUse && pageOnly) {
+        // A reply sent with tools that only did what was asked, all of which worked: kept when every guard holds.
+        if (replyUse && ready) {
           const r = readReply(JSON.stringify(replyUse.input ?? null));
-          if (r && changeBacked(r.change_said, ctx.actions, Boolean(ctx.proposal)) && (!onePage || !result || placeBacked(r.place_asked, ctx))) { reply = r; log.same_round = true; break; }
+          if (r && sameRoundOk(r)) { reply = r; log.same_round = true; break; }
         }
         // Otherwise the reply comes after the results (a reply written before them is left out of the history).
         messages.push({ role: 'assistant', content: content.filter((b: any) => b !== replyUse) });
@@ -441,6 +490,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
     if (named.length && !named.some((n) => said.includes(n.toLowerCase()))) reply = { ...reply, parts: [{ text: `${(ctx.proposal.chips || []).join('; ')}. Nothing changes until you say yes.`, source: 'trip' }], versions_said: undefined };
   }
   log.ms = now() - started;
+  if (log.first_ms === undefined) log.first_ms = log.ms;
+  if (ctx.answeredYes) log.answered_yes = true;
   if (!reply) {
     log.reason = failure || 'invalid_output';
     await stepLog(deps.store, ctx.runId, log, 'failed', now);
@@ -537,6 +588,8 @@ async function stepLog(store: Store, runId: string | null, log: AskLog, status: 
   const t = log.tokens;
   const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} round_ms=${log.round_ms.join(',') || '-'}${log.same_round ? ' same_round' : ''} in=${t.input} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.output} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
+  // CHAT-SPEED (roadmap 9): one timing line per chat turn: rounds, total, the first visible reaction, the tools.
+  console.log(`[chat] rounds=${log.rounds} ms=${log.ms} first_ms=${log.first_ms ?? log.ms} tools=${log.tools.join(',') || '-'}${log.same_round ? ' same_round' : ''}${log.answered_yes ? ' answered_yes' : ''}${log.unbacked ? ` unbacked=${log.unbacked}` : ''} ${status}`);
   if (!runId) return;
   try {
     await store.addStep(runId, {

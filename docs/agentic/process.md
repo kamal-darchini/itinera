@@ -54,7 +54,8 @@ The chat agent is already live, so steps 1–6 are written down after the fact. 
 
 ### 3. Design the agent architecture ✓
 - **Loop:** `lib/ask/loop.ts`. Trigger: a traveler's message. Input: the message + a JSON snapshot of the page (`lib/ask/snapshot.ts`; the model never sees the page itself). Up to a few tool rounds, then one reply; guards check it before the traveler sees it.
-- **Tools:** 20, defined in `lib/ask/schema.ts`. 10 always on; 10 more with one-page mode (production runs it).
+- **Tools:** 20, defined in `lib/ask/schema.ts`. 10 always on; 10 more with one-page mode (production runs it). Every request offers Haiku all of them plus a `reply` tool; it must call one each round (`tool_choice: any`). Limits: 4 rounds, 4 tool calls; the last round is forced to `reply`.
+- **Available ≠ allowed:** code checks every call before it runs (e.g. `run_search` without a proposal and the traveler's yes is refused). "Never" items are not tools at all.
 
 Grouped by **what they change** (impact), from no risk to paid:
 

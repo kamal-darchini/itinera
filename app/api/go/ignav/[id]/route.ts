@@ -1,26 +1,44 @@
-// GET /api/go/ignav/:ignavId → 302 to a fresh booking link (exact flight preferred).
-// Ignav links aren't stable, so they're fetched on click; each click is one
-// capped Ignav call (architecture §3.5).
+// GET /api/go/ignav/:ignavId[?seen=<fare for the party, USD>&n=<travelers>] → 302 to a fresh booking link (exact
+// flight preferred). Ignav links aren't stable, so they're fetched on click; each click is one capped Ignav call
+// (architecture §3.5).
+//
+// PRICE-TRUST (Kamal, live: card $7,648 for 2, Singapore Airlines' site about $8K a person): the redirect happens
+// only when the seller's price is verified and equals the fare the card showed. Otherwise a short page says what we
+// showed, what Ignav knows now, and that the airline's price is the one that counts, with the link one tap away.
 import { serverDeps } from '../../../../../lib/server.ts';
-import { ignavBookingLink } from '../../../../../lib/providers/ignav.ts';
+import { ignavBookingPick, needsPriceNote, priceNotePage, IGNAV_ID_RE, esc, NOTE_CSS as CSS } from '../../../../../lib/providers/ignav.ts';
 import { BudgetRefused } from '../../../../../lib/providers/types.ts';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const page = (msg: string, status: number) =>
-  new Response(`<!doctype html><meta charset="utf-8"><title>Itinera</title><p style="font:16px system-ui;margin:40px">${msg}</p>`, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+const html = (body: string, status: number) =>
+  new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Itinera</title><style>${CSS}</style><main>${body}</main></html>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+const page = (msg: string, status: number) => html(`<p>${esc(msg)}</p>`, status);
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+/** A positive whole number from the query, else null. */
+const num = (v: string | null, max: number): number | null => {
+  const n = v !== null && /^\d{1,7}$/.test(v) ? Number(v) : NaN;
+  return n > 0 && n <= max ? n : null;
+};
+
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return page('This link is not valid.', 404);
+  if (!IGNAV_ID_RE.test(id)) return page('This link is not valid.', 404);
+  const q = new URL(req.url).searchParams;
+  const seen = num(q.get('seen'), 1_000_000);
+  const n = num(q.get('n'), 9);
   const deps = await serverDeps();
   if (!deps.settings.searchEnabled || !deps.settings.keys.ignav) return page('Live booking links are off right now.', 503);
   try {
-    const url = await ignavBookingLink(deps.settings.keys.ignav, id, {
+    const pick = await ignavBookingPick(deps.settings.keys.ignav, id, {
       budget: deps.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, now: Date.now(), data: deps.data,
     });
-    return url ? Response.redirect(url, 302) : page('Ignav has no booking link for this flight any more. Search again for a fresh one.', 404);
+    if (!pick.url) return page('Ignav has no booking link for this flight any more. Search again for a fresh one.', 404);
+    const note = needsPriceNote(pick, seen);
+    // PRICE-TRUST: the facts of each click, so a price gap shows in the logs (no key, no traveler data).
+    console.log(`[go] ignav ${id.slice(0, 12)} seen=${seen ?? '-'} n=${n ?? '-'} seller_price=${pick.price ?? '-'} verified=${pick.verified} cabin=${pick.cabin || '-'} ${note ? 'note' : 'redirect'}`);
+    return note ? html(priceNotePage(pick, seen!, n), 200) : Response.redirect(pick.url, 302);
   } catch (e) {
     return page(e instanceof BudgetRefused ? "Today's limit for live links is reached. Try again tomorrow." : "Ignav didn't respond. Try again in a minute.", 503);
   }

@@ -43,7 +43,7 @@ test('Re-check: the recorded live answer (UA145 + UA2096 OPO→SEA, $2,091 verif
   const f = r.flight;
   assert.equal(f.id, `ig-${LIVE_ID}`, 'the id asked for is put back (the answer has none)');
   assert.deepEqual([f.source, f.price_type, f.rechecked, f.currency, f.fare.adult], ['Ignav', 'live_quote', true, 'USD', 1045.5]);
-  assert.equal(f.item_url, `/api/go/ignav/${LIVE_ID}`, 'its booking link is the same on-click route as any Ignav flight');
+  assert.equal(f.item_url, `/api/go/ignav/${LIVE_ID}?seen=2091&n=2`, 'its booking link is the same on-click route as any Ignav flight (PRICE-TRUST: with the fare shown)');
   assert.deepEqual(f.directions[0].segments.map((s: any) => [s.flight_no, s.from, s.to, s.airline]), [['UA 145', 'OPO', 'EWR', 'United'], ['UA 2096', 'EWR', 'SEA', 'United']]);
   assert.equal(f.directions[0].segments[0].dep, '2027-02-27T12:35');
   assert.match(r.link!, /^https:\/\/www\.united\.com\/ual\/en\/pt\/Booking\/SearchInjection\//, 'the first https airline link');

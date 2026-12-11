@@ -29,6 +29,20 @@ export function priceLabel(offer, now, config) {
     ? config.freshness.flight_may_have_changed_after_min
     : config.freshness.stay_may_have_changed_after_min;
 
+  if (offer.price_type === 'live_quote' && offer.price_unconfirmed === true) {
+    // PRICE-TRUST: found live, but the source says no seller confirmed it. Never "Live" or "checked live".
+    return {
+      type: 'live_quote',
+      badge: `Unconfirmed, ${offer.source}, ${ageText} ago · the airline may charge more`,
+      full: `Found on ${offer.source} ${ageText} ago, not confirmed by the airline · check the price before you pay`,
+      main: `Found on ${offer.source} ${ageText} ago, not confirmed`,
+      sub: 'The airline may charge more',
+      compact: `${kind}: not confirmed by the airline`,
+      short: `${kind.toLowerCase()} not confirmed by the airline`,
+      may_have_changed: true,
+      unconfirmed: true,
+    };
+  }
   if (offer.price_type === 'live_quote') {
     const stale = age > staleAfter;
     const main = `Checked live on ${offer.source}, ${ageText} ago`;
@@ -106,6 +120,8 @@ export function bookLink(offer, city = '') {
   if (offer.price_type === 'live_quote') {
     const url = known(offer.item_url) ? offer.item_url : offer.search_url;
     if (!known(url)) return hotelLink(offer, city); // G1: a stay with no booking link still goes to the hotel
+    // PRICE-TRUST: an unconfirmed fare's link is a price check first ("Check price on"), never "Book on".
+    if (offer.price_unconfirmed === true) return { text: `Check price on ${offer.source}`, url, is_search: !known(offer.item_url), unconfirmed: true };
     return { text: `Book on ${offer.source}`, url, is_search: !known(offer.item_url) };
   }
   const url = known(offer.search_url) ? offer.search_url : offer.item_url;

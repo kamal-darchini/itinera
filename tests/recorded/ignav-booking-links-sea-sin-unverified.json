@@ -1,0 +1,69 @@
+{
+ "_note": "RECORDED LIVE (worker, 2026-12-10, 1 call): POST https://ignav.com/api/fares/booking-links {\"ignav_id\":\"5a893a4db893d54d119dae9443a6dbb2\"}, the SQ27/SQ28 SEA-SIN nonstop business round trip for 2 adults (Feb 20-27 2027) Kamal clicked Book on. The search showed it at $7,648 for 2; this answer marks the price unverified and the airline link has no price; Singapore Airlines showed about $8K a person. gclid trimmed from the URL; no key in it. PRICE-TRUST.",
+ "itinerary": {
+  "price": {
+   "amount": 7648,
+   "currency": "USD",
+   "status": "unverified"
+  },
+  "outbound": {
+   "carrier": "Singapore Airlines",
+   "duration_minutes": 1025,
+   "segments": [
+    {
+     "marketing_carrier_code": "SQ",
+     "flight_number": "27",
+     "operating_carrier_name": "Singapore Airlines",
+     "departure_airport": "SEA",
+     "departure_time_local": "2027-02-20T08:40:00",
+     "departure_timezone": "America/Los_Angeles",
+     "departure_time_utc": "2027-02-20T16:40:00Z",
+     "arrival_airport": "SIN",
+     "arrival_time_local": "2027-02-21T17:45:00",
+     "arrival_timezone": "Asia/Singapore",
+     "arrival_time_utc": "2027-02-21T09:45:00Z",
+     "duration_minutes": 1025,
+     "aircraft": "Airbus A350"
+    }
+   ]
+  },
+  "inbound": {
+   "carrier": "Singapore Airlines",
+   "duration_minutes": 850,
+   "segments": [
+    {
+     "marketing_carrier_code": "SQ",
+     "flight_number": "28",
+     "operating_carrier_name": "Singapore Airlines",
+     "departure_airport": "SIN",
+     "departure_time_local": "2027-02-27T08:55:00",
+     "departure_timezone": "Asia/Singapore",
+     "departure_time_utc": "2027-02-27T00:55:00Z",
+     "arrival_airport": "SEA",
+     "arrival_time_local": "2027-02-27T07:05:00",
+     "arrival_timezone": "America/Los_Angeles",
+     "arrival_time_utc": "2027-02-27T15:05:00Z",
+     "duration_minutes": 850,
+     "aircraft": "Airbus A350"
+    }
+   ]
+  },
+  "cabin_class": "business",
+  "has_mixed_carriers": false
+ },
+ "booking_options": [
+  {
+   "legs": [
+    "outbound",
+    "inbound"
+   ],
+   "links": [
+    {
+     "provider_name": "Singapore Airlines",
+     "provider_type": "airline",
+     "url": "https://singaporeair.com/flightsearch/externalFlightSearch.form?searchType=commercial&cabinClassCode=J&tripType=R&numAdults=2&numChildren=0&numInfant=0&affiliate_id=11155&locale=en_UK&countryCode=US&ondCityCode%5B0%5D.origin=SEA&ondCityCode%5B0%5D.destination=SIN&ondCityCode%5B0%5D.month=02/2027&ondCityCode%5B0%5D.day=20&flightNumber=27&bookingCode=J&carrierCode=SQ&ondCityCode%5B1%5D.origin=SIN&ondCityCode%5B1%5D.destination=SEA&ondCityCode%5B1%5D.month=02/2027&ondCityCode%5B1%5D.day=27&flightNumber1=28&bookingCode1=Z&carrierCode1=SQ"
+    }
+   ]
+  }
+ ]
+}

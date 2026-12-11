@@ -67,7 +67,7 @@ test('Ignav: round-trip itineraries map to full segments with local times from U
     ['UA 1288', '2027-10-04T07:05', '-07:00', '2027-10-04T15:30', '-04:00'],
     ['UA 64', '2027-10-04T19:45', '-04:00', '2027-10-05T08:15', '+01:00'],
   ]);
-  assert.equal(ua.item_url, '/api/go/ignav/ua1288a');
+  assert.equal(ua.item_url, '/api/go/ignav/ua1288a?seen=1530&n=2'); // PRICE-TRUST: the fare shown and the party
   const n = normalizeFlight(ua, brief, data.config, data.airports);
   assert.deepEqual([n.directions[0].journey_min, n.directions[0].layovers[0].minutes], [1030, 255]);
 });

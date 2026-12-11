@@ -64,6 +64,8 @@ export function handoffButton(offer, city = '') {
   const src = hoText(offer.source);
   const what = offer.kind === 'flight' ? 'flight' : 'stay';
   if (l.is_search) return { text: src ? `Find this ${what} on ${src}` : `Find this ${what}`, url: l.url, is_search: true };
+  // PRICE-TRUST: a fare the source didn't confirm is checked on the seller's site before anyone pays.
+  if (offer.kind === 'flight' && l.unconfirmed) return { text: 'Check the fare and book', url: l.url, is_search: false, unconfirmed: true };
   if (offer.kind === 'flight') return { text: src ? `Book flight on ${src}` : 'Book flight', url: l.url, is_search: false };
   return { text: 'Book stay', url: l.url, is_search: false };
 }
@@ -98,10 +100,11 @@ export function flightHandoff(f, ctx, title, dirLabels) {
     kind: 'flight',
     title,
     lines,
-    price: { main: `${fmtMoney(f.total)} for ${n}`, subs: [sawLine(f, ctx), bags].filter(Boolean) },
+    // PRICE-TRUST: the total is for the whole party; airline sites often show one person's fare, so say both.
+    price: { main: `${fmtMoney(f.total)} for ${n}`, subs: [sawLine(f, ctx), n > 1 && Number.isFinite(f.total) ? `About ${fmtMoney(Math.round(f.total / n))} a person` : '', bags].filter(Boolean) },
     note: HANDOFF_PRICE_NOTE,
     button: btn,
-    hint: look,
+    hint: btn && btn.unconfirmed ? [`The airline hasn't confirmed this fare. Check its price for ${n === 1 ? '1 traveler' : `${n} travelers`} before you pay.`, look].filter(Boolean).join(' ') : look,
   };
 }
 

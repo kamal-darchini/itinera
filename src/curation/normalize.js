@@ -212,6 +212,8 @@ const COMMON = (raw) => ({
   search_url: orMissing(raw.search_url),
   // Roadmap #4: the source gives only the oldest the price can be (Aviasales cache: 48 h).
   age_is_max: raw.age_is_max === true,
+  // PRICE-TRUST: the source said it did not confirm this price with a seller (Ignav "unverified").
+  ...(raw.price_unconfirmed === true ? { price_unconfirmed: true } : {}),
   // Test mode only (ITINERA_ALLOW_UNLINKED_STAYS): a stay kept without a link.
   unlinked_test_mode: raw.unlinked_test_mode === true,
 });

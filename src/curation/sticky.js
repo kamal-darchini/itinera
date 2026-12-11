@@ -82,7 +82,7 @@ export function flightLine(f) {
 /** Decision #86: the Ignav id of an offer (its own id, or the one in its on-click link after a live check), else null. */
 export function ignavIdOf(f) {
   let v = f && typeof f.id === 'string' && f.id.startsWith('ig-') ? f.id.slice(3) : null;
-  const m = !v && f && typeof f.item_url === 'string' ? /^\/api\/go\/ignav\/([^/?#]+)$/.exec(f.item_url) : null;
+  const m = !v && f && typeof f.item_url === 'string' ? /^\/api\/go\/ignav\/([^/?#]+)(?:\?[^#]*)?$/.exec(f.item_url) : null;
   if (m) { try { v = decodeURIComponent(m[1]); } catch { v = null; } }
   return v && /^[A-Za-z0-9_-]{1,100}$/.test(v) ? v : null;
 }

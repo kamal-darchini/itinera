@@ -16,7 +16,7 @@
 //     number and departure date).
 //
 // To confirm in the sandbox before go-live (marked VERIFY below):
-//   - whether price.amount is for the whole party (assumed) or per adult;
+//   - price.amount is the whole party's total (confirmed live 2026-12-10, PRICE-TRUST: adults=2 is exactly 2x adults=1);
 //   - request field names for children's ages and currency;
 //   - whether has_mixed_carriers means separate tickets (assumed: maybe, so F3 drops it);
 //   - cabin_class request values (we send economy / premium_economy / business / first,
@@ -128,11 +128,21 @@ function mapLeg(leg: any) {
 /** Kamal round 6: a fare brand only as Ignav names it ("Basic Economy"); none is ever made up. */
 const brandOf = (v: any): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
 
+/** PRICE-TRUST: our on-click booking route for an Ignav id, with the fare shown (whole party, USD) and the party size. */
+export function goLink(ignavId: string, amount: number, party: number): string {
+  const q = Number.isFinite(amount) && amount > 0 && party > 0 ? `?seen=${Math.round(amount)}&n=${party}` : '';
+  return `/api/go/ignav/${encodeURIComponent(ignavId)}${q}`;
+}
+
 /** One Ignav itinerary → raw flight. */
 export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): RawFlight {
   const party = brief.travelers.adults + brief.travelers.children.length;
-  // VERIFY: amount assumed to be for the whole requested party.
+  // PRICE-TRUST (live, 2026-12-10): amount is the whole party's total. The same SEA→SIN business search with adults=1
+  // and adults=2 gave 34 itineraries each, every one exactly 2.00× (KE $4,545 → $9,090, SQ27/28 $3,824 → $7,648).
   const perHead = Math.round((it.price.amount / party) * 100) / 100;
+  // PRICE-TRUST: Ignav marks a price it didn't confirm with a seller "unverified" (docs/response-format). Such a
+  // fare is shown, but never as a confirmed live price (labels.js priceLabel), and the Book link checks it again.
+  const status = it.price && typeof it.price.status === 'string' ? it.price.status : '';
   const directions = [mapLeg(it.outbound)];
   if (it.inbound) directions.push(mapLeg(it.inbound));
   return {
@@ -144,13 +154,16 @@ export function mapIgnavItinerary(it: any, brief: Brief, observedAt: string): Ra
     expires_at: null,
     currency: it.price.currency || 'USD',
     // Booking links are fetched on click (they aren't stable), through our /api/go.
-    item_url: `/api/go/ignav/${encodeURIComponent(it.ignav_id)}`,
+    // PRICE-TRUST: the link carries the fare the card shows and the party it is for, so /api/go can compare the
+    // seller's price before sending the traveler on (goLink).
+    item_url: goLink(it.ignav_id, it.price.amount, party),
     search_url: null,
     link_fetch: 'on_click',
     carrier_type: 'missing',
     // Mixed carriers may mean separate tickets; treat as unknown so F3 doesn't pass it blindly.
     ticketing: it.has_mixed_carriers ? 'missing' : 'single',
     fare: { adult: perHead, child: perHead },
+    ...(status && status !== 'verified' ? { price_unconfirmed: true } : {}),
     // PM-10: children were searched as adults, so their fare is the adult fare (an upper bound).
     children_priced_as_adults: CHILDREN_AS_ADULTS && brief.travelers.children.length > 0,
     bags: {},
@@ -327,13 +340,71 @@ async function bookingLinks(apiKey: string, ignavId: string, ctx: SourceContext)
 
 const httpsUrl = (u: any): string | null => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
 
+/** PRICE-TRUST: on click, the booking link with its seller and price facts. Costs one Ignav call. */
+export async function ignavBookingPick(apiKey: string, ignavId: string, ctx: SourceContext): Promise<BookingPick> {
+  return pickBooking(await bookingLinks(apiKey, ignavId, ctx));
+}
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const usd = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
+export const NOTE_CSS = 'body{font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0;color:#1d1d1f;background:#fbfbfd}main{max-width:520px;margin:64px auto;padding:0 24px}h1{font-size:22px;font-weight:600;margin:0 0 16px}p{margin:0 0 12px}.n{font-variant-numeric:tabular-nums}.a{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:10px;background:#1d1d1f;color:#fff;text-decoration:none;font-weight:500}.s{color:#6e6e73;font-size:14px}';
+
+/** PRICE-TRUST: the page shown before the seller's site when its price isn't confirmed at the fare we showed. */
+export function priceNotePage(pick: BookingPick, seen: number, n: number | null): string {
+  const who = n === null ? '' : n === 1 ? ' for 1 traveler' : ` for ${n} travelers`;
+  const each = n && n > 1 ? ` (about ${usd(seen / n)} each)` : '';
+  const seller = pick.seller || 'The seller';
+  const site = pick.seller ? `the ${pick.seller} site` : 'the booking site';
+  const diff = pick.price !== null && Math.round(pick.price) !== Math.round(seen)
+    ? ` Ignav's latest figure is ${usd(pick.price)}${who}${pick.price > seen ? `, ${usd(pick.price - seen)} more` : ''}.` : '';
+  const now = pick.verified
+    ? `${seller} now shows ${usd(pick.price!)}${who} through Ignav${pick.price! > seen ? `, ${usd(pick.price! - seen)} more` : ''}.`
+    : `${seller} hasn't confirmed this fare to Ignav, so the price there may be higher.${diff}`;
+  return `<h1>Check the price before you book</h1>
+<p class="n">Itinera showed ${usd(seen)}${who}${each}.</p>
+<p class="n">${esc(now)}</p>
+<p>The price on ${esc(site)} is the one you pay. Airline sites often show the fare for one person, so compare per person.</p>
+<a class="a" href="${esc(pick.url!)}" rel="noopener noreferrer">Continue to ${esc(pick.seller || 'the booking site')}</a>
+<p class="s" style="margin-top:20px">If it costs much more, go back to Itinera and ask for other flights.</p>`;
+}
+
 /** On click: fetch a fresh booking link (exact flight preferred). Costs one Ignav call. */
 export async function ignavBookingLink(apiKey: string, ignavId: string, ctx: SourceContext): Promise<string | null> {
-  const body = await bookingLinks(apiKey, ignavId, ctx);
-  const links = (body.booking_options || []).flatMap((o: any) => o.links || []);
-  const exact = links.find((l: any) => l.specificity === 'exact_flight');
-  const pick = exact || links[0];
-  return pick ? httpsUrl(pick.url) : null;
+  return pickBooking(await bookingLinks(apiKey, ignavId, ctx)).url;
+}
+
+export type BookingPick = {
+  url: string | null;
+  seller: string;
+  /** The seller's price for the link (or its option, or the itinerary), whole party, USD; null when none was given. */
+  price: number | null;
+  /** True only when Ignav says that price was checked with a seller ("verified"). */
+  verified: boolean;
+  cabin: string;
+};
+
+/** PRICE-TRUST: a booking-links answer → the link we send to (exact flight preferred), its seller and its price facts. */
+export function pickBooking(body: any): BookingPick {
+  const opts = body && Array.isArray(body.booking_options) ? body.booking_options : [];
+  const all = opts.flatMap((o: any) => (o && Array.isArray(o.links) ? o.links : []).map((l: any) => ({ o, l })));
+  const hit = all.find((x: any) => x.l && x.l.specificity === 'exact_flight' && httpsUrl(x.l.url)) || all.find((x: any) => x.l && httpsUrl(x.l.url));
+  const it = body && body.itinerary && typeof body.itinerary === 'object' ? body.itinerary : {};
+  const ok = (p: any) => p && Number.isFinite(p.amount) && p.amount > 0 && (!p.currency || p.currency === 'USD');
+  const p = [hit && hit.l.price, hit && hit.o.price, it.price].find(ok) || null;
+  const seller = String((hit && (hit.l.provider_name || hit.o.provider_name)) || '').trim().slice(0, 60);
+  return { url: hit ? httpsUrl(hit.l.url) : null, seller, price: p ? p.amount : null, verified: Boolean(p && p.status === 'verified'), cabin: typeof it.cabin_class === 'string' ? it.cabin_class : '' };
+}
+
+/**
+ * PRICE-TRUST (Kamal, live: SEA→SIN business for 2, card $7,648 for 2; Singapore Airlines' site about $8K a person):
+ * Ignav's search fare for SQ27/28 was $7,648 for 2, but its booking-links answer marked that price "unverified" and the
+ * airline link carried no price. Sending the traveler straight on hid that. Now the redirect happens only when the
+ * seller's price is verified and equals the fare the card showed; otherwise a short page says what we showed, what Ignav
+ * knows now, and that the airline's price is the one that counts, with the link one tap away.
+ */
+export function needsPriceNote(pick: BookingPick, seen: number | null): boolean {
+  if (!pick.url || seen === null) return false; // an old link without the shown fare: straight on, as before
+  return !pick.verified || pick.price === null || Math.round(pick.price) !== Math.round(seen);
 }
 
 /** The first https link an airline itself gives (provider_type on the link, or on its booking option); else null. */

@@ -793,6 +793,8 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
 }
 
 const propId = (id: string) => `askprop_${id}`;
+/** B4 (#127): a proposal or confirmation keeps its owner, so "Delete my data" finds it. */
+const ownerOf = (c: { user?: string | null }) => (c.user ? { owner: c.user } : {});
 
 /** The proposal's own input, kept so a range adjusted on the calendar rebuilds the same change with new dates. */
 function keptInput(input: any) {
@@ -858,9 +860,9 @@ export async function amendProposal(c: ToolCtx, p: Proposal, index: number, star
   }
   next.dates = proposalDates(c.brief, next, c.data.places);
   try {
-    await c.store.saveResult({ run_id: propId(next.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(next)) });
+    await c.store.saveResult({ run_id: propId(next.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(next)) });
     // The one it replaces can't run any more (only the newest proposal waits for the yes).
-    await c.store.saveResult({ run_id: propId(p.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) });
+    await c.store.saveResult({ run_id: propId(p.id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify({ ...p, used: true })) });
   } catch { return 'The new dates could not be kept just now; try again in a moment.'; }
   return next;
 }
@@ -1031,7 +1033,7 @@ async function proposeChange(c: ToolCtx, input: any): Promise<ToolOut> {
   const placeLine = c.onePage ? replaceLine(c, r.brief, r.ops) : '';
   if (placeLine) p.note = placeLine;
   try {
-    await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
+    await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(p)) });
   } catch {
     return err('The change could not be kept just now. Say so, and ask them to try again in a moment.', label);
   }
@@ -1141,7 +1143,7 @@ async function cabinFaresTool(c: ToolCtx, input: any): Promise<ToolOut> {
   const id = randomUUID();
   const at = c.now ? c.now() : Date.now();
   const p: Proposal = { id, chips: [what], ops: [], run_id: c.runId, at, used: false, kind: 'cabin', cabin: { cabin, legs, mode }, note: line };
-  try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
+  try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
   c.proposal = p;
   return { label, content: { proposal_id: id, needs_yes: true, fare_checks: n, flights: multi ? need.map(route) : ['your flight'], note: `Nothing has been checked yet. ${line} The rest of the trip stays as it is. Say that and ask whether to go ahead; if their next message says yes, call run_search with this proposal_id.` } };
 }
@@ -1159,7 +1161,7 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
   if (now - p.at > PROPOSAL_TTL_MS) return err('That proposal is too old; propose the change again.', label);
   if (p.cabin) {
     // CABIN-2: fare checks for the flights named (one Ignav call each not priced yet), not a search: the trip stays.
-    try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The fare check could not start just now.', label); }
+    try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The fare check could not start just now.', label); }
     c.actions.push({ type: 'cabin', what: p.chips.join('; '), cabin: p.cabin.cabin, legs: p.cabin.legs, ...(p.cabin.mode && p.cabin.mode !== 'show' ? { mode: p.cabin.mode } : {}), proposal_id: id });
     return { label, content: { started: true, done: p.chips, note: 'The page checks those fares now and shows them on each flight (a flight with none in that cabin says so and keeps its own). Say so in one sentence.' } };
   }
@@ -1171,7 +1173,7 @@ async function runSearch(c: ToolCtx, input: any): Promise<ToolOut> {
     const why = searchBlocker(c, next);
     if (why) return err(`The search did not start: ${why}. Nothing was searched. Say so in plain words and ask only for what is missing.`, label);
   }
-  try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
+  try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify({ ...p, used: true })) }); } catch { return err('The search could not start just now.', label); }
   // UX-4 (M18): the yes to a place's proposal is the tool behind that place (live: the yes started Barcelona, then the
   // place guard asked "Compare Barcelona … or replace it?" in the same reply).
   if (placeOps(p.ops || []).length || (p.versions || []).some((v) => (v.ops || []).some((o) => o.field !== 'dates'))) c.placeTool = true;
@@ -1254,7 +1256,7 @@ async function versionsTool(c: ToolCtx, input: any): Promise<ToolOut> {
     const p: Proposal = { id, chips: out.map((x) => `${x.label}${x.sub && x.sub !== 'Same dates' ? `, ${x.sub.toLowerCase()}` : ''}`), ops: [], run_id: c.runId, at, used: false, versions: out, note };
     p.dates = proposalDates(c.brief, p, c.data.places);
     try {
-      await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) });
+      await c.store.saveResult({ run_id: propId(id), checked_at: new Date(at).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(p)) });
     } catch {
       return err('The versions could not be kept just now; ask again in a moment.', label);
     }
@@ -1683,7 +1685,7 @@ async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (now - k.at > PROPOSAL_TTL_MS) return err('That question is too old; ask them again.', label);
     const gone = k.steps.filter((x) => !byRef.has(x.ref));
     if (gone.length) return err(`"${gone[0].label}" is not on the page any more, so nothing was done.`, label);
-    try { await c.store.saveResult({ run_id: confId(cid), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...k, used: true })) }); } catch { return err('That could not be done just now.', label); }
+    try { await c.store.saveResult({ run_id: confId(cid), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify({ ...k, used: true })) }); } catch { return err('That could not be done just now.', label); }
     c.actions.push({ type: 'act', what: k.what, steps: k.steps, confirmed: true });
     return { label, content: { done: k.what, note: 'Done on the page now (they said yes). Say so in one sentence.' } };
   }
@@ -1714,7 +1716,7 @@ async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
     if (c.searchesLeft <= 0) return err("Today's search limit is reached; it resets at midnight UTC.", label);
     const id = randomUUID();
     const p: Proposal = { id, chips: [`${steps[0].label} (uses one of today's searches)`], ops: [], run_id: c.runId, at: now, used: false, act: steps };
-    try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
+    try { await c.store.saveResult({ run_id: propId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(p)) }); } catch { return err('That could not be prepared just now.', label); }
     c.proposal = p;
     return { label, content: { proposal_id: id, needs_search: true, searches_left_today: c.searchesLeft, note: `Nothing has been done yet: "${steps[0].label}" costs one of today's searches. Say what it does and ask whether to go ahead. If their next message says yes, call run_search with this proposal_id.` } };
   }
@@ -1722,7 +1724,7 @@ async function actTool(c: ToolCtx, input: any): Promise<ToolOut> {
     // Removing something or signing out: their yes to this question, in their next message.
     const id = randomUUID();
     const k: Confirm = { id, steps, what: steps[0].label, at: now, used: false };
-    try { await c.store.saveResult({ run_id: confId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(k)) }); } catch { return err('That could not be prepared just now.', label); }
+    try { await c.store.saveResult({ run_id: confId(id), checked_at: new Date(now).toISOString(), sample: false, relaxations: [], ...ownerOf(c), json: packJson(JSON.stringify(k)) }); } catch { return err('That could not be prepared just now.', label); }
     c.confirm = { id, what: steps[0].label };
     return { label, content: { confirm_id: id, needs_yes: true, note: `Nothing has been done yet. Ask them in one short question whether to ${steps[0].label.toLowerCase()} (it can't be undone from the chat). If their next message says yes, call act with confirm_id ${id}.` } };
   }

@@ -88,3 +88,17 @@ Off until Kamal sets it up (`ITINERA_GOOGLE_SIGNIN`, default off): the sign-in p
 **What it stores (for the privacy page):** Firestore `accounts/g.<Google id>` {email, invite code, batch, admitted date} and `invites/<CODE>` {batch, used by, email, dates}. Trips' chats, prefs, stars and caps are keyed by `g.<Google id>` as by a username. "Delete my data" (B4) must also remove the `accounts` record and the email on the used invite.
 
 **Limits:** a new Google account is a `member` (the B2 caps); to make one an owner, add `g.<id>` (from `list`) to `ITINERA_OWNERS`. To shut one out, set `disabled: true` on its `accounts/` document in the Firestore console: it applies at their next sign-in; a session already open lasts up to 30 days unless the session key is rotated (which signs everyone out). Failed Google tries count toward the same per-IP and daily limits as passwords. Your trips list stays in the browser for now (the spec's "trips on the account" item).
+
+## Data, logs and retention (B4)
+What is kept per person, and where (Firestore, project `itinera-514907`, `us-west1`; no point-in-time recovery, no backup schedules, checked 2026-12-11):
+- `accounts/g.<sub>`: Google account id, email, invite code and batch, date joined. `invites/<CODE>`: `used_by`, `used_email`, `used_at`.
+- `runs/<id>` (+ `steps`) and `run_results/<id>`: the trip text, the reading, results. From B4 each run has a top-level `owner`.
+- `run_results/`: `prefs_<u>`, `stars_<u>`, `chat_<run>_<u>`, `picks_<run>_<u>`, `versions_<trip>_<u>`, `askprop_<id>`, `askconf_<id>`; from B4 each carries a top-level `owner` (chats always did).
+- `counters/<role>_<kind>_<u>_<day>` (daily caps) and `counters/login_fail_<hmac of IP>_<window>` (sign-in limit; from B4 a keyed hash, not the IP).
+- Retention: **none** in Firestore; everything stays until deleted. Cloud Logging `_Default` bucket: **30 days** (Cloud Run request logs and our log lines; `_Required` 400 days holds Google's admin audit logs only). We don't change either.
+
+What our log lines hold (audit 2026-12-11): run ids, counts, timings, costs, provider status and error messages; the trip's shape (`[trip] shape=… nights=…`), not its text; `[user-cap]` without the user; the learned-city lines (`[places] "<name>"`) hold a place name. No emails, usernames, trip text or chat text. Cloud Run's own request log adds the URL path, IP and user agent.
+
+**Delete my data** (`/data`, `POST /api/account/delete`, lib/delete-data.ts): a member (Google account or family username login) deletes their runs (owner = them), the per-user records above, their counters, `accounts/<u>`, and the email on the invite they used (the invite stays spent as `used_by: 'deleted'`). Not offered to guests (shared login) or owners. Runs from before B4 have no `owner`: their chats/picks/versions go (found through the browser's Your trips list), the run itself stays. A username login's line in `itinera-logins` stays until removed by hand (scripts/add-login.mjs). The log line is counts only: `gcloud run services logs read itinera --region us-west1 --limit 200 | grep delete-data`.
+
+The contact address on /privacy and /terms is a placeholder (`lib/legal.ts` `CONTACT_EMAIL`); change it when the domain exists.

@@ -57,7 +57,7 @@ function answer(runId: string, ofRun: string, brief: any, result: any, checkedAt
 }
 
 /** POST /api/split as a plain function (the route only parses JSON). Never throws. */
-export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number }): Promise<SplitAnswer> {
+export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number; user?: string | null }): Promise<SplitAnswer> {
   const now = deps.now || Date.now;
   const newId = deps.newId || (() => crypto.randomUUID());
   const runId = typeof body?.run_id === 'string' ? body.run_id : '';
@@ -133,7 +133,7 @@ export async function shiftSplit(body: any, deps: SearchDeps & { waitMs?: number
     const runStore = withRunCost(store, meter, null, () => now() - started);
     const cityName = (k: string) => deps.data.places.cities[k]?.name || k;
     const [c1, c2] = brief.cities.map((c: any) => c.value);
-    await runStore.createRun({ id, created_at: new Date(started).toISOString(), text: base.text, brief, config_version: config.version, status: 'running', sample, steps: [], usd: 0, cache: 'miss', brief_key: key, shift_of: baseId, split: nights });
+    await runStore.createRun({ id, created_at: new Date(started).toISOString(), text: base.text, brief, config_version: config.version, status: 'running', sample, steps: [], usd: 0, cache: 'miss', brief_key: key, shift_of: baseId, split: nights, ...(deps.user ? { owner: deps.user } : {}) });
     const ctx = {
       budget: meter.budget, fetch: deps.fetch, timeoutMs: deps.settings.timeouts.providerMs, flightTimeoutMs: deps.settings.timeouts.flightMs, now: started,
       data: { ...deps.data, hotelsPerCall: deps.settings.limits.hotelsPerRatesCall, hotelsPerSearch: Math.min(deps.settings.limits.hotelsPerSearch, deps.settings.limits.hotelsPerSearchMulti) } as any,

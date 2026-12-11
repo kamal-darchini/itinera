@@ -189,8 +189,12 @@ export function knownUser(cfg: AuthConfig, u: string | null | undefined): boolea
   return cfg.logins.has(u) || (Boolean(cfg.google) && GOOGLE_USER_RE.test(u));
 }
 
-/** Routes anyone may open: the sign-in page and its API, health, and static files. */
+/** B4 (#127): the privacy policy and terms, open to anyone (the sign-in page and Google's consent screen link them). */
+export const LEGAL_PATHS = new Set(['/privacy', '/terms']);
+
+/** Routes anyone may open: the sign-in page and its API, health, the legal pages, and static files. */
 export function isPublicPath(pathname: string): boolean {
+  if (LEGAL_PATHS.has(pathname)) return true;
   if (pathname === '/login' || pathname === '/api/login' || pathname === '/api/login/google' || pathname === '/api/logout' || pathname === '/api/health') return true;
   if (pathname.startsWith('/_next/static/') || pathname.startsWith('/_next/image')) return true;
   return /^\/(favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt)$/.test(pathname);
@@ -213,7 +217,7 @@ export function decide(pathname: string, search: string, cookieHeader: string | 
   const api = pathname.startsWith('/api/');
   const cfg = authConfig(env);
   if (cfg.mode === 'off') return { action: 'next' };
-  if (pathname === '/api/health') return { action: 'next' };
+  if (pathname === '/api/health' || LEGAL_PATHS.has(pathname)) return { action: 'next' };
   if (cfg.mode === 'closed') return { action: 'deny', status: 503, api };
   const s = verifySession(readCookie(cookieHeader), cfg.key, now);
   const user = s && knownUser(cfg, s.u) ? s.u : null;
@@ -234,10 +238,18 @@ export function clientIp(xff: string | null | undefined): string {
 
 type Counters = { getCounter(key: string): Promise<number>; increment(key: string, by: number): Promise<number> };
 
+/**
+ * B4 (#127): the failed-sign-in counter keeps a keyed hash of the IP address, not the address itself (the privacy page
+ * says so). Keyed with the session key when there is one, so it can't be reversed by trying every address.
+ */
+function ipTag(ip: string): string {
+  return createHmac('sha256', process.env.ITINERA_SESSION_KEY || 'itinera-local').update(`login:${ip}`).digest('base64url').slice(0, 16);
+}
+
 function limitKeys(ip: string, now: number) {
   const d = new Date(now);
   const win = Math.floor(now / (LOGIN_LIMITS.windowMin * 60000));
-  return { ipKey: `login_fail_${ip}_${win}`, dayKey: `login_fail_${d.toISOString().slice(0, 10)}` };
+  return { ipKey: `login_fail_${ipTag(ip)}_${win}`, dayKey: `login_fail_${d.toISOString().slice(0, 10)}` };
 }
 
 /** True when this IP (or everyone, today) has used up its failed tries. */

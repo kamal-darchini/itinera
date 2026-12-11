@@ -75,7 +75,7 @@ export async function writePrefs(store: Store, user: string, prefs: Prefs): Prom
 }
 
 async function savePrefs(store: Store, user: string, all: Prefs) {
-  await store.saveResult({ run_id: key(user), checked_at: new Date().toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(all)) });
+  await store.saveResult({ run_id: key(user), checked_at: new Date().toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify(all)) });
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -117,7 +117,7 @@ export async function profileConfirm(store: Store, user: string, change: Profile
   const id = randomUUID();
   const what = forget ? `Forget ${f.label.toLowerCase()}` : `Remember ${f.label.toLowerCase()}: ${fieldText(f.key, value)}`;
   const k = { id, steps: [], what, at: now, used: false, user, profile: { key: f.key, ...(forget ? { forget: true } : { value, src: change.src === 'said' ? 'said' : 'confirmed' }) } };
-  await store.saveResult({ run_id: `askconf_${id}`, checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify(k)) });
+  await store.saveResult({ run_id: `askconf_${id}`, checked_at: new Date(now).toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify(k)) });
   return { id, what };
 }
 /**
@@ -130,7 +130,7 @@ export async function profileYes(store: Store, user: string, id: string, now = D
   if (!k || k.id !== id || !k.profile || k.user !== user) return { error: 'That change is not known; ask them again.' };
   if (k.used) return { error: 'That was already done.' };
   if (now - k.at > 30 * 60 * 1000) return { error: 'That question is too old; ask them again.' };
-  await store.saveResult({ run_id: `askconf_${id}`, checked_at: new Date(now).toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ ...k, used: true })) });
+  await store.saveResult({ run_id: `askconf_${id}`, checked_at: new Date(now).toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify({ ...k, used: true })) });
   const pc = k.profile;
   await writeProfile(store, user, pc.forget ? { forget: [pc.key] } : { set: { [pc.key]: pc.value }, src: pc.src === 'said' ? 'said' : 'confirmed' }, new Date(now).toISOString().slice(0, 10));
   return { what: k.what };

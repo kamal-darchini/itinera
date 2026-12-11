@@ -46,7 +46,7 @@ export async function readStars(store: Store, user: string): Promise<Star[]> {
 }
 
 async function writeStars(store: Store, user: string, stars: Star[]): Promise<void> {
-  await store.saveResult({ run_id: key(user), checked_at: new Date().toISOString(), sample: false, relaxations: [], json: packJson(JSON.stringify({ owner: user, stars })) });
+  await store.saveResult({ run_id: key(user), checked_at: new Date().toISOString(), sample: false, relaxations: [], owner: user, json: packJson(JSON.stringify({ owner: user, stars })) });
 }
 
 /**

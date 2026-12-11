@@ -33,6 +33,18 @@ export interface InviteStore {
   listCodes(label?: string): Promise<Invite[]>;
   /** Revoke one code, or every unused code of a batch label. Returns the codes revoked. */
   revoke(target: { code?: string; label?: string }, now?: number): Promise<string[]>;
+  /**
+   * B4 "Delete my data": the account record goes, and every invite it used keeps only that it was used (used_by
+   * becomes 'deleted', the email goes), so the code can't be used again and nothing points back to the person.
+   */
+  forget(uid: string): Promise<{ account: boolean; invites: number }>;
+}
+
+/** What an invite keeps after its account asked for its data to be deleted. */
+export const DELETED = 'deleted';
+function forgotten(inv: Invite): Invite {
+  const { used_email: _e, ...rest } = inv;
+  return { ...rest, used_by: DELETED };
 }
 
 /** What someone typed → the stored form (ABCDEFGH), or '' when it can't be a code. */
@@ -90,6 +102,13 @@ export class MemoryInvites implements InviteStore {
     return { ok: true, account: { ...account } };
   }
 
+  async forget(uid: string) {
+    const account = this.accounts.delete(uid);
+    let invites = 0;
+    for (const [c, inv] of this.invites) if (inv.used_by === uid) { this.invites.set(c, forgotten(inv)); invites++; }
+    return { account, invites };
+  }
+
   async createCodes(n: number, label: string, now = Date.now()) {
     const out: Invite[] = [];
     while (out.length < n) {
@@ -144,6 +163,22 @@ export class FirestoreInvites implements InviteStore {
       tx.set(accRef, account);
       return { ok: true, account };
     });
+  }
+
+  async forget(uid: string) {
+    if (!/^g\.[0-9]{1,38}$/.test(uid)) return { account: false, invites: 0 };
+    const accRef = this.db.doc(`accounts/${uid}`);
+    const acc = await accRef.get();
+    const used = await this.db.collection('invites').where('used_by', '==', uid).get();
+    let invites = 0;
+    for (const d of used.docs) {
+      const inv = d.data() as Invite;
+      if (inv.used_by !== uid) continue;
+      await this.db.doc(`invites/${inv.code}`).set(forgotten(inv)); // the whole document, so the email field is gone
+      invites++;
+    }
+    if (acc.exists) await accRef.delete();
+    return { account: Boolean(acc.exists), invites };
   }
 
   async createCodes(n: number, label: string, now = Date.now()) {

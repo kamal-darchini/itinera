@@ -14,7 +14,7 @@
 // then refused elsewhere is given back (capGive). A refusal carries a calm line that says what happened and when it
 // resets (midnight UTC: 4 pm Pacific, 5 pm in summer).
 
-import { authConfig } from './auth.ts';
+import { authConfig, knownUser, GOOGLE_USER_RE } from './auth.ts';
 import { dayKey } from './cost.ts';
 import { readSettings } from './settings.ts';
 import type { Store } from './store/types.ts';
@@ -61,7 +61,9 @@ export function roleOf(user: string | null | undefined, env: Env = process.env):
     if (user !== 'local') return null;
     return env.ITINERA_LOCAL_ROLE === 'guest' ? 'guest' : env.ITINERA_LOCAL_ROLE === 'member' ? 'member' : 'owner';
   }
-  if (cfg.mode !== 'on' || !cfg.logins.has(user)) return null;
+  if (cfg.mode !== 'on' || !knownUser(cfg, user)) return null;
+  // B1: a Google account admitted with an invite code is a member (an owner only when listed in ITINERA_OWNERS).
+  if (GOOGLE_USER_RE.test(user)) return ownersEnv(env).has(user) ? 'owner' : 'member';
   if (cfg.guests.has(user)) return 'guest'; // a guest flag wins over owner: the smaller caps
   if (cfg.owners.has(user) || ownersEnv(env).has(user)) return 'owner';
   return 'member';

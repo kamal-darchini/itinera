@@ -59,3 +59,32 @@ gcloud run services logs read itinera --region us-west1 --limit 200 | grep cost-
 1. A log-based alert policy in Cloud Monitoring on `resource.type="cloud_run_revision" AND textPayload:"[cost-alarm]"` (free at this volume).
 2. A notification channel: his email, or the Google Cloud mobile app for push.
 3. Separately, a Cloud Billing budget with email at 50/90/100% (free; a billing-account setting) as a backstop for spend outside the app's counters.
+
+## Google sign-in with invite codes (B1)
+
+Off until Kamal sets it up (`ITINERA_GOOGLE_SIGNIN`, default off): the sign-in page is the password form, as before. On, it shows "Continue with Google"; a new Google account must enter an invite code once; the password logins keep working behind "Use a username and password". Method: Google Identity Services ID token, checked on the server (no Firebase project, no SDK, nothing stored but the account's id and email). Free.
+
+**Setup (Kamal, about 15 minutes, all in project `itinera-514907`):**
+1. Console → **Google Auth Platform** (APIs & Services → OAuth consent screen) → Get started.
+   - App name `Itinera`, user support email: yours. Audience: **External**. Contact email: yours. Agree, Create.
+   - **Branding:** App home page `https://itinera-1040045265193.us-west1.run.app`, privacy policy `https://itinera-1040045265193.us-west1.run.app/privacy` (the page must be live before publishing), terms optional. Leave the logo empty (a logo starts Google's brand review).
+   - **Data access:** add nothing; the button asks only for `openid`, `email`, `profile` (no review needed).
+   - **Audience:** Publish app → **In production** (Testing would also require each person on a test-user list; the invite codes are the gate).
+2. Console → Google Auth Platform → **Clients** → Create client → **Web application**, name `Itinera web`.
+   - Authorized JavaScript origins:
+     `https://itinera-1040045265193.us-west1.run.app`
+     `https://next---itinera-1040045265193.us-west1.run.app`
+     `http://localhost:3000` and `http://localhost` (local testing only)
+   - Authorized redirect URIs: **none** (the button uses a popup and hands the token to the page).
+   - Create; copy the **Client ID** (`…apps.googleusercontent.com`). It is not a secret; there is no client secret to keep.
+   - Later, the own domain: add `https://<domain>` here and use it for the home page and privacy links.
+3. Turn it on for `next` only (no traffic moves; later deploys keep env vars):
+   `gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_GOOGLE_CLIENT_ID=<client-id>,ITINERA_GOOGLE_SIGNIN=on --no-traffic --tag next`
+4. Make codes (first time: `gcloud auth application-default login`):
+   `node scripts/invite-codes.mjs create 5 --label beta-1` → prints ABCD-EFGH codes. Also `list [--label beta-1]`, `revoke <CODE>`, `revoke --label beta-1` (unused only).
+5. Test on the `next` URL in a private window: Continue with Google → invite code → Home. Then `list` shows the code used by your email. Sign out and back in: no code asked.
+6. It goes live with the next promote (the env var is on the service). Off again: `--update-env-vars ITINERA_GOOGLE_SIGNIN=off`.
+
+**What it stores (for the privacy page):** Firestore `accounts/g.<Google id>` {email, invite code, batch, admitted date} and `invites/<CODE>` {batch, used by, email, dates}. Trips' chats, prefs, stars and caps are keyed by `g.<Google id>` as by a username. "Delete my data" (B4) must also remove the `accounts` record and the email on the used invite.
+
+**Limits:** a new Google account is a `member` (the B2 caps); to make one an owner, add `g.<id>` (from `list`) to `ITINERA_OWNERS`. To shut one out, set `disabled: true` on its `accounts/` document in the Firestore console: it applies at their next sign-in; a session already open lasts up to 30 days unless the session key is rotated (which signs everyone out). Failed Google tries count toward the same per-IP and daily limits as passwords. Your trips list stays in the browser for now (the spec's "trips on the account" item).

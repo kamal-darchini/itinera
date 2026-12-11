@@ -15,7 +15,7 @@
 // POST /api/runs/:id/chat { turns, at } → 200 { kept: true, n } | { kept: false, reason: 'older' }
 // Reads and writes only; no paid call. One small Firestore document per trip and traveler.
 
-import { authConfig, readCookie, verifySession, USERNAME_RE } from './auth.ts';
+import { authConfig, readCookie, verifySession, knownUser, USERNAME_RE } from './auth.ts';
 import { packJson, snapshotResult } from './trip.ts';
 import type { Store, ChatRecord } from './store/types.ts';
 
@@ -36,7 +36,7 @@ export function chatUser(cookieHeader: string | null, env: Record<string, string
   if (cfg.mode === 'off') return 'local';
   if (cfg.mode !== 'on') return null;
   const s = verifySession(readCookie(cookieHeader), cfg.key, now);
-  return s && cfg.logins.has(s.u) && USERNAME_RE.test(s.u) ? s.u : null;
+  return s && knownUser(cfg, s.u) && USERNAME_RE.test(s.u) ? s.u : null;
 }
 
 /** Text as shown (the page escapes it when drawing), whitespace tidied, at most `max` characters. */

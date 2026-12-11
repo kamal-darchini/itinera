@@ -1887,6 +1887,16 @@ html:has(.mixbar){scroll-padding-bottom:var(--ibar-h,0px)}
 .signin-btn:hover{background:var(--ink-hover)}
 .signin-btn:disabled{opacity:.6;cursor:default}
 @media (max-width:480px){.signin{place-items:start center;padding-top:var(--s-8)}.signin-card{padding:var(--s-6) var(--s-5) var(--s-5)}}
+/* B1, public release: Continue with Google, the invite code step, and the quiet password link. */
+.signin-google{margin-top:var(--s-6);display:grid;gap:var(--s-2)}
+.signin-google-slot{min-height:44px;display:flex;justify-content:center;color-scheme:normal}
+.signin-google .signin-error{text-align:center}
+.signin-note{margin:0;font-size:var(--fs-meta);line-height:var(--lh-ui);color:var(--ash);text-align:center;overflow-wrap:anywhere}
+.signin-note strong{font-weight:500;color:var(--ink)}
+.signin-alt{display:block;margin:var(--s-2) auto 0;padding:var(--s-2) var(--s-3);background:none;border:0;border-radius:var(--r-s);font:inherit;font-size:var(--fs-meta);color:var(--ash);cursor:pointer;transition:color var(--dur-hover) var(--ease)}
+.signin-alt:hover{color:var(--ink)}
+.signin-alt:focus-visible{outline:2px solid var(--terra);outline-offset:1px}
+.signin-form .signin-alt{margin-top:0}
 .foot .signout{display:inline}
 .foot .signout button{font-size:var(--fs-micro);color:var(--ash);text-decoration:underline;text-decoration-color:var(--mist);text-underline-offset:4px;min-height:24px}
 .foot .signout button:hover{color:var(--ink);text-decoration-color:var(--ink)}

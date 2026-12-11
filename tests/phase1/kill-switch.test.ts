@@ -56,7 +56,9 @@ test('drill: every module that calls the network itself goes through that gate (
   const gated = /\ballowCall\(|\breserveLlm\(/;
   const callers = files.filter((f) => !/lib[\\/]http\.ts$/.test(f) && direct.test(fs.readFileSync(f, 'utf8')));
   assert.ok(callers.length >= 15, `found ${callers.length} network callers`);
-  const ungated = callers.filter((f) => !gated.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f));
+  // Free endpoints, not paid providers: Google's public sign-in keys (B1, lib/google-signin.ts).
+  const FREE = new Set(['lib/google-signin.ts']);
+  const ungated = callers.filter((f) => !gated.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f)).filter((f) => !FREE.has(f.replace(/\\/g, '/')));
   assert.deepEqual(ungated, [], 'these call the network without the cost guard');
   // Only the server wiring hands the real fetch out; no route or module grabs it on its own (browser code, marked
   // 'use client', calls Itinera's own routes).

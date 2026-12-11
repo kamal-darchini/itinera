@@ -1,6 +1,6 @@
 // /login (decision #90): the only page anyone can open without a session.
 import LoginForm from './login-form';
-import { safeNext } from '../../lib/auth.ts';
+import { safeNext, authConfig } from '../../lib/auth.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Sign in · Itinera' };
@@ -8,6 +8,9 @@ export const metadata = { title: 'Sign in · Itinera' };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const next = safeNext(Array.isArray(sp.next) ? sp.next[0] : sp.next);
+  // B1 (#127): the Google button only with ITINERA_GOOGLE_SIGNIN=on and a client id (off: the password form as before).
+  const cfg = authConfig();
+  const google = cfg.mode === 'on' ? cfg.google : null;
   return (
     <main className="signin" id="app">
       <div className="signin-card">
@@ -18,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {/* G14 (review 5): someone opening a link learns what this is (the Home lede), then what to do. */}
         <p className="signin-lede">Itinera is an AI travel planner. Tell it your trip; it checks real flights and hotels and shows you the best few.</p>
         <p className="signin-lede">Sign in to plan your trips.</p>
-        <LoginForm next={next} />
+        <LoginForm next={next} google={google} />
       </div>
     </main>
   );

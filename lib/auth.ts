@@ -54,6 +54,18 @@ export function parseHash(s: string): PasswordHash | null {
 
 /** A username: what people type; kept simple so a line can't be misread. */
 export const USERNAME_RE = /^[a-z0-9._-]{1,40}$/;
+/**
+ * B1 (#127): a Google account's user id is `g.<sub>` (Google's stable account number), so its trips, chats, prefs,
+ * stars and caps are keyed by it like a username (and it fits USERNAME_RE and the store's document ids).
+ */
+export const GOOGLE_USER_RE = /^g\.[0-9]{1,38}$/;
+
+/** B1: Google sign-in is on only with ITINERA_GOOGLE_SIGNIN=on and a client id; the client id, else null. */
+export function googleClientId(env: Env = process.env): string | null {
+  const on = /^(on|true|1)$/i.test(String(env.ITINERA_GOOGLE_SIGNIN || '').trim());
+  const id = String(env.ITINERA_GOOGLE_CLIENT_ID || '').trim();
+  return on && /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(id) ? id : null;
+}
 export const normalizeUser = (u: unknown) => (typeof u === 'string' ? u.trim().toLowerCase() : '');
 
 /** ITINERA_LOGINS → name → hash. Blank lines and # comments are skipped; a malformed line is dropped. */
@@ -67,7 +79,8 @@ export function parseLogins(text: string | undefined | null): Map<string, Passwo
     const user = normalizeUser(line.slice(0, i));
     // DEMO-1 (#111): words after the hash are flags (`guest`, lib/guest.ts); the hash is the first word.
     const h = parseHash(line.slice(i + 1).trim().split(/\s+/)[0] || '');
-    if (USERNAME_RE.test(user) && h) out.set(user, h);
+    // B1: a name shaped like a Google account's id (`g.<digits>`) is never a password login, so the two can't meet.
+    if (USERNAME_RE.test(user) && !GOOGLE_USER_RE.test(user) && h) out.set(user, h);
   }
   return out;
 }
@@ -151,24 +164,34 @@ export function readCookie(header: string | null | undefined, name = SESSION_COO
   return null;
 }
 
-export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string; guests: Set<string>; owners: Set<string> };
+export type AuthConfig = { mode: 'off' } | { mode: 'closed' } | { mode: 'on'; logins: Map<string, PasswordHash>; key: string; guests: Set<string>; owners: Set<string>; google: string | null };
 
 let cached: { src: string; cfg: AuthConfig } | null = null;
 /** What the env says: off (local only), closed (not set up) or on. Parsed once per env value. */
 export function authConfig(env: Env = process.env): AuthConfig {
   if (env.ITINERA_AUTH === 'off' && !env.K_SERVICE) return { mode: 'off' };
-  const src = `${env.ITINERA_LOGINS || ''}\u0000${env.ITINERA_SESSION_KEY || ''}`;
+  const google = googleClientId(env);
+  const src = `${env.ITINERA_LOGINS || ''}\u0000${env.ITINERA_SESSION_KEY || ''}\u0000${google || ''}`;
   if (cached && cached.src === src) return cached.cfg;
   const logins = parseLogins(env.ITINERA_LOGINS);
   const key = (env.ITINERA_SESSION_KEY || '').trim();
-  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key, guests: guestsOf(env.ITINERA_LOGINS), owners: flaggedUsers(env.ITINERA_LOGINS, 'owner') } : { mode: 'closed' };
+  const cfg: AuthConfig = logins.size && key.length >= MIN_SESSION_KEY ? { mode: 'on', logins, key, guests: guestsOf(env.ITINERA_LOGINS), owners: flaggedUsers(env.ITINERA_LOGINS, 'owner'), google } : { mode: 'closed' };
   cached = { src, cfg };
   return cfg;
 }
 
+/**
+ * A session's user is still someone who may be in: a listed username, or (with Google sign-in on) a Google account id.
+ * A Google session is only ever signed after the account was admitted with an invite code (lib/google-signin.ts).
+ */
+export function knownUser(cfg: AuthConfig, u: string | null | undefined): boolean {
+  if (cfg.mode !== 'on' || !u) return false;
+  return cfg.logins.has(u) || (Boolean(cfg.google) && GOOGLE_USER_RE.test(u));
+}
+
 /** Routes anyone may open: the sign-in page and its API, health, and static files. */
 export function isPublicPath(pathname: string): boolean {
-  if (pathname === '/login' || pathname === '/api/login' || pathname === '/api/logout' || pathname === '/api/health') return true;
+  if (pathname === '/login' || pathname === '/api/login' || pathname === '/api/login/google' || pathname === '/api/logout' || pathname === '/api/health') return true;
   if (pathname.startsWith('/_next/static/') || pathname.startsWith('/_next/image')) return true;
   return /^\/(favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt)$/.test(pathname);
 }
@@ -193,7 +216,7 @@ export function decide(pathname: string, search: string, cookieHeader: string | 
   if (pathname === '/api/health') return { action: 'next' };
   if (cfg.mode === 'closed') return { action: 'deny', status: 503, api };
   const s = verifySession(readCookie(cookieHeader), cfg.key, now);
-  const user = s && cfg.logins.has(s.u) ? s.u : null;
+  const user = s && knownUser(cfg, s.u) ? s.u : null;
   if (pathname === '/login' && user) return { action: 'redirect', location: safeNext(new URLSearchParams(search).get('next')) };
   if (isPublicPath(pathname) || user) return { action: 'next', ...(user ? { user } : {}) };
   if (api) return { action: 'deny', status: 401, api };

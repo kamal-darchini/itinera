@@ -26,7 +26,7 @@ import {
   blockingSentence, relaxationRows, relaxedNote, R13_LABEL, BOOK_NOTE, TOTALS_NOTE, bookPanel, whyText, staySubline,
   fewerLine, countsLine, uncheckedNotes, deadEndLine, ZERO_PASSED_TEXT, SEPARATE_TICKETS_TEXT,
   comparisonKeyLine, nearFlightsTable, TIME_TO_PLACE_TEXT, walkChipText, walkMenuItems, stayFacts, shortDescription,
-  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, totalCovers, leadParts, nearbyLines, searchChatLines,
+  searchTimeHint, searchSlowAfterMs, searchStepLine, searchFailure, partyTotalLine, totalCovers, planIncludes, leadParts, nearbyLines, searchChatLines,
 } from '../curation/present.js';
 import { isSoft, softWish, walkLimit } from '../curation/checks.js';
 import { journeyRows } from '../curation/journey.js';
@@ -1668,7 +1668,7 @@ function cmpCell(row, c, baseLabel = 'Lowest price') {
   if (c.same) return `<td class="ash same">${esc(c.main)}<span class="sr"> as ${esc(baseLabel)}</span>${sub(c.sub)}</td>`;
   if (row.id === 'warnings' && c.cav) return cavCell(c);
   if (row.id === 'total') {
-    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}</td>`;
+    return `<td class="num big">${c.old ? `<s>${esc(c.old)}</s>` : ''}${esc(c.main)}${sub(c.sub)}${sub(c.sub2)}${c.cov ? `<small class="tcov">${esc(c.cov)}</small>` : ''}</td>`;
   }
   if (row.id === 'reviews') return `<td class="num">${esc(c.main)} <span class="ash">${esc(c.sub)}</span></td>`;
   if (row.id === 'warnings' && c.muted && c.main === 'None') return '<td class="ash">—<span class="sr">Nothing to flag</span></td>'; // P1-17
@@ -1753,6 +1753,23 @@ function multiStripCells(plan, b, stays) {
  * UX-3 (M14): what a plan's cabins add, in words, for the line under the total: "premium economy on the flight out".
  * '' when every flight is in the trip's own cabin.
  */
+/**
+ * Roadmap #7: what each plan's total covers. When every plan's line is the same it is said once under the table
+ * ("Totals: …"); otherwise each Total cell carries its own.
+ */
+function plansCovers(plans) {
+  const covs = plans.map((p) => { try { return planIncludes(p, S.brief, planCabinPhrase(p)); } catch { return ''; } });
+  const same = covs.every((x) => x === covs[0]);
+  return { covs: same ? covs.map(() => '') : covs, note: same && covs[0] ? `Totals: ${covs[0]}. Airport transfers, food and activities aren't included.` : TOTALS_NOTE };
+}
+
+/** Roadmap #7: how many flights a multi plan books, in words ("Round trip" for one round-trip fare). */
+function flightsWord(fl) {
+  const list = (fl || []).filter(Boolean);
+  if (list.length === 1 && Array.isArray(list[0].directions) && list[0].directions.length === 2) return 'Round trip';
+  return list.length === 1 ? '1 flight' : `${list.length} flights`;
+}
+
 function planCabinPhrase(plan) {
   const flights = (plan && (Array.isArray(plan.flights) ? plan.flights : [plan.flight])) || [];
   const base = baseCabin(S.brief);
@@ -2182,7 +2199,8 @@ function renderPlans() {
   const keyLine = r.multi // R32
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => keyTypeOf(priceLabel(o, c.now, c.config))))
     : comparisonKeyLine(r.plans, c);
-  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
+  const pc = plansCovers(r.plans);
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell, i) => cmpCell(row, row.id === 'total' && pc.covs[i] ? { ...cell, cov: pc.covs[i] } : cell, r.plans[0].label)).join('')}</tr>`;
   const n = r.plans.length;
   const headRow = `<tr><th scope="col"><span class="sr">Compare</span></th>${table.columns.map((col) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}${r.closest && col.key !== 'cheapest' ? ' second' : ''}">${esc(col.label)}${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('')}</tr>`;
   const moreHtml = laid.more.length ? moreRowsHtml(headRow, laid.more.map(rowHtml).join('')) : '';
@@ -2199,7 +2217,7 @@ function renderPlans() {
         <tfoot><tr class="acts"><th scope="row"><span class="sr">Open</span></th>${r.plans.map((p) => `<td><a class="btn sm${p.key === 'cheapest' ? '' : ' ghost'}" href="${planHash(S.runId, p.key)}">See this plan →</a></td>`).join('')}</tr></tfoot>
       </table>
     </div>${moreHtml}
-    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
+    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(pc.note)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`,
     how_we_picked: howHtml(r),
   };
   // Decision #72: the notes, then Choose your flight / Choose your hotel with the sticky bar,
@@ -3181,7 +3199,16 @@ function arrivalTagHtml(card) {
 /** PRICE-TRUST-2: the caution line under a flight price or a total (one wording, labels.js); '' when the fare is confirmed. */
 const unconfHtml = (text, tag = 'small', sep = '') => (text ? `<${tag} class="punconf">${sep ? `<span class="sr">${esc(sep)}</span>` : ''}<span class="punconf-i" aria-hidden="true"></span>${esc(text)}</${tag}>` : '');
 /** Review 6 (P1): the bar's per-person line, with the caution under it in one column; a confirmed fare: the line as before. */
-const barSubHtml = (sub, caution) => (caution ? `<span class="mixsub">${sub}${unconfHtml(caution, 'small', '. ')}</span>` : sub);
+const barSubHtml = (sub, caution) => `<span class="mixsub">${sub}${caution ? unconfHtml(caution, 'small', '. ') : ''}</span>`;
+/** Roadmap #7: the bar's quiet line under the total: what the picks' total covers. */
+const pickCovers = (pick) => {
+  try {
+    if (!pick.parts) return '';
+    const cab = planCabinPhrase(pick.parts);
+    const t = planIncludes(pick.parts, S.brief, cab, true);
+    return t ? `<small class="mixcov" title="${esc(planIncludes(pick.parts, S.brief, cab))}">${esc(t)}</small>` : '';
+  } catch { return ''; }
+};
 
 function flightCardHtml(card, name, checked, rec, n, pick, cmp = '', trade = null, look = null, quiet = false) {
   return `<div class="mcard fcard${checked ? ' sel' : ''}${lookClass(look)}" data-ref="flight:${esc(card.id)}"><label class="fsel">
@@ -3760,7 +3787,7 @@ function oneCitySlots(flight, fc, cab, sel, hp, mkCard) {
 /** 2 cities: "3 flights" (the airlines) and "2 hotels" (the cities, the nights), or what is left to choose. */
 function twoCitySlots(flights, c, rows, mkCard) {
   const airlines = flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ');
-  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: `${flights.length} flights`, sub: esc(airlines), label: `Flights: ${flights.length} flights, ${airlines}. Change the flights` };
+  const fl = { kind: 'flight', key: flights.map((f) => f.id).join('|'), empty: false, main: flightsWord(flights), sub: esc(airlines), label: `Flights: ${flightsWord(flights)}, ${airlines}. Change the flights` };
   const ok = rows.filter((x) => x.sel && !x.pr.unpriced);
   const left = rows.filter((x) => !(x.sel && !x.pr.unpriced)).map((x) => cityName(x.city.city));
   const nights = ok.reduce((t, x) => t + (x.pr.nights || 0), 0);
@@ -4117,7 +4144,7 @@ function mixHtml() {
       body += foldHtml('hotel', 2, 'Hotel', selStay ? `${selStay.name}${hp.unpriced ? ` · ${UNPRICED_TEXT[hp.unpriced]}` : ` · ${hp.nights} night${hp.nights === 1 ? '' : 's'}`}` : 'Choose a hotel', hp.unpriced ? '' : hp.price);
     }
     const cab = flight.cabin || baseCabin(S.brief);
-    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null, flights: [flight] };
+    pick = { what: `${fc.airline}, ${fc.stops.toLowerCase()}${cab !== 'economy' ? `, ${(CABIN_TEXT[cab] || cab).toLowerCase()}` : ''}`, stays: [selStay && !hp.unpriced ? selStay.name : ''], total: selStay && !hp.unpriced ? flight.total + hp.total : null, flights: [flight], parts: { flights: [flight], stays: selStay && !hp.unpriced ? [selStay] : [] } };
     slots = oneCitySlots(flight, fc, cab, selStay, hp, barCard);
   } else {
     const m = st.m;
@@ -4133,7 +4160,7 @@ function mixHtml() {
       });
       body += '<p class="mnext"><button class="btn sm" type="button" data-step="hotel">Continue to hotels</button></p>';
     } else if (!ONE) {
-      body += foldHtml('flight', 1, 'Flights', `${flights.length} flights · ${flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, fmtMoney(flights.reduce((t, f) => t + f.total, 0)));
+      body += foldHtml('flight', 1, 'Flights', `${flightsWord(flights)} · ${flights.map((f) => flightCard(f, c).airline).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, fmtMoney(flights.reduce((t, f) => t + f.total, 0)));
     }
     const stays = [];
     let total = flights.reduce((t, f) => t + f.total, 0);
@@ -4173,7 +4200,7 @@ function mixHtml() {
     if (st.step !== 'hotel' && !ONE) {
       body += foldHtml('hotel', 2, 'Hotels', hotelRows.map((x) => (x.sel ? x.sel.name : `Choose a hotel in ${cityName(x.city.city)}`)).join(' + '), hotelRows.every((x) => x.sel && !x.pr.unpriced) ? fmtMoney(hotelRows.reduce((t, x) => t + x.pr.total, 0)) : '');
     }
-    pick = { what: `${flights.length} flights`, stays: stays.map((x) => (x ? x.name : '')), total, flights };
+    pick = { what: flightsWord(flights), stays: stays.map((x) => (x ? x.name : '')), total, flights, parts: { flights, stays: stays.filter(Boolean) } };
     slots = twoCitySlots(flights, c, hotelRows, (x) => barCard(x.sel));
   }
   const per = pick.total !== null && n > 1 ? ` · ${fmtMoney(Math.round(pick.total / n))} each` : '';
@@ -4183,7 +4210,7 @@ function mixHtml() {
     : [st.step === 'hotel' ? 'mixh' : 'mixf'];
   const bar = `<div class="mixbar" role="region" aria-label="Your selection">${compareTrayHtml(st, cmpNames)}
     <div class="mixsel ibcap" role="group" aria-label="Your itinerary">${barSlotHtml(slots.flight)}${barSlotHtml(slots.hotel)}</div>
-    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span>${barSubHtml(`<small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>`, unconfirmedTotalLine(pick.flights))}` : '<small id="mixWhy">Choose a hotel priced for these dates.</small>'}</p>
+    <p class="mixtot num" aria-live="polite" aria-atomic="true">${pick.total !== null ? `<span class="strong ibtot" aria-hidden="true" data-total="${esc(String(pick.total))}">${esc(fmtMoney(pick.total))}</span><span class="sr">Total ${esc(fmtMoney(pick.total))}</span>${barSubHtml(`<small>for ${esc(String(n))}${esc(per)}${S.sample ? ' · sample data' : ''}</small>${pickCovers(pick)}`, unconfirmedTotalLine(pick.flights))}` : '<small id="mixWhy">Choose a hotel priced for these dates.</small>'}</p>
     <button class="btn" type="button" id="mixReview"${pick.total === null ? ' disabled' : ''}>Review plan →</button>
   </div>`;
   const note = st.note ? `<p class="small info mnote" role="status"><span class="dotnote"></span>${esc(st.note)}</p>` : '';
@@ -5668,19 +5695,20 @@ function renderTripPlan(key) {
   // are today's leg cards, one per flight block, each headed by where it goes.
   const ft = one ? planTry('flight-table', () => flightTable(plan, plans, c), null) : null;
   const groups = one ? null : planTry('multi:flights', () => multiFlightGroups(plan, b, places, c), null);
-  const legCard = (blk) => {
-    const g = groups.find((x) => x.key === blk.key);
+  // Roadmap #7: a round-trip fare's block draws its way out and its way home (the fare said once, on the way out).
+  const legCard = (blk) => groups.filter((x) => x.key === blk.key).map((g, k) => legDirCard(blk, g, k)).join('');
+  const legDirCard = (blk, g, k) => {
     const [legName, ...legRest] = String(g.caption).split(' · ');
     const cab = flightCabinLabel((plan.flights || []).find((f) => f.id === g.id) || {}, b); // Kamal round 6
-    return `<div class="tld tdir" id="${esc(blk.id)}">
+    return `<div class="tld tdir"${k === 0 ? ` id="${esc(blk.id)}"` : ''}>
     <p class="tdh">${esc(legName)}</p>
     <p class="tlcap"><span class="strong">${esc(legRest.join(' · '))}</span>${g.leg_airline ? `<span class="strong"> · ${esc(g.leg_airline)}</span>` : ''}${cab ? `<span class="tlcab"> · ${esc(cab)}</span>` : ''}</p>
     ${lineHtml(g.line, g.caption)}
-    <dl class="ffacts">
+    ${g.round_back ? '' : `<dl class="ffacts">
       <div><dt>Fare for ${esc(String(n))}</dt><dd class="num pprice"><span class="strong">${esc(g.fare.main)}</span>${sub(g.fare.sub)}</dd></div>
       <div><dt>Bags</dt><dd>${esc(g.bags.main)}${sub(g.bags.sub)}</dd></div>
       <div><dt>Price checked</dt><dd>${sourceCell(g.source)}</dd></div>
-    </dl>
+    </dl>`}
   </div>`;
   };
   const roundCard = (blk) => {
@@ -5778,12 +5806,13 @@ function renderTripPlan(key) {
       <div class="book${one ? '' : ' multi'}${S.bookOpen ? ' open' : ''}" id="book"${S.bookOpen ? '' : ' inert'}><div class="in">
         ${bookHeadHtml(book.rows.length)}
         <p class="lead" tabindex="-1">${esc(book.lead)}</p>
+        ${planPart(`${pre}book-covers`, () => `<p class="bcov"><span class="num strong">${esc(fmtMoney(plan.total))}</span> covers: ${esc(planIncludes(plan, b, planCabinPhrase(plan)))}.</p>`)}
         ${planPart(`${pre}handoff`, () => handoffHtml(handoff()))}
         ${!one && book.not_booked ? `<p class="notbooked">${esc(book.not_booked)}</p>` : ''}
         <p>${esc(book.note)}${S.sample ? ' These are sample links to placeholder sites.' : ''}</p>
       </div></div>
       <div class="pbar">
-        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${unconfHtml(unconfirmedTotalLine(one ? [plan.flight] : plan.flights), 'span', '. ')}${ONE ? `<span class="sr">. </span><span class="tcov">${esc(planTry(`${pre}covers`, () => totalCovers(plan, b.budget, planCabinPhrase(plan)), ''))}</span>` : ''}</small>${one ? `<span class="chgd" id="chg">${esc(changeNote)}</span>` : ''}</p>
+        <p class="t num"><span id="tot">${esc(fmtMoney(plan.total))}</span><small id="tSub">${esc(partyTotalLine(n, plan.per_person))}${S.sample ? ' · sample data' : ''}${unconfHtml(unconfirmedTotalLine(one ? [plan.flight] : plan.flights), 'span', '. ')}${ONE ? `<span class="sr">. </span><span class="tcov" title="${esc(planTry(`${pre}covers-full`, () => planIncludes(plan, b, planCabinPhrase(plan)), ''))}">${esc(planTry(`${pre}covers`, () => totalCovers(plan, b.budget, planCabinPhrase(plan), b, true), ''))}</span>` : ''}</small>${one ? `<span class="chgd" id="chg">${esc(changeNote)}</span>` : ''}</p>
         <button class="btn" type="button" id="bookBtn" aria-expanded="${S.bookOpen}" aria-controls="book">Book →</button>
       </div>
     </div>
@@ -7309,7 +7338,8 @@ function opPlansTableHtml(chosen) {
   const cmp = r.multi ? multiComparisonTable(r.plans, { ...c, places: DATA.places, result: r }) : comparisonTable(r.plans, c);
   const keys = r.plans.map((p) => p.key);
   const laid = layoutRows(cmp.rows, r.layout || null, keys);
-  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell) => cmpCell(row, cell, r.plans[0].label)).join('')}</tr>`;
+  const pc = plansCovers(r.plans);
+  const rowHtml = (row) => `<tr><th scope="row"${row.emph ? ' class="strong"' : ''}>${esc(row.label)}</th>${row.cells.map((cell, i) => cmpCell(row, row.id === 'total' && pc.covs[i] ? { ...cell, cov: pc.covs[i] } : cell, r.plans[0].label)).join('')}</tr>`;
   const head = cmp.columns.map((col, i) => `<th scope="col" class="pc${col.key === 'cheapest' ? ' cg' : ''}"><label class="oppick"><input type="radio" class="opradio" name="opplan" value="${esc(col.key)}"${chosen === col.key ? ' checked' : ''}${!chosen && i > 0 ? ' tabindex="-1"' : ''}><span class="oppl">${esc(col.label)}</span></label>${col.sub ? `<small class="differs">${esc(col.sub)}</small>` : ''}</th>`).join('');
   const keyLine = r.multi
     ? priceKeyLine(r.plans.flatMap((p) => [...p.flights, ...p.stays]).map((o) => keyTypeOf(priceLabel(o, c.now, c.config))))
@@ -7320,7 +7350,7 @@ function opPlansTableHtml(chosen) {
       <thead><tr><th scope="col"><span class="sr">Plan</span></th>${head}</tr></thead>
       <tbody>${laid.rows.map(rowHtml).join('')}</tbody>
     </table></div>
-    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(TOTALS_NOTE)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`;
+    <p class="fine pricekey">${keyLine ? `${esc(keyLine)} ` : ''}${esc(pc.note)}${S.sample ? ' Sample data, not real prices.' : ''}</p>`;
 }
 
 /** The plans table folded to one line once a plan is chosen ("Best value · $3,940 · 2 other plans"), with its why line. */
@@ -7646,7 +7676,7 @@ function opStepPick(step) {
   const c = ctx();
   try {
     if (step.id === 'flights') {
-      if (S.result.multi) { const fl = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean); return `${fmtMoney(fl.reduce((t, f) => t + f.total, 0))} · ${fl.length} flights`; }
+      if (S.result.multi) { const fl = st.m.legs.map((l, i) => legAll(l).find((f) => f.id === st.f[i])).filter(Boolean); return `${fmtMoney(fl.reduce((t, f) => t + f.total, 0))} · ${flightsWord(fl)}`; }
       const f = cabinAll(st).find((x) => x.id === st.f);
       if (!f) return '';
       const fc = flightCard(f, c);
@@ -7906,7 +7936,7 @@ function opFoldText(step) {
       if (!fl.length) return '';
       const cards = fl.map((f) => flightCard(f, c));
       const d0 = cards[0].dirs[0];
-      const stops = S.result.multi ? `${fl.length} flights` : cards[0].dirs.map((d, i) => `${d.stops.replace(/ via .*/, '')} ${i === 0 ? 'out' : 'back'}`).join(', ');
+      const stops = S.result.multi ? flightsWord(fl) : cards[0].dirs.map((d, i) => `${d.stops.replace(/ via .*/, '')} ${i === 0 ? 'out' : 'back'}`).join(', ');
       const airlines = [...new Set(cards.map((x) => x.airline))].join(', ');
       const cabins = [...new Set(cards.map((x) => x.cabin).filter(Boolean))].join(', '); // Kamal round 6
       return [airlines, cabins, `${d0.day} ${d0.from} ${d0.dep} → ${d0.to}`, stops, fmtMoney(fl.reduce((t, f) => t + f.total, 0))].filter(Boolean).join(' · ');

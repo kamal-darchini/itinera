@@ -166,7 +166,7 @@ export function multiHandoffBlocks(plan, ctx) {
   const { legs, cities } = multiParts(plan, ctx.brief, ctx.places);
   const blocks = [];
   let step = 0;
-  for (const l of legs.filter((x) => x.flight)) blocks.push(flightHandoff(l.flight, ctx, `${++step} · ${l.label}`, [l.short]));
+  for (const l of legs.filter((x) => x.flight)) blocks.push(flightHandoff(l.flight, ctx, `${++step} · ${l.label}`, l.round ? [l.out, l.back] : [l.short]));
   plan.stays.forEach((s, i) => blocks.push(stayHandoff(s, ctx, `${++step} · Stay in ${cities[i].name}`, cities[i].name)));
   return blocks;
 }
@@ -388,8 +388,10 @@ export function tripDays(plan, ctx) {
 export function multiTripDays(plan, ctx) {
   const { legs, stops } = multiParts(plan, ctx.brief, ctx.places);
   const into = (i) => legs.find((l) => l.into === i) || null;
-  const home = legs.find((l) => l.key === 'home');
-  const hd = home && home.flight ? home.flight.directions[0] : null;
+  // Roadmap #7: a round-trip fare's way home is its second direction.
+  const round = legs.find((l) => l.round && l.flight);
+  const home = legs.find((l) => l.key === 'home') || (round ? { short: 'Home', flight: round.flight } : null);
+  const hd = home && home.flight ? (round ? home.flight.directions[1] || null : home.flight.directions[0]) : null;
   const out = into(0) && into(0).flight ? into(0).flight.directions[0] : null;
   const stayAt = (s) => (s.si >= 0 ? plan.stays[s.si] : null);
   const first = dayOf(1, out ? localDate(out.dep) : (stayAt(stops[0]) || {}).check_in_date || stops[0].checkIn);

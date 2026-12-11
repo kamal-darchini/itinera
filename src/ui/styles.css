@@ -1991,6 +1991,13 @@ body.askdock .page{margin-right:var(--ask-w)}
 .pbar .t small .tcov{display:block;margin-top:var(--s-1)}
 /* Below 1100 px the bar sits on the bottom chat (UX-1 H4: bar + chat ≤ 180 px): the price breakdown on the page says it */
 @media (max-width:68.74em){.pbar .t small .tcov{display:none}}
+/* Roadmap #7: what the total covers, one quiet line: in the Book drawer under its lead, in the selection bar under
+   "for 2", and in a plans table's Total cell when the plans' lines differ (else once, under the table) */
+.book .bcov{font-size:var(--fs-ui);color:var(--ash);margin-top:var(--s-2)}
+.book .bcov .strong{color:var(--ink)}
+.mixtot small.mixcov{display:block;max-width:60ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:68.74em){.mixtot small.mixcov{display:none}}
+.cmp td small.tcov{font-weight:400;white-space:normal;max-width:26ch}
 /* UX-2 (Kamal: "AI opens a calendar"): the new dates on a calendar under the chat's proposal. The trip on screen is a
    grey band, the proposed range ink: the days you fly filled, the nights at the hotel shaded (2 cities: two shades). */
 .opvcal{margin-top:var(--s-3);max-width:340px}

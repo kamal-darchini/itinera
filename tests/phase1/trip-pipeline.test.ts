@@ -79,8 +79,8 @@ test('planUnits: a 1-city round trip is one round-trip fare + one hotel stay aft
   assert.equal(onPipeline(two), false, '2 cities: not P2\'s shape');
   assert.equal(pipelineShape(two), 'chain', '2 cities: a chain of one-way fares (P5)');
   const own = planUnits(buildTrip({ start: 'seattle', end: 'same', stops: [{ place: 'lisbon', nights: 3, stay: 'own' }] }, {}, data.places));
-  assert.deepEqual([own.units.map((u: any) => u.id), onPipeline(own), pipelineShape(own)], [['f1'], false, null], 'flight-only: no hotel unit (P5)');
-  assert.throws(() => composePlans(own, {}), /not composed/, 'a round-trip fare with no stay: searched as one-way fares (P5 chainPlan)');
+  // Roadmap #7: a flight-only round trip is a chain of one round-trip fare (no hotel unit), never two one-ways.
+  assert.deepEqual([own.units.map((u: any) => u.id), onPipeline(own), pipelineShape(own)], [['f1'], false, 'chain'], 'flight-only: no hotel unit, one round-trip fare');
   assert.equal(pipelineShape(planUnits(buildTrip({ start: 'seattle', end: 'same', stops: [{ place: 'lisbon', nights: 3, stay: 'own' }] }, {}, data.places), { oneWay: true })), 'chain', 'flight-only as one-way fares (P5)');
 });
 

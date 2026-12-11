@@ -230,7 +230,7 @@ const windowOf = (s) => legWindow(s.check_in_date, s.check_out_date);
 function multiAlternatives(pick, legs, cities, dates, chain, brief, config, places) {
   const budget = (brief.budget && brief.budget.amount) || null;
   const cityName = (c) => places.cities[c.city].name;
-  const legName = (l) => (l.key === 'home' ? 'flight home' : `flight to ${places.cities[l.to].name}`);
+  const legName = (l) => (l.key === 'home' ? 'flight home' : l.round ? 'flights' : `flight to ${places.cities[l.to].name}`);
   const make = (key, label, flights, stays, gain, extraCaveats = []) => {
     const total = flights.reduce((n, f) => n + f.total, 0) + stays.reduce((n, s) => n + s.total, 0);
     const misses = [];
@@ -304,9 +304,10 @@ function multiAlternatives(pick, legs, cities, dates, chain, brief, config, plac
       break;
     }
   });
-  const home = legs.length && legs[legs.length - 1].key === 'home' ? legs[legs.length - 1] : { good: [] };
+  const last = legs.length ? legs[legs.length - 1] : null;
+  const home = last && (last.key === 'home' || last.round) ? last : { good: [] };
   const nextHome = [...home.good].sort((a, b) => a.total - b.total).find((f) => f.id !== pick.flights[pick.flights.length - 1].id);
-  if (nextHome) runners.push(make('other', 'Next lowest price', [...pick.flights.slice(0, -1), nextHome], pick.stays, 'the next lowest total, another flight home'));
+  if (nextHome) runners.push(make('other', 'Next lowest price', [...pick.flights.slice(0, -1), nextHome], pick.stays, `the next lowest total, ${last.round ? 'other round-trip flights' : 'another flight home'}`));
   runners.sort((a, b) => a.total - b.total);
   for (const r of runners) {
     if (out.length >= 2) break;
@@ -343,7 +344,7 @@ function closestPerLeg(legs, config) {
 /** Up to 3 closest plans, or [] when a part has no usable offer (the R51 dead end stays). Any number of legs and stops. */
 function multiClosest(legs, cities, dates, chain, brief, config, places) {
   const name = (k) => places.cities[k].name;
-  const legLabel = (l) => (l.key === 'home' ? 'Flight home' : `Flight to ${name(l.to)}`);
+  const legLabel = (l) => (l.key === 'home' ? 'Flight home' : l.round ? 'Flights' : `Flight to ${name(l.to)}`);
   const per = legs.length > 3 ? 3 : CLOSE_PER_LEG; // the combinations stay in the low thousands
   const usable = closestPerLeg(legs, config).map((u) => u.slice(0, per));
   if (usable.some((u) => !u.length)) return [];
@@ -452,7 +453,7 @@ export function runMultiCuration(input) {
       flights: pick.flights, stays: pick.stays, total: pick.total,
       per_person: Math.round(pick.total / partySize(brief)), delta: 0, caveats: [], misses: [],
     });
-    if (pick.flights.length) notes.push({ code: 'multi_one_way', count: pick.flights.length });
+    if (pick.flights.length && !legs.some((l) => l.round)) notes.push({ code: 'multi_one_way', count: pick.flights.length });
     plans.push(...multiAlternatives(pick, legs, cities, input.dates, chain, brief, config, places));
   }
   // Decision #65: nothing passes every check -> up to 3 closest plans (not inside relaxation trials:
@@ -460,7 +461,7 @@ export function runMultiCuration(input) {
   let closest = false;
   if (!pick && !input.skipRelaxations) {
     const near = multiClosest(legs, cities, input.dates, chain, brief, config, places);
-    if (near.length) { plans.push(...near); closest = true; notes.push({ code: 'multi_one_way', count: near[0].flights.length }); }
+    if (near.length) { plans.push(...near); closest = true; if (!legs.some((l) => l.round)) notes.push({ code: 'multi_one_way', count: near[0].flights.length }); }
   }
 
   const parts = [
@@ -490,7 +491,7 @@ export function runMultiCuration(input) {
     ],
     set_aside: [...legs.flatMap((l) => l.aside), ...cities.flatMap((c) => c.aside)],
     suspended_toggles: [],
-    legs: legs.map((l) => ({ key: l.key, from: l.from, to: l.to, date: l.date, flights: l.flights })),
+    legs: legs.map((l) => ({ key: l.key, from: l.from, to: l.to, date: l.date, ...(l.round ? { round: true, return_date: l.return_date } : {}), flights: l.flights })),
     cities: cities.map((c) => ({ city: c.city, windows: c.windows, stays: c.stays })),
     blocking: null,
     relaxations: [],

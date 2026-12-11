@@ -89,6 +89,24 @@ export function stayWindowsFor(flights, brief, config, airports, max) {
 }
 
 /**
+ * Roadmap #7: a round trip to one place with no hotel to search (their own place): one round-trip fare and nothing
+ * else. It runs as a chain of one leg (key 'round'), priced as one round-trip fare, never as two one-ways.
+ */
+export function roundOnly(plan) {
+  const u = plan && Array.isArray(plan.units) ? plan.units : [];
+  return u.length === 1 && plan.lines.length === 0 && u[0].kind === 'fare' && u[0].fare === 'round' && u[0].moves.length === 2;
+}
+
+/**
+ * The units the pipeline runs any trip on: a round trip to one place keeps its round-trip fare (with or without a
+ * hotel, roadmap #7); every other trip is on one-way fares.
+ */
+export function tripUnits(trip, opts = {}) {
+  const round = planUnits(trip, opts);
+  return onPipeline(round) || roundOnly(round) ? round : planUnits(trip, { ...opts, oneWay: true });
+}
+
+/**
  * The shapes the pipeline runs. 'one' = a round trip to one place (one round-trip fare + one hotel stay). 'chain' =
  * any other trip on one-way fares (trip model P5): up to 4 stops, each searched or their own place; flown out or not,
  * home or not, by land between; every stay unit after the fare unit that lands it or none (its dates come from the
@@ -98,6 +116,8 @@ export function pipelineShape(plan) {
   if (onPipeline(plan)) return 'one';
   const u = plan && Array.isArray(plan.units) ? plan.units : [];
   const fares = u.filter((x) => x.kind === 'fare');
+  // Roadmap #7: a flight-only round trip (their own place, no hotel) is a chain of one round-trip fare.
+  if (roundOnly(plan)) return 'chain';
   if (!u.length || fares.some((f) => f.fare !== 'one-way' || f.moves.length !== 1)) return null;
   if (plan.lines.some((l) => l.mode === 'ask')) return null;
   return 'chain';
@@ -117,6 +137,11 @@ export function chainOf(plan, trip) {
   const fares = plan.units.filter((x) => x.kind === 'fare');
   const legs = fares.map((f) => {
     const i = moves.findIndex((m) => m.id === f.moves[0]);
+    if (f.fare === 'round') {
+      // Roadmap #7: one round-trip fare, out on the first day and home on the last (searched as the trip's round trip).
+      const back = moves.find((m) => m.id === f.moves[1]);
+      return { key: 'round', from: moves[i].from.place, to: moves[i].to.place, date: moves[i].date, return_date: back ? back.date : '', unit: f.id, round: true };
+    }
     const m = moves[i];
     const at = segs.indexOf(m);
     const into = segs[at + 1] && segs[at + 1].kind === 'stay' ? stays.indexOf(segs[at + 1]) : -1;
@@ -136,7 +161,7 @@ export function chainOf(plan, trip) {
     const checkIn = before ? before.date : trip.dates && trip.dates.start;
     return { unit: u.id, city: u.place, leg, checkOut: after ? after.date : tripEnd, ...(leg === null ? { fixedIn: checkIn } : {}) };
   });
-  const dated = [...legs.map((l) => l.date), ...out.map((s) => s.checkOut)].every(Boolean) && out.every((s) => s.leg !== null || s.fixedIn);
+  const dated = [...legs.map((l) => l.date), ...legs.filter((l) => l.round).map((l) => l.return_date), ...out.map((s) => s.checkOut)].every(Boolean) && out.every((s) => s.leg !== null || s.fixedIn);
   return dated ? { legs, stays: out } : null;
 }
 
@@ -188,7 +213,7 @@ export function composePlans(plan, input) {
  * @param {any} [plan]
  */
 export function toPlanResult(result, trip, plan = null) {
-  const p = plan || (pipelineShape(planUnits(trip)) === 'one' ? planUnits(trip) : planUnits(trip, { oneWay: true }));
+  const p = plan || tripUnits(trip);
   const shape = pipelineShape(p);
   if (!shape || !result || !Array.isArray(result.plans)) return null;
   if (shape === 'chain') {

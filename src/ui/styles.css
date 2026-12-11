@@ -15,6 +15,7 @@
   --terra:#A44A27;     /* accent: "the one" + "costs you something" + focus ring; 4.6:1 on mist (roadmap #21) */
   --accent:var(--terra);
   --warn:var(--terra); /* same hue; always paired with words */
+  --caution:#7A5C12;   /* review 6: an unconfirmed fare, a quiet ochre apart from terra; 5.6:1 on bg, 4.9:1 on mist */
   --fill:var(--bg);    /* chip / segmented control fill inside a sheet */
 
   /* Type: Hanken Grotesk 300/400/500/600. Nine sizes; nothing else. In rem (16px = 1rem) so the
@@ -100,6 +101,7 @@
   --bg:#0E0E0D; --sheet:#181817; --sheet-2:#222220;
   --ink:#EEEDE8; --ink-hover:#FFFFFF; --ash:#9A9993;
   --mist:#2A2A28; --line-strong:#3D3C39; --tint:#1E1E1C; --terra:#E08A62;
+  --caution:#BFA060;   /* 7.1:1 on sheet, 5.8:1 on mist */
   --fill:#242422;      /* chip fill on a dark sheet: the old --bg fill was darker than the sheet */
   --th-coastal:#7FB6D1; --th-alpine:#8FBF9A; --th-desert:#D9A774; --th-city:#A797D6;
   --th-coastal-ink:#7FB6D1; --th-alpine-ink:#8FBF9A; --th-desert-ink:#D9A774; --th-city-ink:#A797D6;
@@ -1136,10 +1138,19 @@ button.tbb:hover .tbplane{background:var(--tint)}
 .mprice .pbadge{flex-basis:100%}
 /* PRICE-TRUST-2: an unconfirmed fare, under its price or a total. Calm (no red, no box), but in the caution hue with a
    hollow ring so it never reads as an ordinary note; the words carry the meaning (--warn is always paired with words). */
-.punconf{display:block;color:var(--warn);font-size:var(--fs-micro);font-weight:500;line-height:var(--lh-ui);letter-spacing:0;margin-top:var(--s-1)}
+.punconf{display:block;color:var(--caution);font-size:var(--fs-micro);font-weight:500;line-height:var(--lh-ui);letter-spacing:0;margin-top:var(--s-1)}
 .punconf-i{display:inline-block;box-sizing:border-box;width:7px;height:7px;border-radius:var(--r-pill);border:1px solid currentColor;margin-right:var(--s-2);vertical-align:.05em}
 .fcard > .fsel > .punconf{margin:calc(-1 * var(--s-1)) 0 var(--s-1);text-align:right}
 .mixtot .punconf,.pbar .t .punconf{font-size:var(--fs-micro)}
+/* Review 6 (P1, P3, P4): the caution sits with the total: under it in the selection bar, on its "for 2 · $X each" line in the plan bar, so it never takes the chips'
+   width or floats between the total and Book; said once on a step where most fares are unconfirmed. */
+.mixsub{display:flex;flex-direction:column} /* its lines follow the total's alignment (right; left where the bar reads left) */
+.mixsub .punconf{margin-top:0}
+.pbar .t small .punconf{display:inline;margin:0 0 0 var(--s-2);line-height:1;white-space:nowrap} /* on the per-person line: the bar keeps its height */
+.punconf.punstep{display:flex;align-items:baseline;margin:0 0 var(--s-3);font-size:var(--fs-ui);font-weight:400}
+.punconf.punstep .punconf-i{flex:none;align-self:center}
+.mixbar .ibslot{min-width:8.5rem}
+.mixbar .ibcap{min-width:calc(17rem + 3 * var(--s-1))} /* two slots at their floor: "3 flights" never drops below its first word */
 .mcav{color:var(--ash);font-size:var(--fs-micro);border-top:1px solid var(--mist);padding-top:var(--s-1)}
 /* NOAIR-2: the flights land elsewhere than the place asked: said on the card, plainly, never in small print */
 .marr{display:flex;align-items:center;gap:var(--s-2);margin-top:var(--s-1);padding:var(--s-1) var(--s-2);border-radius:var(--r-s);background:var(--tint);border:1px solid var(--line-strong);color:var(--ink);font-size:var(--fs-meta);font-weight:600;line-height:1.35}
@@ -2177,6 +2188,8 @@ body.opphone .foot{margin-bottom:var(--s-4)}
   .opmix ~ .mixbar{flex-wrap:nowrap;padding:var(--s-3) var(--s-5);box-shadow:none}
   .opmix ~ .mixbar .mixsel{flex-direction:row;flex-wrap:nowrap;gap:var(--s-2);overflow:hidden}
   .opmix ~ .mixbar .mixtot{flex-direction:row;align-items:baseline;gap:var(--s-2);white-space:nowrap}
+  .opmix ~ .mixbar .mixsub{text-align:left}
+  .opmix ~ .mixbar .mixsel{min-width:calc(17rem + 3 * var(--s-1))}
   /* #2 the total and Book pinned to the bottom of the page column whenever a plan is shown. */
   body.opbooked{--pbar-h:72px;--op-col-pad:max(var(--gutter),calc((100% - 664px) / 2))}
   body.opbooked.opdock{--op-col-pad:max(var(--gutter),calc((100% - var(--ask-w) - 664px) / 2))}

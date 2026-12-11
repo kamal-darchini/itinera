@@ -41,7 +41,7 @@ test('PRICE-TRUST: an "unverified" Ignav fare is never labeled live; its link sa
   assert.equal(f.fare_total, 7648);
   const l = priceLabel(f, NOW, cfg);
   assert.ok(!/live/i.test(l.badge) && !/live/i.test(l.full) && !/live/i.test(l.compact), `no "live" claim: ${l.badge} | ${l.full}`);
-  assert.match(l.badge, /^Not confirmed by the airline · Ignav, /);
+  assert.match(l.badge, /^Not confirmed by the airline · \d+ min ago$/, 'review 6: no provider name');
   assert.match(l.full, /not confirmed by the airline/);
   assert.equal(l.may_have_changed, true);
   assert.equal(bookLink(f)!.text, 'Check price on Ignav');
@@ -50,7 +50,7 @@ test('PRICE-TRUST: an "unverified" Ignav fare is never labeled live; its link sa
   const usd = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
   assert.equal(block.price.main, `${usd(f.total)} for 2`, 'the fare (plus any bag estimate) for the party');
   assert.ok(block.price.subs.includes(`About ${usd(f.total / 2)} a person`), block.price.subs.join(' | '));
-  assert.match(block.hint, /^Not confirmed by the airline\. Check its price for 2 travelers/);
+  assert.doesNotMatch(block.hint || '', /confirmed/, 'review 6: no second caution under the button');
   // A verified fare keeps its live label and Book link.
   const v: any = normalizeFlight(mapIgnavItinerary(sqItinerary('verified'), brief, new Date(NOW - 5 * 60000).toISOString()), brief, cfg, data.airports);
   assert.equal(v.price_unconfirmed, undefined);
@@ -70,7 +70,10 @@ test('PRICE-TRUST: Kamal\'s Book click (recorded): unverified, no airline price 
   assert.equal(needsPriceNote(pick, 7648), true);
   const html = priceNotePage(pick, 7648, 2);
   assert.match(html, /Itinera showed \$7,648 for 2 travelers \(about \$3,824 each\)/);
-  assert.match(html, /Singapore Airlines hasn&#39;t confirmed this fare to Ignav/);
+  assert.match(html, /Singapore Airlines hasn&#39;t confirmed this fare yet, so the price there may be higher\./);
+  assert.match(html, /Not confirmed by the airline/);
+  assert.match(html, /Back to your plan/);
+  assert.doesNotMatch(html, /Ignav/, 'review 6: no provider name on the page');
   assert.match(html, /compare per person/);
   assert.match(html, /Continue to Singapore Airlines/);
   assert.ok(html.includes(pick.url!.replace(/&/g, '&amp;')), 'the link is one tap away');
@@ -83,7 +86,7 @@ test('PRICE-TRUST: a verified seller price equal to the card goes straight on; a
   assert.equal(pick.verified, true);
   assert.equal(needsPriceNote(pick, 1530), false);
   assert.equal(needsPriceNote(pick, 1400), true);
-  assert.match(priceNotePage(pick, 1400, 2), /now shows \$1,530 for 2 travelers through Ignav, \$130 more/);
+  assert.match(priceNotePage(pick, 1400, 2), /now shows \$1,530 for 2 travelers, \$130 more/);
   assert.equal(needsPriceNote(pick, null), false);
 });
 

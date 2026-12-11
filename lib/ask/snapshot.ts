@@ -56,6 +56,10 @@ const dirOf = (d: any) => clean({
   layovers: (d.layovers || []).map((l: any) => clean({ airport: str(l.airport, 4), min: fin(l.minutes), terminal_change: l.terminal_change === true ? true : null, airport_change: l.airport_change === true ? true : null })),
 });
 
+/** B5: the fare's standing in words, or null for a fare that wasn't checked and isn't flagged (hotels too). */
+export const fareStatus = (f: any): string | null => (f && f.price_unconfirmed === true ? 'not confirmed by the airline'
+  : f && f.fare_check === 'verified' ? 'confirmed by the airline' : f && f.fare_check === 'changed' ? "updated to the airline's price" : null);
+
 /** One flight as the model sees it. tags: the plan keys it is part of. */
 export function flightFacts(f: any, tags: string[] = []) {
   const dirs = (f.directions || []).map(dirOf);
@@ -63,6 +67,8 @@ export function flightFacts(f: any, tags: string[] = []) {
     id: String(f.id), airline: str(f.airline, 40), out: dirs[0] || null, back: dirs[1] || null,
     price: fin(f.total), bags: f.bags ? clean({ status: str(f.bags.status, 20), checked_included: f.bags.checked_included === true }) : null,
     cabin: str(f.cabin_found || f.cabin || f.provider_cabin, 20), checks_missed: (f.failures || []).map(String), tags,
+    // B5 fare truth (lib/fare-check.ts): whether the airline confirmed this fare; the chat never states an unconfirmed one as firm.
+    fare: fareStatus(f), fare_was: f.fare_check === 'changed' ? fin(f.fare_was) : null,
   });
 }
 
@@ -492,6 +498,7 @@ export function planFacts(result: any) {
     key: String(p.key), label: str(p.label, 40), total: fin(p.total), per_person: fin(p.per_person), delta: fin(p.delta),
     tradeoff: p.tradeoff && !p.closest ? str(p.tradeoff.line, 140) : '', // against Lowest price (roadmap #2, backlog 5)
     flight_ids: planFlights(p).map((f: any) => String(f.id)), hotel_ids: planStays(p).map((s: any) => String(s.id)),
+    fare_not_confirmed: planFlights(p).some((f: any) => f && f.price_unconfirmed === true) ? true : null, // B5
     // NOPLAN-1: a plan none of whose checks all pass says so, with what it misses in plain words (its caveats).
     misses_checks: p.closest ? (Array.isArray(p.caveats) ? p.caveats : []).slice(0, 4).map((c: any) => str(c, 100)) : null,
   }));

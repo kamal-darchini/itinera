@@ -41,6 +41,7 @@ import { settleNoFlights } from './no-flights.ts';
 import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { recheckMissing, recheckMayAdd } from './flight-recheck.ts';
+import { fareCheckIds, checkFares, applyFareCheck } from './fare-check.ts';
 
 export type TripPipelineDeps = {
   sources: Sources;
@@ -97,6 +98,8 @@ type FareUnit = {
   trouble: FlightTrouble[];
   upgrade: Promise<any[]>;
   upCabin: string | null;
+  /** B5 fare truth: the raw flights once the top fares are checked (lib/fare-check.ts); never rejects. */
+  checked: Promise<any[]>;
 };
 
 /** f1, the round-trip fare: every flight call of the old path, in its order. Throws when no flight source answered. */
@@ -192,8 +195,26 @@ async function runFareUnit(brief: any, p: TripPipelineDeps): Promise<FareUnit> {
   const early = fallbackNote ? null : earlyFlights(() => (judged = previewFlights({ brief, config, airports: data.airports, now: started, flights: raws })), brief, config);
   emit({ type: 'step', step: 'flights', status: 'done', looked: early ? early.looked : raws.length, ...(early ? { passed: early.passed } : {}), source, ...(fallbackNote ? { note: fallbackNote } : {}) });
   if (early && early.picks.length) emit({ type: 'flights', run_id: runId, part: 'trip', ...early });
-  if (judged) p.onFlightsJudged(judged);
-  return { raws, source, liveFailed, fallbackNote, cabinFallback, upgrade, upCabin, trouble };
+  // B5 fare truth: the fares the Flights step leads with, checked by id while the hotels are searched; the plans are
+  // composed on what the checks said, and the Flights step's arrangement starts once they have (it sees the flags).
+  const ids = early ? fareCheckIds([early.picks.map((x: any) => x.offer)], p.settings.limits.fareChecks) : [];
+  const searched = raws;
+  const checked = (async () => {
+    let out = searched;
+    try {
+      const fc = await checkFares(ids, searched, brief, { checker: sources.fareCheck, sample: sources.sample, ctx, now, log, runId });
+      if (Object.keys(fc.picks).length) {
+        const at = new Date(now()).toISOString();
+        out = searched.map((r: any) => applyFareCheck(r, fc, brief, at));
+        if (judged) judged = previewFlights({ brief, config, airports: data.airports, now: started, flights: out });
+      }
+    } catch (e: any) {
+      console.warn(`[run ${runId}] fare checks not applied: ${e?.message || e}`);
+    }
+    if (judged) p.onFlightsJudged(judged);
+    return out;
+  })();
+  return { raws, source, liveFailed, fallbackNote, cabinFallback, upgrade, upCabin, trouble, checked };
 }
 
 type StayUnit = { windows: StayWindow[]; byWindow: Map<string, any[]>; settled: PromiseSettledResult<any>[]; roomsNote: string | null; count: number };
@@ -269,6 +290,7 @@ export async function runTripPipeline(brief: any, trip: any, plan: any, p: TripP
   const fare = await runFareUnit(brief, p);
   const stays = await runStayUnit(stayU, fare, brief, p);
   const style = await judgeStayUnit(stays, brief, p);
+  fare.raws = await fare.checked; // B5: the checked fares (the checks ran while the hotels were searched)
 
   // §4 step 4: compose (code, no LLM).
   const upgradeFlights = await fare.upgrade;
@@ -453,8 +475,24 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     else legDone.push(line = line.then(() => searchLeg(l, i)));
   });
   const allLegs = Promise.all(legDone);
-  // Approved item 6: the arrangement once every fare unit is judged, while the hotels are searched.
-  const arranging = allLegs.then(() => {
+  // B5 fare truth: each leg's leading fares checked by id (in turn across the legs, ≤ ITINERA_FARE_CHECKS in all) while
+  // the hotels are searched; the plans are composed on what they said. Never rejects.
+  const fareChecked = allLegs.then(async () => {
+    try {
+      const ids = fareCheckIds(early.map((e: any) => (e && Array.isArray(e.picks) ? e.picks.map((x: any) => x.offer) : [])), settings.limits.fareChecks);
+      const fc = await checkFares(ids, legRaws.flat(), brief, { checker: sources.fareCheck, sample: sources.sample, ctx: pctx, now, log, runId });
+      if (!Object.keys(fc.picks).length) return;
+      const at = new Date(now()).toISOString();
+      legs.forEach((l: any, i: number) => {
+        legRaws[i] = legRaws[i].map((r: any) => applyFareCheck(r, fc, brief, at));
+        if (legJudged[i]) legJudged[i] = previewLeg({ brief, config, airports: data.airports, now: pctx.now }, { ...l, raws: legRaws[i] });
+      });
+    } catch (e: any) {
+      console.warn(`[run ${runId}] fare checks not applied: ${e?.message || e}`);
+    }
+  }, () => undefined);
+  // Approved item 6: the arrangement once every fare unit is judged (and its leading fares checked), while the hotels are searched.
+  const arranging = Promise.all([allLegs, fareChecked]).then(() => {
     if (legs.every((_: any, i: number) => Boolean(legJudged[i]))) p.onLegsJudged(legJudged);
   });
   // Decision #86: per fare unit, last search's flights this one didn't list, re-checked by id (≤ 2 calls in all).
@@ -531,7 +569,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
     else part(`city:${c.city}`, 'done', { looked: got.reduce((n, w) => n + cache.get(`${c.city}|${w.key}`)!.length, 0) });
   };
   const cityDone = cities.map((c, i) => searchCity(c, i));
-  await Promise.all([allLegs, rechecked, arranging, ...cityDone]);
+  await Promise.all([allLegs, rechecked, fareChecked, arranging, ...cityDone]);
   const lost = plan.filter((x) => x.windows.length && x.windows.every((w) => failed.has(`${x.city}|${w.key}`)));
   if (lost.length) {
     const names = lost.map((x) => data.places.cities[x.city]?.name || x.city).join(' and ');

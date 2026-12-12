@@ -31,7 +31,7 @@ export const ASK_SOURCE_LINES = {
   listing: "From the hotel's listing",
   guide: 'AI summary',
   general: 'General knowledge, check before you rely on it',
-  missing: 'Not in what we found',
+  missing: 'Not in the search results', // only after a search (before one, the server drops this line)
   trip: '', // hotfix: a line about their trip or what was done on the page carries no source line
 };
 
@@ -959,9 +959,13 @@ async function askSend(resend, extra = null) {
     return;
   }
   unreserve();
-  // One page, before the first results: Ask unavailable → the page reads the answer with the trip itself.
-  if (ASK.one && ASK.hooks.fallback(message)) { ASK.status = ''; askSaveNow(); askDraw(); return; }
-  ASK.status = askStatusFor(res);
+  const status = askStatusFor(res);
+  // One page, before the first results: only when the assistant is off (paused, a cap) the page reads the trip itself,
+  // from all their words in this conversation. A failed or slow answer (error, offline, timeout) never does: live
+  // (rev 00281) a timeout re-read the last message alone and the chat restarted at "Where do you want to go?". The
+  // conversation and the trip stay as they were, with the designed failure state and its Try again.
+  if (ASK.one && status !== 'error' && status !== 'offline' && ASK.hooks.fallback(message, askTravelerWords().filter(Boolean).join('\n'))) { ASK.status = ''; askSaveNow(); askDraw(); return; }
+  ASK.status = status;
   const again = askById('askIn');
   if (again && !again.value) again.value = message; // Send tries again
   askSaveNow();

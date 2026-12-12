@@ -40,7 +40,7 @@ import { versionsLeft } from '../versions.ts';
 import { capTake, capGive, capLeft } from '../user-caps.ts';
 import { askTools, askReplyTool, askSystemPrompt, REPLY_TOOL, ASK_SOURCES, ASK_CITE_KINDS, ASK_CHANGE_SAID, ASK_CHANGE_SAID_ONE_PAGE, ASK_HEARD } from './schema.ts';
 import { askSnapshot, cleanTripCheck, cleanView, pageNow, cleanPicked, cleanTurns, cleanEarlier, cleanChanges, cleanPage, estTokens, ASK_SCREENS, type AskScreen } from './snapshot.ts';
-import { runTool, TOOL_LABELS, knownCite, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
+import { runTool, TOOL_LABELS, knownCite, type ToolOut, waitingVersions, amendProposal, loadProposal, placeQuestion, placeTap, placeOps, MAX_TOOL_CALLS, type ToolCtx, type VersionAdd, type Proposal } from './tools.ts';
 import { buildEvidence, checkParts, hasOfferFigure, tripClaimGap } from './guard.ts';
 import { readPrefs } from '../prefs.ts';
 import { profileBlock } from '../../src/curation/profile.js';
@@ -51,18 +51,24 @@ export const ASK_ROUND_MS = 12_000;
 export const ASK_TOTAL_MS = 25_000;
 export const ASK_PER_DAY_DEFAULT = 40;
 export const ASK_MESSAGE_MAX = 600;
+/**
+ * The reply's own time, kept from the tools (rev 00281 live: discover's 4 place lookups took 22 s of the 25, the reply
+ * round got 1 s and timed out). A tool still running when only this much is left is stopped for this answer and the
+ * model answers without it; whatever it finishes later (a place learned) is kept for next time, never in this answer.
+ */
+export const ASK_REPLY_RESERVE_MS = 8_000;
 
 export type AskDeps = {
   settings: Settings; budget: Budget; store: Store; fetch: FetchLike; sources: any;
   data: { places: any; airports: any; config: any; offers?: any };
   env?: Record<string, string | undefined>;
-  now?: () => number; roundMs?: number; totalMs?: number;
+  now?: () => number; roundMs?: number; totalMs?: number; replyMs?: number;
   /** CHAT-SPEED: the first visible reaction (what the chosen tool is doing), as soon as the model picks it. */
   onProgress?: (label: string) => void;
   /** DEMO-1 (#111): the signed-in user; a guest has its own daily caps (lib/guest.ts). */
   user?: string | null;
 };
-export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; same_round?: boolean; first_ms?: number; answered_yes?: boolean };
+export type AskLog = { screen: string; heard?: string; rounds: number; tools: string[]; ms: number; usd: number; tokens: { input: number; output: number; cache_read: number; cache_write: number }; dropped_parts: number; actions: string[]; proposal: 'paid' | 'none'; reason?: string; unbacked?: number; calls: ToolCtx['log']; round_ms: number[]; late?: string[]; same_round?: boolean; first_ms?: number; answered_yes?: boolean };
 export type AskAnswer = { status: number; body: any; log: AskLog };
 
 /** The Ask settings (env, read per request like the rest; safe defaults on a bad value). */
@@ -126,6 +132,27 @@ export function replyReady(name: string, out: { is_error?: boolean; content: any
   if (name === 'act' && !('done' in c)) return false; // a paid control's proposal or a confirm: the reply asks from the result
   return !MUST_READ.some((k) => k in c);
 }
+const LATE = Symbol('late');
+/**
+ * A tool run that must end by `deadline` (ASK_REPLY_RESERVE_MS before the chat's bound). It works on its own view of
+ * the context, so a tool that finishes after the deadline never adds an action, a proposal or a place to this answer.
+ */
+export async function runToolBy(name: string, input: any, ctx: ToolCtx, deadline: number, now: () => number): Promise<ToolOut & { late?: true }> {
+  const own: any = Object.create(ctx);
+  own.actions = [...ctx.actions];
+  const base = ctx.actions.length;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((res) => { timer = setTimeout(() => res(LATE), Math.max(0, deadline - now())); });
+  const out = await Promise.race([runTool(name, input, own), late]);
+  if (timer) clearTimeout(timer);
+  if (out === LATE) {
+    return { label: TOOL_LABELS[name] || 'Thinking…', is_error: true, late: true, content: { error: 'This ran out of time and was stopped; nothing from it is on the page. Answer now from the conversation and what you know, without it; if they still want it, say they can ask again in a moment.' } };
+  }
+  ctx.actions.push(...own.actions.slice(base));
+  for (const k of Object.keys(own)) if (k !== 'actions') (ctx as any)[k] = own[k];
+  return out;
+}
+
 /** Lookups with no side effect on the page or the trip: several in one round run at once. */
 const LOOKUP_TOOLS = new Set(['get_flight', 'get_hotel', 'city_guide', 'explain_plan', 'compare']);
 
@@ -315,6 +342,12 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: `Snapshot of the traveler's screen:\n${JSON.stringify(snapshot)}` }, { type: 'text', text: `The traveler says: ${message}` }, ...(continuing ? [{ type: 'text', text: `The page has just moved there for them (your go_to). Finish what is left, on this page, with its controls: ${continuing}. Don't move the page again.` }] : [])] }];
   const totalMs = deps.totalMs ?? ASK_TOTAL_MS;
   const roundMs = deps.roundMs ?? ASK_ROUND_MS;
+  const toolDeadline = started + totalMs - (deps.replyMs ?? ASK_REPLY_RESERVE_MS);
+  const runTimed = async (name: string, input: any) => {
+    const out = await runToolBy(name, input, ctx, toolDeadline, now);
+    if (out.late) { log.late = [...(log.late || []), name]; console.warn(`[ask] tool ${name} stopped at ${now() - started} ms: the reply's time is kept`); }
+    return out;
+  };
   let toolCalls = 0;
   let reply: ReturnType<typeof readReply> = null;
   let failure = '';
@@ -380,7 +413,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
         const allowed = doing.slice(0, Math.max(0, MAX_TOOL_CALLS - toolCalls));
         // Lookups only: run at once (no side effects); anything that changes the page or the trip runs in order.
         const parallel = allowed.length > 1 && allowed.every((u: any) => LOOKUP_TOOLS.has(String(u.name)));
-        const outs: any[] = parallel ? await Promise.all(allowed.map((u: any) => runTool(String(u.name), u.input, ctx))) : [];
+        const outs: any[] = parallel ? await Promise.all(allowed.map((u: any) => runTimed(String(u.name), u.input))) : [];
         for (const [i, u] of doing.entries()) {
           if (i >= allowed.length) {
             results.push({ type: 'tool_result', tool_use_id: u.id, is_error: true, content: JSON.stringify({ error: 'The tool limit for this message is reached. Answer now with what you have.' }) });
@@ -388,7 +421,7 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
             continue;
           }
           toolCalls += 1;
-          const out = parallel ? outs[i] : await runTool(String(u.name), u.input, ctx);
+          const out = parallel ? outs[i] : await runTimed(String(u.name), u.input);
           log.tools.push(String(u.name));
           toolResults.push(out.content);
           if (!replyReady(String(u.name), out)) ready = false;
@@ -503,7 +536,8 @@ export async function askItinera(input: any, deps: AskDeps): Promise<AskAnswer> 
   // Hotfix (Kamal, live): a line about what was changed or proposed, with no figure from the offers, is about
   // their trip: it carries no "From the offers" line.
   const did = ctx.actions.length > 0 || Boolean(ctx.proposal) || reply.change_said !== 'none';
-  const relabelled = reply.parts.map((p) => (did && p.source === 'our_data' && !hasOfferFigure(p.text) ? { ...p, source: 'trip' } : p));
+  // Rev 00281 (Kamal): before any search there is nothing "we found", so a part marked missing carries no source line.
+  const relabelled = reply.parts.map((p) => ((did && p.source === 'our_data' && !hasOfferFigure(p.text)) || (!result && p.source === 'missing') ? { ...p, source: 'trip' } : p));
   const checked = checkParts(relabelled, ev);
   log.dropped_parts = checked.dropped;
   // G2: the page's actions and the proposal are the tools' own (the model only chose to call them).
@@ -586,7 +620,7 @@ async function calendarAnswer(input: any, ctx: ToolCtx, log: AskLog, deps: AskDe
 async function stepLog(store: Store, runId: string | null, log: AskLog, status: 'done' | 'failed', now: () => number) {
   // READ-1: the timing of each round and the tokens (cache read and write), like the other calls' lines.
   const t = log.tokens;
-  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} round_ms=${log.round_ms.join(',') || '-'}${log.same_round ? ' same_round' : ''} in=${t.input} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.output} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
+  const line = `[ask] ${log.screen} ${status} rounds=${log.rounds} tools=${log.tools.join(',') || '-'} ms=${log.ms} round_ms=${log.round_ms.join(',') || '-'}${log.same_round ? ' same_round' : ''} in=${t.input} cache_read=${t.cache_read} cache_write=${t.cache_write} out=${t.output} usd=${log.usd.toFixed(6)} dropped=${log.dropped_parts} proposal=${log.proposal}${log.heard ? ` heard=${log.heard}` : ''} actions=${log.actions.join(',') || '-'}${log.unbacked ? ` unbacked=${log.unbacked}` : ''}${log.late ? ` late=${log.late.join(',')}` : ''}${log.reason ? ` reason=${log.reason}` : ''}`;
   console.log(line);
   // CHAT-SPEED (roadmap 9): one timing line per chat turn: rounds, total, the first visible reaction, the tools.
   console.log(`[chat] rounds=${log.rounds} ms=${log.ms} first_ms=${log.first_ms ?? log.ms} tools=${log.tools.join(',') || '-'}${log.same_round ? ' same_round' : ''}${log.answered_yes ? ' answered_yes' : ''}${log.unbacked ? ` unbacked=${log.unbacked}` : ''} ${status}`);

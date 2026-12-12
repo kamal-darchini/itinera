@@ -6927,8 +6927,9 @@ function opBriefKey(b) {
 }
 
 /** The traveler's answer, when Ask can't take it (the local prototype, Ask paused): read the trip again with it. */
-async function opFallbackAnswer(message) {
-  if (!S.brief) { opStartTrip(message); return; }
+async function opFallbackAnswer(message, words = '') {
+  // No trip yet: the trip is everything they said in this conversation, never the last message alone.
+  if (!S.brief) { opStartTrip(String(words || '').trim() || message); return; }
   const q = OP.asking;
   // Without Ask, an answer that names one of the question's own options picks it, as a tap did (no reading of words).
   const norm = (t) => String(t).toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
@@ -9474,7 +9475,7 @@ export function opAskHooks() {
       opStartTrip(message);
       return true;
     },
-    fallback(message) { if (!S.result && S.searchState !== 'running') { opFallbackAnswer(message); return true; } return false; },
+    fallback(message, words = '') { if (!S.result && S.searchState !== 'running') { opFallbackAnswer(message, words); return true; } return false; },
     waitLine() { return opState() === 'empty' ? OP_COPY.thinking : ''; },
     afterReply: opAfterReply,
     applyView(v) {

@@ -1,6 +1,9 @@
 # Itinera roadmap
 
 ## Now (updated 2026-12-11): this list wins over everything below
+
+**Built 2026-12-11, on main, waiting for Kamal's review (decision #127):** 2 fare truth (B5) · 3 per-person caps, cost alarms, kill switch runbook (B2) · 4 Google sign-in with invite codes (B1, behind `ITINERA_GOOGLE_SIGNIN`, setup steps in docs/runbook.md) · 5 privacy, terms, delete my data (B4, drafts for Kamal) · 6 every limit and failure state · 7 plan total says what's in it + flight-only round trip as one fare · 8 front door, /sample, waitlist · 9 chat speed · 11 trip model gaps · 12 cookieless funnel counts (/stats), attribution line, provider status line · 13 accessibility and keyboard pass · B3 provider emails drafted (docs/provider-emails.md). Price-caution polish (review 6) shipped too.
+**Left:** 10 capacity 1→3 instances + uptime/5xx alerts (last before release; alerts are cloud resources, Kamal's OK) · 14 re-search only what changed · 15 first plan sooner · 16 domain (Kamal picks the name and buys it) · Kamal: send the 2 provider emails, approve the legal text, do the Google setup (~15 min).
 Live: rev 00272 (price trust: unconfirmed fares labelled everywhere; flight timeout 25 s). **New top priority (Kamal): a public release.** Plan: docs/specs/public-release.md. Recommended shape: an **invite beta** behind a public front door (samples open signed out, a waitlist, invites in batches of 25 then 100); open sign-up later, on data.
 
 **Blockers before any invite:** B1 self-serve sign-in with invite codes · B2 per-user caps, cost alarms, a rehearsed kill switch · B3 written OKs from LiteAPI (and Ignav) · B4 privacy and terms pages + "delete my data" · B5 fare truth on the top plans.

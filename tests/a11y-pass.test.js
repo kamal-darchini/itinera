@@ -1,6 +1,6 @@
 // Roadmap 13 (accessibility and keyboard pass, docs/design/accessibility.md): the AI's popup gives focus back however
-// it closes, a chat reply is said once by the live region, the trip page has a level-1 heading, icon buttons are
-// named, and buttons are named by their own words (WCAG 2.5.3). The rest of the keyboard work (#21) is in
+// it closes, icon buttons are named, and buttons are named by their own words (WCAG 2.5.3). The spoken announcements
+// and the screen-reader-only h1 were removed per decision #81 (no screen-reader work). The rest of the keyboard work (#21) is in
 // keyboard-contrast.test.js; the browser check is scripts/a11y-axe.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onePageTestStart, opAskHooks } from '../src/ui/app.js';
-import { askReset, askReplySpeech } from '../src/ui/chat.js';
+import { askReset } from '../src/ui/chat.js';
 import { ideasStripHtml, ideasBoardHtml, cleanIdeas } from '../src/ui/discover.js';
 import { localBackend } from '../src/ui/backend-local.js';
 import { installFakeDom } from './fake-dom.js';
@@ -77,35 +77,6 @@ test('ask popup: a tapped answer or typed words close it with focus back on the 
       assert.ok(onPage(document.activeElement) && !inDialog(document.activeElement), `${how}: focus is on the page, not in the closed dialog`);
     } finally { await tick(120); dom.restore(); } // the reply to the typed words lands first
   }
-});
-
-test('chat: a reply is said once by the polite live region (its words, not the page notes); long ones are cut', async () => {
-  assert.equal(askReplySpeech([{ text: 'Porto works.', source: 'trip' }, { text: '2 searches left today', source: 'note' }]), 'Porto works.');
-  assert.equal(askReplySpeech([]), '');
-  const long = askReplySpeech([{ text: 'word '.repeat(200), source: 'trip' }]);
-  assert.ok(long.length <= 400 && long.endsWith('…'), 'cut at a word, about 400 characters');
-  const dom = await popupTrip();
-  try {
-    document.getElementById('aqDlg').dispatchEvent(new Event('cancel'));
-    const box = document.getElementById('askIn');
-    box.value = 'what about Porto?';
-    const e = new Event('keydown', { bubbles: true });
-    e.key = 'Enter';
-    e.target = box;
-    box.dispatchEvent(e);
-    await until(() => document.getElementById('announce').textContent === 'Itinera: Porto has a good airport. Want me to search it?', 'the reply said');
-  } finally { await tick(60); dom.restore(); }
-});
-
-test('trip page: a level-1 heading for screen readers while Home\'s hero is hidden', async () => {
-  const dom = await popupTrip();
-  try {
-    const h = document.getElementById('opTripH1');
-    assert.equal(h.localName, 'h1');
-    assert.ok(h.classList.contains('sr'), 'visually hidden: the look is unchanged');
-    assert.equal(h.hidden, false);
-    assert.equal(document.getElementById('opHero').hidden, true);
-  } finally { dom.restore(); }
 });
 
 test('icon buttons: every button drawn without words of its own carries a name (aria-label, aria-labelledby or title)', () => {

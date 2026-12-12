@@ -21,7 +21,7 @@ Live: rev 00272 (price trust: unconfirmed fares labelled everywhere; flight time
 10. **Capacity, alerts and attribution** (S each; capacity a small cost gate): max instances 1 → 3, uptime and 5xx alerts, provider status line, "Flights: Ignav · Hotels: LiteAPI · Map © OpenStreetMap contributors". *Beta 1 go/no-go checks.*
 11. **Trip model gaps, the rest** (M): hotels-only chat progress lines; more than one stop switching airports.
 12. **Cookieless funnel counts** (S, no vendor): landing → sample → invite → first search → plan → Book, plus cost per active user. *To judge Beta 1 without tracking anyone.*
-13. **Accessibility and keyboard pass** (M, designer): focus order and visible focus, labels for screen readers, contrast in both themes at 1024–1440. *Apple-grade means usable by everyone; public users include them.*
+13. **Accessibility and keyboard pass** (M, designer): focus order and visible focus, labels, contrast in both themes at 1024–1440. *Apple-grade means usable by everyone; public users include them.* *Screen-reader work removed (#128).*
 14. **Re-search only what changed** (M): a date or traveler edit re-runs the affected part, not the whole trip. *Faster answers and lower cost per user at public scale.*
 15. **First plan sooner** (L): show one complete plan as soon as one flight and one hotel are in, refine after, with a calm "still checking". *The wait is the biggest ease-of-use cost left.*
 16. **Domain, share card, favicon** (S; gate: money ~$15–40/yr, the name). *Last because a run.app URL works for an invite beta.*

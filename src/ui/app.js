@@ -6241,7 +6241,6 @@ function opShell() {
     <section class="opsum" id="sec-summary" data-sec="summary" aria-label="Your trip" hidden><p class="opasked" id="opAsked" hidden></p><p class="opsumline" id="opSumLine"></p></section>
     <section class="opstatus" id="sec-status" data-sec="status" hidden></section>
     <section class="opvers" id="sec-versions" data-sec="versions" aria-label="Versions of this trip" hidden></section>
-    <h1 class="sr" id="opTripH1" hidden>Your trip</h1>
     <nav class="opprogw" id="opProg" aria-label="Your picks" hidden></nav>
     <div class="opchatslot" id="opChatSlot"></div>
     <div class="opsecs" id="opSecs"></div>
@@ -6276,7 +6275,6 @@ function opSetState(st) {
   const op = opShell();
   op.dataset.state = st;
   opById('opHero').hidden = st !== 'empty';
-  opById('opTripH1').hidden = st === 'empty'; // roadmap 13: a trip page has a level-1 heading too (screen readers jump by it)
   document.body.dataset.opState = st;
   // Backlog 3: a saved trip's link reserved the page's height before the script ran (app/page.tsx); the state does now.
   document.body.classList.remove('opopen');

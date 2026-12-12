@@ -32,6 +32,7 @@ your data, Home, the sample trip (picks), its plan, Book drawer open, the ideas 
 
 ## Notes for the PL
 - **Decision #81** (Kamal, 2026-11-21): "no need for voice over … No screen-reader announcement work." Items 6 and 7 are announcement work that this brief asked for. Each is a few lines in `src/ui/chat.js` (`askSpeak` / `askAnnounce`) and easy to remove if #81 still stands.
+- **Removed 2026-12-11 per #81** (Kamal reaffirmed: "we don't need screen reader"): items 6 and 7 (`askSpeak` / `askAnnounce` and their calls) and item 4 (the screen-reader-only `<h1>Your trip</h1>`) are gone. Kept: items 1, 2, 3, 5 and 8 (keyboard focus, Esc, visible focus, contrast, button names that match their words, labels, landmarks). The page's `#announce` region predates this pass and stays.
 - Not done: the chat panel sits after the footer in the DOM, so a keyboard user reaches it last. It's reachable, but a "skip to chat" or a DOM move would be better. That is a layout change, so it was left for a decision.
 - Not covered by axe: the AI popup and sign-in with auth on (the popup needs a live AI). Both are covered by unit tests in `tests/a11y-pass.test.js` and the existing login tests.
 

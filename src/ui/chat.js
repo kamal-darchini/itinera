@@ -806,25 +806,6 @@ function askPageNow() {
   return page;
 }
 
-/**
- * Roadmap 13: the reply's words, said once by the page's polite live region (#announce): its text parts only, cut at
- * 400 characters so a long answer is not read twice over (the full reply stays in the conversation).
- */
-export function askReplySpeech(parts) {
-  const text = (Array.isArray(parts) ? parts : []).filter((p) => p && p.source !== 'note' && typeof p.text === 'string').map((p) => p.text.trim()).filter(Boolean).join(' ');
-  return text.length > 400 ? `${text.slice(0, 397).replace(/\s+\S*$/, '')}…` : text;
-}
-function askSpeak(text) {
-  const el = typeof document !== 'undefined' && document.getElementById ? document.getElementById('announce') : null;
-  if (!el || !text) return;
-  el.textContent = '';
-  setTimeout(() => { el.textContent = text; }, 50);
-}
-function askAnnounce(parts) {
-  const text = askReplySpeech(parts);
-  if (text) askSpeak(`Itinera: ${text}`);
-}
-
 /** A reply: its turn in the conversation, its actions applied by the page. → what is left to do on the page it moved to ('' = nothing). */
 async function askTakeReply(b, c, message) {
   const turn = { role: 'itinera', parts: b.parts || [], actions: (b.actions || []).map((a) => ({ type: a.type, what: a.what })), proposal: b.proposal || null, ...(b.confirm ? { confirm: b.confirm } : {}) };
@@ -838,7 +819,6 @@ async function askTakeReply(b, c, message) {
   ASK.turns.push(turn);
   askSaveNow();
   if (ASK.open || ASK.one) askDraw();
-  askAnnounce(turn.parts); // roadmap 13: a screen reader hears the reply once (the log redraws, so it is not a live region)
   // STUCK-2: a reply that proposes a new search or runs one answers the page's stuck question (no flights, a failed
   // search): its notice, buttons and popup go (before this reply's own popup, if any).
   if (ASK.one && ASK.hooks.stuckDone && (b.proposal || (b.actions || []).some((x) => x && (x.type === 'search' || x.type === 'versions')))) ASK.hooks.stuckDone();
@@ -1254,7 +1234,6 @@ export function askProgress(lines) {
     ASK.turns.push(t);
     askSaveNow();
     askDraw();
-    askSpeak(parts[0] ? parts[0].text : ''); // roadmap 13: the search's start is said once; its stage lines are not
     return;
   }
   if (JSON.stringify(t.parts) === JSON.stringify(parts)) return;
@@ -1299,7 +1278,6 @@ export function askProgressEnd(outcome) {
   const t = ASK.prog;
   ASK.prog = null;
   if (!ASK.started) return;
-  askSpeak(outcome); // roadmap 13: the search's outcome is said once
   const i = t ? ASK.turns.indexOf(t) : -1;
   if (i < 0) { if (outcome) askSay(outcome); return; }
   t.prog = 'done';

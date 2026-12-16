@@ -20,10 +20,10 @@ import type { Store, BriefCacheEntry, ResultSnapshot } from './store/types.ts';
 export const CACHE_VERSION = 1;
 
 /** Fields of the brief that are not part of the search: the words, the day it was read, who read it, open questions. */
-const NOT_SEARCH = new Set(['text', 'today', 'reader', 'questions', 'ai_questions']);
+export const NOT_SEARCH = new Set(['text', 'today', 'reader', 'questions', 'ai_questions']);
 
 /** JSON with sorted keys, so the same brief always hashes the same. */
-function stable(v: any): string {
+export function stable(v: any): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   if (v && typeof v === 'object') {
     return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}`;

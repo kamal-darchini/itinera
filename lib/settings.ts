@@ -38,6 +38,8 @@ export type Settings = {
     hotelsPerSearchMulti: number;
     /** Roadmap #1: minutes a finished live search is reused for the same brief (0 = off). */
     resultCacheMin: number;
+    /** Roadmap #14 (lib/part-cache.ts): how long one flight or hotel call's answer is reused by an edited trip; 0 turns it off. */
+    partCacheMin: number;
     /**
      * SPEED-1: hotel searches (stay windows) a 2-city run keeps in flight at once (1 = one at a time, as
      * before). 2 = what a 1-city search has always done (its windows side by side); three at once made the
@@ -133,6 +135,7 @@ export function readSettings(env: Env = process.env): Settings {
       hotelsPerSearch: num(env, 'ITINERA_HOTELS_PER_SEARCH', 200),
       hotelsPerSearchMulti: num(env, 'ITINERA_HOTELS_PER_SEARCH_MULTI', 100),
       resultCacheMin: num(env, 'ITINERA_RESULT_CACHE_MIN', 180),
+      partCacheMin: num(env, 'ITINERA_PART_CACHE_MIN', num(env, 'ITINERA_RESULT_CACHE_MIN', 180)), // the same window as a repeated search
       staysConcurrency: Math.max(1, Math.floor(num(env, 'ITINERA_STAYS_CONCURRENCY', 2))),
       versionsPerDay: num(env, 'ITINERA_VERSIONS_PER_DAY', 30),
       // B5 fare truth (#127, about $0.01 a search): Ignav booking-links checks of the fares the page leads with, per search.

@@ -234,7 +234,12 @@ test('AC-V12 · cost spy: a version makes the same provider calls as a normal se
   resetHotelTypeCache(); // the same cold start as the normal search (the hotel types lookup is cached per process)
   const v = await h.run(shifted, { version: { trip: trip.id, id: 'v1', user: 'local' }, lazy: true });
   assert.ok(v.result);
-  assert.deepEqual(providerCalls(v.calls), providerCalls(normal.calls), 'the same provider requests, one by one');
+  // Roadmap #14: the version's hotel window is its trip's (the recorded fares land on the same days) and nothing the
+  // hotel search reads changed, so that part is reused from the trip; every other request is the normal search's.
+  const liteapi = (c: string) => c.includes('liteapi');
+  assert.ok(providerCalls(normal.calls).some(liteapi));
+  assert.deepEqual(providerCalls(v.calls), providerCalls(normal.calls).filter((c) => !liteapi(c)), 'the same provider requests, one by one, less the reused hotel part');
+  assert.ok(v.run!.steps.some((s: any) => s.step === 'parts'), 'the run says a part was reused');
   assert.equal(anthropic(v.calls), 0, 'no layout or arrangement until the version is opened');
   assert.equal(v.run!.version_of, trip.id);
   assert.equal(v.run!.lazy_layout, true);

@@ -226,7 +226,7 @@ export function remoteBackend({ sample, data, timing = null }) {
           else if (ev.type === 'result') {
             // Polish 3: show the plans now; keep reading for the AI layout, which may follow.
             if (opts.onLayout || opts.onNearby) readLayout(reader, decoder, buf, opts.onLayout, opts.onNearby);
-            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, priceChange: ev.price_change || null, ratingOpen: ev.rating_open === true };
+            return { result: withStaysFor(ev.result), sample: ev.sample, now: ev.now, runId: ev.run_id || null, cached: ev.cached || null, pricesAt: ev.prices_at || null, priceChange: ev.price_change || null, ratingOpen: ev.rating_open === true };
           }
           // {type:"ping"} (north-star #6) only keeps the line busy.
         }

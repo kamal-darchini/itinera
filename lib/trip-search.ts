@@ -42,6 +42,7 @@ import { recordFailure } from './provider-health.ts';
 import { varietyHotels, flightChoices } from '../src/curation/hotels.js';
 import { recheckMissing, recheckMayAdd } from './flight-recheck.ts';
 import { fareCheckIds, checkFares, applyFareCheck } from './fare-check.ts';
+import { reusedPart } from './part-cache.ts';
 
 export type TripPipelineDeps = {
   sources: Sources;
@@ -112,7 +113,7 @@ async function runFareUnit(brief: any, p: TripPipelineDeps): Promise<FareUnit> {
     try {
       const raws = await sources.upgrade!.search({ ...brief, cabin: { value: upCabin, mark: 'read' } }, ctx);
       console.log(`[run ${runId}] upgrade search (${upCabin}): ${raws.length} fares`);
-      await log({ step: 'upgrade_flights', status: 'done', ms: now() - t0, source: sources.upgrade!.name, looked: raws.length, calls: 1, details: { cabin: upCabin } });
+      await log({ step: 'upgrade_flights', status: 'done', ms: now() - t0, source: sources.upgrade!.name, looked: raws.length, calls: reusedPart(raws) ? 0 : 1, details: { cabin: upCabin } });
       return raws;
     } catch (e: any) {
       p.fail();
@@ -163,7 +164,7 @@ async function runFareUnit(brief: any, p: TripPipelineDeps): Promise<FareUnit> {
     raws = fbRaws;
     fallbackNote = `Cached fare, up to 48 h old; live check failed (${sources.flights.name} didn't respond).`;
   }
-  if (source === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: raws.length, calls: sources.sample ? 0 : cabinFallback ? 2 : 1, ...(cabinFallback ? { details: { cabin_fallback: cabinFallback } } : {}) });
+  if (source === sources.flights.name) await log({ step: 'flights', status: 'done', ms: now() - t, source: sources.flights.name, looked: raws.length, calls: sources.sample || reusedPart(raws) ? 0 : cabinFallback ? 2 : 1, ...(cabinFallback ? { details: { cabin_fallback: cabinFallback } } : {}) });
 
   // The live check on cached fares.
   if (sources.liveCheck && raws.length) {
@@ -605,7 +606,7 @@ export async function runTripChain(brief: any, trip: any, cp: { plan: any; chain
   for (const pt of result.parts) {
     if (pt.type === 'leg') {
       const fb = fbLegs.find((f) => f.leg && f.leg.from === pt.from && f.leg.to === pt.to);
-      await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample ? 0 : fb ? 2 : 1, details: { from: pt.from, to: pt.to, date: pt.date, ...(fb ? { cabin_fallback: fb } : {}) } });
+      await log({ step: 'flight_leg', status: 'done', ms: 0, source: sources.flights.name, looked: pt.looked, passed: pt.passed, calls: sources.sample || (pt.key && reusedPart(legRaws[legs.findIndex((l: any) => l.key === pt.key)])) ? 0 : fb ? 2 : 1, details: { from: pt.from, to: pt.to, date: pt.date, ...(fb ? { cabin_fallback: fb } : {}) } });
       part(`leg:${pt.key}`, 'done', { looked: pt.looked, passed: pt.passed });
     } else {
       const wins = plan.find((x) => x.city === pt.city)!.windows;

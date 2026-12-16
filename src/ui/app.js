@@ -1389,7 +1389,8 @@ function watchSearch(token, brief, running) {
     S.now = res.now;
     S.runId = res.runId || null;
     S.ratingOpen = res.ratingOpen === true;
-    S.checkedAt = new Date(res.now || Date.now()).toISOString();
+    // Roadmap #14: parts reused from a recent search: the oldest one's check time, never "just now".
+    S.checkedAt = res.pricesAt || new Date(res.now || Date.now()).toISOString();
     // Roadmap #1: a saved result of the same search shows when its prices were checked, and Check prices again.
     if (res.cached) { S.checkedAt = res.cached.checked_at; S.reopened = true; }
     // Roadmap #23: Check prices again compared with the run on screen; open on the same pair.
@@ -10622,7 +10623,7 @@ function vsSearch(v) {
       if (!res || res.blocked) { v.state = 'failed'; v.run = null; askSay(`${v.label}: ${vsBlockedText(res)}`); return; }
       v.run = res.runId || v.run;
       if (!v.run) { v.state = 'failed'; return; }
-      const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
+      const d = { result: res.result, brief: v.brief, checkedAt: res.cached ? res.cached.checked_at : res.pricesAt || new Date(res.now || Date.now()).toISOString(), sample: res.sample, relaxations: [], text: v.brief.text || S.text, priceChange: null, reopened: Boolean(res.cached), lazy: !res.cached, mix: null, nearby: null };
       VS.runs.set(v.run, d);
       // UX-2 follow-up: no plan because a provider failed (Ignav or LiteAPI) is a search that couldn't run, never "No plans fit".
       const failed = searchFailedOf(res.result);

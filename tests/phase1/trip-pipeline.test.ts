@@ -31,7 +31,9 @@ type Routes = () => any[];
 /** One search with the flag off or on: its events, its provider calls (url + body) and its stored steps; logs kept aside. */
 async function once(brief: any, d: any, routes: Routes, env: Record<string, string>, on: boolean, sample = false, keep: { store?: any; budget?: any; id?: string; at?: number } = {}) {
   resetStoriesForTests();
-  const settings = liveSettings(env);
+  // Roadmap #14's part cache off: these runs compare call order with the old path's recording (its extra store reads
+  // shift the order of side-by-side calls); reuse itself is tested in tests/phase1/part-cache.test.ts.
+  const settings = liveSettings({ ITINERA_PART_CACHE_MIN: '0', ...env });
   const { budget, store } = keep.store ? { budget: keep.budget, store: keep.store } : budgetFor(settings);
   const id = keep.id || 'run-p2';
   const f = fakeFetch(routes());

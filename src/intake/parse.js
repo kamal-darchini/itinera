@@ -542,13 +542,24 @@ export function fixMultiCity(brief) {
   }
 }
 
+/**
+ * Trip model (spec §1 limits): a one-way trip ending at their own place books nothing after its last flight, so that
+ * last stop may have 0 nights ("one-way to Tokyo on March 10, I have a place"). Shape only, read from the brief.
+ */
+export function openEnd(brief) {
+  if (!brief || brief.trip_start === 'none' || brief.trip_end !== 'none' || !Array.isArray(brief.own_stays)) return false;
+  const last = Array.isArray(brief.cities) && brief.cities.length > 1 ? brief.cities[brief.cities.length - 1]?.value : brief.destination?.value;
+  return !!last && brief.own_stays.includes(last);
+}
+
 /** R48 limits for a 2-city brief: the reason it can't be planned, or null. */
 export function multiCityReason(brief) {
   if (brief.unsupported_reason) return brief.unsupported_reason;
   if (!isMultiCity(brief)) return null;
   if (brief.cities.length > MAX_CITIES) return 'cities';
-  if (brief.cities.some((c) => c.nights !== null && c.nights < 1)) return 'nights';
-  if (brief.dates.nights !== null && (brief.dates.nights < 2 || brief.dates.nights > 21)) return 'nights';
+  const open = openEnd(brief);
+  if (brief.cities.some((c, i) => c.nights !== null && c.nights < (open && i === brief.cities.length - 1 ? 0 : 1))) return 'nights';
+  if (brief.dates.nights !== null && (brief.dates.nights < (open ? 1 : 2) || brief.dates.nights > 21)) return 'nights';
   return null;
 }
 
@@ -1115,7 +1126,7 @@ export function unsupportedReason(brief) {
   const multi = multiCityReason(brief); // Loop 7 (R48): 3+ cities, nights per city, one-way
   if (multi) return multi;
   if (brief.extra_destinations.length > 0) return 'destinations';
-  if (brief.dates.nights !== null && (brief.dates.nights > 21 || brief.dates.nights < 1)) return 'nights';
+  if (brief.dates.nights !== null && (brief.dates.nights > 21 || brief.dates.nights < (openEnd(brief) ? 0 : 1))) return 'nights';
   return null;
 }
 
@@ -1195,12 +1206,14 @@ export function setBriefField(brief, field, value, places) {
     b.cities = b.cities.map((c, i) => ({ ...c, nights: value[i], mark: 'set' }));
   } else if (field === 'between') {
     // Loop 7: the traveler's answer to "How do you want to get from Lisbon to Porto?": the first hop not answered
-    // (trip model P5: one hop at a time, in trip order), else the first.
+    // (trip model P5: one hop at a time, in trip order), else the first. { mode, at } names the hop (the chat's
+    // "train from Porto to Barcelona": the hop into stop at + 1).
     const hops = (Array.isArray(b.between) ? b.between : []).slice();
     const n = Math.max(1, (Array.isArray(b.cities) ? b.cities.length : 2) - 1);
     while (hops.length < n) hops.push({ mode: null, mark: 'default', said: null });
-    const i = Math.max(0, hops.findIndex((h) => !h || !h.mode));
-    hops[i] = { mode: value, mark: 'set', said: null };
+    const named = value && typeof value === 'object' && Number.isInteger(value.at) && value.at >= 0 && value.at < n ? value.at : -1;
+    const i = named >= 0 ? named : Math.max(0, hops.findIndex((h) => !h || !h.mode));
+    hops[i] = { mode: value && typeof value === 'object' ? value.mode : value, mark: 'set', said: null };
     b.between = hops.slice(0, n);
   } else if (field === 'trip') {
     // Trip model P5 (decision 122): a whole-trip edit (the chat's add / drop / reorder a stop, own place, where it

@@ -78,6 +78,8 @@ export function tripBar(plan, ctx) {
         }
       } else {
         const st = it.stop;
+        // A one-way's end at their own place (0 nights): where the trip ends, not a stay; the trip ends on landing.
+        if (st.si < 0 && st.nights === 0) { const f = segs[segs.length - 1]; lastOut = f && f.arr ? f.arr : st.checkOut; continue; }
         const s = st.si >= 0 ? plan.stays[st.si] : { name: 'your own place', nights: st.nights, check_in_date: st.checkIn, check_out_date: st.checkOut };
         segs.push(tbStay(s, st.name, st.si >= 0 ? `stay:${st.si}` : '', P.order.filter((x) => x.stop).indexOf(it) % 2));
         lastOut = s.check_out_date;
@@ -102,6 +104,7 @@ export function tripBar(plan, ctx) {
   // A flight that lands on a later day than it left: the next point (the check-in) shows the landing.
   segs.forEach((x, i) => { if (x.kind === 'fly' && segs[i + 1] && segs[i + 1].kind === 'stay' && x.arr > segs[i + 1].start.date) segs[i + 1].start = tbPoint(x.arr); });
   const nights = segs.filter((x) => x.kind === 'stay').reduce((n, x) => n + x.weight, 0);
-  const label = `Your trip at a glance: ${segs[0] ? segs[0].start.day : ''} to ${end.day}, ${tbNights(nights)}`;
+  const span = segs[0] && segs[0].start.day !== end.day ? `${segs[0].start.day} to ${end.day}` : end.day;
+  const label = `Your trip at a glance: ${span}${nights ? `, ${tbNights(nights)}` : ''}`;
   return { segs, end, label };
 }

@@ -282,7 +282,8 @@ export function multiNotesOrder(notes) {
 export function multiPlanHeader(plan, brief, places, travelers) {
   const { cities, stops, origin } = multiParts(plan, brief, places);
   const stays = plan.stays.map((s, i) => `${s.nights} night${s.nights === 1 ? '' : 's'} in ${cities[i].name} (${s.area}), ${fmtDateRange(s.check_in_date, s.check_out_date)}`);
-  const own = stops.filter((s) => s.own).map((s) => `${s.nights} night${s.nights === 1 ? '' : 's'} in ${s.name} (your own place)`);
+  // A one-way's last stop at their own place may have 0 nights: it is where the trip ends, not a stay.
+  const own = stops.filter((s) => s.own && s.nights !== 0).map((s) => `${s.nights} night${s.nights === 1 ? '' : 's'} in ${s.name} (your own place)`);
   const where = namesText(stops.map((s) => s.name));
   return { title: `${origin ? `${origin} to ${where}` : where}, ${fmtDateRange(brief.dates.start, brief.dates.end)}`, meta: [travelers, ...stays, ...own] };
 }

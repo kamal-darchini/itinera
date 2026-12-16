@@ -69,6 +69,7 @@ export function fmtShortDate(date) {
 export function fmtDateRange(start, end) {
   const a = new Date(start + 'T00:00:00Z');
   const b = new Date(end + 'T00:00:00Z');
+  if (start === end) return fmtShortDate(start); // a one-day trip (a one-way to their own place)
   if (a.getUTCMonth() === b.getUTCMonth()) return `${fmtShortDate(start)} – ${b.getUTCDate()}`;
   return `${fmtShortDate(start)} – ${fmtShortDate(end)}`;
 }

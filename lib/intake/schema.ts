@@ -56,7 +56,7 @@ const multiCitySchema = (_cities: string[]) => ({
 });
 export const MULTI_CITY_RULES = [
   '- multi_city.cities: a trip to 2+ destinations ("Lisbon and Rome", "4 nights in Lisbon then 3 in Rome"): every city in order (a key below or its English name), nights if said.',
-  '- multi_city.itinerary: tokens joined by ";", "" when none applies. "by=flight" ("fly to Porto"), "by=ground" (train, bus, car) or "by=self" (their own way): between the cities, only if said, never guessed. "one_way": no flight back. "no_flights": hotels only, no flight there. "end=<city>": the trip ends in a city that is not a stop. "own=<city>": they already have a place to stay there (no hotel searched), once per city.',
+  '- multi_city.itinerary: tokens joined by ";", "" when none applies. "by=flight" ("fly to Porto"), "by=ground" (train, bus, car) or "by=self" (their own way): between the cities, only if said, never guessed; one per hop in order when they differ ("by=ground;by=flight"). "one_way": no flight back. "no_flights": hotels only, no flight there. "end=<city>": the trip ends in a city that is not a stop. "own=<city>": they already have a place to stay there (no hotel searched), once per city.',
 ];
 
 // ---- Loop 10 (R63, decisions #57/#58): the traveler's own limits ---------------

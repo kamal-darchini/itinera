@@ -632,10 +632,14 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     // Hotfix (Kamal, live 2026-11-22): the dates and the nights per city change together, dates first, so
     // the brief stays searchable ("Lisbon one day longer" = 5 + 3, and the trip ends a day later). The model
     // reads what they meant; code keeps the trip consistent (setBriefField drops a split that doesn't add up).
-    const two = Array.isArray(b.cities) && b.cities.length === 2;
+    // Trip model P5: any number of stops (2 to 4), one night count per stop in trip order (it was 2 cities only, so
+    // "4 nights in Barcelona" on a 3-stop trip changed nothing, and new dates wiped every stop's nights).
+    const multi = Array.isArray(b.cities) && b.cities.length >= 2;
     const nightsList = (input.city_nights || []).filter((n: any) => Number.isInteger(n) && n > 0);
-    const split0 = two ? b.cities.map((c: any) => c.nights) : [];
-    const splitNew = two && nightsList.length === 2 && JSON.stringify(split0) !== JSON.stringify(nightsList) ? nightsList : null;
+    const split0 = multi ? b.cities.map((c: any) => c.nights) : [];
+    const splitNew = multi && nightsList.length === b.cities.length && JSON.stringify(split0) !== JSON.stringify(nightsList) ? nightsList : null;
+    const sumOf = (l: number[]) => l.reduce((n, x) => n + x, 0);
+    const andList = (l: string[]) => (l.length <= 2 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
     const d = b.dates || {};
     const datesAsked = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') || /^\d{4}-\d{2}-\d{2}$/.test(input.end || '') || (Number.isInteger(input.nights) && input.nights > 0);
     const start = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') ? input.start : d.start;
@@ -645,7 +649,7 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       end = addDays(start, input.nights);
     } else if (input.start && !input.end && d.start && d.end && start !== d.start) end = addDays(start, d.nights || 1); // a new start keeps the length
     // A new split alone: the trip keeps its start and takes the split's length (the nights add up).
-    if (splitNew && !datesAsked && start) end = addDays(start, splitNew[0] + splitNew[1]);
+    if (splitNew && !datesAsked && start) end = addDays(start, sumOf(splitNew));
     if (start && end && (start !== d.start || end !== d.end)) {
       if (end <= start) throw new Error('The end date must be after the start date.');
       const n = Math.round((Date.parse(end) - Date.parse(start)) / 86400000);
@@ -657,19 +661,19 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     }
     if (splitNew) {
       const n = b.dates?.nights;
-      const sum = splitNew[0] + splitNew[1];
+      const sum = sumOf(splitNew);
       if (b.dates?.start && Number.isInteger(n) && sum !== n) throw new Error(`Those nights per city (${splitNew.join(' + ')} = ${sum}) don't add up to the trip's ${n} nights. Ask which they mean: other dates, or another split.`);
       const names = b.cities.map((c: any) => cityName(places, c.value));
       const was = split0.every((x: any) => Number.isInteger(x)) ? split0.join(' + ') : 'not set';
-      chips.push(`Nights in ${names.join(' and ')}: ${was} → ${splitNew.join(' + ')}`);
+      chips.push(`Nights in ${andList(names)}: ${was} → ${splitNew.join(' + ')}`);
       apply('city_nights', splitNew);
-    } else if (two && split0.every((x: any) => Number.isInteger(x)) && b.cities.some((c: any) => c.nights === null)) {
-      // New dates of another length on a 2-city trip: the old split no longer adds up, so it is open again.
-      throw new Error(`With ${b.dates?.nights} nights, the split (${split0.join(' + ')} in ${b.cities.map((c: any) => cityName(places, c.value)).join(' and ')}) no longer adds up. Ask how many nights in each city, then propose the dates and city_nights together.`);
+    } else if (multi && split0.every((x: any) => Number.isInteger(x)) && b.cities.some((c: any) => c.nights === null)) {
+      // New dates of another length on a trip of 2+ stops: the old split no longer adds up, so it is open again.
+      throw new Error(`With ${b.dates?.nights} nights, the split (${split0.join(' + ')} in ${andList(b.cities.map((c: any) => cityName(places, c.value)))}) no longer adds up. Ask how many nights in each city, then propose the dates and city_nights together.`);
     }
     // Trip model P5 (decision 122): the trip by block (add / drop a stop, their own place, where it ends), each through
     // editTrip on the Trip and back to the brief (setBriefField 'trip'); the limits are the Trip's own (validateTrip).
-    const stopEdits = Array.isArray(input.stops) ? input.stops.filter((e: any) => e && typeof e.op === 'string') : [];
+    const stopEdits = Array.isArray(input.stops) ? input.stops.filter((e: any) => e && typeof e.op === 'string' && e.op !== 'way') : [];
     if (stopEdits.length) {
       let trip: any = toTrip(b, places);
       const was = tripWords(trip, places);
@@ -703,11 +707,23 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     // PL follow-up to AI-6 (c): "fly between the cities" said in the trip check is recorded (live: the reply said it
     // and nothing changed, so the question was asked again and the trip check never closed).
     const between = ['flight', 'ground', 'self'].includes(input.between_mode) ? input.between_mode : null;
+    // The way into one named stop ("train from Porto to Barcelona": between_mode ground, stops [{op: way, city:
+    // Barcelona}]), on a trip of any number of stops; without it, between_mode is the first way not answered.
+    const word = (m: any) => ({ flight: 'by plane', ground: 'by train, bus or car', self: 'their own way' } as Record<string, string>)[m] || 'not said';
+    const ways = (Array.isArray(input.stops) ? input.stops : []).filter((e: any) => e && e.op === 'way');
+    if (ways.length && !between) throw new Error('Say the way (between_mode) with the stop it goes to.');
+    for (const e of ways) {
+      const at = Array.isArray(b.cities) ? b.cities.findIndex((x: any) => x.value === city(e.city)) : -1;
+      if (at < 1) throw new Error(`${e.city} isn't a stop after the first on this trip. Ask which way between which stops they mean.`);
+      const h = b.between && b.between[at - 1];
+      if (h && h.mode === between) continue;
+      chips.push(`${cityName(places, b.cities[at - 1].value)} to ${cityName(places, b.cities[at].value)}: ${word(h && h.mode)} → ${word(between)}`);
+      apply('between', { mode: between, at: at - 1 });
+    }
     // Trip model P5: the first way not answered yet (a stop just added), else the first.
     const hopAt = Array.isArray(b.between) ? Math.max(0, b.between.findIndex((h: any) => !h || !h.mode)) : 0;
     const hop = Array.isArray(b.between) ? b.between[hopAt] : null;
-    if (between && Array.isArray(b.cities) && b.cities.length >= 2 && !(hop && hop.mode === between)) {
-      const word = (m: any) => ({ flight: 'by plane', ground: 'by train, bus or car', self: 'their own way' } as Record<string, string>)[m] || 'not said';
+    if (between && !ways.length && Array.isArray(b.cities) && b.cities.length >= 2 && !(hop && hop.mode === between)) {
       const pair = b.cities.length === 2 ? 'Between the cities' : `${cityName(places, b.cities[hopAt].value)} to ${cityName(places, b.cities[hopAt + 1].value)}`;
       chips.push(`${pair}: ${word(hop && hop.mode)} → ${word(between)}`);
       apply('between', between);

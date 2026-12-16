@@ -410,7 +410,11 @@ export function multiTripDays(plan, ctx) {
     }
     const st = stayAt(s);
     if (st) { tdCheckIn(days, day, st); days.push(tdNights(st, s.name)); }
-    else { day.events.push({ time: '', text: `Stay at your own place in ${s.name}`, plus: 0 }); days.push(tdNights({ name: 'your own place', nights: s.nights }, s.name)); }
+    else {
+      day.events.push({ time: '', text: `Stay at your own place in ${s.name}`, plus: 0 });
+      // A one-way's last stop at their own place may have 0 nights: the trip ends there (no nights to draw).
+      if (s.nights !== 0) days.push(tdNights({ name: 'your own place', nights: s.nights, check_in_date: s.checkIn, check_out_date: s.checkOut }, s.name));
+    }
     const last = i === stops.length - 1;
     const leave = dayOf(0, st ? st.check_out_date : s.checkOut);
     const next = last ? hd : into(i + 1) && into(i + 1).flight ? into(i + 1).flight.directions[0] : null;
@@ -418,7 +422,7 @@ export function multiTripDays(plan, ctx) {
     if (st) tdCheckOut(leave, st, next, ctx);
     if (last) {
       if (hd) tdFlight(days, leave, hd, ctx, home.short === 'Home' ? 'Arrive home in' : 'Arrive in', false);
-      days.push(leave);
+      if (hd || leave.date !== day.date) days.push(leave);
     }
     day = leave;
   });

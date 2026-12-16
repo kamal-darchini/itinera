@@ -145,11 +145,12 @@ test('a place learned before this template is looked up once more and keeps its 
   const { budget, store } = budgetFor(settings);
   const deps = { settings, budget, store, fetch: f.fn as any, data: d };
   const l = await learnCities(['Cinque Terre'], deps);
-  assert.deepEqual([calls, l.keys, l.failed], [1, { 'cinque terre': 'cinque_terre' }, []]);
+  // PLACES-3: 2 = the fast pass, and the deep pass that refines its airport choices in the background.
+  assert.deepEqual([calls, l.keys, l.failed], [2, { 'cinque terre': 'cinque_terre' }, []]);
   assert.equal(d.places.cities.cinque_terre.no_airport.options[1].airport, 'GOA');
   assert.ok(learnedIn(d).airports.GOA, 'the other airport goes to the page with the place');
   await learnCities(['Cinque Terre'], deps);
-  assert.equal(calls, 1, 'once per place');
+  assert.equal(calls, 2, 'once per place');
 });
 
 test('2 cities: no question (one destination for now); the plan still says the ride from the AI\'s airport', () => {

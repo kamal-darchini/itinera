@@ -112,10 +112,10 @@ test('Toulon filed as having no airport is looked up once more, keeps its key, a
   const { budget, store } = budgetFor(settings);
   const deps = { settings, budget, store, fetch: f.fn as any, data: d };
   const l = await learnCities(['Toulon'], deps);
-  assert.deepEqual([calls, l.keys], [1, { toulon: 'toulon' }]);
+  assert.deepEqual([calls, l.keys], [2, { toulon: 'toulon' }]); // PLACES-3: fast pass + its airports refined in the background
   assert.deepEqual([d.places.cities.toulon.airport, d.places.cities.toulon.no_airport], ['TLN', undefined]);
   await learnCities(['Toulon'], deps);
-  assert.equal(calls, 1, 'once');
+  assert.equal(calls, 2, 'once');
   const b = parseTrip('Seattle to Toulon, May 13 to 22 2027, 2 adults', d.places, DAY);
   assert.equal(flightAirportOf(b, d.places, d.airports).airport, 'TLN');
 });

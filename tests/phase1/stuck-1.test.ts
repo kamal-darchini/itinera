@@ -36,8 +36,8 @@ const settle = async (d: any, fetch: any, settings: any, trouble: any[] = []) =>
 };
 beforeEach(() => resetLearnedForTests());
 
-test('PLACE-2: the place lookup thinks first; a reason holding a time is dropped (minutes carries the ride)', () => {
-  const req: any = buildCityRequest('Zaragoza', liveSettings());
+test('PLACE-2: the place lookup\'s deep pass thinks first; a reason holding a time is dropped (minutes carries the ride)', () => {
+  const req: any = buildCityRequest('Zaragoza', liveSettings(), 'deep');
   assert.deepEqual([req.thinking, req.output_config.effort], [{ type: 'adaptive' }, 'medium']);
   const c: any = checkCity(ZARAGOZA, 'Zaragoza');
   assert.deepEqual(c.city.alt_airports.map((o: any) => [o.airport, o.minutes, o.why || '']), [['MAD', 135, 'shorter high-speed rail ride, many long-haul flights'], ['BCN', 170, '']]);

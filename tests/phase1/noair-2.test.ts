@@ -64,11 +64,11 @@ test('a place learned before this template is looked up once more (it lacks the 
   const { budget, store } = budgetFor(settings);
   const deps = { settings, budget, store, fetch: f.fn as any, data: d };
   await learnCities(['Toulon'], deps);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2); // PLACES-3: the fast pass, and the deep pass refining its airport choices in the background
   assert.deepEqual(d.places.cities.toulon.alt_airports.map((o: any) => o.airport), ['NCE', 'MRS']);
   assert.ok(d.airports.NCE, 'Nice is now a known airport');
   await learnCities(['Toulon'], deps);
-  assert.equal(calls, 1, 'once per place');
+  assert.equal(calls, 2, 'once per place');
 });
 
 test('no flights to TLN: the page offers Nice and Marseille, best first, each with its ride; Nice sends flights to NCE, hotels stay in Toulon', () => {

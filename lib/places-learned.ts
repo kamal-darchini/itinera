@@ -34,14 +34,31 @@ import { lookupEntry } from './entry-sources.ts';
 import { ENTRY_SOURCES } from '../src/curation/handoff.js';
 import { ASK_AS, ASK_AS_DESC, askAsOf } from '../src/curation/ask-as.js';
 
+// PLACES-3 (Kamal, 2026-12-16: "do not solve case by case, put decision making in AI hands"): a region, a country, an
+// island group or a park is a place too ("Highlands" and "Scotland" came back not_found). The model says what kind of
+// place it is and reads a wider one as a traveler would: the base town most visitors stay in and the gateway airport
+// they fly into, the other gateways after it, and one short line on its reading that the page shows (a guess the
+// traveler can change). No region list, mapping or keyword in code: code checks the shape only.
+// Speed: the first pass answers without thinking and says itself whether it is sure; only an unsure answer is looked
+// up once more with thinking (PLACE-2's quality where it matters), and a place with airports to choose between has them
+// re-ranked by the thinking pass in the background. The places of one call are looked up side by side.
+// Measured live 2026-12-16 (Haiku 5.5): fast pass 3-5.5 s (Krakow 3.0, Zaragoza 4.4, Tuscany 5.3, Scotland 3.6); an
+// unsure one 11-12 s in all (bare "Highlands"); before, every lookup 11-14 s with thinking (service logs).
+//
 // PLACE-2 (Kamal, 2026-12-07, "Yes, both"): the place lookup thinks first (Haiku 5.5, adaptive thinking). Without it the
 // ASK-1 Zaragoza lookups were unstable (Madrid first 3/4, ride times 105-240 min, "3 hours by AVE"). Measured 2026-12-07,
 // 2 runs each: Haiku + thinking put Madrid first (AVE 80 min) and Marseille first (train 60 min) every time at ~$0.001;
 // Sonnet 5.5 (no thinking) was no better on the same places at ~$0.009. Runs once per place, ever.
 // Thinking counts against max_tokens: 1.7k-2.3k measured in all, so room for a long one.
 export const CITY_MAX_TOKENS = 6000;
-export const CITY_TIMEOUT_MS = 40_000; // 7-12 s measured with thinking
+export const CITY_TIMEOUT_MS = 40_000; // 7-14 s measured with thinking
 export const CITY_EFFORT = 'medium';
+/** PLACES-3: the first pass answers without thinking; the model's own `sure` decides whether the deep pass runs. */
+export type CityPass = 'fast' | 'deep';
+/** PLACES-3: what kind of place the traveler named (the model's reading, shown and changeable). */
+export const PLACE_KINDS = ['city', 'town', 'island', 'island_group', 'region', 'country', 'park', 'resort_area'];
+/** A place wider than one town: read as its base town and gateway airport. */
+export const WIDER_KINDS = ['island_group', 'region', 'country', 'park'];
 /** At most this many new cities per reading of the traveler's words. */
 export const MAX_NEW_CITIES = 3;
 export const LEARNED_DOC = 'places_learned';
@@ -67,14 +84,16 @@ export function citySchema() {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['found', 'ask', 'name', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'airport_why', 'airports_compared', 'other_airports', 'airports_ask_as', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region'],
+    required: ['kind', 'found', 'ask', 'name', 'reading', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'airport_why', 'airports_compared', 'other_airports', 'airports_ask_as', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region', 'sure'],
     properties: {
-      found: { type: 'boolean', description: 'true for any real place a traveler would fly to and stay in: a city, a town, an island, an island country, a resort area, a lake or park area, when it has its own airport with scheduled flights or one practical airport within reach (about 4 hours by train or road) is the clear one for it (Istanbul, Aruba, Maui, Madeira, Lake Como, Zaragoza), or an island group most visitors mean one island of (the Bahamas: Nassau, NAS). false when it is too broad to pick one airport (Spain, the Caribbean), could be several different places and neither is the usual meaning, or is a misspelling you cannot place or made up.' },
-      ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices, e.g. "Which part of Spain: Barcelona, Madrid or Seville?". "" otherwise.' },
-      name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad). "" when not found.' },
+      kind: { type: 'string', enum: PLACE_KINDS, description: 'What kind of place the traveler named, as most travelers would mean it: a name several places share is the one most travelers mean (a bare region name is the region travelers visit by that name).' },
+      found: { type: 'boolean', description: 'true for any real place a traveler could plan a trip to: a city, a town, an island, an island group, a region, a country, a resort, lake or park area. A place without an airport of its own counts when visitors fly in nearby and go on by train, road or boat. A place wider than one town (a region, a country, an island group, a park) is read as a traveler would: the base town most first-time visitors stay in and the gateway airport they fly into; the rest of this template describes that base and that airport, and the other gateways go in other_airports. The traveler sees your reading and can change it, so a sensible default beats a question: a name that could mean several places is read as the one most travelers mean. false only when you cannot place it (a misspelling you cannot place, made up), when the name means clearly different places and none is clearly the usual meaning, or when it is so wide that no one base would suit most trips there; then ask.' },
+      ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices. "" otherwise.' },
+      name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad); a region by its full name. "" when not found.' },
+      reading: { type: 'string', description: 'Only for a place wider than one town (a region, a country, an island group, a park): at most 14 words to the traveler on how you read it, its base town and the airport to fly into, e.g. "A region: stay in <town>, fly into <airport city>". "" otherwise.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
-      own_airport: { type: 'boolean', description: 'true when the place itself (or the town right next to it) has an airport with scheduled passenger flights, even a small one with few, domestic or seasonal flights (Istanbul, Aruba, Maui, Madeira, Toulon TLN, Zaragoza ZAZ): its flights are searched first. false only when no airport at the place has scheduled flights, so visitors fly in elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
-      airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the best one for a traveler flying in from far away, judged by the realistic ride to the place and by its flights (an airport with substantial scheduled service a little farther away beats a small regional one).' },
+      own_airport: { type: 'boolean', description: 'true when the place itself (or the town right next to it; for a wider place, anywhere in it, e.g. its gateway) has an airport with scheduled passenger flights, even a small one with few, domestic or seasonal flights (Istanbul, Aruba, Maui, Madeira, Toulon TLN, Zaragoza ZAZ): its flights are searched first. false only when no airport at the place has scheduled flights, so visitors fly in elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
+      airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". A wider place: its gateway airport, the one most visitors fly into for its base town. When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the best one for a traveler flying in from far away, judged by the realistic ride to the place and by its flights (an airport with substantial scheduled service a little farther away beats a small regional one).' },
       airport_city: { type: 'string', description: 'What travelers call where that airport is: "Istanbul", "Milan" for MXP, "Aruba" for AUA.' },
       search_code: { type: 'string', description: 'IATA metropolitan-area code when the city has several airports under one (e.g. "LON", "NYC", "TYO"); "" when there is none or it equals the airport code.' },
       airport_tz: { type: 'string', description: 'IANA time zone of that airport, e.g. "Europe/Istanbul".' },
@@ -84,9 +103,9 @@ export function citySchema() {
       ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
       airport_why: { type: 'string', description: 'Only when own_airport is false: a few words on why that airport is the best pick, e.g. "closest by train, many long-haul flights". "" when own_airport is true.' },
       // ASK-1: written before other_airports, so their ranks and ride times follow from it (not kept; the ranks are).
-      airports_compared: { type: 'string', description: 'Before other_airports (or "" when there are none): for each candidate airport, its realistic ride to the place leg by leg with minutes (airport to the station, the train by the real timetable, on to the center), the door-to-door total, and its long-haul service; then the ranking and why. other_airports then follows this ranking with these totals.' },
+      airports_compared: { type: 'string', description: 'Before other_airports (or "" when there are none), in at most 70 words: for each candidate airport, its realistic ride to the place leg by leg with minutes (airport to the station, the train by the real timetable, on to the center), the door-to-door total, and its long-haul service; then the ranking and why. other_airports then follows this ranking with these totals.' },
       other_airports: {
-        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): the 1 or ${OTHER_AIRPORTS_MAX} nearest airports with substantial scheduled service (many routes, international or hub connections), with their ground time (for Toulon: Nice NCE, Marseille MRS); never another small or regional airport. Ranked best-first for a traveler flying in from far away (often a long-haul flight with a connection): weigh the realistic ride to the place against how well the airport is connected (long-haul routes, a hub); the planner keeps your order. [] when the place's airport has wide service (Istanbul, Lisbon).`,
+        type: 'array', description: `When own_airport is false: 1 or ${OTHER_AIRPORTS_MAX} other practical airports visitors use for this place, never the airport above. When own_airport is true but that airport is small or has limited service (few airlines, mostly domestic, regional or seasonal flights, e.g. Toulon TLN): the 1 or ${OTHER_AIRPORTS_MAX} nearest airports with substantial scheduled service (many routes, international or hub connections), with their ground time (for Toulon: Nice NCE, Marseille MRS); never another small or regional airport. A wider place: also the other gateways travelers commonly fly into for it, with their ride to the base town. Ranked best-first for a traveler flying in from far away (often a long-haul flight with a connection): weigh the realistic ride to the place against how well the airport is connected (long-haul routes, a hub); the planner keeps your order. [] when the place's airport has wide service (Istanbul, Lisbon).`,
         items: {
           type: 'object', additionalProperties: false, required: ['airport', 'city', 'country', 'tz', 'lat', 'lng', 'minutes', 'mode', 'why'],
           properties: {
@@ -104,13 +123,14 @@ export function citySchema() {
       },
       // ASK-1: decided after the airports are listed (the question it is about).
       airports_ask_as: { type: 'string', enum: ASK_AS, description: `How the planner asks the traveler to pick one of these airports. When own_airport is true it asks only after a search found no flights to the place's own airport: the trip is stuck until the traveler picks one, and they may be looking at the empty results, not the chat. When own_airport is false it asks before any search, while the traveler is still describing the trip. ${ASK_AS_DESC}` },
-      center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet"; for an island or an area, the town or beach most visitors stay near, e.g. "Palm Beach" in Aruba.' },
+      center: { type: 'string', description: 'The central neighborhood most visitors mean by "the center" or "the old town", e.g. "Sultanahmet"; for an island or an area, the town or beach most visitors stay near, e.g. "Palm Beach" in Aruba; for a wider place, its base town.' },
       center_lat: { type: 'number' },
       center_lng: { type: 'number' },
       center_aliases: { type: 'array', items: { type: 'string' }, description: 'Lower-case words a traveler might use for that center ("old town", "city center", other names of it).' },
-      areas: { type: 'array', items: AREA, description: '3 to 5 well-known neighborhoods, towns or beaches of the place where visitors stay, the center first, each with its coordinates, within about 30 km of the center.' },
+      areas: { type: 'array', items: AREA, description: '3 to 5 well-known neighborhoods, towns or beaches of the place where visitors stay, the center first, each with its coordinates, within about 30 km of the center; for a wider place, the towns across it visitors base themselves in, the base town first.' },
       aliases: { type: 'array', items: { type: 'string' }, description: 'Lower-case other names of this same place: English, local, older (e.g. "istanbul", "constantinople"); never a town inside it or a wider region.' },
       region: { type: 'string', description: 'One of: Europe, Asia, Africa, North America, South America, Oceania, Middle East.' },
+      sure: { type: 'boolean', description: 'About the facts only: false when you doubt one of them (an airport code, whether an airport has scheduled flights, a ride time that could be off by an hour or more, which real place the name means), or when you set found false for a name you might place with more thought. true otherwise. Your reading of a wider place is a guess the traveler sees and can change; it never makes this false. false makes the planner look the place up once more, more carefully.' },
     },
   };
 }
@@ -118,22 +138,25 @@ export function citySchema() {
 export function citySystemPrompt(): string {
   return [
     'You fill in the travel facts of one place a traveler named, for a trip planner.',
-    '- Only real places. An island, a resort area or a park area counts as much as a city: judge whether a traveler could fly there and stay. If you cannot place it with confidence, set found = false and leave the rest empty (0 for numbers).',
+    '- Only real places. An island, an island group, a region, a country, a resort or park area counts as much as a city: judge whether a traveler could fly there and stay, and read a wider place as its base town and gateway airport. If you cannot place it with confidence, set found = false and leave the rest empty (0 for numbers).',
     '- Coordinates are decimal degrees, to 4 decimals.',
     '- A place with its own airport with scheduled flights (even few) keeps that airport; bigger airports within about 4 hours go in other_airports with their realistic ground time, ranked best-first for a traveler flying in from far away, each with its reason. Rank by the whole trip: when two airports both have long-haul service, the one with the shorter, simpler ride to the place comes first; a bigger hub ranks first only when it offers clearly more long-haul flights. A place with none gets the airport most travelers fly into, even in a neighboring town.',
   ].join('\n');
 }
 
-export function buildCityRequest(name: string, s: Settings) {
+/** PLACES-3: pass 'fast' (default) answers without thinking; 'deep' thinks first (PLACE-2), for an answer the fast pass was unsure of. */
+export function buildCityRequest(name: string, s: Settings, pass: CityPass = 'fast') {
+  const format = { type: 'json_schema', schema: citySchema() };
   return {
     model: s.llm.model,
     max_tokens: CITY_MAX_TOKENS,
-    // Cached: a reading can look up 3 cities one after another with the same prompt and template.
+    // Cached: a reading can look up several places with the same prompt and template.
     system: [{ type: 'text', text: citySystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: `Place: ${String(name).slice(0, 60)}` }],
-    // PLACE-2: thinking on (READ-1 had it off; the airport ranking and ride times need it). Once per place.
-    thinking: { type: 'adaptive' },
-    output_config: { effort: CITY_EFFORT, format: { type: 'json_schema', schema: citySchema() } },
+    // PLACE-2: the deep pass thinks (the airport ranking and ride times need it where they are not clear-cut).
+    ...(pass === 'deep'
+      ? { thinking: { type: 'adaptive' }, output_config: { effort: CITY_EFFORT, format } }
+      : { thinking: { type: 'disabled' }, output_config: { format } }),
   };
 }
 
@@ -185,8 +208,12 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
     if (!areas[k] && Object.keys(areas).length < 5) areas[k] = { name: a.name.trim(), lat: round4(a.lat), lng: round4(a.lng) };
   }
   const aliases = [...new Set([lower(name), lower(asked), ...words(raw.aliases, 6)])].filter((x) => x && x.length <= 40);
+  // PLACES-3: the model's reading of the place (its kind, and for a wider place one short line the page shows).
+  const kind = typeof raw.kind === 'string' && PLACE_KINDS.includes(raw.kind) ? raw.kind : '';
+  const reading = WIDER_KINDS.includes(kind) && typeof raw.reading === 'string' ? raw.reading.replace(/[<>{}]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
   const city: any = {
     name, airport: raw.airport, country: raw.country, aliases,
+    ...(kind ? { kind } : {}), ...(reading ? { reading } : {}),
     anchor: center, anchor_lat: round4(raw.center_lat), anchor_lng: round4(raw.center_lng),
     anchor_aliases: words(raw.center_aliases, 8),
     ...(typeof raw.region === 'string' && raw.region.length <= 20 ? { region: raw.region } : {}),
@@ -363,15 +390,73 @@ export async function entrySourceFor(cc: string, deps: LearnDeps): Promise<{ sta
   return now ? { status: 200, body: { country: code, source: now } } : { status: 503, body: { reason: 'unavailable' } };
 }
 
-async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key: string; city: any; airport: any; usd: number } | { ok: false; reason: string; ask?: string; usd: number }> {
+type LookupOut = { ok: true; key: string; city: any; airport: any; usd: number; refine?: Promise<any> } | { ok: false; reason: string; ask?: string; usd: number };
+
+/**
+ * PLACES-3: one place, fast first. The fast pass (no thinking) stands when the model says it is sure; when it says it is
+ * not, or its reply could not be read, the deep pass (thinking, PLACE-2) answers once more and its answer stands (the
+ * fast one is kept only if the deep one fails). A refused or failed request is never retried. One timing line per pass
+ * and one per place: `[places] <name> total <ms> ms passes=fast|fast+deep <outcome>`.
+ */
+async function lookupOne(name: string, deps: LearnDeps): Promise<LookupOut> {
+  const started = Date.now();
+  const what = String(name).slice(0, 40).replace(/\s+/g, '_');
+  const fast = await lookupPass(name, deps, 'fast');
+  let out: LookupOut = fast.out;
+  let passes = 'fast';
+  if (fast.unsure) {
+    const deep = await lookupPass(name, deps, 'deep');
+    passes = 'fast+deep';
+    // The deep answer stands; the fast one only when the deep one failed and the fast one passed the checks.
+    out = { ...(deep.out.ok || !fast.out.ok ? deep.out : fast.out), usd: fast.out.usd + deep.out.usd };
+  } else if (out.ok && hasAirportChoices(out.city)) {
+    // Measured 2026-12-16: without thinking, Zaragoza's other airports came back BCN 200 min before MAD 220 min while the
+    // model said it was sure (PLACE-2's problem). The place is used now; its airport choices are refined by the deep
+    // pass in the background (refinePlace), before they are offered (only after a search, or when the chat asks).
+    passes = 'fast, deep in background';
+    out.refine = lookupPass(name, deps, 'deep').then((d) => (d.out.ok ? d.out : null), () => null);
+  }
+  console.log(`[places] ${what} total ${Date.now() - started} ms passes=${passes} ${out.ok ? 'ok' : out.reason}`);
+  return out;
+}
+
+/** The place has airports to choose between (its own one's bigger neighbors, or several for a place with none). */
+const hasAirportChoices = (city: any) => Boolean(city && ((Array.isArray(city.alt_airports) && city.alt_airports.length) || (city.no_airport && city.no_airport.options.length > 1)));
+
+/** The airport facts of a place, the ones the deep pass refines (the rest stays as the page first got it). */
+const AIR_FIELDS = ['airport', 'search_code', 'own_airport', 'no_airport', 'alt_airports', 'airports_ask_as', 'reading'];
+
+/**
+ * PLACES-3: the deep pass's airports replace the fast pass's for a place learned now, under its key, and are kept. A deep
+ * answer for another place (a different name or country) is ignored. Never throws.
+ */
+async function refinePlace(key: string, refine: Promise<any>, deps: LearnDeps): Promise<void> {
+  try {
+    const d = await refine;
+    const now = deps.data.places.cities[key];
+    if (!d || !now || !now.learned || d.city.country !== now.country || cityKey(d.city.name) !== cityKey(now.name)) return;
+    const next = { ...now };
+    for (const f of AIR_FIELDS) { if (d.city[f] === undefined) delete next[f]; else next[f] = d.city[f]; }
+    deps.data.places.cities[key] = next;
+    mergeLearned(deps.data, { cities: {}, airports: { [d.city.airport]: d.airport, ...placeAirports(d.city) } });
+    const was = [now.airport, ...Object.keys(placeAirports(now))].join(',');
+    console.log(`[places] ${key} refined: ${was} → ${[next.airport, ...Object.keys(placeAirports(next))].join(',')}`);
+    if (deps.store) await keep(deps.store, deps.data);
+  } catch (e: any) {
+    console.warn(`[places] ${key} not refined: ${e?.message || e}`);
+  }
+}
+
+/** One request. unsure: the model said sure=false, or its reply could not be read (the deep pass may do better). sent: a reply came back. */
+async function lookupPass(name: string, deps: LearnDeps, pass: CityPass): Promise<{ out: LookupOut; unsure: boolean; sent: boolean }> {
   const s = deps.settings;
-  const req = buildCityRequest(name, s);
+  const req = buildCityRequest(name, s, pass);
   const estIn = Math.ceil(JSON.stringify(req).length / 3);
   const worst = llmUsd({ input_tokens: estIn, output_tokens: CITY_MAX_TOKENS }, s);
   const res = await deps.budget.reserveLlm(worst);
-  if (!res.ok) return { ok: false, reason: res.reason || 'llm_cap', usd: 0 };
+  if (!res.ok) return { out: { ok: false, reason: res.reason || 'llm_cap', usd: 0 }, unsure: false, sent: false };
   const started = Date.now();
-  const what = String(name).slice(0, 40).replace(/\s+/g, '_');
+  const what = `${String(name).slice(0, 40).replace(/\s+/g, '_')} ${pass}`;
   let body: any;
   try {
     body = await fetchAnthropic(deps.fetch, {
@@ -384,7 +469,7 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
     logAnthropicError('places', e);
     const reason = e instanceof HttpError ? (e.status === 0 ? 'timeout' : `http_${e.status}`) : 'error';
     console.log(llmLogLine('places', what, Date.now() - started, undefined, 0, reason));
-    return { ok: false, reason, usd: 0 };
+    return { out: { ok: false, reason, usd: 0 }, unsure: false, sent: false };
   }
   const usd = body.usage ? llmUsdCached(body.usage, s) : worst;
   await deps.budget.settleLlm(res.reserved!, usd);
@@ -392,10 +477,11 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<{ ok: true; key
   let raw: any = null;
   if (body.stop_reason !== 'max_tokens' && text) { try { raw = JSON.parse(text.text); } catch { raw = null; } }
   const checked = checkCity(raw, name);
-  // One timing line per lookup (READ-1): ms, tokens, usd, ok or the check that failed.
-  console.log(llmLogLine('places', what, Date.now() - started, tokensOf(body.usage), usd, 'error' in checked ? checked.error : 'ok'));
-  if ('error' in checked) return { ok: false, reason: checked.error, ...(checked.ask ? { ask: checked.ask } : {}), usd };
-  return { ok: true, ...checked, usd };
+  // One timing line per pass (READ-1): ms, tokens, usd, ok or the check that failed (", unsure" when the model said so).
+  const unsure = !raw || raw.sure === false;
+  console.log(llmLogLine('places', what, Date.now() - started, tokensOf(body.usage), usd, `${'error' in checked ? checked.error : 'ok'}${raw && raw.sure === false ? ' unsure' : ''}`));
+  if ('error' in checked) return { out: { ok: false, reason: checked.error, ...(checked.ask ? { ask: checked.ask } : {}), usd }, unsure, sent: true };
+  return { out: { ok: true, ...checked, usd }, unsure, sent: true };
 }
 
 /**
@@ -433,6 +519,9 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
   const s = deps.settings;
   const todo = [...new Set(names.filter((n) => typeof n === 'string' && n.trim()).map((n) => n.trim().slice(0, 60)))];
   let looked = 0;
+  // PLACES-3: which names to look up is settled first; then every lookup runs side by side (one by one, a trip with a
+  // new origin and a new destination waited for both in turn), and the answers are taken in the order asked.
+  const jobs: { name: string; known: string | null; fk: string; p: Promise<any> }[] = [];
   for (const name of todo) {
     const known = knownCity(deps.data.places, name);
     // NOAIR-1: a place learned before we asked whether it has an airport of its own is looked up once more (its key stays).
@@ -446,8 +535,11 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     const fk = lower(name);
     let p = inFlight.get(fk);
     if (!p) { p = lookupOne(name, deps); inFlight.set(fk, p); }
-    let r: any;
-    try { r = await p; } finally { inFlight.delete(fk); }
+    jobs.push({ name, known, fk, p });
+  }
+  const answers = await Promise.all(jobs.map((j) => j.p.finally(() => inFlight.delete(j.fk))));
+  for (const [i, { name, known, fk }] of jobs.entries()) {
+    const r: any = answers[i];
     usd += r.usd || 0;
     if (known) {
       // NOAIR-1 refresh: a failed look keeps the place as it was; a good one replaces it under its key (its aliases kept).
@@ -460,6 +552,7 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
       mergeLearned(deps.data, { cities: {}, airports: aps });
       added.cities[known] = city;
       for (const code of Object.keys(aps)) if (deps.data.airports[code]) added.airports[code] = deps.data.airports[code];
+      if (r.refine) void refinePlace(known, r.refine, deps); // PLACES-3: its airports, refined in the background
       continue;
     }
     if (!r.ok) { console.warn(`[places] "${name}" not learned: ${r.reason}`); failed.push(name); if (r.ask) asks[fk] = r.ask; continue; }
@@ -472,6 +565,7 @@ export async function learnCities(names: string[], deps: LearnDeps): Promise<{ a
     if (deps.data.airports[r.city.airport] === r.airport) added.airports[r.city.airport] = r.airport;
     for (const code of Object.keys(placeAirports(r.city))) if (deps.data.airports[code]) added.airports[code] = deps.data.airports[code]; // NOAIR-1
     keys[fk] = r.key;
+    if (r.refine) void refinePlace(r.key, r.refine, deps); // PLACES-3: its airports, refined in the background
   }
   // North-star #9: the entry page for each new country, now, so the Plan page needs no call.
   if (Object.keys(added.cities).length) {

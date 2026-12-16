@@ -42,10 +42,10 @@ function claude(reading: any, log: string[] = []) {
 }
 const deps = (f: any, d = fresh()) => { const settings = liveSettings(); const { budget, store } = budgetFor(settings); return { settings, budget, store, fetch: f.fn as any, data: d, places: d.places }; };
 
-test('the template lets the model judge: islands, resort and park areas count; only too broad, unclear or unreal is refused, with a question', () => {
+test('the template lets the model judge: islands, regions, countries, resort and park areas count; only too broad, unclear or unreal is refused, with a question', () => {
   const p: any = citySchema().properties;
-  assert.match(p.found.description, /an island, an island country, a resort area, a lake or park area/);
-  assert.match(p.found.description, /too broad to pick one airport/);
+  assert.match(p.found.description, /an island, an island group, a region, a country, a resort, lake or park area/);
+  assert.match(p.found.description, /so wide that no one base would suit most trips there/); // PLACES-3: the model judges
   assert.doesNotMatch(`${p.found.description} ${citySystemPrompt()}`, /false for a country|not a city or town/);
   assert.match(p.ask.description, /one short question/);
   assert.match(p.name.description, /never its main town/);

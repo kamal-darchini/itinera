@@ -106,7 +106,10 @@ export function briefFacts(b: any, places: any, stays: Stay[] | null = null) {
   if (!b || typeof b !== 'object') return null;
   const city = (f: any) => {
     const k = f && typeof f.value === 'string' ? f.value : '';
-    return k ? clean({ key: k, name: str(places?.cities?.[k]?.name || k, 40), mark: mark(f.mark) }) : null;
+    const c = k ? places?.cities?.[k] : null;
+    // PLACES-3: a wider place (a region, a country…) as the lookup read it: its base town and airport, a guess they can change.
+    const read = c && typeof c.reading === 'string' && c.reading ? { read_as: str(`${str(c.kind, 20)}: ${c.reading}`, 150), read_as_is_our_guess: true } : {};
+    return k ? clean({ key: k, name: str(c?.name || k, 40), mark: mark(f.mark), ...read }) : null;
   };
   const d = b.dates || {};
   const t = b.travelers || {};
@@ -200,7 +203,9 @@ function noAirportFacts(b: any, places: any): Record<string, any> {
   const chosen = gatewayOf(b, places);
   const txt = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>]/g, ' ').slice(0, max) : '');
   return {
-    place_has_no_airport: true, hotels_searched_in: txt(p.city.name, 60), flights_go_to: (chosen || p.options[0]).airport, airport_chosen_by_traveler: Boolean(chosen),
+    place_has_no_airport: true, hotels_searched_in: txt(p.city.name, 60),
+    // PLACES-3: a wider place (a region…) is not short of airports: these are its gateways, the first searched unless they pick another.
+    ...(p.city.reading ? { airports_are: 'the gateways of a wider place; the first is searched unless they pick another' } : {}), flights_go_to: (chosen || p.options[0]).airport, airport_chosen_by_traveler: Boolean(chosen),
     // The ride is the AI's estimate (say so); its minutes are here as a number, so the facts check vouches for them.
     airports_offered: p.options.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
   };

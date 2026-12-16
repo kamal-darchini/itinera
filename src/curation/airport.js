@@ -89,6 +89,9 @@ export function airportQuestion(brief, places) {
   const done = brief.ai_answered || [];
   if (done.includes('airport') || done.includes('airport_alt')) return null;
   const pick = (o) => airportPick(o, { set: [['flight_airport', { ...o, for: p.key }]] });
+  // PLACES-3: a wider place (a region, a country, a park…) is read as its base town and gateway: its flights go to the AI's
+  // first gateway by default, said in the summary as a guess (its reading); the others stay offered (the chat's facts).
+  if (p.city.reading) return null;
   const one = p.options.length === 1;
   return {
     id: 'ai:airport', ai: 'airport', kind: 'choice', ask_as: p.city.airports_ask_as || 'chat',

@@ -42,6 +42,7 @@ import { loadPrevious, compareWith, priceRecord, type Previous } from './price-w
 import { applyLayoutChoice } from '../src/curation/options.js';
 import { pickTeamConfig, meterBudget, linkedIntake, withRunCost, runLogStart, runSummary, criticFields } from './run-log.ts';
 import { briefKey, lookup, remember, type CacheHit } from './result-cache.ts';
+import { partCacheFor, partLogLine, type PartCache } from './part-cache.ts';
 import { findNearbyDates, type NearbyResult } from './nearby-dates.ts';
 import { loadPicks, stickOn, recordPicks, rememberPicks, type PriorPicks } from './sticky.ts';
 import { withRecheckLinks } from './flight-recheck.ts';
@@ -56,7 +57,8 @@ export type SearchEvent =
   | { type: 'step'; step: string; status: 'running' | 'done' | 'failed' | 'skipped'; looked?: number; passed?: number; note?: string; source?: string; part?: string }
   | { type: 'blocked'; reason: string; message: string; cap?: 'searches' | 'versions' }
   // Roadmap #1: `cached` when the result is a saved one (run_id is then the run that searched).
-  | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string }; price_change?: any }
+  // Roadmap #14: `prices_at` when some parts were reused from a recent search: the oldest one's check time.
+  | { type: 'result'; run_id: string; sample: boolean; result: any; cached?: { checked_at: string; of_run: string }; price_change?: any; prices_at?: string }
   // Polish 3: the AI layout arrives after the plans, as its own event; `result` is the same plans re-chosen by it.
   | { type: 'layout'; run_id: string; layout: any; result: any }
   // Roadmap #3: cheaper nearby dates (cached fares), after the plans; sent only when there is one.
@@ -262,6 +264,18 @@ async function answerFromCache(hit: CacheHit, key: string, brief: any, config: a
   });
 }
 
+/**
+ * Roadmap #14: when parts were reused, one log line and one run step (calls and ages only), and the run's
+ * "Prices checked" time is the oldest reused part's, so the page and the share link never call old prices new.
+ */
+async function partsDone(parts: PartCache, doneAt: number, runId: string, log: (s: Omit<RunStep, 'at'>) => Promise<void>): Promise<number> {
+  if (!parts.reused.length) return doneAt;
+  console.log(partLogLine(runId, parts));
+  await log({ step: 'parts', status: 'done', ms: 0, calls: 0, note: `${parts.reused.length} part${parts.reused.length === 1 ? '' : 's'} reused from a recent search; ${parts.ran} searched again.`, details: { reused: parts.reused.map((u) => ({ call: u.call, age_min: u.age_min })), ran: parts.ran } });
+  return parts.checkedAt(doneAt);
+}
+const pricesAt = (checkedAt: number, doneAt: number) => (checkedAt < doneAt ? { prices_at: new Date(checkedAt).toISOString() } : {});
+
 /** Compare plans (#97): what a version's run record carries. */
 // B4 (#127): `owner` (the signed-in user) lets "Delete my data" find the runs they started.
 const versionFields = (opts: SearchOpts) => ({ ...(opts.version ? { version_of: opts.version.trip } : {}), ...(opts.lazy ? { lazy_layout: true } : {}), ...(opts.user ? { owner: opts.user } : {}) });
@@ -281,7 +295,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const now = deps.now || Date.now;
   const runId = (deps.newId || (() => crypto.randomUUID()))();
   const started = now();
-  const { settings, budget, sources, data } = deps;
+  const { settings, budget, data } = deps;
+  let sources = deps.sources;
   let store = deps.store;
   const steps: RunStep[] = [];
   const log = async (s: Omit<RunStep, 'at'>) => {
@@ -303,6 +318,10 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
   const cacheLog = cacheKey ? { cache: 'miss' as const, brief_key: cacheKey, ...(opts.fresh ? { fresh: true } : {}) } : {};
   // Kept only when nothing failed along the way (a failed part may load next time).
   let cacheable = Boolean(cacheKey);
+  // Roadmap #14 (lib/part-cache.ts): an edited trip re-runs only the flight and hotel calls whose own inputs changed;
+  // the others reuse their answer from a search in the same cache time. "Check prices again" reuses nothing.
+  const parts = partCacheFor(deps.sources, { store: deps.store, ttlMs: (settings.limits.partCacheMin ?? settings.limits.resultCacheMin) * 60_000, at: started, fresh: opts.fresh, runId });
+  sources = parts.sources;
 
   // 0. Cost guard: the daily search cap.
   // Loop 7 (R49), trip model P5: a trip on one-way fares needs one Ignav call per flight; stop before any call if they
@@ -402,7 +421,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
       memLine();
       return;
     }
-    try { return await runChainSearch(brief, config, { ...deps, store }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks, chain: { trip, ...chain } }); } finally { memLine(); }
+    try { return await runChainSearch(brief, config, { ...deps, store, sources }, { ...ctx, data: { ...ctx.data, hotelsPerSearch: Math.min(settings.limits.hotelsPerSearch, settings.limits.hotelsPerSearchMulti) } as any }, runId, started, log, emit, opts, { fail: () => { cacheable = false; }, keep, intake, previous, priorPicks, parts, chain: { trip, ...chain } }); } finally { memLine(); }
   }
 
   // A round trip to one place: one round-trip fare and one stay (lib/trip-search.ts runTripPipeline).
@@ -419,7 +438,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
 
   try {
     const result = await withTimeout(search(), settings.timeouts.runMs, 'The search');
-    const checkedAt = now();
+    const doneAt = now();
+    const checkedAt = await partsDone(parts, doneAt, runId, log);
     const prior = withRecheckLinks(await priorPicks, recheckLinks);
     stickTo(result, brief, config, prior);
     // Approved item 6: the Flights step's arrangement goes with the plans when it has landed (it normally has).
@@ -427,8 +447,8 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
     const shown = serializeResult(result);
     const compared = compareWith(await previous, shown, brief, { checkedAt, sample: sources.sample });
     // Polish 3: the plans go out first, in the default layout; the AI layout follows.
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
-    const resultMs = checkedAt - started;
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}), ...pricesAt(checkedAt, doneAt) });
+    const resultMs = doneAt - started;
     // Backlog 3 (a): the run is done as soon as its plans exist (the default layout): the chat, a share link and
     // a reload can use it at once (chat moves were refused for ~13 s while the layout was on its way). The share
     // link's result is kept as shown now; the AI layout follows and, when it lands, keeps the result again.
@@ -467,7 +487,7 @@ async function searchOnce(brief: any, opts: SearchOpts, deps: SearchDeps, emit: 
 // call once the run is over), the result, the kept snapshot, the layout.
 // ============================================================================
 async function runChainSearch(brief: any, config: any, deps: SearchDeps, ctx: SourceContext, runId: string, started: number, log: (s: any) => Promise<void>, emit: (e: SearchEvent) => void, opts: { layout?: 'ai'; relaxations?: string[]; lazy?: boolean } = {},
-  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks>; chain: any }): Promise<void> {
+  reuse: { fail: () => void; keep: (checkedAt: number, kept: boolean) => Promise<void>; intake?: any; previous?: Promise<Previous>; priorPicks?: Promise<PriorPicks>; parts?: PartCache; chain: any }): Promise<void> {
   const now = deps.now || Date.now;
   const { settings, store, sources, data } = deps;
   let recheckLinks: Record<string, string> = {};
@@ -497,14 +517,15 @@ async function runChainSearch(brief: any, config: any, deps: SearchDeps, ctx: So
   });
   try {
     const result = await withTimeout(search(), settings.timeouts.runMs, 'The search');
-    const checkedAt = now();
+    const doneAt = now();
+    const checkedAt = reuse.parts ? await partsDone(reuse.parts, doneAt, runId, log) : doneAt;
     const prior = withRecheckLinks(await (reuse.priorPicks || Promise.resolve(null)), recheckLinks);
     stickTo(result, brief, config, prior);
     { const ea = earlyArr as EarlyArrange | null; if (ea && ea.done) withArrange(result, ea.value); } // approved item 6: with the plans when it has landed
     const shown = serializeResult(result);
     const compared = compareWith(await (reuse.previous || Promise.resolve(null)), shown, brief, { checkedAt, sample: sources.sample });
-    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}) });
-    const resultMs = checkedAt - started;
+    emit({ type: 'result', run_id: runId, sample: sources.sample, result: shown, ...(compared ? { price_change: compared.change } : {}), ...pricesAt(checkedAt, doneAt) });
+    const resultMs = doneAt - started;
     // Backlog 3 (a): done as soon as the plans exist (as the 1-city run above); the layout keeps the result again.
     const finish = (extra: Partial<RunRecord> = {}) => {
       const kept = serializeResult(result);

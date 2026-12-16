@@ -117,12 +117,12 @@ export function askTools(o: { onePage?: boolean } = {}) {
         origin_city: str('The city they now fly from, as they named it. "" = unchanged.'),
         destination_city: str('The one city they now go to, as they named it. "" = unchanged (never restate the trip). On a 2-city trip, its first city changes nothing (to keep only it, add its nights alone: city_nights [7]); the second city or another makes that the one destination.'),
         ...(one ? { cities: { type: 'array', description: 'Both cities of a 2-city trip in a new order (e.g. ["Porto", "Lisbon"]), never destination_city. [] = unchanged.', items: { type: 'string' } } } : {}), // SWAP-1
-        city_nights: { type: 'array', description: 'For a 2-city trip: nights in each city, in trip order (e.g. [4, 3]). [] = unchanged.', items: { type: 'integer' } },
-        between_mode: { type: 'string', enum: ['unchanged', 'flight', 'ground', 'self'], description: 'For 2+ cities: how they get to the next city (the first way not answered): flight, ground (train, bus, car) or self.' },
+        city_nights: { type: 'array', description: 'Nights per city, in trip order (e.g. [4, 3, 3]). [] = unchanged.', items: { type: 'integer' } },
+        between_mode: { type: 'string', enum: ['unchanged', 'flight', 'ground', 'self'], description: '2+ cities: the first unanswered way between them: flight, ground (train, bus, car) or self.' },
         // Trip model P5 (decision 122): the trip by block, each edit checked on the Trip (up to 4 stops, 5 flights, 21 nights).
         ...(one ? { stops: {
-          type: 'array', description: 'The trip by stop: add (city, nights, after = the stop before, "" = last), drop (city), own (city: their own place, no hotel), hotel (city), end (city = "home", "one_way" or where it ends). [] = none.',
-          items: obj({ op: { type: 'string', enum: ['add', 'drop', 'own', 'hotel', 'end'] }, city: str(''), nights: int('-1 = not add.'), after: str('') }),
+          type: 'array', description: 'The trip by stop: add (city, nights, after = stop before, "" = last), drop (city), own (city: their place), hotel (city), end (city = "home", "one_way" or where it ends), way (city: between_mode goes there). [] = none.',
+          items: obj({ op: { type: 'string', enum: ['add', 'drop', 'own', 'hotel', 'end', 'way'] }, city: str(''), nights: int('-1 = not add.'), after: str('') }),
         } } : {}),
         cabin: { type: 'string', enum: [...ASK_CABINS], description: 'The cabin they now want.' },
         budget_usd: int('Total budget in USD. -1 = unchanged; 0 = no budget.'),

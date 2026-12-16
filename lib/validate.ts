@@ -1,7 +1,7 @@
 // A brief sent back by the browser is untrusted: check every field the search
 // reads before it can drive a paid call. Returns a clean brief or throws.
 
-import { finishBrief, CABINS, defaultHotelClass, isMultiCity, airportOptions } from '../src/intake/parse.js';
+import { finishBrief, CABINS, defaultHotelClass, isMultiCity, airportOptions, openEnd } from '../src/intake/parse.js';
 import { sanitizePrefs, gatewayOf, placeGateway } from '../src/curation/prefs.js';
 import { checkStyle } from '../src/curation/style.js';
 
@@ -24,9 +24,12 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
   if (!(b.destination?.value in places.cities)) fail('unknown destination');
   if (b.origin.value === b.destination.value && !stayOnly) fail('origin equals destination');
   const d = b.dates || {};
-  if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) fail('bad dates');
+  // Trip model (spec §1 limits): a one-way trip that ends at their own place books nothing after the last flight, so
+  // its last stop may have 0 nights ("one-way to Tokyo on March 10, I have a place"): the trip can end the day it starts.
+  const open = openEnd(b);
+  if (!ISO.test(d.start) || !ISO.test(d.end) || d.end < d.start || (d.end === d.start && !open) || d.start < today) fail('bad dates');
   d.nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
-  if (d.nights < 1 || d.nights > 21) fail('nights out of range');
+  if (d.nights < (open ? 0 : 1) || d.nights > 21) fail('nights out of range');
   const t = b.travelers || {};
   if (!Number.isInteger(t.adults) || t.adults < 1) fail('bad adults');
   if (!Array.isArray(t.children) || t.children.some((a: any) => !Number.isInteger(a) || a < 0 || a > 17)) fail('bad children');
@@ -105,8 +108,8 @@ export function validateBrief(input: any, places: any, today: string, opts: { mu
     // Trip model P5 (decision 122): 2 to 4 stops, never the same place twice in a row.
     if (!Array.isArray(s) || s.length < 2 || s.length > 4 || s.some((x: any) => !x || !(x.value in places.cities) || !MARKS.has(x.mark))) fail('bad cities');
     if (s[0].value !== b.destination.value || s.some((x: any, i: number) => i > 0 && x.value === s[i - 1].value)) fail('bad cities');
-    if (s.some((x: any) => !(Number.isInteger(x.nights) && x.nights >= 1))) fail('nights per city missing');
-    if (s.reduce((n: number, x: any) => n + x.nights, 0) !== d.nights || d.nights < 2) fail('nights per city must add up to the trip');
+    if (s.some((x: any, i: number) => !(Number.isInteger(x.nights) && x.nights >= (open && i === s.length - 1 ? 0 : 1)))) fail('nights per city missing');
+    if (s.reduce((n: number, x: any) => n + x.nights, 0) !== d.nights || d.nights < 1) fail('nights per city must add up to the trip');
     const hops = Array.isArray(b.between) && b.between.length === s.length - 1 ? b.between : null;
     // R47: never a mode no one said or picked.
     if (!hops || hops.some((hop: any) => !hop || !['flight', 'ground', 'self'].includes(hop.mode) || !MARKS.has(hop.mark) || hop.mark === 'default')) fail('how to get between the cities is not answered');

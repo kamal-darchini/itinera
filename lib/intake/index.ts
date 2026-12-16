@@ -207,6 +207,30 @@ export function nextOccurrence(d: any, today: string): any {
   return s && e && s >= today ? { ...d, start: s, end: e } : d;
 }
 
+/**
+ * A one-way trip read with its departure day only ("one-way to Tokyo on March 10"): the trip ends after its stops'
+ * nights, and a last stop at their own place needs none (nothing is booked after the last flight; spec §1 limits).
+ * Arithmetic on what the reading said, never a guess: a stop whose nights are needed and not said leaves the dates
+ * as read (asked on the page, as before).
+ */
+function oneWayEnd(r: any, places: any): any {
+  const d = r.dates || {};
+  const mc = r.multi_city;
+  const iso = (v: unknown): v is string => typeof v === 'string' && ISO.test(v);
+  if (!mc || mc.end !== 'one_way' || !iso(d.start) || iso(d.end)) return d;
+  const listed = Array.isArray(mc.cities) ? mc.cities.filter((c: any) => c && c.city in places.cities) : [];
+  const stops = listed.length >= 2 ? listed : [{ city: r.destination && r.destination.city, nights: d.nights }];
+  const own = Array.isArray(mc.own_places) ? mc.own_places : [];
+  let nights = 0;
+  for (const [i, s] of stops.entries()) {
+    if (Number.isInteger(s.nights) && s.nights >= 0) nights += s.nights;
+    else if (!(i === stops.length - 1 && own.includes(s.city))) return d;
+  }
+  if (listed.length >= 2 && Number.isInteger(d.nights) && d.nights !== nights) return d;
+  const end = new Date(Date.parse(`${d.start}T00:00:00Z`) + nights * 86400000).toISOString().slice(0, 10);
+  return { ...d, end, nights };
+}
+
 /** Validate the model's reading and lay it over the keyword brief. Throws on anything invalid. */
 export function applyReading(base: any, r: any, places: any, today: string, opts: { multiCity?: boolean; config?: any; text?: string } = {}): any {
   const cities = places.cities;
@@ -237,16 +261,18 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
   if (r.multi_city && typeof r.multi_city.itinerary === 'string') {
     const mc = r.multi_city;
     const own: string[] = [];
+    const bys: string[] = [];
     for (const raw of mc.itinerary.split(';')) {
       const t = raw.trim();
       const [k, v] = t.split('=').map((x: string) => x.trim());
       const at = v ? resolve(v) : undefined;
-      if (k === 'by' && ['flight', 'ground', 'self'].includes(v) && mc.between_mode === undefined) mc.between_mode = v;
+      if (k === 'by' && ['flight', 'ground', 'self'].includes(v)) { bys.push(v); if (mc.between_mode === undefined) mc.between_mode = v; }
       else if (t === 'one_way' || t === 'no_flights') mc.end = t;
       else if (k === 'end' && typeof at === 'string') mc.end = at;
       else if (k === 'own' && typeof at === 'string') own.push(at);
     }
     if (mc.between_mode === undefined) mc.between_mode = 'none';
+    if (bys.length > 1) mc.between_modes = bys; // one per hop, in trip order (applyMultiCityReading checks the count)
     mc.own_places = own;
   }
 
@@ -258,9 +284,9 @@ export function applyReading(base: any, r: any, places: any, today: string, opts
     : { value: null, mark: r.destination.ambiguous ? 'read' : 'default', ambiguous: r.destination.ambiguous };
 
   // Dates: exact, or a window + nights, or nothing.
-  const d = nextOccurrence(r.dates || {}, today);
+  const d = nextOccurrence(oneWayEnd(r, places), today);
   if (d.start && d.end) {
-    if (!ISO.test(d.start) || !ISO.test(d.end) || d.end <= d.start || d.start < today) throw new Error('bad dates');
+    if (!ISO.test(d.start) || !ISO.test(d.end) || d.end < d.start || (d.end === d.start && d.nights !== 0) || d.start < today) throw new Error('bad dates');
     const nights = Math.round((Date.parse(d.end) - Date.parse(d.start)) / 86400000);
     b.dates = { start: d.start, end: d.end, nights, mark: 'read', nights_mark: 'read' };
   } else {
@@ -476,14 +502,23 @@ export function applyMultiCityReading(b: any, r: any, places: any) {
     return;
   }
   if (b.destination.value !== cities[0].city) b.destination = { value: cities[0].city, mark: 'read', ambiguous: null };
+  // A one-way trip ending at their own place: that last stop's nights, not said, are 0 (nothing is booked after the
+  // last way there; the same arithmetic as oneWayEnd above).
+  const lastKey = cities[cities.length - 1].city;
+  if (b.trip_end === 'none' && (b.own_stays || []).includes(lastKey) && cities[cities.length - 1].nights === null) cities[cities.length - 1] = { ...cities[cities.length - 1], nights: 0 };
   b.cities = cities.map((c: any) => ({
     value: c.city, nights: c.nights, mark: c.nights === null ? 'default' : 'read',
     anchor: { value: places.cities[c.city].anchor || places.cities[c.city].name, mark: 'default' },
   }));
   if (!b.dates.start && cities.every((c: any) => c.nights !== null)) b.dates.nights = cities.reduce((n: number, c: any) => n + c.nights, 0);
   const said = typeof mc.between_said === 'string' && mc.between_said.trim() ? mc.between_said.trim().slice(0, 60) : null; // P0: no longer in the schema
-  // The way read applies to every hop (the text says it once); none read: each hop is asked (R47).
-  b.between = cities.slice(1).map(() => (mc.between_mode === 'none' ? { mode: null, mark: 'default', said: null } : { mode: mc.between_mode, mark: 'read', said }));
+  // The way read applies to every hop (the text says it once), or one way per hop in trip order when the text gives
+  // each ("fly to Lisbon, train to Porto, then fly to Barcelona"); none read: each hop is asked (R47).
+  const perHop = Array.isArray(mc.between_modes) && mc.between_modes.length === cities.length - 1 ? mc.between_modes : null;
+  b.between = cities.slice(1).map((_: any, i: number) => {
+    const m = perHop ? perHop[i] : mc.between_mode;
+    return m === 'none' ? { mode: null, mark: 'default', said: null } : { mode: m, mark: 'read', said };
+  });
 }
 
 /**

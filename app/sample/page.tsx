@@ -9,16 +9,22 @@ import Attribution from '../attribution';
 import { readSettings } from '../../lib/settings.ts';
 import { getStore } from '../../lib/store/index.ts';
 import { funnelHit } from '../../lib/funnel.ts';
+import { headers } from 'next/headers';
+import { pageMetadata, requestHost, shareBase } from '../../lib/public-url.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Sample trip · Itinera' };
+// docs/domain.md: title, description, canonical and card on the public address.
+export async function generateMetadata() {
+  return pageMetadata('/sample', requestHost(await headers()));
+}
 
 export default async function SamplePage() {
   await funnelHit(await getStore(readSettings()).catch(() => null), 'sample'); // roadmap 12: a count, no visitor data
   sampleLearned(DATA); // the places the samples use (in memory only)
   const samples = await visitorSamples(DATA.places);
   const home = sampleHome();
-  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, demo: { guest: true, visitor: true, ...home } };
+  const pub = shareBase(requestHost(await headers()));
+  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(pub ? { publicUrl: pub } : {}), demo: { guest: true, visitor: true, ...home } };
   return (
     <div className="page visitor">
       <script dangerouslySetInnerHTML={{ __html: "if(/^#\\/trip\\//.test(location.hash)){document.body.classList.add('opopen');if(innerWidth>=1100)document.body.classList.add('opdock')}" }} />

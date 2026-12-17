@@ -77,7 +77,7 @@ Off until Kamal sets it up (`ITINERA_GOOGLE_SIGNIN`, default off): the sign-in p
      `http://localhost:3000` and `http://localhost` (local testing only)
    - Authorized redirect URIs: **none** (the button uses a popup and hands the token to the page).
    - Create; copy the **Client ID** (`…apps.googleusercontent.com`). It is not a secret; there is no client secret to keep.
-   - Later, the own domain: add `https://<domain>` here and use it for the home page and privacy links.
+   - Own domain (docs/domain.md, step 5): also add `https://itinera.io` and `https://www.itinera.io` here; on Branding, use `https://itinera.io` for the home page, `https://itinera.io/privacy` and `/terms`, and add `itinera.io` to Authorized domains (after its Search Console verification).
 3. Turn it on for `next` only (no traffic moves; later deploys keep env vars):
    `gcloud run services update itinera --region us-west1 --update-env-vars ITINERA_GOOGLE_CLIENT_ID=<client-id>,ITINERA_GOOGLE_SIGNIN=on --no-traffic --tag next`
 4. Make codes (first time: `gcloud auth application-default login`):

@@ -205,7 +205,7 @@ export function isPublicPath(pathname: string): boolean {
   if (LEGAL_PATHS.has(pathname) || FRONT_DOOR_PATHS.has(pathname)) return true;
   if (pathname === '/login' || pathname === '/api/login' || pathname === '/api/login/google' || pathname === '/api/logout' || pathname === '/api/health') return true;
   if (pathname.startsWith('/_next/static/') || pathname.startsWith('/_next/image')) return true;
-  return /^\/(favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt)$/.test(pathname);
+  return /^\/(favicon\.ico|icon\.svg|apple-icon\.png|robots\.txt|sitemap\.xml)$/.test(pathname);
 }
 
 /** A same-site path to return to after signing in; anything else becomes "/". */

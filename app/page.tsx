@@ -17,13 +17,24 @@ import Attribution from './attribution';
 import { getStore } from '../lib/store/index.ts';
 import { funnelHit } from '../lib/funnel.ts';
 import { providersDown } from '../lib/provider-health.ts';
+import { pageMetadata, requestHost, shareBase } from '../lib/public-url.ts';
 
 export const dynamic = 'force-dynamic';
+
+// docs/domain.md: a signed-out visitor (and a link preview) gets the title, description, canonical and card on the
+// public address; a signed-in tab stays "Itinera".
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const h = await headers();
+  const sp = await searchParams;
+  if (!isVisitor(h.get('cookie'), sp.visitor === '1' ? '?visitor=1' : '')) return { title: 'Itinera' };
+  return pageMetadata('/', requestHost(h));
+}
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   // Roadmap 8 (#127): a signed-out visitor gets the front door (no store, no provider, no AI); signed in, the app as before.
   const sp = await searchParams;
-  const cookie = (await headers()).get('cookie');
+  const hdrs = await headers();
+  const cookie = hdrs.get('cookie');
   if (isVisitor(cookie, sp.visitor === '1' ? '?visitor=1' : '')) {
     // Roadmap 12: one anonymous count of the step (lib/funnel.ts); nothing about the visitor is kept.
     await funnelHit(await getStore(readSettings()).catch(() => null), 'landing');
@@ -36,7 +47,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const guest = isGuest(chatUser(cookie));
   // Roadmap 10: a flight or hotel source failing right now is said once on Home, before the traveler searches.
   const down = sources.sample ? [] : providersDown([sources.flights.name, sources.stays.name]);
-  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}), ...(down.length ? { status: { down: down.map((n) => (n === sources.stays.name ? 'hotels' : 'flights')) } } : {}) };
+  // docs/domain.md: share links and the calendar file's link use the public address when one is set (not on a preview).
+  const pub = shareBase(requestHost(hdrs));
+  const data = { config: DATA.config, places: DATA.places, airports: DATA.airports, ...(pub ? { publicUrl: pub } : {}), ...(guest ? { demo: { guest: true, ...sampleHome() } } : {}), ...(down.length ? { status: { down: down.map((n) => (n === sources.stays.name ? 'hotels' : 'flights')) } } : {}) };
   return (
     <div className="page">
       {/* Polish #10: a saved trip's link opens with the chat column already reserved (no sideways jump). Backlog 3:

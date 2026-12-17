@@ -204,8 +204,8 @@ function noAirportFacts(b: any, places: any): Record<string, any> {
   const txt = (s: unknown, max: number) => (typeof s === 'string' ? s.replace(/[<>]/g, ' ').slice(0, max) : '');
   return {
     place_has_no_airport: true, hotels_searched_in: txt(p.city.name, 60),
-    // PLACES-3: a wider place (a region…) is not short of airports: these are its gateways, the first searched unless they pick another.
-    ...(p.city.reading ? { airports_are: 'the gateways of a wider place; the first is searched unless they pick another' } : {}), flights_go_to: (chosen || p.options[0]).airport, airport_chosen_by_traveler: Boolean(chosen),
+    // PLACES-3 / #129: a wider place (a region…) is not short of airports: these are its gateways; the page asks which before any search.
+    ...(p.city.reading ? { airports_are: 'the gateways of a wider place, best first; the page asks which one before any search' } : {}), flights_go_to: (chosen || p.options[0]).airport, airport_chosen_by_traveler: Boolean(chosen),
     // The ride is the AI's estimate (say so); its minutes are here as a number, so the facts check vouches for them.
     airports_offered: p.options.map((o: any) => ({ airport: txt(`${o.city} (${o.airport})`, 70), ...(groundText(o) ? { ride_minutes_ai_estimate: o.minutes, ride: txt(groundText(o), 40) } : {}) })),
   };

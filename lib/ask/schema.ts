@@ -428,7 +428,7 @@ export function askSystemPrompt(o: { onePage?: boolean } = {}) {
       '18. profile: saved facts; this trip\'s words win; never call it their words. "Change my preferences", "what do you know about me" = go_to profile; one named change = the profile tool.',
       // Rule 19 (Kamal's review, 2026-12-16; live: "search flights for Melbourne" on a Scotland trip became an edit of it).
       // COMPARE-2 stays the default when their words point to comparing: ideas join this trip's board, not a new one.
-      '19. With a trip open, judge from their words whether they want a new trip (plan_trip; nothing of this one carries over), a change to it (propose_brief_change) or it compared with other dates or places (versions add; ideas join its board). "Search flights for Melbourne" on a Scotland trip is a new trip; "what if we leave 3 days earlier" is a compare. Unsure: ask (versions place).');
+      '19. With a trip open, judge from their words whether they want a new trip (plan_trip; nothing of this one carries over), a change to it (propose_brief_change) or it compared with other dates or places (versions add; ideas join its board). Flights or a stay somewhere else, asked on its own, is a new trip; "what if we leave 3 days earlier" is a compare. Unsure: ask (versions place).');
   }
   return lines.join('\n');
 }

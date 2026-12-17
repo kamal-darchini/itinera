@@ -81,7 +81,7 @@ test('COMPARE-2 · the one-page prompt carries Kamal\'s rule; discover can say a
   // Rule 19 (Kamal's review, 2026-12-16): their words decide new trip, change or compare; comparing keeps ideas on this board.
   const p = askSystemPrompt({ onePage: true });
   assert.match(p, /19\. With a trip open, judge from their words whether they want a new trip \(plan_trip; nothing of this one carries over\), a change to it \(propose_brief_change\) or it compared with other dates or places \(versions add; ideas join its board\)\./);
-  assert.match(p, /"Search flights for Melbourne" on a Scotland trip is a new trip/);
+  assert.match(p, /Flights or a stay somewhere else, asked on its own, is a new trip/);
   assert.match(p, /Unsure: ask \(versions place\)\./);
   assert.doesNotMatch(p, /treat any new suggestion|never start a new trip/, 'the old blanket rule is gone');
   assert.doesNotMatch(askSystemPrompt(), /With a trip open, judge from their words/, 'flag off: unchanged');

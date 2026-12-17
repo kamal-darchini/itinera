@@ -189,12 +189,12 @@ for (const [message, call, check] of EVALS) {
 test('AC-V15: the prompt names the versions cases, and "change it to" stays a replacement', async () => {
   const { askSystemPrompt, askTools } = await import('../../lib/ask/schema.ts');
   const p = askSystemPrompt({ onePage: true });
-  assert.match(p, /"What if we leave 3 days earlier", "the week after", a nearby date we offered = versions add/);
-  // UX-2 (Kamal: compare places): another place is compared or replaced as their words say, asked when unclear.
-  // UX-3 (H12): the unclear case goes through a tool (versions place), which looks the place up and gives the question.
-  assert.match(p, /Another place \(a city, the pair, where they fly from\), known or not: "…too", "compare" = versions add; "instead of Lisbon, …" = propose_brief_change; unclear = versions place \(asks "Compare X with your Y trip, or replace it\?"\)\. The tools look up any city; never turn a place down without one\./);
-  assert.doesNotMatch(p, /Edit trip/);
-  assert.match(p, /"change it to…", "make it…" = propose_brief_change \(replaces it\); unclear: add/);
+  // Kamal's chat-rules review (2026-12-16): rule 13's phrase table is folded into rule 19, a judgment from their words
+  // (#57): compare = versions add, change = propose_brief_change, new trip = plan_trip; unclear asks (versions place, UX-3).
+  assert.match(p, /or it compared with other dates or places \(versions add; ideas join its board\)/);
+  assert.match(p, /"what if we leave 3 days earlier" is a compare\. Unsure: ask \(versions place\)\./);
+  assert.match(p, /The tools look up any city; never turn a place down without one\./);
+  assert.doesNotMatch(p, /Edit trip|"…too", "compare" = versions add/);
   assert.ok(askTools({ onePage: true }).some((t: any) => t.name === 'versions'));
   assert.ok(!askTools().some((t: any) => t.name === 'versions'), 'flag off: no versions tool');
 });

@@ -187,7 +187,9 @@ test('GRID-1 an AI arrangement that folds the chosen hotel\'s group: the pick st
 
 test('GRID-1 the chat (decision 106): as few words as possible; the cached prefix stays flat', () => {
   for (const p of [askSystemPrompt(), askSystemPrompt({ onePage: true })]) {
-    assert.match(p, /6\. As few words as possible: one short sentence, two at most; never repeat what the page or they said; no preamble \("I'm on it"\) or recap unless asked; lists only to compare\./);
+    // Kamal's chat-rules review (2026-12-16): short by default, but every reading of their words is said (#57); no ban on tap choices.
+    assert.match(p, /6\. Short by default: a sentence or two; never repeat what the page or they said; no preamble \("I'm on it"\) or recap unless asked; lists only to compare\. Always say what you read or assumed from their words/);
+    assert.doesNotMatch(p, /no options to tap/);
     assert.match(p, /5\. When you are unsure what they mean, ask one short question\./);
   }
   assert.ok(estTokens({ system: askSystemPrompt(), tools: askTools() }) < 4000);

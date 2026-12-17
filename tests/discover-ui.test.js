@@ -189,8 +189,7 @@ test('a changed home keeps the ideas with code\'s new lines; what we can\'t plan
   assert.equal(unsupportedText(b({ unsupported: 'cities', extra_destinations: ['Porto', 'Paris'] }), places).text, 'I can plan up to 4 cities in one trip. Which should we plan?');
   assert.equal(unsupportedText(b({ unsupported: 'nights' }), places).text, 'Up to 21 nights per trip for now. How many nights should we plan?');
   assert.equal(unsupportedText(b({ unsupported: 'travelers' }), places).text, 'Up to 6 travelers in one trip for now. How many are going?');
-  assert.match(unsupportedText(b({ unsupported: 'one_way' }), places).text, /^Round trips only/);
-  for (const r of ['destinations', 'cities', 'nights', 'travelers', 'one_way']) assert.doesNotMatch(unsupportedText(b({ unsupported: r }), places).text, /details above|one destination/);
+  for (const r of ['destinations', 'cities', 'nights', 'travelers']) assert.doesNotMatch(unsupportedText(b({ unsupported: r }), places).text, /details above|one destination|Round trips only/);
   // The pick's words name one place; one destination picked clears the others read (they made the trip unsearchable).
   const read = parseTrip(pickText(ideas, ideas.cards[0]), places, '2026-11-16');
   assert.equal(read.destination.value, 'lisbon');

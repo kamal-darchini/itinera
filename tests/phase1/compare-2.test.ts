@@ -1,7 +1,7 @@
 // COMPARE-2 (Kamal, live 2026-12-02, run 03cc3873): he asked the chat to compare 3 options on a trip; the versions
 // were proposed and searched, then the chat called discover on the trip page, which opened a new ideas board as a
 // separate trip and the comparison went from the screen. Now:
-//   - the one-page prompt has his rule (any new suggestion on an open trip is a compare: a version on its board);
+//   - the one-page prompt reads new trip, change or compare from their words; comparing puts ideas on this board (rule 19);
 //   - discover on an open trip lands its ideas as versions on that trip's board (one proposal, searched only after
 //     their yes, ≤ 4 in all), never a separate ideas board; a new trip they ask for still opens the ideas board.
 // No network: a scripted chat model, stubbed discovery and city lookups; any other URL fails the test.
@@ -78,8 +78,13 @@ async function ask(o: { message: string; script: any[]; versions: any; store: Me
 }
 
 test('COMPARE-2 · the one-page prompt carries Kamal\'s rule; discover can say a new trip was asked for', () => {
-  assert.match(askSystemPrompt({ onePage: true }), /When a trip is open, treat any new suggestion \(another place, dates, cabin, or ideas\) as a compare: add it as a version on this trip's board; never start a new trip or a new board unless the traveler asks for a new trip\./);
-  assert.doesNotMatch(askSystemPrompt(), /treat any new suggestion/, 'flag off: unchanged');
+  // Rule 19 (Kamal's review, 2026-12-16): their words decide new trip, change or compare; comparing keeps ideas on this board.
+  const p = askSystemPrompt({ onePage: true });
+  assert.match(p, /19\. With a trip open, judge from their words whether they want a new trip \(plan_trip; nothing of this one carries over\), a change to it \(propose_brief_change\) or it compared with other dates or places \(versions add; ideas join its board\)\./);
+  assert.match(p, /"Search flights for Melbourne" on a Scotland trip is a new trip/);
+  assert.match(p, /Unsure: ask \(versions place\)\./);
+  assert.doesNotMatch(p, /treat any new suggestion|never start a new trip/, 'the old blanket rule is gone');
+  assert.doesNotMatch(askSystemPrompt(), /With a trip open, judge from their words/, 'flag off: unchanged');
   const d: any = askTools({ onePage: true }).find((t: any) => t.name === 'discover');
   assert.equal(d.input_schema.properties.new_trip.type, 'boolean');
   assert.ok(d.input_schema.required.includes('new_trip'));

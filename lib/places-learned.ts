@@ -58,7 +58,7 @@ export type CityPass = 'fast' | 'deep';
 /** PLACES-3: what kind of place the traveler named (the model's reading, shown and changeable). */
 export const PLACE_KINDS = ['city', 'town', 'island', 'island_group', 'region', 'country', 'park', 'resort_area'];
 /** A place wider than one town: read as its base town and gateway airport. */
-export const WIDER_KINDS = ['island_group', 'region', 'country', 'park'];
+export const WIDER_KINDS = ['island_group', 'region', 'country', 'park', 'resort_area'];
 /** At most this many new cities per reading of the traveler's words. */
 export const MAX_NEW_CITIES = 3;
 export const LEARNED_DOC = 'places_learned';
@@ -87,10 +87,10 @@ export function citySchema() {
     required: ['kind', 'found', 'ask', 'name', 'reading', 'country', 'own_airport', 'airport', 'airport_city', 'search_code', 'airport_tz', 'airport_lat', 'airport_lng', 'ground_minutes', 'ground_mode', 'airport_why', 'airports_compared', 'other_airports', 'airports_ask_as', 'center', 'center_lat', 'center_lng', 'center_aliases', 'areas', 'aliases', 'region', 'sure'],
     properties: {
       kind: { type: 'string', enum: PLACE_KINDS, description: 'What kind of place the traveler named, as most travelers would mean it: a name several places share is the one most travelers mean (a bare region name is the region travelers visit by that name).' },
-      found: { type: 'boolean', description: 'true for any real place a traveler could plan a trip to: a city, a town, an island, an island group, a region, a country, a resort, lake or park area. A place without an airport of its own counts when visitors fly in nearby and go on by train, road or boat. A place wider than one town (a region, a country, an island group, a park) is read as a traveler would: the base town most first-time visitors stay in and the gateway airport they fly into; the rest of this template describes that base and that airport, and the other gateways go in other_airports. The traveler sees your reading and can change it, so a sensible default beats a question: a name that could mean several places is read as the one most travelers mean. false only when you cannot place it (a misspelling you cannot place, made up), when the name means clearly different places and none is clearly the usual meaning, or when it is so wide that no one base would suit most trips there; then ask.' },
+      found: { type: 'boolean', description: 'true for any real place a traveler could plan a trip to: a city, a town, an island, an island group, a region, a country, a resort, lake or park area. A place without an airport of its own counts when visitors fly in nearby and go on by train, road or boat. A place wider than one town (a region, a country, an island group, a park, a resort area) is read as a traveler would: the base town most first-time visitors stay in and the gateway airport they fly into; the rest of this template describes that base and that airport, and the other gateways go in other_airports. The traveler sees your reading and can change it, so a sensible default beats a question: a name that could mean several places is read as the one most travelers mean. false only when you cannot place it (a misspelling you cannot place, made up), when the name means clearly different places and none is clearly the usual meaning, or when it is so wide that no one base would suit most trips there; then ask.' },
       ask: { type: 'string', description: 'Only when found is false and the place is real but too broad or could be several places: the one short question to ask the traveler, naming two or three choices. "" otherwise.' },
       name: { type: 'string', description: 'The usual English name of the place they named, spelled right: "Istanbul", "Aruba" (never its main town, Oranjestad); a region by its full name. "" when not found.' },
-      reading: { type: 'string', description: 'Only for a place wider than one town (a region, a country, an island group, a park): at most 14 words to the traveler on how you read it, its base town and the airport to fly into, e.g. "A region: stay in <town>, fly into <airport city>". "" otherwise.' },
+      reading: { type: 'string', description: 'Only for a place wider than one town (a region, a country, an island group, a park, a resort area): at most 14 words to the traveler on how you read it, its base town and the airport to fly into, e.g. "A region: stay in <town>, fly into <airport city>". "" otherwise.' },
       country: { type: 'string', description: 'ISO 3166-1 alpha-2 code of the country or territory, e.g. "TR", "AW" for Aruba.' },
       own_airport: { type: 'boolean', description: 'true when the place itself (or the town right next to it; for a wider place, anywhere in it, e.g. its gateway) has an airport with scheduled passenger flights, even a small one with few, domestic or seasonal flights (Istanbul, Aruba, Maui, Madeira, Toulon TLN, Zaragoza ZAZ): its flights are searched first. false only when no airport at the place has scheduled flights, so visitors fly in elsewhere and go on by train, road or boat (Cinque Terre, Hallstatt, Banff, Positano, Lake Como).' },
       airport: { type: 'string', description: 'IATA code of the airport for this place, e.g. "IST", "AUA". A wider place: its gateway airport, the one most visitors fly into for its base town. When own_airport is true: always its own airport, even when small ("TLN" for Toulon, "ZAZ" for Zaragoza); bigger ones nearby go in other_airports. When the place has no airport of its own: the best one for a traveler flying in from far away, judged by the realistic ride to the place and by its flights (an airport with substantial scheduled service a little farther away beats a small regional one).' },
@@ -101,7 +101,7 @@ export function citySchema() {
       airport_lng: { type: 'number' },
       ground_minutes: { type: 'integer', description: 'Only when own_airport is false: the realistic time in minutes from that airport to the place by the fastest way most visitors take (ground_mode; a high-speed train where there is one), door to door. 0 when own_airport is true.' },
       ground_mode: { type: 'string', enum: ['none', ...GROUND_MODES], description: 'Only when own_airport is false: how most visitors go from that airport to the place. none when own_airport is true.' },
-      airport_why: { type: 'string', description: 'Only when own_airport is false: a few words on why that airport is the best pick, e.g. "closest by train, many long-haul flights". "" when own_airport is true.' },
+      airport_why: { type: 'string', description: 'When own_airport is false, or for a place wider than one town: a few words on why that airport is the best pick, e.g. "closest by train, many long-haul flights", "fly straight in". "" otherwise.' },
       // ASK-1: written before other_airports, so their ranks and ride times follow from it (not kept; the ranks are).
       airports_compared: { type: 'string', description: 'Before other_airports (or "" when there are none), in at most 70 words: for each candidate airport, its realistic ride to the place leg by leg with minutes (airport to the station, the train by the real timetable, on to the center), the door-to-door total, and its long-haul service; then the ranking and why. other_airports then follows this ranking with these totals.' },
       other_airports: {
@@ -234,6 +234,8 @@ export function checkCity(raw: any, asked: string): { key: string; city: any; ai
   // NOAIR-2: a place whose own airport has limited service keeps the AI's bigger airports nearby (asked about only when
   // its own airport has no flights on the dates). Always an array once looked up with this template ([] = none).
   city.alt_airports = city.own_airport ? others : [];
+  // #129: a wider place is asked about before any search (its gateways, the AI's pick first): its own gateway's city and why.
+  if (reading && own) { city.airport_city = apCity; if (mainWhy) city.airport_why = mainWhy; }
   // ASK-1: how the AI wants the airport question asked (popup or chat); the page shows it that way.
   if (!own || others.length) city.airports_ask_as = askAsOf(raw.airports_ask_as);
   city.air_v = AIR_V; // NOAIR-3/4: looked up with this template (own airport even when small, others by ground time)
@@ -424,7 +426,7 @@ async function lookupOne(name: string, deps: LearnDeps): Promise<LookupOut> {
 const hasAirportChoices = (city: any) => Boolean(city && ((Array.isArray(city.alt_airports) && city.alt_airports.length) || (city.no_airport && city.no_airport.options.length > 1)));
 
 /** The airport facts of a place, the ones the deep pass refines (the rest stays as the page first got it). */
-const AIR_FIELDS = ['airport', 'search_code', 'own_airport', 'no_airport', 'alt_airports', 'airports_ask_as', 'reading'];
+const AIR_FIELDS = ['airport', 'search_code', 'own_airport', 'no_airport', 'alt_airports', 'airports_ask_as', 'reading', 'airport_city', 'airport_why'];
 
 /**
  * PLACES-3: the deep pass's airports replace the fast pass's for a place learned now, under its key, and are kept. A deep

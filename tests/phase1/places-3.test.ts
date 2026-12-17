@@ -150,7 +150,7 @@ test('the places of one call are looked up side by side, not one after another',
   assert.ok(ms < 230, `took ${ms} ms`);
 });
 
-test('shown: the trip facts carry the reading as our guess; a wider place with no airport of its own flies to its first gateway, no question', () => {
+test('shown: the trip facts carry the reading as our guess; a wider place with no airport of its own is asked about first (#129)', () => {
   const d = fresh();
   const h: any = checkCity({ ...HIGHLANDS, own_airport: false, other_airports: [HIGHLANDS.other_airports[0]] }, 'Highlands');
   d.places.cities[h.key] = h.city;
@@ -158,8 +158,10 @@ test('shown: the trip facts carry the reading as our guess; a wider place with n
   const f: any = briefFacts(brief, d.places);
   assert.deepEqual([f.to.read_as, f.to.read_as_is_our_guess], ['region: A region: stay in Inverness, fly into Inverness', true]);
   assert.equal(f.flights_go_to, 'INV');
-  assert.match(f.airports_are, /gateways of a wider place/);
-  assert.equal(airportQuestion(brief, d.places), null);
+  assert.match(f.airports_are, /gateways of a wider place, best first; the page asks which one before any search/);
+  // #129 (Kamal: "always ask"): replaces PLACES-3's unasked default; the reading and its gateways, the AI's pick first.
+  const q: any = airportQuestion(brief, d.places);
+  assert.deepEqual([q.id, q.wider, q.options.map((o: any) => o.label)], ['ai:airport', 'scottish_highlands', ['Inverness (INV)', 'Edinburgh (EDI) · 4h']]);
   // A town with no airport is still asked about, as before (NOAIR-1).
   const town: any = checkCity({ ...HIGHLANDS, kind: 'town', name: 'Aviemore', reading: '', own_airport: false, other_airports: [HIGHLANDS.other_airports[0]] }, 'Aviemore');
   d.places.cities[town.key] = town.city;

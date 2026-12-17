@@ -330,9 +330,11 @@ function briefChips(b) {
     const arr = !isMultiCity(b) && d ? arrivalNow(b) : null;
     if (arr) chips.push({ id: 'arrival', text: arr.summary, mark: 'read' });
     // PLACES-3: a wider place (a region, a country…) as the lookup read it, in the AI's words, shown as a guess the chat
-    // can change ("A region: stay in Inverness, fly into Inverness"). Not once they picked another airport (the arrival says it).
-    if (!b.gateway) keys.forEach((k) => {
+    // can change ("A region: stay in Inverness, fly into Inverness"). #129: asked before any search; it stays after their
+    // pick, except for a stop flown to another airport they picked (the arrival says it).
+    keys.forEach((k) => {
       const c = k && DATA.places.cities[k];
+      if ((b.gateway && (!b.gateway.for || b.gateway.for === k)) || (b.stop_airports || []).some((g) => g && g.for === k)) return;
       if (c && typeof c.reading === 'string' && c.reading) chips.push({ id: `place_read:${k}`, text: isMultiCity(b) ? `${cityName(k)}: ${c.reading}` : c.reading, mark: 'inferred' });
     });
     if (isMultiCity(b)) chips.push(...cityChips(b, nn && nn.two));

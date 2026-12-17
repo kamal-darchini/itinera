@@ -7,6 +7,7 @@
 //
 //   groundText(o)                     "about 1h 15m by train" (the AI's estimate; '' when none was given)
 //   airportQuestion(brief, places)    the trip check's question before any search: Yes / Another airport, then the others
+//   widerQuestion(brief, places)      #129: a place wider than one town (the AI's reading): which gateway, before any search
 //   airportChoice(brief, places, o)   the gateway for the airport picked (flights only; hotels stay in the place asked)
 //   findAirport(brief, places, airports, words)   an airport named in words (code or city), within reach, or null
 //   placeTransfer(brief, places, code)            the plan's one line: "Pisa → Cinque Terre, about 1h 15m by train"
@@ -84,14 +85,14 @@ const airportListWords = (opts) => opts.map(airportLine).join('; ');
  * and reason; one tap picks it (a typed answer goes through the chat). ask_as: the AI's choice (popup or chat). null = none.
  */
 export function airportQuestion(brief, places) {
+  const wide = widerQuestion(brief, places); // #129: a wider place is always asked about first
+  if (wide) return wide;
   const p = placeAirportsOf(brief, places);
   if (!p || placeGateway(brief.gateway, places, p.key)) return null;
   const done = brief.ai_answered || [];
   if (done.includes('airport') || done.includes('airport_alt')) return null;
   const pick = (o) => airportPick(o, { set: [['flight_airport', { ...o, for: p.key }]] });
-  // PLACES-3: a wider place (a region, a country, a park…) is read as its base town and gateway: its flights go to the AI's
-  // first gateway by default, said in the summary as a guess (its reading); the others stay offered (the chat's facts).
-  if (p.city.reading) return null;
+  if (p.city.reading) return null; // a wider place: settled (widerQuestion asked it, or it was answered)
   const one = p.options.length === 1;
   return {
     id: 'ai:airport', ai: 'airport', kind: 'choice', ask_as: p.city.airports_ask_as || 'chat',
@@ -99,6 +100,56 @@ export function airportQuestion(brief, places) {
     lead: `Pick the airport to fly into; hotels stay in ${p.city.name}.`,
     text: `${p.city.name} has no airport. ${one ? `The closest practical one is ${airportListWords(p.options)}. Search flights there?` : `Airports nearby, best first: ${airportListWords(p.options)}. Which should I search?`}`,
     options: p.options.map(pick),
+  };
+}
+
+// ---- #129 (Kamal, on "Highlands" searched as Inverness with no word: "always ask") -------------------------------------
+// A place the AI read as wider than one town (its reading: a region, a country, an island group, a park, a resort area)
+// is asked about before any search: the AI's reading, then its gateways, its pick first, each with its ride and why.
+// One tap picks it; words go through the chat. Each wider stop of a 2+ stop trip is asked in turn. A city or town with
+// its own airport is never asked. No place list: the AI's reading (kept by lib/places-learned.ts) is the only signal.
+
+const sentence = (t) => { const s = String(t || '').trim(); return s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}` : ''; };
+/** The question's id for a stop: 'airport' on a one-destination trip, 'airport:<stop>' on a trip of 2+ stops. */
+const widerId = (key, multi) => (multi ? `airport:${key}` : 'airport');
+/** The gateways of a wider place, the AI's pick first: its own airport (in the place) then the others, or the airports near it. */
+function widerOptions(city) {
+  if (city.no_airport && Array.isArray(city.no_airport.options)) return city.no_airport.options.map((o) => ({ o, own: false }));
+  const own = { airport: city.airport, city: city.airport_city || city.anchor || city.name, minutes: 0, mode: '', why: city.airport_why || 'fly straight in' };
+  return [{ o: own, own: true }, ...(Array.isArray(city.alt_airports) ? city.alt_airports : []).map((o) => ({ o, own: false }))];
+}
+/** The first stop the AI read as wider than one town whose airport is not settled yet (answered, or chosen in words), or null. */
+export function widerStopOf(brief, places) {
+  if (!brief || !brief.destination || brief.trip_start === 'none' || !places || !places.cities) return null; // hotels only: no flights
+  const multi = Array.isArray(brief.cities) && brief.cities.length > 1;
+  const keys = multi ? brief.cities.map((c) => c && c.value) : [brief.destination.value];
+  const done = brief.ai_answered || [];
+  for (const key of keys) {
+    const city = key ? places.cities[key] : null;
+    if (!city || typeof city.reading !== 'string' || !city.reading || !city.airport) continue;
+    if (done.includes(widerId(key, multi)) || (!multi && done.includes('airport_alt'))) continue;
+    const chosen = multi
+      ? (brief.gateway && brief.gateway.for === key) || (Array.isArray(brief.stop_airports) && brief.stop_airports.some((g) => g && g.for === key))
+      : Boolean(gatewayOf(brief, places));
+    if (!chosen) return { key, city, multi };
+  }
+  return null;
+}
+/** #129: the question for a wider place, before any search; null when there is none to ask. */
+export function widerQuestion(brief, places) {
+  const w = widerStopOf(brief, places);
+  if (!w) return null;
+  const { key, city, multi } = w;
+  const opts = widerOptions(city);
+  const set = (x) => (x.own ? [] : [...(multi ? [['airport_for', key]] : []), ['flight_airport', { ...x.o, for: key }]]); // their own airport: nothing to change
+  const line = (o) => [fmtCode(o), groundText(o), airportWhyOf(o)].filter(Boolean).join(' · ');
+  const title = `Which airport for ${city.name}?`;
+  const read = sentence(city.reading);
+  return {
+    id: `ai:${widerId(key, multi)}`, ai: widerId(key, multi), kind: 'choice', ask_as: city.airports_ask_as || 'chat', wider: key,
+    title, lead: `${read} Pick where to fly in.`,
+    text: `${title} ${read} Best first: ${opts.map((x) => line(x.o)).join('; ')}.`,
+    options: opts.map((x) => airportPick(x.o, { set: set(x) })),
   };
 }
 

@@ -108,14 +108,16 @@ test('AC-N20: show is free and adds ≤ 400 tokens to the cached prefix; no unio
   // PROFILE-1 adds profile (remember / forget after a yes; ~280 tokens) and line 18 (~25), cached: ≈ $0.00003 a message.
   // PROFILE-2 adds line 18's words for the preferences page (go_to profile; ~30 tokens, cached).
   // CABIN-3 adds line 17's cabin_fallback words (economy shown when their cabin had no flights; ~65 tokens, cached).
-  // COMPARE-2 adds line 19 (Kamal's rule: a suggestion on an open trip is a version on its board), discover new_trip and its line on a trip (~120 tokens, cached).
+  // COMPARE-2 adds line 19 (now: their words decide new trip, change or compare), discover new_trip and its line on a trip (~120 tokens, cached).
   // NOAIR-1 adds propose_brief_change flights_to_airport, the airport for a place with none of its own (~60 tokens, cached).
   // NOAIR-2 adds "or no_flights_to" to flights_to_airport (another airport after no flights; ~5 tokens, cached).
   // Trip model P5 (decision 122) adds propose_brief_change stops, the trip by block (add / drop / own / hotel / end; ~190 tokens, cached: ≈ $0.00002 a message).
   // B5 fare truth adds line 17's unconfirmed-fare words (never state one as firm; ~45 tokens, cached).
   // CHAT-SPEED (roadmap 9) adds propose_brief_change answer_is_yes and line 7's same-turn reply (~90 tokens, cached: ≈ $0.00001 a message).
   // TRIP-SHAPES (2026-12-16) adds stops op way (the way into one named stop, on any number of stops; ~10 tokens, cached).
-  assert.ok(extra <= 6710, `${extra} tokens for the one page's tools and prompt lines (cached)`);
+  // Kamal's chat-rules review (2026-12-16): rules 6, 13, 16, 19 rewritten (13 folded into 19, shorter) and flights / stays
+  // on plan_trip and propose_brief_change (hotels-only and flights-only trips in plain words; ~40 tokens net, cached).
+  assert.ok(extra <= 6750, `${extra} tokens for the one page's tools and prompt lines (cached)`);
 });
 
 test('the page digest keeps the arrangement only when sent (flag off: the same digest as today)', () => {

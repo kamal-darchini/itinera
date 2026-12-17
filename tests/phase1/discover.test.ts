@@ -217,7 +217,7 @@ test('00218: "ok, search for me" on a trip we can\'t plan yet is refused with it
   assert.ok(!r.body.actions.some((a: any) => a.type === 'plan'));
   assert.doesNotMatch(r.body.parts.map((p: any) => p.text).join(' '), /Searching now/);
   const sent = JSON.stringify(JSON.parse(n.calls.filter((c) => JSON.parse(c.init.body).tools).at(1)!.init.body).messages);
-  assert.match(sent, /Itinera plans round trips to 1 or 2 cities, 1–21 nights, for 1–6 travelers\. This trip has more than one place read and none picked/);
+  assert.match(sent, /Itinera plans round-trip, one-way, open-jaw, flight-only or stay-only trips: up to 4 stops, 5 flights, 21 nights, 6 travelers\. This trip has more than one place read and none picked/);
   assert.match(sent, /cant_plan_yet[^a-z]+destinations/, 'the model sees the limit as a fact');
 });
 
@@ -250,7 +250,7 @@ test('GUARD-1: "do a new trip for funchal" while a trip is checked starts it ove
   assert.equal(n.calls.filter((c) => c.url !== ANTHROPIC).length, 0, 'no paid call');
 });
 
-test('GUARD-1: "Feb 14 - 21" on the Funchal trip sets the dates at once; a search waits for the go-ahead; 3 places is a fact for the model', async () => {
+test('GUARD-1: "Feb 14 - 21" on the Funchal trip sets the dates at once; a search waits for the go-ahead; 5 places is a fact for the model', async () => {
   const { r } = await chat(chatModel([
     { tool: 'propose_brief_change', input: { start: '2027-02-14', end: '2027-02-21' } },
     { reply: 'Feb 14 to 21 is set. Any stops limit, and a budget?', said: 'trip' },
@@ -261,10 +261,10 @@ test('GUARD-1: "Feb 14 - 21" on the Funchal trip sets the dates at once; a searc
   assert.ok(a.ops.some((o: any) => o.field === 'dates' && o.value.start === '2027-02-14' && o.value.end === '2027-02-21'), JSON.stringify(a.ops));
   assert.ok(!r.body.proposal, 'no search proposed');
   const three = await chat(chatModel([
-    { tool: 'plan_trip', input: { agreed: '', ready_to_search: false, places: ['Funchal', 'Lisbon', 'Porto'], new_trip: false } },
-    { reply: 'I can plan one or two of those.', said: 'none' },
-  ]), CHAT_VIEW, undefined, undefined, 'all three please');
+    { tool: 'plan_trip', input: { agreed: '', ready_to_search: false, places: ['Funchal', 'Lisbon', 'Porto', 'Paris', 'Rome'], new_trip: false } },
+    { reply: 'I can plan up to 4 of those.', said: 'none' },
+  ]), CHAT_VIEW, undefined, undefined, 'all five please');
   assert.ok(!three.r.body.actions.length);
   const sent = JSON.stringify(JSON.parse(three.n.calls.filter((c) => JSON.parse(c.init.body).tools).at(1)!.init.body).messages);
-  assert.match(sent, /1 or 2 cities.*They named 3 places/);
+  assert.match(sent, /up to 4 stops, 5 flights.*They named 5 places: explain that in your words and ask which 4 or fewer/);
 });

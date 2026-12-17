@@ -6700,7 +6700,7 @@ function opQuestionText(q) {
 // ---- Before the results: empty → reading → asking → searching ----------------------------------
 
 /** The first Send: the page reads the words (the Claude intake, keywords as its fallback). */
-async function opStartTrip(text, ready = true, places = []) {
+async function opStartTrip(text, ready = true, places = [], booking = null) {
   S.text = text;
   OP.reading = true;
   OP.asked = []; OP.aiDone = []; OP.answers = []; OP.asking = null; OP.autoKey = ''; OP.answered = [];
@@ -6726,6 +6726,8 @@ async function opStartTrip(text, ready = true, places = []) {
   if (one && S.brief && (S.brief.destination?.value !== one || (S.brief.extra_destinations || []).length || (S.brief.cities || []).length > 1)) {
     try { S.brief = setBriefField(S.brief, 'destination', one, DATA.places); } catch { /* the reading stands */ }
   }
+  // Kamal's chat-rules review (2026-12-16): flights / hotels wanted or not, as the chat read their words, on the reading.
+  if (booking && S.brief) { try { S.brief = setBriefField(S.brief, 'booking', booking, DATA.places); } catch { /* the reading stands */ } }
   // DEMO-1: no origin in their words (and none we couldn't place): their stored home is where they fly from.
   const home = opHomeKept();
   if (home && S.brief && S.brief.origin && !S.brief.origin.value && !(S.brief.unknown_places || []).some((u) => u.role === 'origin') && DATA.places.cities[home.city]) {
@@ -9320,7 +9322,7 @@ function opPlanFromChat(agreed, ready, idea = '', o = {}) {
   const latest = (words[words.length - 1] || '').slice(0, 700);
   const text = agreed ? `${latest}\n(Earlier in this chat: ${agreed})` : latest;
   if (st === 'asking') opStartOver({ quiet: true }); // a different trip: the one being checked is left
-  opStartTrip(text.slice(0, 1000).trim(), ready, places);
+  opStartTrip(text.slice(0, 1000).trim(), ready, places, o.booking || null);
 }
 
 // ---- The chat's ways into the one page ---------------------------------------------------------

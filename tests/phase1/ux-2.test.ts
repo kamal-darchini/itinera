@@ -152,7 +152,7 @@ test('H7 · on the trip on screen the model hears its nights and only its own ch
   assert.equal(snap.changes_this_trip, undefined, 'no changes from another trip (the page sends only this trip\'s, tests/ux-2.test.js)');
   assert.deepEqual(r.r.body.proposal.chips, ['Oct 11 – 18, the week after'], 'one message, one proposal');
   const p = askSystemPrompt({ onePage: true });
-  assert.match(p, /Work the dates out from brief\.dates/);
+  assert.match(p, /Work dates out from brief\.dates/);
   assert.match(p, /14\. Only this trip counts\. Say nights as shown/);
   const v = askTools({ onePage: true }).find((t: any) => t.name === 'versions') as any;
   assert.match(v.input_schema.properties.add.description, /"the week after" = both \+7\); never ask them to type dates/);

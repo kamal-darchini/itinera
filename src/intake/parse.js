@@ -1130,8 +1130,6 @@ export function unsupportedReason(brief) {
   return null;
 }
 
-export const UNSUPPORTED_TEXT = 'Itinera can plan one destination, 1–21 nights, for 1–6 travelers for now. Try splitting the trip, or edit the details above.';
-
 /**
  * Live fix (Kamal, rev 00218: the one-size line said "one destination" and "edit the details above", neither true on
  * the one page): what the trip asks for that we can't plan yet, said for its own reason, with the places as answers.
@@ -1141,7 +1139,6 @@ export function unsupportedText(brief, places) {
   const r = brief && brief.unsupported;
   if (r === 'travelers') return { text: 'Up to 6 travelers in one trip for now. How many are going?', choices: [] };
   if (r === 'nights') return { text: 'Up to 21 nights per trip for now. How many nights should we plan?', choices: [] };
-  if (r === 'one_way') return { text: 'Round trips only for now. When are you coming back?', choices: [] };
   const name = (k) => (k && places && places.cities && places.cities[k] ? places.cities[k].name : k);
   const firsts = Array.isArray(brief && brief.cities) && brief.cities.length ? brief.cities.map((c) => name(c.value)) : [name(brief && brief.destination && brief.destination.value)];
   const all = [...new Set([...firsts, ...((brief && brief.extra_destinations) || [])].filter((x) => typeof x === 'string' && x))];
@@ -1236,6 +1233,13 @@ export function setBriefField(brief, field, value, places) {
     delete b.unsupported_reason;
     b.extra_destinations = [];
     if (b.airport_for && !(b.cities || []).some((c) => c.value === b.airport_for)) { delete b.airport_for; delete b.no_flights; delete b.airport_options; delete b.airport_offer; if (b.gateway && b.gateway.for && b.gateway.for !== b.destination.value) delete b.gateway; }
+  } else if (field === 'booking') {
+    // Kamal's chat-rules review (2026-12-16): flights and hotels wanted or not, as the AI read their words ({ flights,
+    // stays }: 'yes' | 'no' | ''), on the trip model's own fields: no flights = stays only, no hotels = their own place.
+    const v = value || {};
+    if (v.flights === 'no') { b.trip_start = 'none'; delete b.trip_end; } else if (v.flights === 'yes') delete b.trip_start;
+    const stops = Array.isArray(b.cities) && b.cities.length ? b.cities.map((c) => c.value) : [b.destination && b.destination.value].filter(Boolean);
+    if (v.stays === 'no') b.own_stays = stops; else if (v.stays === 'yes') delete b.own_stays;
   } else if (field === 'gateway') {
     // RESORT-2: the airport of a stay region (flights only), checked; none = the place's own.
     const g = b.prefs && b.prefs.area && b.prefs.area.spread ? checkGateway(value, [b.prefs.area]) : null;

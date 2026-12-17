@@ -40,7 +40,7 @@ import { compareFlights } from '../../src/curation/compare.js';
 import { whyText } from '../../src/curation/present.js';
 import { missCaveat } from '../../src/curation/options.js';
 import { setBriefField, CABINS, CABIN_LABELS } from '../../src/intake/parse.js';
-import { toTrip, views, editTrip, staysOf } from '../../src/trip/model.js';
+import { toTrip, views, editTrip, staysOf, TRIP_LIMITS as LIMITS } from '../../src/trip/model.js';
 import { fmtMoney, fmtDateRange, addDays } from '../../src/curation/time.js';
 import { walkLimit, tierCost } from '../../src/curation/checks.js';
 import { validateBrief, BadBrief } from '../validate.ts';
@@ -94,21 +94,22 @@ export function versionFromItem(c: ToolCtx, it: any): (VersionAdd & { brief: any
   const item: VersionItem = {
     start: String(it?.start || ''), end: String(it?.end || ''),
     destination_city: typeof it?.destination_city === 'string' ? it.destination_city.trim() : '',
-    cities: Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 2) : [],
+    cities: Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, LIMITS.stays) : [],
     origin_city: typeof it?.origin_city === 'string' ? it.origin_city.trim() : '',
   };
   const multi = Array.isArray(c.brief?.cities) && c.brief.cities.length > 1;
-  if (item.cities.length && !multi) return 'Another pair of cities is for a 2-city trip; name the one place instead (destination_city).';
-  if (item.cities.length && item.cities.length !== 2) return 'Name both cities of the pair, in visiting order.';
+  if (item.cities.length && !multi) return 'Other stops are for a trip of several stops; name the one place instead (destination_city).';
+  if (item.cities.length && item.cities.length !== c.brief.cities.length) return 'Name every stop, in visiting order.';
   const r = briefOps(c.brief, { start: item.start, end: item.end, destination_city: item.cities.length ? '' : item.destination_city, origin_city: item.origin_city }, c.data.places, c.data.config);
   if ('error' in r) return r.error;
   const ops = r.ops.filter((o) => ['dates', 'destination', 'origin'].includes(o.field));
   let next = r.brief;
-  if (item.cities.length === 2) {
+  if (item.cities.length >= 2) {
     const keys = item.cities.map((w) => cityKey(c.data.places, w));
     const bad = keys.findIndex((k) => !k.key);
     if (bad >= 0) return keys[bad].options ? `"${item.cities[bad]}" could be ${keys[bad].options.join(' or ')}: ask which.` : placeUnknown(item.cities[bad]);
     const pair = keys.map((k) => k.key as string);
+    if (new Set(pair).size !== pair.length) return 'Each stop must be a different city.';
     if (pair.join('+') !== c.brief.cities.map((x: any) => x.value).join('+')) {
       const op = { field: 'cities', value: pair.map((k) => ({ value: k })) };
       try { next = setBriefField(next, op.field, op.value, c.data.places); } catch { return 'That pair of cities could not be planned.'; }
@@ -535,7 +536,7 @@ export async function learnPlaces(c: ToolCtx, words: string[]): Promise<void> {
  */
 export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: string; choices: string[] } | { error: string; say: string }> {
   const dest = typeof it?.destination_city === 'string' ? it.destination_city.trim() : '';
-  const pair = Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, 2) : [];
+  const pair = Array.isArray(it?.cities) ? it.cities.filter((x: any) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()).slice(0, LIMITS.stays) : [];
   const from = typeof it?.origin_city === 'string' ? it.origin_city.trim() : '';
   const words = [dest, ...pair, from].filter(Boolean);
   if (!words.length) return { error: 'Name the place (destination_city, cities or origin_city).', say: 'Which place would you like to look at?' };
@@ -552,10 +553,10 @@ export async function placeQuestion(c: ToolCtx, it: any): Promise<{ question: st
   }
   const b = c.brief || {};
   const two = Array.isArray(b.cities) && b.cities.length > 1;
-  const trip = two ? b.cities.map((x: any) => cityName(c.data.places, x.value)).join(' and ') : cityName(c.data.places, b.destination?.value);
+  const trip = two ? andList(b.cities.map((x: any) => cityName(c.data.places, x.value))) : cityName(c.data.places, b.destination?.value);
   const q = from && !dest && !pair.length
     ? `Compare flying from ${names[0]} with your trip from ${cityName(c.data.places, b.origin?.value)}, or replace it?`
-    : `Compare ${names.slice(0, pair.length || 1).join(' and ')} with your ${trip} trip, or replace it?`;
+    : `Compare ${andList(names.slice(0, pair.length || 1))} with your ${trip} trip, or replace it?`;
   // UX-4 (H14): the place itself goes with the question, so its two buttons are answered by code (placeTap), never by
   // sending the bare word "Compare" to the model (live: it opened the board of the date versions and dropped Paris).
   const place: PlaceAsked = dest ? { destination_city: keys[0] } : pair.length ? { cities: keys.slice(0, pair.length) } : { origin_city: keys[0] };
@@ -568,6 +569,13 @@ const travelersText = (t: any) => {
   return `${t.adults} adult${t.adults === 1 ? '' : 's'}${kids.length ? `, ${kids.length} child${kids.length === 1 ? '' : 'ren'} (${kids.join(', ')})` : ''}`;
 };
 const cityName = (places: any, k: string) => places?.cities?.[k]?.name || k || 'not set';
+const andList = (l: string[]) => (l.length <= 2 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
+/** flights / stays from a tool's input ('yes' | 'no'; '' = not said), or null when neither is said. */
+export function bookingOf(input: any): { flights: string; stays: string } | null {
+  const one = (v: any) => (v === 'yes' || v === 'no' ? v : '');
+  const o = { flights: one(input && input.flights), stays: one(input && input.stays) };
+  return o.flights || o.stays ? o : null;
+}
 /** Trip model P5: a trip's shape in words for the change chip ("Lisbon 4 · Porto 3 (own place), one way"). */
 const tripWords = (t: any, places: any) => {
   const st = staysOf(t).map((s: any) => `${cityName(places, s.place)} ${s.nights}${s.book === 'own' ? ' (own place)' : ''}`).join(' · ');
@@ -604,14 +612,14 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       const k = city(input.origin_city);
       if (k !== b.origin?.value) { chips.push(`From ${cityName(places, b.origin?.value)} → ${cityName(places, k)}`); apply('origin', k); }
     }
-    // SWAP-1 (Kamal, live: "Porto first, then Lisbon" on a Lisbon + Porto trip became a Porto-only search): both cities
-    // in trip order are one change that keeps the two cities, each with its own nights, and the same dates.
+    // SWAP-1 (Kamal, live: "Porto first, then Lisbon" on a Lisbon + Porto trip became a Porto-only search): every stop
+    // in trip order (2 to 4) is one change that keeps the stops, each with its own nights, and the same dates.
     const pairIn = Array.isArray(input.cities) ? input.cities.filter((w: any) => typeof w === 'string' && w.trim()) : [];
     if (pairIn.length) {
-      if (pairIn.length !== 2) throw new Error('Name both cities in trip order (cities: two names); for one place use destination_city.');
-      const keys = pairIn.map(city);
-      if (keys[0] === keys[1]) throw new Error('The two cities must differ.');
       const cur = Array.isArray(b.cities) ? b.cities : null;
+      if (pairIn.length < 2 || pairIn.length > LIMITS.stays || (cur && pairIn.length !== cur.length)) throw new Error('Name every stop in trip order (cities); for one place use destination_city; to add or drop a stop use stops.');
+      const keys = pairIn.map(city);
+      if (new Set(keys).size !== keys.length) throw new Error('Each stop must be a different city.');
       if (!cur || cur.map((x: any) => x.value).join('>') !== keys.join('>')) {
         const nightsOf = (k: string) => { const x = cur && cur.find((y: any) => y.value === k); return x && Number.isInteger(x.nights) ? x.nights : null; };
         const was = cur ? cur.map((x: any) => `${cityName(places, x.value)}${Number.isInteger(x.nights) ? ` (${x.nights})` : ''}`).join(' then ') : cityName(places, b.destination?.value);
@@ -639,7 +647,6 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
     const split0 = multi ? b.cities.map((c: any) => c.nights) : [];
     const splitNew = multi && nightsList.length === b.cities.length && JSON.stringify(split0) !== JSON.stringify(nightsList) ? nightsList : null;
     const sumOf = (l: number[]) => l.reduce((n, x) => n + x, 0);
-    const andList = (l: string[]) => (l.length <= 2 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
     const d = b.dates || {};
     const datesAsked = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') || /^\d{4}-\d{2}-\d{2}$/.test(input.end || '') || (Number.isInteger(input.nights) && input.nights > 0);
     const start = /^\d{4}-\d{2}-\d{2}$/.test(input.start || '') ? input.start : d.start;
@@ -703,6 +710,15 @@ export function briefOps(b0: any, input: any, places: any, config: any): { ops: 
       }
       const now = tripWords(trip, places);
       if (now !== was) { chips.push(`${was} → ${now}`); apply('trip', { ...views(trip), dates: trip.dates }); }
+    }
+    // Kamal's chat-rules review (2026-12-16): flights / hotels wanted or not, as the model read their words.
+    const booking = bookingOf(input);
+    if (booking) {
+      if (booking.flights === 'no' && booking.stays === 'no') throw new Error('With no flights and no hotels there is nothing to plan: ask what they want planned.');
+      const was = tripWords(toTrip(b, places), places);
+      const nb = setBriefField(b, 'booking', booking, places);
+      const now = tripWords(toTrip(nb, places), places);
+      if (now !== was) { chips.push(`${was} → ${now}`); apply('booking', booking); }
     }
     // PL follow-up to AI-6 (c): "fly between the cities" said in the trip check is recorded (live: the reply said it
     // and nothing changed, so the question was asked again and the trip check never closed).
@@ -1581,7 +1597,7 @@ async function goTo(c: ToolCtx, input: any): Promise<ToolOut> {
 }
 
 /** GUARD-1: the hard limits of a trip we can plan, said as facts for the model to explain in its own words (#57). */
-const LIMIT_WHY: Record<string, string> = { travelers: 'more than 6 travelers', nights: 'a length outside 1–21 nights (or under 1 night in a city)', one_way: 'a one-way trip', destinations: 'more than one place read and none picked', cities: 'more than 2 cities' };
+const LIMIT_WHY: Record<string, string> = { travelers: `more than ${LIMITS.travelers} travelers`, nights: `more than ${LIMITS.nights} nights (or a stop with no nights)`, destinations: 'more than one place read and none picked', cities: `more than ${LIMITS.stays} stops` };
 export const limitFact = (reason: string) => `${TRIP_LIMITS} This trip has ${LIMIT_WHY[reason] || 'a shape we can\'t plan yet'}.`;
 
 /**
@@ -1590,7 +1606,7 @@ export const limitFact = (reason: string) => `${TRIP_LIMITS} This trip has ${LIM
  * words from this conversation, plus what they agreed to and the places the model understood; it searches
  * only once nothing is left to settle and ready is true. Free here; the page's reading is the usual one.
  * GUARD-1 (Kamal: "don't try to control AI a lot"): the model's flow decision stands; code keeps only the hard
- * limits (<= 2 places, a search after the trip questions and their go-ahead) and checks the places are real.
+ * limits (<= 4 stops, a search after the trip questions and their go-ahead) and checks the places are real.
  */
 /**
  * DEMO-1 (Kamal: "why does the AI keep asking 'From Seattle?'"): the home the model read from their words (#57: it
@@ -1658,7 +1674,7 @@ async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
   const names = [...new Set((Array.isArray(input.places) ? input.places : []).map((x: any) => plainText(x, 60)).filter(Boolean))] as string[];
   c.placeTool = true; // UX-3 (H12): a new trip is a tool's answer behind a reply about a place
   if (state === 'reading') return err('The page is reading their trip right now; answer, or wait for its question.', label);
-  if (names.length > 2) return err(`${TRIP_LIMITS} They named ${names.length} places: explain that in your words and ask which one or two.`, label);
+  if (names.length > LIMITS.stays) return err(`${TRIP_LIMITS} They named ${names.length} places: explain that in your words and ask which ${LIMITS.stays} or fewer.`, label);
   // The places the model understood are looked up (a real place, its airport) and handed to the page as keys.
   const keyOf = (n: string) => cityKey(c.data.places, n).key || cityKey(c.data.places, n.split(',')[0]).key || '';
   const unknown = names.filter((n) => !keyOf(n));
@@ -1686,9 +1702,11 @@ async function planTrip(c: ToolCtx, input: any): Promise<ToolOut> {
     c.actions.push({ type: 'plan', what: 'Finding the plans', agreed: '', ready: true });
     return { label, content: { ready_to_search: true, note: 'The page searches as soon as nothing is left to settle (it asks first if something is). Say so in one sentence.' } };
   }
-  const where = keys.map((k) => cityName(c.data.places, k)).join(' and ');
+  const where = andList(keys.map((k) => cityName(c.data.places, k)));
+  const booking = bookingOf(input);
+  if (booking && booking.flights === 'no' && booking.stays === 'no') return err('With no flights and no hotels there is nothing to plan: ask what they want planned.', label);
   const fresher = Boolean(c.result) || state === 'searching' || state === 'asking';
-  c.actions.push({ type: 'plan', what: fresher ? `Planning a new trip${where ? ` to ${where}` : ''} (the last one stays in Your trips)` : `Planning ${where || 'your trip'}`, agreed, ready, ...(keys.length ? { places: keys } : {}), ...(state === 'asking' ? { fresh: true } : {}) });
+  c.actions.push({ type: 'plan', what: fresher ? `Planning a new trip${where ? ` to ${where}` : ''} (the last one stays in Your trips)` : `Planning ${where || 'your trip'}`, agreed, ready, ...(keys.length ? { places: keys } : {}), ...(booking ? { booking } : {}), ...(state === 'asking' ? { fresh: true } : {}) });
   return { label, content: { planning: true, ready_to_search: ready, ...(keys.length ? { places: keys.map((k) => cityName(c.data.places, k)) } : {}), note: 'The page reads their trip now and asks what is still missing itself. Say in one short sentence that you are on it; ask nothing yourself.' } };
 }
 

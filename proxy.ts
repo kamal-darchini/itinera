@@ -4,9 +4,13 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { decide } from './lib/auth.ts';
+import { publicRedirect, requestHost } from './lib/public-url.ts';
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  // docs/domain.md: off unless ITINERA_REDIRECT_TO_PUBLIC=true; page loads on the plain run.app host only, never /api.
+  const to = publicRedirect(requestHost(req.headers), req.method, pathname, search);
+  if (to) return NextResponse.redirect(to, 301);
   const d = decide(pathname, search, req.headers.get('cookie'));
   if (d.action === 'next') return NextResponse.next();
   if (d.action === 'redirect') return NextResponse.redirect(new URL(d.location, req.url), 307);

@@ -102,8 +102,13 @@ export function planHash(runId, key) {
 }
 
 /** The full link to copy: this page (query kept) with the trip's hash. */
-export function shareUrl(href, hash) {
-  return `${String(href).split('#')[0]}${hash}`;
+export function shareUrl(href, hash, base = '') {
+  const page = String(href).split('#')[0];
+  if (base) {
+    // docs/domain.md: the public address (ITINERA_PUBLIC_URL) in place of this host; same path and query.
+    try { const u = new URL(page); return `${String(base).replace(/\/+$/, '')}${u.pathname}${u.search}${hash}`; } catch { /* the page's own address */ }
+  }
+  return `${page}${hash}`;
 }
 
 /**

@@ -85,6 +85,16 @@ test('One page is main (#92): every deploy sets ITINERA_ONE_PAGE=true (never inh
   } finally { if (prevC === undefined) delete process.env.CLASSIC; else process.env.CLASSIC = prevC; }
 });
 
+test('Redeploy carries the own domain over (docs/domain.md): ITINERA_PUBLIC_URL and the redirect flag kept and printed', () => {
+  const r = deploy({ ITINERA_SEARCH_ENABLED: 'true', ITINERA_PUBLIC_URL: 'https://itinera.io', ITINERA_REDIRECT_TO_PUBLIC: 'false' });
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.deployCall[r.deployCall.indexOf('--update-env-vars') + 1], /ITINERA_PUBLIC_URL|ITINERA_REDIRECT_TO_PUBLIC/);
+  assert.equal(r.after.ITINERA_PUBLIC_URL, 'https://itinera.io');
+  assert.equal(r.after.ITINERA_REDIRECT_TO_PUBLIC, 'false');
+  assert.match(r.out, /ITINERA_PUBLIC_URL=https:\/\/itinera\.io/);
+  assert.match(r.out, /ITINERA_REDIRECT_TO_PUBLIC=false/);
+});
+
 test('deploy.sh parses with bash -n', () => {
   execFileSync('bash', ['-n', path.join(ROOT, 'deploy/deploy.sh')]);
 });

@@ -112,7 +112,9 @@ if [ "${NEXT:-}" = "1" ]; then
   echo "NEXT=1: a new revision tagged next, no traffic."
 fi
 # ITINERA_RATING_OPEN (roadmap #7): rating from the page without the admin token; must be off before gate #2.
-SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS ITINERA_AI_LAYOUT ITINERA_MULTI_CITY ITINERA_RATING_OPEN)
+# ITINERA_PUBLIC_URL / ITINERA_REDIRECT_TO_PUBLIC (docs/domain.md): the own domain and its run.app redirect. Set once on
+# the service like the others; never named in IMAGE_ENV, so --update-env-vars carries them over on every redeploy.
+SWITCHES=(ITINERA_SEARCH_ENABLED ITINERA_FLIGHT_SOURCE ITINERA_ALLOW_UNLINKED_STAYS ITINERA_AI_LAYOUT ITINERA_MULTI_CITY ITINERA_RATING_OPEN ITINERA_PUBLIC_URL ITINERA_REDIRECT_TO_PUBLIC)
 
 # Value of one env var on the live service, or empty if not set.
 env_value() {

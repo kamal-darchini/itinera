@@ -1982,7 +1982,7 @@ function wireShare() {
     const copy = t && t.closest('[data-copy]');
     if (copy) {
       const withPick = copy.hasAttribute('data-copy-pick') && S.result && S.mix && S.mix.for === S.result && S.result.plans.length;
-      const ok = await copyText(shareUrl(location.href, withPick ? plansHash(S.runId, pickOf(S.mix)) : copy.dataset.copy));
+      const ok = await copyText(shareUrl(location.href, withPick ? plansHash(S.runId, pickOf(S.mix)) : copy.dataset.copy, DATA.publicUrl));
       const out = feedbackSpot(copy);
       if (!out) return;
       out.textContent = copyFeedback(ok);
@@ -2051,7 +2051,7 @@ async function takeAway(btn) {
   const key = btn.dataset.ics || btn.dataset.send;
   const plan = S.result && currentPlan(key);
   if (!plan) return;
-  const url = S.runId ? shareUrl(location.href, planHash(S.runId, key)) : '';
+  const url = S.runId ? shareUrl(location.href, planHash(S.runId, key), DATA.publicUrl) : '';
   if (btn.dataset.ics) { downloadIcs(planIcs(plan, S.brief, DATA, { now: Date.now(), url }), icsFileName(plan, S.brief, DATA.places)); return; }
   const text = planSummaryText(plan, S.brief, DATA, { url, checkedAt: S.checkedAt, now: Date.now() });
   const out = feedbackSpot(btn);
@@ -8773,7 +8773,7 @@ function opDefaultArr() {
 /** "Share this": the link copied (desktop) or shown to copy, and the phone's share sheet. Returns the chat's line. */
 function opShare() {
   if (!S.runId) return '';
-  const url = shareUrl(location.href, OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId));
+  const url = shareUrl(location.href, OP.chosen ? planHash(S.runId, OP.chosen) : plansHash(S.runId), DATA.publicUrl);
   const phone = (window.innerWidth || 0) < 1100;
   if (phone && navigator.share) { try { Promise.resolve(navigator.share({ url })).catch(() => {}); } catch { /* the link below still works */ } return OP_COPY.shareText(url); }
   try { if (navigator.clipboard && navigator.clipboard.writeText) { Promise.resolve(navigator.clipboard.writeText(url)).catch(() => {}); return phone ? OP_COPY.shareText(url) : OP_COPY.shareCopied; } } catch { /* the link below */ }
